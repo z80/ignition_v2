@@ -2,12 +2,28 @@ class_name Pilot
 extends Node
 ## The hands of the player on the controls of a vessel.
 
-enum Aim { FREE, ATTITUDE, FORWARD, BACKWARD, GUIDE }
+##
+## Three switches build on each other, and each has a lamp on the screen:
+## ATT holds the attitude, AIM turns the nose to a target, AP flies by itself.
+
+enum Aim { NONE, FORWARD, BACKWARD, RING }
+
+const BLINKS := 3.0 ## s
 
 @export var vessel: Vessel
 var guide := FlightGuide.new()
-var aim := Aim.ATTITUDE
-var autopilot := false
+var holds := true ## ATT
+var aim := Aim.NONE ## AIM
+## AP. Whether it goes on or off: afterwards nothing is left of an old aim, and the attitude is held.
+var autopilot := false:
+	set(value):
+		if value == autopilot:
+			return
+		autopilot = value
+		holds = true
+		aim = Aim.NONE
+		blinks = 0.0
+var blinks := 0.0 ## Seconds for which the lamp still shows that the autopilot has switched itself off.
 var active := false
 var message := "" ## An answer that the guide could not give in its sentence.
 
@@ -15,6 +31,7 @@ var _wait := 0.0
 var _hurried := false
 var _was_flying := false
 var _message_left := 0.0
+var _last_aim := Aim.RING
 
 
 func take(new_vessel: Vessel) -> void:
@@ -23,8 +40,10 @@ func take(new_vessel: Vessel) -> void:
 	vessel = new_vessel
 	message = ""
 	vessel.is_followed = true
-	aim = Aim.ATTITUDE
 	autopilot = false
+	holds = true
+	aim = Aim.NONE
+	blinks = 0.0
 	active = true
 	Actions.activate(Actions.Set.FLIGHT)
 
@@ -39,6 +58,7 @@ func _process(delta: float) -> void:
 	if not active or vessel == null or vessel.state == Vessel.State.DESTROYED:
 		return
 	_message_left -= delta
+	blinks = maxf(blinks - delta, 0.0)
 	if _message_left < 0.0:
 		message = ""
 	guide.update(vessel)
@@ -52,9 +72,9 @@ func _process(delta: float) -> void:
 	if turn != Vector3.ZERO:
 		if vessel.warp_index > 0:
 			vessel.stop_warp()
-		if autopilot or aim > Aim.ATTITUDE:
-			autopilot = false
-			aim = Aim.ATTITUDE
+		# The hands of the player come first, and nothing turns the nose back afterwards.
+		autopilot = false
+		aim = Aim.NONE
 	core.turn = turn
 	if autopilot:
 		_fly_by_itself(delta)
@@ -62,18 +82,60 @@ func _process(delta: float) -> void:
 		var change := Input.get_axis(&"throttle_down", &"throttle_up")
 		core.throttle = clampf(core.throttle + change * delta * 0.7, 0.0, 1.0)
 	var direction := Vector3.ZERO
-	match Aim.GUIDE if autopilot else aim:
+	match get_aim():
 		Aim.FORWARD:
 			direction = _flight_direction()
 		Aim.BACKWARD:
 			direction = -_flight_direction()
-		Aim.GUIDE:
+		Aim.RING:
 			direction = guide.direction
 	if direction != Vector3.ZERO and turn == Vector3.ZERO:
 		core.hold = IgnVessel.HOLD_DIRECTION
 		core.aim(vessel.world, direction)
 	else:
-		core.hold = IgnVessel.HOLD_OFF if aim == Aim.FREE else IgnVessel.HOLD_ATTITUDE
+		core.hold = IgnVessel.HOLD_ATTITUDE if holds else IgnVessel.HOLD_OFF
+
+
+# --- The three switches
+
+## What the nose follows now. The autopilot always follows the ring.
+func get_aim() -> Aim:
+	return Aim.RING if autopilot else aim
+
+
+func toggle_hold() -> void:
+	if autopilot:
+		autopilot = false # Taking over: the attitude stays.
+		return
+	holds = not holds
+	aim = Aim.NONE # An aim needs the attitude control.
+
+
+func toggle_aim(target: Aim) -> void:
+	var before := aim
+	autopilot = false
+	aim = target if before != target else Aim.NONE
+	if aim != Aim.NONE:
+		holds = true
+		_last_aim = aim
+
+
+## For the lamp: off, or on with the target of the last time.
+func toggle_any_aim() -> void:
+	toggle_aim(aim if aim != Aim.NONE else (Aim.RING if autopilot else _last_aim))
+
+
+func toggle_autopilot() -> void:
+	autopilot = not autopilot
+	_was_flying = false
+	if autopilot and guide.is_idle:
+		_go_on()
+
+
+## Not by the player: the lamp blinks, so that he notices.
+func _switch_itself_off() -> void:
+	autopilot = false
+	blinks = BLINKS
 
 
 ## In the air the motion against the air counts, in space the orbit.
@@ -85,7 +147,7 @@ func _flight_direction() -> Vector3:
 func _fly_by_itself(delta: float) -> void:
 	_wait -= delta * vessel.warp
 	if vessel.state == Vessel.State.RESTING and _was_flying:
-		autopilot = false # The rest of the way is on foot.
+		_switch_itself_off() # The rest of the way is on foot.
 		_was_flying = false
 		vessel.core.throttle = 0.0
 		return
@@ -109,7 +171,7 @@ func _go_on() -> void:
 	message = problem
 	_message_left = 4.0
 	if problem != "" and autopilot:
-		autopilot = false
+		_switch_itself_off()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -129,22 +191,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		vessel.core.throttle = 0.0
 		autopilot = false
 	elif event.is_action_pressed(&"stabilise"):
-		aim = Aim.FREE if aim != Aim.FREE else Aim.ATTITUDE
+		toggle_hold()
 	elif event.is_action_pressed(&"aim_forward"):
-		aim = Aim.FORWARD if aim != Aim.FORWARD else Aim.ATTITUDE
+		toggle_aim(Aim.FORWARD)
 	elif event.is_action_pressed(&"aim_backward"):
-		aim = Aim.BACKWARD if aim != Aim.BACKWARD else Aim.ATTITUDE
+		toggle_aim(Aim.BACKWARD)
 	elif event.is_action_pressed(&"aim_guide"):
-		aim = Aim.GUIDE if aim != Aim.GUIDE else Aim.ATTITUDE
+		toggle_aim(Aim.RING)
 	elif event.is_action_pressed(&"autopilot"):
-		autopilot = not autopilot
-		_was_flying = false
-		if autopilot and guide.is_idle:
-			_go_on()
+		toggle_autopilot()
 	elif event.is_action_pressed(&"next_step"):
-		_go_on()
-		if message == "":
-			aim = Aim.GUIDE
+		_go_on() # Only plans. It does not touch the switches.
 	elif event.is_action_pressed(&"legs"):
 		vessel.legs_out = not vessel.legs_out
 	elif event.is_action_pressed(&"time_faster"):

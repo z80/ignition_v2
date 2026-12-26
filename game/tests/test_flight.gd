@@ -186,6 +186,76 @@ func _in_orbit(kind: StringName) -> void:
 	_fly_until(func() -> bool: return scene.pilot.guide.goal != FlightGuide.Goal.ORBIT, 12000, "reaches an orbit")
 
 
+func _lights() -> Array:
+	return [0, 1, 2].map(scene._hud._lamps.get_light)
+
+
+func _click_lamp(lamp: int) -> void:
+	var lamps: ControlLamps = scene._hud._lamps
+	lamps.place(Vector2.ZERO, 1.0)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = Vector2(20.0, lamp * (ControlLamps.HIGH + ControlLamps.GAP) + 10.0)
+	lamps._gui_input(click)
+
+
+func test_the_three_switches() -> void:
+	const OFF := ControlLamps.Light.OFF
+	const ON := ControlLamps.Light.ON
+	const USED := ControlLamps.Light.USED
+	await _in_orbit(&"Heron")
+	var pilot: Pilot = scene.pilot
+	check_equal(_lights(), [USED, USED, ON], "the autopilot uses the others")
+	check_equal(scene._hud._lamps.get_target(), "RING", "and follows the ring")
+
+	pilot.toggle_autopilot()
+	check_equal(_lights(), [ON, OFF, OFF], "without it only the attitude is held")
+	pilot._process(0.05)
+	check_equal(vessel.core.hold, IgnVessel.HOLD_ATTITUDE, "the vessel does not follow the ring")
+
+	vessel.core.throttle = 0.0
+	vessel.set_plan(PackedFloat64Array())
+	pilot.guide.set_goal(FlightGuide.Goal.STAY)
+	vessel._process(0.05)
+	pilot._go_on()
+	check_equal(vessel.get_burn_count(), 1, "the next step is planned")
+	check_equal(_lights(), [ON, OFF, OFF], "which touches no switch")
+
+	pilot.toggle_aim(Pilot.Aim.BACKWARD)
+	check_equal(_lights(), [ON, ON, OFF], "aims")
+	check_equal(scene._hud._lamps.get_target(), "BACK", "backward")
+	pilot._process(0.05)
+	check_equal(vessel.core.hold, IgnVessel.HOLD_DIRECTION, "the vessel turns")
+
+	Input.action_press(&"yaw_right")
+	pilot._process(0.05)
+	Input.action_release(&"yaw_right")
+	pilot._process(0.05)
+	check_equal(_lights(), [ON, OFF, OFF], "steering ends the aim, not the hold")
+	check_equal(vessel.core.hold, IgnVessel.HOLD_ATTITUDE, "and nothing turns the nose back")
+
+	_click_lamp(1)
+	check_equal(scene._hud._lamps.get_target(), "BACK", "the lamp aims at the last target again")
+	_click_lamp(0)
+	check_equal(_lights(), [OFF, OFF, OFF], "no aim without attitude control")
+	pilot._process(0.05)
+	check_equal(vessel.core.hold, IgnVessel.HOLD_OFF, "turns freely")
+	_click_lamp(1)
+	check_equal(_lights(), [ON, ON, OFF], "an aim brings the attitude control along")
+	_click_lamp(2)
+	check_equal(_lights(), [USED, USED, ON], "autopilot on")
+	_click_lamp(0)
+	check_equal(_lights(), [ON, OFF, OFF], "taking over leaves the attitude held")
+
+	pilot.toggle_autopilot()
+	pilot._switch_itself_off()
+	check(pilot.blinks > 1.0 and not pilot.autopilot, "blinks when it switches itself off")
+	for i in 80:
+		pilot._process(0.05)
+	check_equal(_lights(), [ON, OFF, OFF], "and then stays dark")
+
+
 ## Burns on the map, with the mouse.
 func test_burns_are_put_on_the_map_and_pulled() -> void:
 	await _in_orbit(&"Sparrow")
@@ -258,6 +328,7 @@ func test_to_the_moon_and_home_again() -> void:
 	Engine.time_scale = 4.0
 	await _wait_until(_is(Vessel.State.RESTING), 4000, "stands")
 	check(not scene.pilot.autopilot, "and waits for the player")
+	check(scene.pilot.blinks > 0.0, "the lamp blinks")
 	var up := world.get_vertical(vessel.global_position)
 	check(vessel.global_basis.y.dot(up) > 0.9, "upright")
 	scene.get_out()

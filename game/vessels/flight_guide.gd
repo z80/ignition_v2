@@ -311,7 +311,7 @@ func _follow_plan(vessel: Vessel, i: Dictionary) -> void:
 	if not core.has_thrust() and core.has_sleeping_engines():
 		wants_stage = waits <= 0.0
 	if begins - now > 0.0:
-		text = "Next burn: %s in %s. Nose to the ring; pass the time with %s." % [FlightHud.speed(left.length()), FlightHud.time(begins - now), Actions.label(&"time_faster")]
+		text = "Next burn: %s in %s. Nose to the ring with %s, pass the time with %s." % [FlightHud.speed(left.length()), FlightHud.time(begins - now), Actions.label(&"aim_guide"), Actions.label(&"time_faster")]
 	else:
 		text = "Now! Full thrust with %s, nose on the ring: %s." % [Actions.label(&"throttle_full"), FlightHud.speed(left.length())]
 		throttle = _throttle_for(vessel, i, left.length()) if _aims(i) else 0.0

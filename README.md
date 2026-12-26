@@ -46,17 +46,23 @@ Walk to the rocket and press F to get in. The orange sentence at the top always 
 | W S, A D, Q E | Nose down and up, left and right, roll |
 | Shift, Ctrl | More and less thrust |
 | Z, X | Full thrust, engines off |
-| 1, 2, 3 | Nose along the flight, against it (for braking), to the orange ring of the guide |
-| G | The guide flies |
+| T | **ATT**: holds the attitude, or lets the vessel turn freely |
+| 1, 2, 3 | **AIM**: turns the nose along the flight, against it (for braking), or to the orange ring of the guide |
+| G | **AP**: the autopilot steers, throttles and drops stages |
 | N | Plans the next step: to the Moon, landing, home |
 | L | Landing legs |
-| T | Holds the attitude, or lets go |
 | M | Map: path, launch pad and where you will land. Drag to turn, wheel to zoom |
 | Comma and period | Slower and faster time |
 | Right mouse button, wheel | Turn the camera, closer or farther away |
 | F | Get out, once the capsule stands still |
 | F5, F9 | Save, load, also in flight |
 | Escape | Pause menu, and a new flight with the Sparrow or the Heron |
+
+![The switches](docs/images/switches.jpg)
+
+The three lamps beside the attitude ball show these switches and can be clicked. Green: on. Amber: on,
+because the autopilot uses it. Grey: off. Steering by hand ends AP and AIM; the vessel then holds the
+attitude in which you leave it. The AP lamp blinks when the autopilot switches itself off.
 
 By hand: straight up until 700 m, then keep the nose on the ring. Engines off (X) when the guide
 says so, wait for the highest point, and burn again until the orbit is round.

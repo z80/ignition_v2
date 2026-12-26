@@ -11,6 +11,7 @@ var pilot: Pilot
 var message := "" ## Shown instead of the guide's words.
 
 var _ball: ColorRect
+var _lamps := ControlLamps.new()
 var _font: Font
 var _stages := []
 var _stages_age := 1.0
@@ -31,6 +32,8 @@ func _ready() -> void:
 	_ball.material.set_shader_parameter("picture", preload("res://vessels/attitude_ball.png"))
 	_ball.show_behind_parent = true
 	add_child(_ball)
+	_lamps.pilot = pilot
+	add_child(_lamps)
 	process_priority = 70
 
 
@@ -42,6 +45,8 @@ func _process(delta: float) -> void:
 	if _stages_age > 0.25:
 		_stages_age = 0.0
 		_stages = pilot.vessel.core.get_stages()
+	var s := size.y / 900.0
+	_lamps.place(Vector2(size.x * 0.5 - 338.0 * s, size.y - 196.0 * s), s)
 	queue_redraw()
 
 
@@ -196,10 +201,6 @@ func _draw_ball(s: float, i: Dictionary) -> void:
 	bar.position.x = center.x + radius + 24 * s
 	_draw_bar(bar, minf(i["load"] / 8.0, 1.0), Color(1.0, 0.35, 0.25) if i["load"] > 6.0 else Color(0.5, 0.75, 1.0), s)
 	_text(bar.position + Vector2(-45 * s, bar.size.y + 20 * s), "%.1f g" % i["load"], 15 * s, PALE, HORIZONTAL_ALIGNMENT_CENTER, 110 * s)
-
-	var names := {Pilot.Aim.FREE: "free", Pilot.Aim.ATTITUDE: "holds its attitude", Pilot.Aim.FORWARD: "nose forward", Pilot.Aim.BACKWARD: "nose backward", Pilot.Aim.GUIDE: "follows the guide"}
-	var state: String = "THE GUIDE IS FLYING" if pilot.autopilot else names[pilot.aim]
-	_text(Vector2(center.x - 150 * s, size.y - 8 * s), state, 15 * s, ORANGE if pilot.autopilot else PALE, HORIZONTAL_ALIGNMENT_CENTER, 300 * s)
 
 
 func _draw_bar(rect: Rect2, part: float, color: Color, s: float) -> void:

@@ -708,7 +708,17 @@ This prototype calculates a real Earth-to-Mars flight. The four panels are the f
 
 ![The map with the predicted landing](docs/images/flight_map.jpg)
 
-**The guide.** One sentence at the top says what a pilot would do next, and an orange ring on the attitude ball shows where to point. Key 3 lets the vessel follow the ring, and G lets the guide fly alone. It flies with the same controls as the player. A flight is a chain of goals (orbit, travel, land, home, return), and every step is finished before the next begins; judging each moment anew made it ask for the same burn again and again.
+**The guide.** One sentence at the top says what a pilot would do next, and an orange ring on the attitude ball shows where to point. It flies with the same controls as the player. A flight is a chain of goals (orbit, travel, land, home, return), and every step is finished before the next begins; judging each moment anew made it ask for the same burn again and again.
+
+**Three switches**, shown as lamps beside the attitude ball (green: on, amber: used by the autopilot, grey: off; no red, which means a fault):
+
+| Lamp | Key | Effect |
+|---|---|---|
+| ATT | T | Holds the attitude |
+| AIM | 1, 2, 3 | Turns the nose along the flight, against it, or to the ring. Brings ATT along |
+| AP | G | Flies by itself and uses the other two |
+
+Nothing changes them unnoticed. Steering by hand ends AP and AIM; AP leaves only ATT behind; planning (N) touches none of them; when AP switches itself off, its lamp blinks.
 
 **Burns (manoeuvre nodes).** A click on the path adds a burn; six handles pull it forward, sideways and outward, slowly near the handle and faster farther away; numbers can be typed. Every change calculates the path anew with the propagator of the flight, through all bodies. The burn is half done at its planned moment, and the engines stop by themselves when nothing is missing.
 
