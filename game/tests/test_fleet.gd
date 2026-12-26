@@ -160,6 +160,24 @@ func test_warns_before_a_crew_needs_its_player() -> void:
 	check(vessel == ship and scene.pilot.active and not tree.paused, "goes there")
 
 
+## Whatever is still to be drawn for the ship that was just left: errors in it fail the whole check.
+func test_leaving_through_the_menu_with_everything_on_the_screen() -> void:
+	for with_map: bool in [false, true]:
+		var ship := _in_orbit(&"Sparrow", 60000.0, 80000.0)
+		ship.core.throttle = 0.0
+		if with_map:
+			scene._map.toggle()
+		for i in 3:
+			await tree.process_frame
+		check(scene._hud.visible, "the display is on")
+		scene.pause()
+		await tree.process_frame
+		scene._menu._leave_with(scene._menu.wants_hangar.emit)
+		for i in 3:
+			await tree.process_frame
+		check(scene.hangar.is_open() and not scene._hud.visible and not scene._map.visible, "in the hangar, nothing is left of it")
+
+
 func test_a_burn_without_autopilot_is_missed() -> void:
 	var ship := _in_orbit(&"Sparrow", 60000.0, 80000.0)
 	ship.set_plan(PackedFloat64Array([ship.core.get_time() + 200.0, 50.0, 0.0, 0.0]))

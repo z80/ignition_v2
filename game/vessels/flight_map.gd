@@ -375,6 +375,8 @@ func _mark(place: Vector3, words: String, color: Color, kind: int, words_left :=
 		return
 	var s := MenuLook.get_scale(get_viewport())
 	var at := _camera.unproject_position(place)
+	if not Rect2(Vector2.ZERO, size).grow(100.0).has_point(at):
+		return # Far outside, numbers get too large to draw a small arrow.
 	match kind:
 		0:
 			_marks.draw_arc(at, 6 * s, 0.0, TAU, 20, color, 2.5 * s, true)

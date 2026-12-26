@@ -64,6 +64,8 @@ func _panel(rect: Rect2) -> void:
 
 
 func _draw() -> void:
+	if pilot.vessel == null or pilot.vessel.instruments.is_empty():
+		return # The player has left it since the last picture.
 	var s := MenuLook.get_scale(get_viewport())
 	var i := pilot.vessel.instruments
 	var core := pilot.vessel.core

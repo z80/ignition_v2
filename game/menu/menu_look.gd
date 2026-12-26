@@ -13,7 +13,8 @@ static var _theme: Theme
 
 ## Size of everything: the height of the window, times the wish of the player.
 static func get_scale(view: Viewport) -> float:
-	return view.get_visible_rect().size.y / 900.0 * float(Settings.get_value("access", "text_size"))
+	# In a tiny window nothing can be read, but everything can still be drawn.
+	return maxf(view.get_visible_rect().size.y / 900.0, 0.25) * float(Settings.get_value("access", "text_size"))
 
 
 ## Fills the window with a control whose texts keep their size relative to it.
