@@ -1,20 +1,19 @@
 [gd_resource type="IgnSystemDef" format=3 uid="uid://cqahp4y4p416e"]
 
+[sub_resource type="IgnBodyDef" id="sun"]
+id = &"sun"
+display_name = "Sun"
+color = Color(1, 0.9137, 0.6902, 1)
+radius_km = 21839.58562
+surface_gravity = 274.0
+rotation_period_hours = 0.0
+axial_tilt = 7.0
+
 [sub_resource type="IgnAirDef" id="home_air"]
 sunset = 2.4
 gas = Vector3(9.5, 22, 54)
 haze = Vector3(7, 7, 7)
 haze_absorption = Vector3(5, 5, 5)
-
-[sub_resource type="IgnAirDef" id="rust_air"]
-thickness_km = 28.0
-gas = Vector3(0.6, 0.4, 0.2)
-gas_height_km = 3.9
-haze = Vector3(26, 19, 12)
-haze_absorption = Vector3(1.5, 5.5, 16)
-haze_height_km = 3.9
-haze_forward = 0.5
-layer = Vector3(0, 0, 0)
 
 [sub_resource type="IgnTerrainLayer" id="home_continents"]
 height = 1800.0
@@ -31,22 +30,22 @@ fade = 330.0
 [sub_resource type="IgnTerrainLayer" id="home_hills"]
 height = 260.0
 wavelength = 7000.0
+seed = 21
 coverage = 0.6
 patch_size = 60000.0
 lowest_ground = 30.0
 fade = 60.0
-seed = 21
 
 [sub_resource type="IgnTerrainLayer" id="home_mountains"]
 shape = 1
 height = 3600.0
 wavelength = 21000.0
 warp = 0.25
+seed = 31
 coverage = 0.35
 patch_size = 90000.0
 lowest_ground = 300.0
 fade = 350.0
-seed = 31
 
 [sub_resource type="IgnTerrainStamp" id="beach_arch"]
 kind = 6
@@ -64,17 +63,31 @@ latitude = 7.215
 longitude = -177.36
 size = 400.0
 height = 0.0
-seed = 1
 
 [sub_resource type="IgnTerrainDef" id="home_terrain"]
-stamps = Array[IgnTerrainStamp]([SubResource("beach_arch"), SubResource("launch_site")])
 layers = Array[IgnTerrainLayer]([SubResource("home_continents"), SubResource("home_basins"), SubResource("home_hills"), SubResource("home_mountains")])
+stamps = Array[IgnTerrainStamp]([SubResource("beach_arch"), SubResource("launch_site")])
 sea = true
 ground_color = Color(0.33, 0.42, 0.17, 1)
 dry_color = Color(0.47, 0.46, 0.24, 1)
 rock_color = Color(0.42, 0.39, 0.36, 1)
 rock_height = 1700.0
 snow_height = 2300.0
+
+[sub_resource type="IgnBodyDef" id="home"]
+id = &"home"
+display_name = "Home"
+parent_id = &"sun"
+color = Color(0.3098, 0.6157, 0.8784, 1)
+rotation_period_hours = 4.25228571
+axial_tilt = 20.0
+air = SubResource("home_air")
+terrain = SubResource("home_terrain")
+semi_major_axis_km = 4696213.175
+eccentricity = 0.0167
+argument_of_periapsis = 103.0
+sea_share = 0.55
+sea_color = Color(0.05, 0.16, 0.3, 1)
 
 [sub_resource type="IgnTerrainLayer" id="moon_highlands"]
 height = 900.0
@@ -100,6 +113,33 @@ ground_color = Color(0.46, 0.455, 0.44, 1)
 dry_color = Color(0.41, 0.405, 0.395, 1)
 rock_color = Color(0.52, 0.51, 0.49, 1)
 
+[sub_resource type="IgnBodyDef" id="moon"]
+id = &"moon"
+display_name = "Moon"
+parent_id = &"home"
+color = Color(0.7882, 0.7765, 0.7412, 1)
+radius_km = 54.5408884
+surface_gravity = 1.62
+rotation_period_hours = 116.1724456
+axial_tilt = 5.0
+terrain = SubResource("moon_terrain")
+semi_major_axis_km = 12067.17941
+eccentricity = 0.045
+inclination = 5.0
+ascending_node = 125.0
+argument_of_periapsis = 318.0
+mean_anomaly = 135.0
+
+[sub_resource type="IgnAirDef" id="rust_air"]
+thickness_km = 28.0
+gas = Vector3(0.6, 0.4, 0.2)
+gas_height_km = 3.9
+haze = Vector3(26, 19, 12)
+haze_absorption = Vector3(1.5, 5.5, 16)
+haze_height_km = 3.9
+haze_forward = 0.5
+layer = Vector3(0, 0, 0)
+
 [sub_resource type="IgnTerrainLayer" id="rust_highlands"]
 height = 1500.0
 wavelength = 80000.0
@@ -110,8 +150,8 @@ seed = 8
 shape = 1
 height = 1800.0
 wavelength = 16000.0
-coverage = 0.3
 seed = 9
+coverage = 0.3
 
 [sub_resource type="IgnTerrainLayer" id="rust_dunes"]
 shape = 2
@@ -120,15 +160,14 @@ wavelength = 260.0
 finest = 4.0
 roughness = 0.35
 warp = 0.5
+seed = 10
 coverage = 0.4
 patch_size = 30000.0
-seed = 10
 
 [sub_resource type="IgnTerrainScatter" id="rust_craters"]
 smallest = 8.0
 largest = 6000.0
 share = 0.025
-height = 0.2
 
 [sub_resource type="IgnTerrainStamp" id="rust_canyon"]
 kind = 4
@@ -150,53 +189,12 @@ roughness = 0.5
 seed = 7
 
 [sub_resource type="IgnTerrainDef" id="rust_terrain"]
-stamps = Array[IgnTerrainStamp]([SubResource("rust_canyon"), SubResource("rust_mesa")])
 layers = Array[IgnTerrainLayer]([SubResource("rust_highlands"), SubResource("rust_ridges"), SubResource("rust_dunes")])
 scatters = Array[IgnTerrainScatter]([SubResource("rust_craters")])
+stamps = Array[IgnTerrainStamp]([SubResource("rust_canyon"), SubResource("rust_mesa")])
 ground_color = Color(0.6, 0.36, 0.22, 1)
 dry_color = Color(0.7, 0.47, 0.3, 1)
 rock_color = Color(0.42, 0.25, 0.18, 1)
-
-[sub_resource type="IgnBodyDef" id="sun"]
-id = &"sun"
-display_name = "Sun"
-color = Color(1, 0.9137, 0.6902, 1)
-radius_km = 21839.58562
-surface_gravity = 274.0
-rotation_period_hours = 0.0
-axial_tilt = 7.0
-
-[sub_resource type="IgnBodyDef" id="home"]
-id = &"home"
-display_name = "Home"
-parent_id = &"sun"
-color = Color(0.3098, 0.6157, 0.8784, 1)
-rotation_period_hours = 4.25228571
-axial_tilt = 20.0
-semi_major_axis_km = 4696213.175
-eccentricity = 0.0167
-argument_of_periapsis = 103.0
-air = SubResource("home_air")
-terrain = SubResource("home_terrain")
-sea_share = 0.55
-sea_color = Color(0.05, 0.16, 0.3, 1)
-
-[sub_resource type="IgnBodyDef" id="moon"]
-id = &"moon"
-display_name = "Moon"
-parent_id = &"home"
-color = Color(0.7882, 0.7765, 0.7412, 1)
-radius_km = 54.5408884
-surface_gravity = 1.62
-rotation_period_hours = 116.1724456
-axial_tilt = 5.0
-semi_major_axis_km = 12067.17941
-eccentricity = 0.045
-inclination = 5.0
-ascending_node = 125.0
-argument_of_periapsis = 318.0
-mean_anomaly = 135.0
-terrain = SubResource("moon_terrain")
 
 [sub_resource type="IgnBodyDef" id="rust"]
 id = &"rust"
@@ -207,14 +205,14 @@ radius_km = 106.4040182
 surface_gravity = 3.72
 rotation_period_hours = 4.362136425
 axial_tilt = 25.0
+air = SubResource("rust_air")
+terrain = SubResource("rust_terrain")
 semi_major_axis_km = 7155620.015
 eccentricity = 0.0934
 inclination = 1.85
 ascending_node = 49.0
 argument_of_periapsis = 286.0
 mean_anomaly = 19.0
-air = SubResource("rust_air")
-terrain = SubResource("rust_terrain")
 
 [resource]
 display_name = "Home system"

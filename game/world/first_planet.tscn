@@ -1,27 +1,33 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://dsckc65hylb7e"]
 
-[ext_resource type="IgnSystemDef" path="res://bodies/home_system.tres" id="1"]
-[ext_resource type="Script" path="res://world/explorer.gd" id="2"]
-[ext_resource type="Shader" path="res://addons/ignition/shaders/space_sky.gdshader" id="3"]
-[ext_resource type="Texture2D" path="res://world/textures/starmap_2020_4k.jpg" id="4"]
-[ext_resource type="PackedScene" path="res://world/residents/ada.glb" id="5"]
-[ext_resource type="PackedScene" path="res://world/residents/edwin.glb" id="6"]
-
-[ext_resource type="Script" path="res://world/residents/idle.gd" id="7"]
-
-[sub_resource type="IgnAirEffect" id="air"]
-
-[sub_resource type="Compositor" id="compositor"]
-compositor_effects = Array[CompositorEffect]([SubResource("air")])
+[ext_resource type="IgnSystemDef" uid="uid://cqahp4y4p416e" path="res://bodies/home_system.tres" id="1"]
+[ext_resource type="Script" uid="uid://cqrctqquis306" path="res://world/explorer.gd" id="2"]
+[ext_resource type="Shader" uid="uid://cm0qyovh8lfsn" path="res://addons/ignition/shaders/space_sky.gdshader" id="3"]
+[ext_resource type="Texture2D" uid="uid://bar51qinmu570" path="res://world/textures/starmap_2020_4k.jpg" id="4"]
+[ext_resource type="PackedScene" uid="uid://dhbuw5rggg0ki" path="res://world/residents/ada.glb" id="5"]
+[ext_resource type="PackedScene" uid="uid://do6penlqtbqqv" path="res://world/residents/edwin.glb" id="6"]
+[ext_resource type="Script" uid="uid://bsavnln8hdf28" path="res://world/residents/idle.gd" id="7"]
 
 [sub_resource type="ShaderMaterial" id="sky_material"]
 shader = ExtResource("3")
 shader_parameter/stars = ExtResource("4")
+shader_parameter/brightness = 0.6
+shader_parameter/to_fixed = Basis(1, 0, 0, 0, 1, 0, 0, 0, 1)
+shader_parameter/has_air = false
+shader_parameter/up = Vector3(0, 1, 0)
+shader_parameter/to_sun = Vector3(0, 1, 0)
+shader_parameter/strength = Vector3(1, 1, 1)
+shader_parameter/height = 0.0
+shader_parameter/air_lengths = Vector4(0, 0, 0, 0)
+shader_parameter/air_gas_forward = Vector4(0, 0, 0, 0)
+shader_parameter/air_haze_layer_height = Vector4(0, 0, 0, 0)
+shader_parameter/air_absorption_layer_width = Vector4(0, 0, 0, 0)
+shader_parameter/air_layer = Vector3(0, 0, 0)
+shader_parameter/ground_light = Vector3(0.1, 0.1, 0.1)
 
 [sub_resource type="Sky" id="sky"]
 sky_material = SubResource("sky_material")
 process_mode = 3
-radiance_size = 3
 
 [sub_resource type="Environment" id="environment"]
 background_mode = 2
@@ -30,31 +36,34 @@ ambient_light_source = 3
 reflected_light_source = 2
 tonemap_mode = 4
 tonemap_agx_contrast = 1.4
-adjustment_enabled = true
-adjustment_saturation = 1.15
 glow_enabled = true
 glow_intensity = 0.35
-glow_bloom = 0.0
 glow_blend_mode = 0
 glow_hdr_threshold = 1.6
+adjustment_enabled = true
+adjustment_saturation = 1.15
 
-[node name="FirstPlanet" type="Node3D"]
+[sub_resource type="IgnAirEffect" id="air"]
 
-[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+[sub_resource type="Compositor" id="compositor"]
+compositor_effects = Array[CompositorEffect]([SubResource("air")])
+
+[node name="FirstPlanet" type="Node3D" unique_id=1319246705]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=2107616403]
 environment = SubResource("environment")
 compositor = SubResource("compositor")
 
-[node name="World" type="IgnWorldView" parent="."]
+[node name="World" type="IgnWorldView" parent="." unique_id=2061833600]
 system = ExtResource("1")
-altitude = 1.7
-latitude = 7.2145
-longitude = -177.5122
-time_days = 0.0244
+latitude = 7.215295
+longitude = -177.51263
+time_days = 0.024400000000000005
 air_effect = SubResource("air")
 sky = SubResource("sky_material")
 environment = SubResource("environment")
 
-[node name="Explorer" type="Camera3D" parent="." node_paths=PackedStringArray("world", "info", "on_the_ground")]
+[node name="Explorer" type="Camera3D" parent="." unique_id=191442717 node_paths=PackedStringArray("world", "info", "on_the_ground")]
 fov = 62.0
 near = 0.1
 far = 100000.0
@@ -63,19 +72,19 @@ world = NodePath("../World")
 info = NodePath("../Screen/Info")
 on_the_ground = NodePath("../OnTheGround")
 
-[node name="OnTheGround" type="Node3D" parent="."]
+[node name="OnTheGround" type="Node3D" parent="." unique_id=1556954870]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1.7, 0)
 script = ExtResource("7")
 
-[node name="Ada" parent="OnTheGround" instance=ExtResource("5")]
+[node name="Ada" parent="OnTheGround" unique_id=281032760 instance=ExtResource("5")]
 transform = Transform3D(0.2588, 0, 0.9659, 0, 1, 0, -0.9659, 0, 0.2588, -4.6, 0, -3.6)
 
-[node name="Edwin" parent="OnTheGround" instance=ExtResource("6")]
+[node name="Edwin" parent="OnTheGround" unique_id=1878182752 instance=ExtResource("6")]
 transform = Transform3D(0.7071, 0, 0.7071, 0, 1, 0, -0.7071, 0, 0.7071, -5.2, 0, -2.7)
 
-[node name="Screen" type="CanvasLayer" parent="."]
+[node name="Screen" type="CanvasLayer" parent="." unique_id=507603053]
 
-[node name="Info" type="Label" parent="Screen"]
+[node name="Info" type="Label" parent="Screen" unique_id=1875556082]
 offset_left = 16.0
 offset_top = 12.0
 offset_right = 900.0
