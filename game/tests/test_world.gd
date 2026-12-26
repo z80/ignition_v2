@@ -22,7 +22,7 @@ func test_place_and_axes() -> void:
 	world.place(&"home", 13.5, 50.692, 1.7)
 	check_near(world.get_current_latitude(), 13.5, 1.0e-9, "latitude")
 	check_near(world.get_current_longitude(), 50.692, 1.0e-9, "longitude")
-	check_near(world.get_height(), 1.7, 1.0e-6, "height")
+	check_near(world.get_height_above_ground(), 1.7, 1.0e-6, "height")
 	check(world.get_up().is_equal_approx(Vector3.UP), "up is +Y")
 	world.move(Vector3(0.0, 0.0, -1000.0))
 	check(world.get_current_latitude() > 13.7, "-Z is north")
@@ -30,16 +30,17 @@ func test_place_and_axes() -> void:
 	world.move(Vector3(1000.0, 0.0, 0.0))
 	check(world.get_current_longitude() > 50.9, "+X is east")
 	world.move(Vector3(0.0, -5000.0, 0.0), 1.7)
-	check_near(world.get_height(), 1.7, 1.0e-6, "not below the ground")
+	check_near(world.get_height_above_ground(), 1.7, 1.0e-6, "not below the ground")
 
 
 func test_one_step_on_the_real_earth() -> void:
 	world.body = &"earth"
 	world.system = REAL
 	world.place(&"earth", 48.0, 11.0, 100.0)
+	var before := world.get_height()
 	for i in 1000:
 		world.move(Vector3(0.0, 0.001, 0.0))
-	check_near(world.get_height(), 101.0, 1.0e-4, "millimetres add up on a planet of 6371 km")
+	check_near(world.get_height() - before, 1.0, 1.0e-4, "millimetres add up on a planet of 6371 km")
 
 
 func test_day_and_night() -> void:
@@ -69,19 +70,64 @@ func test_journey_to_the_moon() -> void:
 	var jumped := false
 	for i in 100000:
 		var distance := world.get_distance(&"moon")
-		if world.get_reference() == &"moon" and world.get_height() < 1.0:
+		if world.get_reference() == &"moon" and world.get_height_above_ground() < 1.0:
 			break
-		var step := clampf(world.get_height(), 100.0, 2.0e5) * 0.1
+		var step := clampf(world.get_height_above_ground(), 100.0, 2.0e5) * 0.1
 		world.move(world.get_direction(&"moon") * step)
 		# Changes of the reference and of the axes must not be felt.
 		var change := distance - world.get_distance(&"moon")
-		if world.get_height() > 10.0 and absf(change - step) > 1.0:
+		if world.get_height_above_ground() > 10.0 and absf(change - step) > 1.0:
 			jumped = true
 	check_equal(world.get_reference(), &"moon", "arrived")
-	check(before > 1.0e7 and world.get_distance(&"moon") < 5.5e4, "at its ground")
+	check(before > 1.0e7 and world.get_distance(&"moon") < 6.0e4, "at its ground")
 	check(not jumped, "without a jump")
 	check(world.is_turning_with_ground(), "stands on the new ground")
 	check_equal(world.get_skylight(), Color(0, 0, 0, world.get_skylight().a), "black sky")
+
+
+func test_ground() -> void:
+	for system: IgnSystemDef in [HOME, REAL]:
+		world.body = &"moon"
+		world.system = system
+		world.place(&"moon", 20.0, 40.0, 50.0)
+		var below := world.get_ground(Vector3.ZERO)
+		check(below.is_equal_approx(Vector3(0.0, -50.0, 0.0)), "the ground lies below")
+		check_near(world.look_for_ground(Vector3.ZERO, Vector3.DOWN), 50.0, 0.1, "seen from above")
+		check_near(world.look_for_ground(Vector3.ZERO, Vector3.UP), -1.0, 0.0, "no ground in the sky")
+		var place := world.get_place(Vector3(300.0, 0.0, 0.0))
+		check(place.y > 40.0 and absf(place.x - 20.0) < 0.001, "east")
+		check(world.get_point(place.x, place.y).distance_to(world.get_ground(Vector3(300.0, 0.0, 0.0))) < 0.5, "there and back")
+
+
+func test_objects_change_the_ground_where_they_are() -> void:
+	world.system = HOME.duplicate(true)
+	world.place(&"home", 0.0, -170.0, 0.0)
+	var before := world.get_height()
+	var terrain: IgnTerrainDef = world.get_body_def().terrain
+	var hill := IgnTerrainStamp.new()
+	hill.latitude = 0.0
+	hill.longitude = -170.0
+	hill.size = 200.0
+	hill.height = 80.0
+	hill.roughness = 0.0
+	terrain.stamps = terrain.stamps + [hill]
+	world.place(&"home", 0.0, -170.0, 0.0)
+	check_near(world.get_height() - before, 80.0, 0.01, "a hill")
+	hill.height = 30.0
+	world.place(&"home", 0.0, -170.0, 0.0)
+	check_near(world.get_height() - before, 30.0, 0.01, "changed in the inspector")
+	hill.enabled = false
+	world.place(&"home", 0.0, -170.0, 0.0)
+	check_near(world.get_height(), before, 1.0e-6, "switched off")
+
+
+func test_nobody_stands_in_the_sea() -> void:
+	var wet := 0
+	for i in 72:
+		world.place(&"home", 10.0, i * 5.0, 0.0)
+		wet += 1 if is_zero_approx(snappedf(world.get_height(), 0.001)) else 0
+		check(world.get_height() > -0.001, "not below the sea")
+	check(wet > 10 and wet < 62, "sea and land")
 
 
 func test_scene_starts() -> void:
@@ -92,6 +138,7 @@ func test_scene_starts() -> void:
 	for place: Dictionary in explorer.PLACES:
 		explorer.go_to(place)
 		check_equal(view.get_reference(), StringName(place["body"]), place["name"])
+		check_near(view.get_height_above_ground(), place["height"], 0.001, "height of " + place["name"])
 		check_near(view.get_sun_elevation(), place["sun"], 1.0, "sun of " + place["name"])
 	scene.free()
 	Actions.activate(Actions.Set.MAP)

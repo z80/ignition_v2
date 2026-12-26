@@ -2,15 +2,25 @@
 
 using namespace godot;
 
+void IgnBodyDef::replace_part(const Ref<Resource> &before, const Ref<Resource> &after) {
+	const Callable changed(this, "_part_changed");
+	if (before.is_valid() && before->is_connected("changed", changed)) {
+		before->disconnect("changed", changed);
+	}
+	if (after.is_valid() && !after->is_connected("changed", changed)) {
+		after->connect("changed", changed);
+	}
+}
+
 void IgnBodyDef::set_air(const Ref<IgnAirDef> &value) {
-	const Callable changed(this, "_air_changed");
-	if (air.is_valid() && air->is_connected("changed", changed)) {
-		air->disconnect("changed", changed);
-	}
+	replace_part(air, value);
 	air = value;
-	if (air.is_valid() && !air->is_connected("changed", changed)) {
-		air->connect("changed", changed);
-	}
+	emit_changed();
+}
+
+void IgnBodyDef::set_terrain(const Ref<IgnTerrainDef> &value) {
+	replace_part(terrain, value);
+	terrain = value;
 	emit_changed();
 }
 
@@ -51,8 +61,11 @@ void IgnBodyDef::_bind_methods() {
 	IGN_BIND(IgnBodyDef, Variant::FLOAT, axial_tilt, PROPERTY_HINT_RANGE, "0,180,0.01,degrees");
 	ClassDB::bind_method(D_METHOD("set_air", "air"), &IgnBodyDef::set_air);
 	ClassDB::bind_method(D_METHOD("get_air"), &IgnBodyDef::get_air);
-	ClassDB::bind_method(D_METHOD("_air_changed"), &IgnBodyDef::air_changed);
+	ClassDB::bind_method(D_METHOD("set_terrain", "terrain"), &IgnBodyDef::set_terrain);
+	ClassDB::bind_method(D_METHOD("get_terrain"), &IgnBodyDef::get_terrain);
+	ClassDB::bind_method(D_METHOD("_part_changed"), &IgnBodyDef::part_changed);
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "air", PROPERTY_HINT_RESOURCE_TYPE, "IgnAirDef"), "set_air", "get_air");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "terrain", PROPERTY_HINT_RESOURCE_TYPE, "IgnTerrainDef"), "set_terrain", "get_terrain");
 	ADD_GROUP("Orbit", "");
 	IGN_BIND(IgnBodyDef, Variant::FLOAT, semi_major_axis_km, PROPERTY_HINT_RANGE, "0,10000000000,1,exp,suffix:km");
 	IGN_BIND(IgnBodyDef, Variant::FLOAT, eccentricity, PROPERTY_HINT_RANGE, "0,0.99,0.0001");
@@ -61,7 +74,7 @@ void IgnBodyDef::_bind_methods() {
 	IGN_BIND(IgnBodyDef, Variant::FLOAT, argument_of_periapsis, PROPERTY_HINT_RANGE, angle);
 	IGN_BIND(IgnBodyDef, Variant::FLOAT, mean_anomaly, PROPERTY_HINT_RANGE, angle);
 
-	ADD_GROUP("Look (provisional)", "");
+	ADD_GROUP("Look from far away", "");
 	IGN_BIND(IgnBodyDef, Variant::FLOAT, sea_share, PROPERTY_HINT_RANGE, "0,1,0.01");
 	IGN_BIND(IgnBodyDef, Variant::COLOR, sea_color, PROPERTY_HINT_COLOR_NO_ALPHA, "");
 

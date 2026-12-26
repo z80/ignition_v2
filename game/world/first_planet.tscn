@@ -47,9 +47,9 @@ compositor = SubResource("compositor")
 [node name="World" type="IgnWorldView" parent="."]
 system = ExtResource("1")
 altitude = 1.7
-latitude = 13.5
-longitude = 50.692
-time_days = 0.0896
+latitude = 7.2145
+longitude = -177.5122
+time_days = 0.0244
 air_effect = SubResource("air")
 sky = SubResource("sky_material")
 environment = SubResource("environment")

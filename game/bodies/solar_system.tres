@@ -21,6 +21,71 @@ haze_height_km = 11.0
 haze_forward = 0.63
 layer = Vector3(0, 0, 0)
 
+[sub_resource type="IgnTerrainLayer" id="earth_continents"]
+height = 4500.0
+wavelength = 7000000.0
+warp = 0.35
+seed = 11
+
+[sub_resource type="IgnTerrainLayer" id="earth_basins"]
+shape = 3
+height = -4000.0
+highest_ground = -300.0
+fade = 290.0
+
+[sub_resource type="IgnTerrainLayer" id="earth_hills"]
+height = 350.0
+wavelength = 20000.0
+coverage = 0.6
+patch_size = 600000.0
+lowest_ground = 30.0
+fade = 60.0
+seed = 21
+
+[sub_resource type="IgnTerrainLayer" id="earth_mountains"]
+shape = 1
+height = 5500.0
+wavelength = 70000.0
+warp = 0.25
+coverage = 0.28
+patch_size = 2000000.0
+lowest_ground = 400.0
+fade = 500.0
+seed = 31
+
+[sub_resource type="IgnTerrainDef" id="earth_terrain"]
+layers = Array[IgnTerrainLayer]([SubResource("earth_continents"), SubResource("earth_basins"), SubResource("earth_hills"), SubResource("earth_mountains")])
+sea = true
+ground_color = Color(0.33, 0.42, 0.17, 1)
+dry_color = Color(0.47, 0.46, 0.24, 1)
+rock_color = Color(0.42, 0.39, 0.36, 1)
+rock_height = 2600.0
+snow_height = 3600.0
+
+[sub_resource type="IgnTerrainLayer" id="luna_highlands"]
+height = 3000.0
+wavelength = 1200000.0
+seed = 5
+
+[sub_resource type="IgnTerrainLayer" id="luna_dust"]
+height = 5.0
+wavelength = 60.0
+finest = 1.0
+seed = 6
+
+[sub_resource type="IgnTerrainScatter" id="luna_craters"]
+smallest = 3.0
+largest = 80000.0
+share = 0.07
+height = 0.2
+
+[sub_resource type="IgnTerrainDef" id="luna_terrain"]
+layers = Array[IgnTerrainLayer]([SubResource("luna_highlands"), SubResource("luna_dust")])
+scatters = Array[IgnTerrainScatter]([SubResource("luna_craters")])
+ground_color = Color(0.46, 0.455, 0.44, 1)
+dry_color = Color(0.41, 0.405, 0.395, 1)
+rock_color = Color(0.52, 0.51, 0.49, 1)
+
 [sub_resource type="IgnBodyDef" id="sun"]
 id = &"sun"
 display_name = "Sun"
@@ -84,10 +149,13 @@ ascending_node = 348.739
 argument_of_periapsis = 114.208
 mean_anomaly = 358.617
 air = SubResource("earth_air")
+terrain = SubResource("earth_terrain")
 sea_share = 0.6
+sea_color = Color(0.05, 0.16, 0.3, 1)
 
 [sub_resource type="IgnBodyDef" id="moon"]
 id = &"moon"
+terrain = SubResource("luna_terrain")
 display_name = "Moon"
 parent_id = &"earth"
 color = Color(0.7882, 0.7765, 0.7412, 1)

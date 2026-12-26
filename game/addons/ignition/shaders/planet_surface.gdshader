@@ -1,32 +1,17 @@
 shader_type spatial;
 // Surface of a planet as an exact sphere, from standing on it to a dot in the sky.
-// Provisional: the pattern of land and sea will be replaced by real terrain.
+// For planets without terrain, and for all planets that are only a few pixels large.
 render_mode cull_front, depth_draw_always, ambient_light_disabled, specular_disabled, fog_disabled;
 
-#include "no_far_limit.gdshaderinc"
-#include "air.gdshaderinc"
+#include "planet_light.gdshaderinc"
 
-// The origin of the world as seen from the planet. Calculated in double precision.
-uniform vec3 origin_up = vec3(0.0, 1.0, 0.0);
-uniform float origin_height = 0.0; // m
-uniform float radius = 200000.0; // m
-uniform mat3 to_body;
-uniform vec3 to_sun = vec3(0.0, 1.0, 0.0);
-uniform vec3 strength = vec3(1.0); // Sunlight; 1 lights a white surface to 1.
 uniform bool shines = false;
 
 uniform vec3 color : source_color = vec3(0.5);
 uniform vec3 sea_color : source_color = vec3(0.02, 0.07, 0.16);
 uniform float sea_share : hint_range(0.0, 1.0) = 0.0;
-uniform float seed = 0.0;
-
-// Air. Without air, `air_thickness` is 0.
-uniform float air_thickness = 0.0; // km
-uniform sampler2D sunlight : filter_linear, repeat_disable;
-uniform sampler2D skylight : filter_linear, repeat_disable;
 
 varying flat float dot_light; // Above 0: only a dot on the screen, with this brightness.
-varying vec3 sunlit;
 
 const float SMALLEST = 0.9; // Pixels.
 const float WAVES = 0.022; // How steep the waves of the sea are: mean square of the slope.
@@ -42,24 +27,6 @@ void vertex() {
 		dot_light = max(pow(pixels / SMALLEST, 0.7), 0.08);
 	}
 	POSITION = no_far_limit(PROJECTION_MATRIX * (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)), PROJECTION_MATRIX);
-}
-
-// Integers, so that neighbouring cells agree exactly. (Jarzynski and Olano, 2020)
-float random(vec3 p) {
-	uvec3 v = uvec3(ivec3(p)) * 1664525u + 1013904223u;
-	v.x += v.y * v.z;
-	v.y += v.z * v.x;
-	v.z += v.x * v.y;
-	v ^= v >> 16u;
-	v.x += v.y * v.z;
-	return float(v.x >> 8u) / 16777216.0;
-}
-
-float noise(vec3 p) {
-	vec3 i = floor(p), f = fract(p);
-	f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-	return mix(mix(mix(random(i), random(i + vec3(1, 0, 0)), f.x), mix(random(i + vec3(0, 1, 0)), random(i + vec3(1, 1, 0)), f.x), f.y),
-			mix(mix(random(i + vec3(0, 0, 1)), random(i + vec3(1, 0, 1)), f.x), mix(random(i + vec3(0, 1, 1)), random(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
 
 // Sum of ever finer noise, down to the size of a pixel. `finest` is that size on a unit sphere.
@@ -152,15 +119,8 @@ void fragment() {
 			}
 
 			float sun_up = dot(normal, to_sun);
-			vec3 arriving = vec3(smoothstep(-0.003, 0.003, sun_up));
-			vec3 from_sky = vec3(0.0);
-			if (air_thickness > 0.0) {
-				Air air;
-				air.radius = radius * 0.001;
-				air.thickness = air_thickness;
-				arriving = air_sunlight(air, sunlight, 0.0, sun_up);
-				from_sky = textureLod(skylight, vec2(sun_up * 0.5 + 0.5, 0.5), 0.0).rgb;
-			}
+			vec3 arriving, from_sky;
+			arriving_light(sun_up, 0.0, arriving, from_sky);
 			float lambert = max(dot(slope_normal, to_sun), 0.0);
 			sunlit = surface * arriving * lambert * strength;
 			vec3 ambient = surface * from_sky * strength;
@@ -179,12 +139,5 @@ void fragment() {
 			ALBEDO = vec3(1.0);
 			EMISSION = ambient;
 		}
-	}
-}
-
-void light() {
-	// Only the shadows are taken from Godot; strength and colour differ from place to place.
-	if (LIGHT_IS_DIRECTIONAL) {
-		DIFFUSE_LIGHT += sunlit * ATTENUATION;
 	}
 }

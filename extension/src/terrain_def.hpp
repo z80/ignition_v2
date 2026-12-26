@@ -1,0 +1,110 @@
+// Shape and look of the ground of a planet, edited in the inspector.
+#pragma once
+
+#include <godot_cpp/classes/resource.hpp>
+#include <godot_cpp/variant/typed_array.hpp>
+
+#include "ign/terrain.hpp"
+#include "property_macros.hpp"
+
+// Noise over the whole planet: continents, hills, mountain chains, dunes.
+class IgnTerrainLayer : public godot::Resource {
+	GDCLASS(IgnTerrainLayer, godot::Resource)
+
+	IGN_PROPERTY(bool, enabled, true)
+	IGN_PROPERTY(int, shape, 0)
+	IGN_PROPERTY(double, height, 100.0)
+	IGN_PROPERTY(double, wavelength, 10000.0)
+	IGN_PROPERTY(double, finest, 2.0)
+	IGN_PROPERTY(double, roughness, 0.5)
+	IGN_PROPERTY(double, warp, 0.0)
+	IGN_PROPERTY(int, seed, 1)
+	IGN_PROPERTY(double, coverage, 1.0)
+	IGN_PROPERTY(double, patch_size, 50000.0)
+	IGN_PROPERTY(double, lowest_ground, -100000.0)
+	IGN_PROPERTY(double, highest_ground, 100000.0)
+	IGN_PROPERTY(double, fade, 200.0)
+
+public:
+	ign::TerrainLayer to_core() const;
+
+protected:
+	static void _bind_methods();
+};
+
+// One object at one place: hill, crater, flat ground for a launch site, cave and so on.
+class IgnTerrainStamp : public godot::Resource {
+	GDCLASS(IgnTerrainStamp, godot::Resource)
+
+	IGN_PROPERTY(bool, enabled, true)
+	IGN_PROPERTY(int, kind, 0)
+	IGN_PROPERTY(double, latitude, 0.0)
+	IGN_PROPERTY(double, longitude, 0.0)
+	IGN_PROPERTY(double, size, 100.0)
+	IGN_PROPERTY(double, height, 20.0)
+	IGN_PROPERTY(double, raise, 0.0)
+	IGN_PROPERTY(double, turn, 0.0)
+	IGN_PROPERTY(double, roughness, 0.2)
+	IGN_PROPERTY(int, seed, 1)
+
+public:
+	ign::TerrainStamp to_core() const;
+
+protected:
+	static void _bind_methods();
+};
+
+// A rule that places many objects by itself.
+class IgnTerrainScatter : public godot::Resource {
+	GDCLASS(IgnTerrainScatter, godot::Resource)
+
+	IGN_PROPERTY(bool, enabled, true)
+	IGN_PROPERTY(int, kind, 2)
+	IGN_PROPERTY(double, smallest, 20.0)
+	IGN_PROPERTY(double, largest, 5000.0)
+	IGN_PROPERTY(double, share, 0.05)
+	IGN_PROPERTY(double, height, 0.2)
+	IGN_PROPERTY(double, roughness, 0.2)
+	IGN_PROPERTY(int, seed, 1)
+
+public:
+	ign::TerrainScatter to_core() const;
+
+protected:
+	static void _bind_methods();
+};
+
+class IgnTerrainDef : public godot::Resource {
+	GDCLASS(IgnTerrainDef, godot::Resource)
+
+	IGN_PROPERTY(bool, sea, false)
+	// Colours, until there are textures.
+	IGN_PROPERTY(godot::Color, ground_color, godot::Color(0.45f, 0.45f, 0.43f))
+	IGN_PROPERTY(godot::Color, dry_color, godot::Color(0.52f, 0.51f, 0.48f))
+	IGN_PROPERTY(godot::Color, rock_color, godot::Color(0.36f, 0.35f, 0.34f))
+	IGN_PROPERTY(godot::Color, shore_color, godot::Color(0.63f, 0.55f, 0.42f))
+	IGN_PROPERTY(godot::Color, snow_color, godot::Color(0.9f, 0.92f, 0.95f))
+	IGN_PROPERTY(double, rock_height, 100000.0)
+	IGN_PROPERTY(double, snow_height, 100000.0)
+
+public:
+	void set_layers(const godot::TypedArray<IgnTerrainLayer> &value) { set_list(layers, value); }
+	godot::TypedArray<IgnTerrainLayer> get_layers() const { return layers; }
+	void set_scatters(const godot::TypedArray<IgnTerrainScatter> &value) { set_list(scatters, value); }
+	godot::TypedArray<IgnTerrainScatter> get_scatters() const { return scatters; }
+	void set_stamps(const godot::TypedArray<IgnTerrainStamp> &value) { set_list(stamps, value); }
+	godot::TypedArray<IgnTerrainStamp> get_stamps() const { return stamps; }
+
+	ign::Terrain to_core(double radius) const;
+
+protected:
+	static void _bind_methods();
+
+private:
+	void set_list(godot::Array &list, const godot::Array &value);
+	void part_changed() { emit_changed(); }
+
+	godot::TypedArray<IgnTerrainLayer> layers;
+	godot::TypedArray<IgnTerrainScatter> scatters;
+	godot::TypedArray<IgnTerrainStamp> stamps;
+};

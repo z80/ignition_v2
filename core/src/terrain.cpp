@@ -1,0 +1,358 @@
+#include "ign/terrain.hpp"
+
+#include <algorithm>
+
+#include "ign/noise.hpp"
+
+namespace ign {
+
+namespace {
+
+using Kind = TerrainStamp::Kind;
+
+double smooth(double from, double to, double x) {
+	const double t = std::clamp((x - from) / (to - from), 0.0, 1.0);
+	return t * t * (3.0 - 2.0 * t);
+}
+double mix(double a, double b, double t) { return a + (b - a) * t; }
+// Minimum with a rounded edge of the width k; exact minimum farther away.
+double smooth_min(double a, double b, double k) {
+	const double h = std::max(k - std::abs(a - b), 0.0) / k;
+	return std::min(a, b) - h * h * k * 0.25;
+}
+
+// Broken rock, about -1 to 1.
+double broken(const Vec3 &p, uint32_t seed) {
+	return 0.55 * noise(p, seed) + 0.3 * noise(p * 2.3, seed + 1u) + 0.2 * noise(p * 5.1, seed + 2u);
+}
+
+bool is_three_dimensional(Kind kind) { return kind == Kind::Cave || kind == Kind::Arch; }
+
+double reach_of(const TerrainStamp &s) {
+	switch (s.kind) {
+		case Kind::Crater:
+			return 2.0 * s.size;
+		case Kind::Cave:
+		case Kind::Arch:
+			return 1.3 * s.size + std::abs(s.height);
+		default:
+			return s.size;
+	}
+}
+
+// Height of a crater relative to its depth, over the distance from the centre in radii.
+// Bowl, raised rim, and a cover of thrown out material that ends at 2.
+double crater(double u) {
+	constexpr double rim = 0.22;
+	if (u >= 2.0) {
+		return 0.0;
+	}
+	const double outside = rim * std::pow(1.0 - (std::max(u, 1.0) - 1.0), 3.0);
+	const double bowl = u < 1.0 ? (1.0 + rim) * (u * u * (1.5 - 0.5 * u * u * u) - 1.0) : 0.0;
+	return bowl + outside;
+}
+
+double layer_height(const TerrainLayer &layer, const Vec3 &on_ground, double before, double detail) {
+	double weight = smooth(layer.lowest - layer.fade, layer.lowest, before) * smooth(layer.highest + layer.fade, layer.highest, before);
+	if (weight <= 0.0) {
+		return 0.0;
+	}
+	if (layer.coverage < 1.0) {
+		// The noise lies between -0.35 and 0.35 for about 80 % of the places.
+		const double patch = noise(on_ground * (1.0 / layer.patch_size), layer.seed ^ 0x5bd1e995u) +
+				0.35 * noise(on_ground * (3.1 / layer.patch_size), layer.seed ^ 0x1b873593u);
+		const double limit = mix(0.62, -0.62, layer.coverage);
+		weight *= smooth(limit - 0.09, limit + 0.09, patch);
+		if (weight <= 0.0) {
+			return 0.0;
+		}
+	}
+	if (layer.shape == TerrainLayer::Shape::Level) {
+		return weight * layer.height;
+	}
+	Vec3 q = on_ground * (1.0 / layer.wavelength);
+	if (layer.warp > 0.0) {
+		q += Vec3(noise(q * 0.7, layer.seed + 101u), noise(q * 0.7, layer.seed + 202u), noise(q * 0.7, layer.seed + 303u)) * layer.warp;
+	}
+	double sum = 0.0, all = 0.0, strength = 1.0, wavelength = layer.wavelength, carry = 1.0;
+	uint32_t seed = layer.seed;
+	const double smallest = std::max(layer.finest, 0.01);
+	const bool ridges = layer.shape == TerrainLayer::Shape::Ridges;
+	Vec3 where[4];
+	uint32_t seeds[4];
+	float values[4];
+	for (int octave = 0; octave == 0 || (wavelength >= smallest && strength > 1e-5); ++octave) {
+		// The last forms fade in, so nearer views add detail without a step.
+		const double visible = detail > 0.0 ? std::clamp(wavelength / (2.0 * detail) - 1.0, 0.0, 1.0) : 1.0;
+		if (visible > 0.0 && octave % 4 == 0) {
+			for (int k = 0; k < 4; ++k) {
+				where[k] = q;
+				seeds[k] = seed;
+				q = q * 2.0;
+				seed = seed * 1664525u + 1013904223u;
+			}
+			noise4(where, seeds, values);
+		}
+		const double n = visible > 0.0 ? std::clamp(1.25 * values[octave % 4], -1.0, 1.0) : 0.0;
+		all += strength;
+		if (ridges) {
+			// Fine ridges grow on high ground; valleys stay smooth.
+			double r = 1.0 - std::abs(n);
+			r = r * r * carry;
+			sum += strength * mix(0.35 * carry, r, visible);
+			carry = mix(0.56 * carry, std::clamp(r * 1.6, 0.0, 1.0), visible);
+		} else if (layer.shape == TerrainLayer::Shape::Dunes) {
+			sum += strength * mix(0.3, std::abs(n), visible);
+		} else {
+			sum += strength * visible * n;
+		}
+		strength *= layer.roughness;
+		wavelength *= 0.5;
+	}
+	return weight * layer.height * sum / all;
+}
+
+} // namespace
+
+double Terrain::layers_height(const Vec3 &direction, double detail) const {
+	const Vec3 on_ground = direction * radius;
+	double h = 0.0;
+	for (const TerrainLayer &layer : layers) {
+		h += layer_height(layer, on_ground, h, detail);
+	}
+	return h;
+}
+
+Terrain::Region::Placed Terrain::prepare(const TerrainStamp &stamp) const {
+	Region::Placed out;
+	out.stamp = stamp;
+	out.stamp.direction = stamp.direction.normalized();
+	out.reach = reach_of(stamp);
+	const Vec3 up = out.stamp.direction;
+	const Vec3 east = std::abs(up.y) < 0.99999 ? Vec3(0, 1, 0).cross(up).normalized() : Vec3(1, 0, 0);
+	const Vec3 north = up.cross(east);
+	out.east = east * std::cos(stamp.turn) + north * std::sin(stamp.turn);
+	out.north = up.cross(out.east);
+	out.base = layers_height(up, 0.0) + stamp.raise;
+	return out;
+}
+
+void Terrain::finish() {
+	low = 0.0;
+	high = 0.0;
+	for (const TerrainLayer &layer : layers) {
+		high += std::abs(layer.height);
+		if (layer.shape == TerrainLayer::Shape::Smooth || layer.height < 0.0) {
+			low -= std::abs(layer.height);
+		}
+	}
+	double up = 0.0, down = 0.0;
+	for (const TerrainScatter &s : scatters) {
+		up += s.largest * std::abs(s.height);
+		down += s.kind == Kind::Crater ? s.largest * std::abs(s.height) : 0.0;
+	}
+	prepared.clear();
+	for (const TerrainStamp &s : stamps) {
+		prepared.push_back(prepare(s));
+		const double base = prepared.back().base;
+		const double more = is_three_dimensional(s.kind) ? reach_of(s) : std::abs(s.height) * (1.0 + s.roughness);
+		up = std::max(up, std::max(base - high, 0.0) + more);
+		down = std::max(down, std::max(low - base, 0.0) + more);
+	}
+	high += up;
+	low -= down;
+}
+
+Terrain::Region Terrain::collect(const Vec3 &center, double reach, double detail) const {
+	Region region;
+	region.detail = detail;
+	const double distance = center.length();
+	const Vec3 on_ground = center.normalized() * radius;
+	// On the ground, the region is at most this wide.
+	const double wide = distance > reach ? reach * std::max(radius / (distance - reach), 1.0) : 2.0 * radius;
+	for (size_t rule = 0; rule < scatters.size(); ++rule) {
+		const TerrainScatter &s = scatters[rule];
+		for (double size = s.largest; size > s.smallest * 0.999; size *= 0.5) {
+			if (size < 4.0 * detail) {
+				break;
+			}
+			// One object at most in each cell of a grid in space, if it is close to the ground.
+			// This way, the objects are spread evenly over the sphere.
+			const double cell = 4.0 * size;
+			const double influence = (s.kind == Kind::Crater ? 2.0 : 1.0) * size;
+			const double search = wide + influence + cell;
+			const auto lowest_cell = [&](double x) { return static_cast<int32_t>(std::floor((x - search) / cell)); };
+			const auto highest_cell = [&](double x) { return static_cast<int32_t>(std::floor((x + search) / cell)); };
+			const uint32_t seed = hash3(static_cast<int32_t>(rule), static_cast<int32_t>(std::lround(std::log2(s.largest / size))), 77, s.seed);
+			// Cells per area of the ground, and the area that one object covers.
+			const double chance = std::min(s.share * cell * cell / (pi * size * size * 0.56), 1.0);
+			for (int32_t x = lowest_cell(on_ground.x); x <= highest_cell(on_ground.x); ++x) {
+				for (int32_t y = lowest_cell(on_ground.y); y <= highest_cell(on_ground.y); ++y) {
+					for (int32_t z = lowest_cell(on_ground.z); z <= highest_cell(on_ground.z); ++z) {
+						const Vec3 middle = Vec3(x + 0.5, y + 0.5, z + 0.5) * cell;
+						if (std::abs(middle.length() - radius) > 1.4 * cell) {
+							continue;
+						}
+						Random random(hash3(x, y, z, seed));
+						const Vec3 p = Vec3(x + random.next(), y + random.next(), z + random.next()) * cell;
+						if (std::abs(p.length() - radius) > 0.5 * cell || random.next() > chance) {
+							continue;
+						}
+						TerrainStamp stamp;
+						stamp.kind = s.kind;
+						stamp.direction = p.normalized();
+						stamp.size = size * mix(0.5, 1.0, random.next());
+						if ((stamp.direction * radius - on_ground).length() > wide + influence) {
+							continue;
+						}
+						// Old ones are worn down.
+						const double fresh = random.next();
+						stamp.height = stamp.size * s.height * mix(0.25, 1.0, fresh * fresh);
+						stamp.turn = random.next() * tau;
+						stamp.roughness = s.roughness;
+						stamp.seed = hash3(z, x, y, seed);
+						Region::Placed placed;
+						placed.stamp = stamp;
+						placed.base = 0.0;
+						placed.reach = reach_of(stamp);
+						region.placed.push_back(placed);
+					}
+				}
+			}
+		}
+	}
+	for (const Region::Placed &p : prepared) {
+		if (reach >= radius || (p.stamp.direction * radius - on_ground).length() <= wide + p.reach) {
+			region.placed.push_back(p);
+		}
+	}
+	return region;
+}
+
+double Terrain::value(const Region &region, const Vec3 &p) const {
+	const double r = p.length();
+	const Vec3 direction = r > 0.0 ? p / r : Vec3(0, 1, 0);
+	const Vec3 on_ground = direction * radius;
+	double f = r - radius - layers_height(direction, region.detail);
+	for (const Region::Placed &placed : region.placed) {
+		const TerrainStamp &s = placed.stamp;
+		const Vec3 beside = on_ground - s.direction * radius;
+		const double d2 = beside.length_squared();
+		if (d2 >= placed.reach * placed.reach) {
+			continue;
+		}
+		double u = std::sqrt(d2) / s.size;
+		switch (s.kind) {
+			case Kind::Hill: {
+				const double k = 1.0 - u * u;
+				const double rough = s.roughness > 0.0 ? 1.0 + s.roughness * noise(on_ground * (2.5 / s.size), s.seed) : 1.0;
+				f -= s.height * k * k * rough;
+			} break;
+			case Kind::Mesa: {
+				if (s.roughness > 0.0) {
+					u += s.roughness * 0.6 * noise(on_ground * (2.0 / s.size), s.seed) * std::min(4.0 * (1.0 - u), 1.0);
+				}
+				f -= s.height * smooth(0.95, 0.7, u);
+			} break;
+			case Kind::Crater: {
+				if (s.roughness > 0.0) {
+					u *= 1.0 + s.roughness * 0.5 * noise(on_ground * (1.3 / s.size), s.seed) * std::max(1.0 - 0.5 * u, 0.0);
+				}
+				f -= s.height * crater(u);
+			} break;
+			case Kind::Flat: {
+				f = mix(f, r - radius - placed.base, smooth(1.0, 0.7, u));
+			} break;
+			case Kind::Canyon: {
+				const double along = beside.dot(placed.east) / s.size;
+				double across = beside.dot(placed.north) / s.size;
+				across += s.roughness * 0.35 * noise(Vec3(along * 2.5, 0.37, s.seed * 0.01), s.seed);
+				const double ends = 1.0 - along * along;
+				const double width = 0.22 * std::sqrt(std::max(ends, 0.0)) + 1e-6;
+				f += s.height * smooth(1.0, 0.45, std::abs(across) / width) * std::max(ends, 0.0);
+			} break;
+			case Kind::Cave: {
+				// A tube that leads down from the ground.
+				const Vec3 local = p - s.direction * (radius + placed.base);
+				const double tube = 0.2 * s.size;
+				const Vec3 start = s.direction * (0.3 * tube) - placed.east * (0.5 * s.size);
+				const Vec3 way = placed.east * s.size - s.direction * std::max(s.height, tube);
+				const double t = std::clamp((local - start).dot(way) / way.length_squared(), 0.0, 1.0);
+				double cave = (local - start - way * t).length() - tube * (1.0 + 0.5 * t);
+				cave += 2.0 * s.roughness * tube * broken(local * (1.2 / tube), s.seed);
+				f = -smooth_min(-f, cave, 0.3 * tube);
+			} break;
+			case Kind::Arch: {
+				const Vec3 local = p - s.direction * (radius + placed.base);
+				const double foot = std::clamp(1.0 - local.dot(s.direction) / std::max(s.height, 1.0), 0.0, 1.2);
+				const double thick = (0.12 + 0.12 * foot * foot) * s.size;
+				const double x = local.dot(placed.east) / 0.75, y = local.dot(s.direction) * 0.75 * s.size / std::max(s.height, 1.0) / 0.75;
+				const double ring = std::hypot(x, y) - 0.75 * s.size;
+				double arch = std::hypot(ring, local.dot(placed.north)) - thick;
+				arch += 2.0 * s.roughness * thick * broken(local * (5.0 / s.size), s.seed);
+				f = smooth_min(f, arch, 0.5 * thick);
+			} break;
+		}
+	}
+	return f;
+}
+
+bool Terrain::has_overhangs(const Vec3 &center, double reach) const {
+	for (const Region::Placed &p : prepared) {
+		if (is_three_dimensional(p.stamp.kind) && (p.stamp.direction * (radius + p.base) - center).length() < reach + p.reach) {
+			return true;
+		}
+	}
+	return false;
+}
+
+double Terrain::ground(const Vec3 &direction) const {
+	const Vec3 d = direction.normalized();
+	const Region region = collect(d * radius, 0.0, 0.0);
+	const double h = layers_height(d, 0.0);
+	bool simple = true;
+	for (const Region::Placed &p : region.placed) {
+		simple = simple && !is_three_dimensional(p.stamp.kind);
+	}
+	if (simple) {
+		// Along the vertical the value changes by exactly one metre per metre.
+		return h - value(region, d * (radius + h));
+	}
+	const double way = ray(d * (radius + highest() + 1.0), -d, highest() - lowest() + 2.0);
+	return way < 0.0 ? h : highest() + 1.0 - way;
+}
+
+double Terrain::ray(const Vec3 &from, const Vec3 &direction, double longest) const {
+	// Enter the shell in which the ground can be.
+	const double top = radius + highest() + 1.0;
+	const double b = from.dot(direction), c = from.length_squared() - top * top;
+	double t = 0.0;
+	if (c > 0.0) {
+		const double d = b * b - c;
+		if (b >= 0.0 || d < 0.0) {
+			return -1.0;
+		}
+		t = -b - std::sqrt(d);
+	}
+	double before = t;
+	for (int i = 0; i < 4000 && t <= longest; ++i) {
+		const Vec3 p = from + direction * t;
+		if (p.length() > top + 1.0) {
+			return -1.0;
+		}
+		const double f = value(p);
+		if (f <= 0.0) {
+			double low_t = before, high_t = t;
+			for (int k = 0; k < 40 && high_t - low_t > 1e-4; ++k) {
+				const double middle = 0.5 * (low_t + high_t);
+				(value(from + direction * middle) <= 0.0 ? high_t : low_t) = middle;
+			}
+			return high_t;
+		}
+		before = t;
+		t += std::max(0.35 * f, 0.02 + 1e-5 * t);
+	}
+	return -1.0;
+}
+
+} // namespace ign

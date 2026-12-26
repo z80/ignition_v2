@@ -1,0 +1,111 @@
+// Shape of the ground of a planet: a sphere, noise layers over all of it, and placed objects.
+//
+// Everything is one function of space: below 0 is rock, above 0 is air. Therefore caves and
+// overhangs are possible, and every object costs time only where it is.
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include "ign/math.hpp"
+
+namespace ign {
+
+// Noise over the whole planet.
+struct TerrainLayer {
+	enum class Shape {
+		Smooth, // Hills and valleys, from -height to +height.
+		Ridges, // Mountain chains, from 0 to +height.
+		Dunes, // Round tops and sharp valleys, from 0 to +height.
+		Level, // The same height everywhere: lowers the bottom of the sea, or raises a plateau.
+	};
+	Shape shape = Shape::Smooth;
+	double height = 100.0; // m
+	double wavelength = 10000.0; // Size of the largest forms, m.
+	double finest = 2.0; // Size of the smallest forms, m.
+	double roughness = 0.5; // Height of each finer form relative to the one before.
+	double warp = 0.0; // Bends the forms, 0 to 1.
+	uint32_t seed = 1;
+	// Part of the planet that has this layer, in patches of `patch_size`.
+	double coverage = 1.0;
+	double patch_size = 50000.0;
+	// Only where the ground of the layers before lies between these heights; fades over `fade`.
+	double lowest = -1e6;
+	double highest = 1e6;
+	double fade = 200.0;
+};
+
+struct TerrainStamp {
+	enum class Kind { Hill, Mesa, Crater, Flat, Canyon, Cave, Arch };
+	Kind kind = Kind::Hill;
+	Vec3 direction = Vec3(0, 1, 0); // Place, seen from the centre of the planet.
+	double size = 100.0; // Radius, m.
+	double height = 20.0; // Height or depth, m.
+	double raise = 0.0; // Moves it above (or below) the ground of the layers, m.
+	double turn = 0.0; // Around the vertical, radians.
+	double roughness = 0.2;
+	uint32_t seed = 1;
+};
+
+// Many stamps, placed at random by a rule. They are never stored.
+struct TerrainScatter {
+	TerrainStamp::Kind kind = TerrainStamp::Kind::Crater; // Hill, Mesa or Crater.
+	double smallest = 20.0; // Radius, m. Larger ones are rarer, but cover the same area.
+	double largest = 10000.0;
+	double share = 0.05; // Part of the ground that each class of size covers.
+	double height = 0.2; // Relative to the radius.
+	double roughness = 0.2;
+	uint32_t seed = 1;
+};
+
+class Terrain {
+public:
+	double radius = 200000.0;
+	std::vector<TerrainLayer> layers;
+	std::vector<TerrainScatter> scatters;
+	std::vector<TerrainStamp> stamps; // In this order.
+
+	// Call once after filling in the lists. From then on, all functions may be used by many
+	// threads at the same time.
+	void finish();
+
+	// What matters in one part of space.
+	struct Region {
+		struct Placed {
+			TerrainStamp stamp;
+			double base; // Height of the layers below it.
+			double reach;
+			Vec3 east, north; // Turned.
+		};
+		std::vector<Placed> placed;
+		double detail = 0.0; // Forms smaller than twice this are left out.
+	};
+	Region collect(const Vec3 &center, double reach, double detail) const;
+
+	// About the distance to the ground, m. Below 0 in the rock.
+	double value(const Region &region, const Vec3 &p) const;
+	// The same with everything, for single questions.
+	double value(const Vec3 &p) const { return value(collect(p, 0.0, 0.0), p); }
+
+	// Highest ground in a direction, relative to the radius.
+	double ground(const Vec3 &direction) const;
+	// First ground along a line of sight; below 0 if there is none.
+	double ray(const Vec3 &from, const Vec3 &direction, double longest) const;
+
+	// The ground is always between these heights.
+	double lowest() const { return low; }
+	double highest() const { return high; }
+	// True if something with overhangs lies in this sphere.
+	bool has_overhangs(const Vec3 &center, double reach) const;
+
+	// Height of the noise layers alone.
+	double layers_height(const Vec3 &direction, double detail) const;
+
+private:
+	Region::Placed prepare(const TerrainStamp &stamp) const;
+
+	std::vector<Region::Placed> prepared;
+	double low = 0.0, high = 0.0;
+};
+
+} // namespace ign

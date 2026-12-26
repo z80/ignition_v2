@@ -38,13 +38,24 @@ running game (F6 starts the open scene):
 
 | Keys | Effect |
 |---|---|
-| 1 to 6 | Beach, sunset, above the coast, orbit, far away, on the Moon |
+| 1 to 8 | Beach, sunset, above the coast, mountains, orbit, far away, above the Moon, canyon of Rust |
 | W A S D, Shift, Ctrl | Move, up, down. The speed grows with the height |
 | Alt | Five times faster |
 | Right mouse button | Look around |
 | Comma and period | Slower and faster time |
 
 In the editor, select `World` and change latitude, longitude, altitude or time to look at any other place.
+
+## Editing a planet
+
+Select `World` in `world/first_planet.tscn`. In the toolbar above the 3D view:
+
+- Choose *Place: Crater* (or another object) and click on the ground. Change size and height in the inspector.
+- Drag the round handle to move an object. Delete removes it, Ctrl+Z undoes.
+- *Go here* moves you to the middle of the view; *Ground*, *1 km* and *Orbit* change the height.
+
+Ctrl+S saves the planet too. Continents, mountains and dunes are the `layers` of its terrain, in
+`game/bodies/home_system.tres`.
 
 ## In the map
 

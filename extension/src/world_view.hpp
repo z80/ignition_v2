@@ -1,5 +1,6 @@
 #pragma once
 
+#include <godot_cpp/classes/camera3d.hpp>
 #include <godot_cpp/classes/directional_light3d.hpp>
 #include <godot_cpp/classes/environment.hpp>
 #include <godot_cpp/classes/mesh_instance3d.hpp>
@@ -10,6 +11,7 @@
 #include "air_effect.hpp"
 #include "ign/clock.hpp"
 #include "star_system.hpp"
+#include "terrain_view.hpp"
 
 // A place in a star system in real size: one unit is one metre, and everything from a pebble to
 // the farthest planet is in one scene. There is no switch between near and far.
@@ -47,9 +49,15 @@ public:
 	void set_exposure(double value);
 	double get_exposure() const { return exposure; }
 
-	// Puts the origin at a place: Y up, -Z north, X east. Turns with the ground.
+	// Smaller is finer.
+	void set_pixels_per_cell(double value) { pixels_per_cell = value; }
+	double get_pixels_per_cell() const { return pixels_per_cell; }
+
+	// Puts the origin at a place: Y up, -Z north, X east. Turns with the ground. The altitude
+	// counts from the ground, or from the sea.
 	void place(const godot::StringName &body_id, double latitude_deg, double longitude_deg, double altitude_m);
-	// Moves the origin by some metres, in the axes of the world. Not below `lowest` metres.
+	// Moves the origin by some metres, in the axes of the world. Not closer to the ground or the
+	// sea than `lowest` metres.
 	void move(const godot::Vector3 &offset, double lowest = 0.0);
 	// True: the world stands still relative to the ground. False: relative to the stars.
 	// Changing it moves nothing at that moment.
@@ -57,7 +65,17 @@ public:
 	bool is_turning_with_ground() const { return turning; }
 
 	godot::StringName get_reference() const; // The body that is closest in effect.
-	double get_height() const; // Above its ground, m.
+	double get_height() const; // Above its radius, which is also the height of the sea, m.
+	double get_height_above_ground() const; // Or above the sea.
+	// Highest ground below or above a point of the world.
+	godot::Vector3 get_ground(const godot::Vector3 &point) const;
+	// Distance to the ground in a direction, or -1. For clicking into the landscape.
+	double look_for_ground(const godot::Vector3 &from, const godot::Vector3 &direction) const;
+	godot::Vector2 get_place(const godot::Vector3 &point) const; // Latitude and longitude, degrees.
+	godot::Vector3 get_point(double latitude_deg, double longitude_deg) const; // On the ground.
+	godot::Ref<IgnBodyDef> get_body_def() const; // Of the reference.
+	bool is_terrain_ready() const; // Everything for the present view is built.
+	int get_cube_count() const;
 	godot::Vector3 get_up() const;
 	double get_current_latitude() const; // Degrees.
 	double get_current_longitude() const;
@@ -69,6 +87,7 @@ public:
 	godot::Color get_skylight() const;
 	double get_current_exposure() const { return exposure_here; }
 
+	~IgnWorldView();
 	void _ready() override;
 	void _process(double delta) override;
 	godot::PackedStringArray _get_configuration_warnings() const override;
@@ -79,11 +98,16 @@ protected:
 
 private:
 	struct Drawn {
+		std::string id;
 		godot::MeshInstance3D *node = nullptr;
 		godot::Ref<godot::ShaderMaterial> material;
 		bool has_air = false;
 		AirForDrawing air;
 		ign::AirTables tables;
+		godot::MeshInstance3D *sea = nullptr;
+		godot::Ref<godot::ShaderMaterial> ground_material, sea_material;
+		std::unique_ptr<TerrainView> terrain;
+		bool terrain_shown = false;
 	};
 
 	void definition_changed();
@@ -95,6 +119,10 @@ private:
 	ign::Quat to_fixed() const; // Axes of the world to the fixed axes of the system.
 	ign::Vec3 fixed_position() const; // Origin relative to the reference body, fixed axes.
 	void use_reference(int index);
+	double ground_height(int index, const ign::Vec3 &direction) const; // Or the sea.
+	ign::Vec3 to_planet(const godot::Vector3 &point) const; // Reference body, axes that turn with it.
+	void update_terrain();
+	godot::Camera3D *find_camera() const;
 
 	godot::Ref<IgnSystemDef> definition;
 	godot::Ref<IgnStarSystem> star_system;
@@ -106,6 +134,8 @@ private:
 	godot::Ref<godot::ShaderMaterial> sky;
 	godot::Ref<godot::Environment> environment;
 	double exposure = 3.0, exposure_here = 1.0;
+	double pixels_per_cell = 8.0;
+	bool terrain_outdated = true;
 
 	// The origin: position and axes relative to the reference body, which turn with it or not.
 	int reference = 0;

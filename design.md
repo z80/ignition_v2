@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 8**. Milestone M0 is finished, M1 has begun: one planet with sky, seen from the ground to far away (sections 6.4 and 6.5). Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 9**. Milestone M0 is finished. Of M1, sky, far and near views and the terrain with its editor tool exist (sections 6.4 to 6.6). Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -303,7 +303,7 @@ D:\projects\ignition\ignition\
 ├─ SConstruct, README.md
 ├─ core\           pure C++ library and tests
 ├─ extension\      GDExtension bindings
-├─ thirdparty\     godot-cpp (submodule), doctest; later FastNoiseLite
+├─ thirdparty\     godot-cpp (submodule), doctest
 ├─ game\           Godot project (open this in the editor)
 │  ├─ addons\ignition\   DLL, .gdextension, editor plugin
 │  ├─ base\              controls, settings, events, progress, saves
@@ -495,7 +495,7 @@ Tested by calculation with a 30 t ship and a 120 t station, both turning: moment
 
 - **Depth.** Planets, moons and orbits write their own depth (`no_far_limit.gdshaderinc`). Up to half the far limit of the camera it equals Godot's own depth, so Godot materials (rocks, vessels, people) and ours can be mixed freely. Beyond that it falls with 1 / distance. Because Godot stores depth as a floating-point number with the far end at zero, the relative error stays near one ten-millionth at *every* distance.
 - **Position.** The origin of the scene is the place where the player is. The core calculates in `double` and hands over directions and heights, not large coordinates.
-- **Surface.** Until there is terrain, a planet is an exact sphere calculated for each pixel. A body smaller than a pixel stays visible as a dot.
+- **Surface.** Terrain (section 6.6), and an exact sphere calculated for each pixel for the sea and for bodies without terrain. A body smaller than a pixel stays visible as a dot.
 
 | Two layers (old plan) | One scene (implemented) |
 |---|---|
@@ -519,26 +519,28 @@ The top row is the old formula, the others are the CPU prototype.
 - **Tables in the core** (`core/air`): how much sunlight arrives at each height, light scattered more than once, light of the whole sky on the ground. About 0.15 s per planet, once. They are covered by tests without a graphics card.
 - **One pass per pixel** (`IgnAirEffect`, a compute shader) adds the air to the finished picture. It costs about 1.5 ms at full HD on a GeForce RTX 4070, measured on the ground, and less from orbit.
 - **The same air lights the scene:** colour and strength of the sun and the light from the sky change with height and time of day, also for Godot's own materials.
-- **Exposure follows the light** like an eye, so dusk is dim but not black. Stars disappear behind a bright sky by themselves.
+- **Exposure follows the light** like an eye, so dusk is dim but not black.
 - Stars: the *Deep Star Maps 2020* of NASA, a real sky.
 
 **Small planets need tuned air.** At sunset, light crosses about 35 times more air than at noon on Earth. On a 200 km planet with Earth's air it is only 6 times, with thinner air layers about 11 times, so sunsets become pale. `IgnAirDef.sunset` strengthens the colours while the sun is low. The home planet also has a little more than half of Earth's amount of air, because colours of the ground were washed out from orbit. Real-size planets need no correction.
 
-Still missing: clouds, shadows of mountains in the haze, moonlight, and waves on the sea.
+Stars and distant planets disappear behind a bright sky, the sun does not.
+
+Still missing: clouds, shadows of mountains over long distances, and moonlight.
 
 ### 6.6 Terrain: a sphere plus SDF objects
 
 **Decided: voxels with dual marching cubes, built asynchronously.** They avoid the stretching and the missing overhangs of height maps, and allow caves and digging later.
 
-**A planet is a list of simple things**, each a node under the planet in the editor:
+**Implemented**, in `core/terrain*` and `IgnTerrainDef`. **A planet is a list of simple things**, stored with the definition of the planet, so all scenes show the same ground:
 
 $$f(\vec p) = |\vec p| - R - \sum_i n_i(\vec p) \;\; \text{then, in order, each object } k: \; f \leftarrow \operatorname{op}_k\big(f,\, s_k(\vec p),\, w_k(\vec p)\big)$$
 
-| Node | Meaning |
+| Resource | Meaning |
 |---|---|
-| `TerrainLayer` | Noise \(n_i\) over the whole planet: continents, mountains, plains; can be limited by height, latitude or another layer |
-| `TerrainStamp` | One placed object \(s_k\) with its own bounding sphere: crater, hill, canyon, arch, cave, flat pad for the launch site. Operations: raise, carve, blend, flatten, paint material |
-| `TerrainScatter` | A rule that places many stamps by itself: "craters of 20 m to 40 km, more on old ground" |
+| `IgnTerrainLayer` | Noise \(n_i\) over the whole planet: smooth hills, ridges, dunes, or a level that deepens the sea. Can be limited to patches and to a range of heights |
+| `IgnTerrainStamp` | One placed object \(s_k\) that acts only inside its own circle: hill, mesa, crater, flat ground, canyon, cave, arch |
+| `IgnTerrainScatter` | A rule that places many objects by itself: "craters of 3 m to 9 km, each size on 7 % of the ground" |
 
 Rules that make it efficient and smooth:
 
@@ -557,14 +559,26 @@ Calculated example, craters of 20 m to 40 km covering 3 % of the ground in each 
 
 **So the cost per chunk does not depend on the size of the planet or the number of objects.** Your idea scales to real planets.
 
-Building chunks:
+**Building the ground** (`TerrainTree`, `build_terrain_mesh`):
 
-- Density function in C++ only, on worker threads only. The old way needs 1.8 µs per sample in GDScript.
-- One octree of chunks for all distances. The coarse parent stays visible until its children are ready, so there are no holes.
-- The order depends on where the vessel will be in the next seconds, not only on distance.
-- Digging is a list of extra stamps, saved with the game.
+- One octree of cubes for all distances, each with 32 cells along an edge, from 0.5 m per cell at your feet to the whole planet in one cube. A cell covers about 8 pixels.
+- Dual marching cubes: one point per cell, moved onto the exact ground, with the exact slope as normal. Equal neighbours fit exactly; different sizes overlap by half a cell and have a skirt.
+- Everything is calculated on worker threads. The coarser cube stays visible until the finer ones are ready, so there are no holes and nothing waits.
+- What lies below the horizon or deep under water stays coarse.
+- After a change, only the cubes that the object touches are built again. A new small crater was visible after about 0.05 s.
 
-Budget, checked at the end of M1: no frame longer than 16 ms during a descent from orbit, and ground with collision ready before a vessel at 300 m/s arrives. Fallback: Voxel Tools (section 4.2).
+**Measured** on this computer (24 threads, GeForce RTX 4070, full HD):
+
+| | |
+|---|---:|
+| Graphics card, whole picture | 0.9 to 4.2 ms |
+| Slowest frame, descent from 60 to 10 km and low flight at 300 m/s, limited to 60 pictures per second | 17.1 ms |
+| Complete view after a jump to another place, coarse picture first | 0.1 to 7 s |
+| Holes in 16 test views | 0 |
+
+The budget is met for the picture. **Not done yet:** collision with the ground and its test at 300 m/s, digging, choosing the order by where the vessel will be, and soft transitions between levels of detail.
+
+The sea is an exact sphere of water through which the ground shines. From high above, the ground draws the water itself: the depth of the water is then a small difference of large numbers, which the graphics card cannot calculate, but every point of the ground knows its height.
 
 ### 6.7 Ground texturing
 
@@ -833,7 +847,7 @@ Game modes are sets of rules: *Sandbox* (everything free), *Discovery* (technolo
 
 **1. Parts are ordinary scenes.** Opening a tank shows the tank, its collision shape, and its attachment points as gizmos. The preview needs no plugin code.
 
-**2. Planets are edited in the normal 3D viewport.** An `IgnPlanet` starts as a perfect sphere. Noise layers and stamps are added as child nodes; a stamp is dragged over the ground, stays on it, and shows its bounding sphere as a gizmo. Only the chunks it touches are rebuilt, by the same C++ code as in the game. A *Go to surface* button places the editor camera on the ground at a chosen latitude and longitude, at real scale.
+**2. Planets are edited in the normal 3D viewport. Implemented** as an editor plugin (`addons/ignition/editor/planet_editor.gd`). When a `World` (`IgnWorldView`) is selected, the toolbar offers all objects: choose one, click on the ground, drag its handle, change size and height in the inspector, undo as usual. *Go here*, *Ground*, *1 km* and *Orbit* change the place you look from. Saving the scene also saves the planet. Noise layers are edited in the inspector, with immediate effect.
 
 **3. An "Ignition" main tab**, next to 2D / 3D / Script. It contains a `SpaceView` with:
 
@@ -1054,8 +1068,9 @@ Learned, and to be kept in mind:
 
 ### M1. One planet, all scales (highest technical risk)
 
-- **Done:** one planet in real scale from the ground to far away, sky and atmosphere (`IgnWorldView`, scene `world/first_planet.tscn`). The surface is provisional: a smooth sphere with a pattern of land and sea.
-- Next: terrain from layers and stamps, then new ground texturing.
+- **Done:** one planet in real scale from the ground to far away, sky and atmosphere (`IgnWorldView`, scene `world/first_planet.tscn`).
+- **Done:** terrain from layers, stamps and rules for Home, Moon, Rust, and the real Earth and Moon; placing objects in the editor. Colours are provisional.
+- Next: ground textures, then the resident who walks, with collision.
 - Static rocks and plants in cells.
 - The astronaut walks and jumps, which is also the best way to judge the terrain. He or she is a generated resident.
 - Editing planets in the editor; first version of the "Ignition" tab.
@@ -1067,6 +1082,7 @@ Learned so far:
 - What the renderer needs only for drawing (tables, exposure, direction of the sun) is given to the `RenderingServer` directly. Set on the resources, it would be saved with the scene.
 - In shaders, a uniform and a local variable of an included file must not have the same name; Godot 4.8 mixes them up.
 - Noise from fractions of `float` shows seams between cells. Integer noise does not.
+- Flat triangles of a planet seen from far away show up in the air above them, so far planets need finer cubes than their size on the screen suggests.
 
 **Done when:** the camera moves from the ground to orbit to the moon without jitter, holes or visible switching, the terrain budget is met, and **you like how it looks**.
 
@@ -1123,7 +1139,7 @@ Bases, resources, digging, more planets, extra bubbles (boosters that land by th
 | Risk | How we find out early | Alternative |
 |---|---|---|
 | Air is too slow on weak graphics cards | Measured in M1: 1.5 ms on an RTX 4070; weaker cards still to be tested | Fewer steps, or half resolution |
-| Terrain is too slow | Budget and gate in M1 | Coarser voxels with finer normals, or Voxel Tools |
+| Terrain is too slow | Measured in M1: smooth here; weaker computers still to be tested | Larger cells (`pixels_per_cell`), or Voxel Tools |
 | Real-size system breaks something later | Every milestone is tested on it | Fix it at once, while the cause is fresh |
 | Prediction and flight differ, because Jolt flies one and RK4 the other | Automatic comparison after each test burn | Let RK4 move the frame and use Jolt only for contacts |
 | Terrain is not ready at high speed | Automatic descent test | Coarse collision first, fine later |

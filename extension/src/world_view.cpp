@@ -7,12 +7,18 @@
 #include <godot_cpp/classes/rendering_server.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
 #include <godot_cpp/classes/sphere_mesh.hpp>
+#include <godot_cpp/classes/sub_viewport.hpp>
+#include <godot_cpp/classes/time.hpp>
+#include <godot_cpp/classes/viewport.hpp>
+#include <godot_cpp/classes/world3d.hpp>
 
 using namespace godot;
 
 namespace {
 
 const char *surface_shader_path = "res://addons/ignition/shaders/planet_surface.gdshader";
+const char *ground_shader_path = "res://addons/ignition/shaders/terrain_surface.gdshader";
+const char *sea_shader_path = "res://addons/ignition/shaders/sea_surface.gdshader";
 constexpr double degree = ign::pi / 180.0;
 
 Vector3 to_godot(const ign::Vec3 &v) { return Vector3(v.x, v.y, v.z); }
@@ -81,8 +87,10 @@ void IgnWorldView::set_exposure(double value) {
 	refresh();
 }
 
+IgnWorldView::~IgnWorldView() = default;
+
 void IgnWorldView::_ready() {
-	set_process(time_warp != 0.0);
+	set_process(true);
 	rebuild();
 }
 
@@ -109,7 +117,7 @@ void IgnWorldView::rebuild() {
 		sun->set_param(Light3D::PARAM_SHADOW_NORMAL_BIAS, 0.6);
 		add_child(sun, false, INTERNAL_MODE_BACK);
 	}
-	const std::vector<Drawn> before = std::move(bodies);
+	std::vector<Drawn> before = std::move(bodies);
 	bodies.clear();
 	const bool first = star_system.is_null();
 	const StringName old_reference = first ? body : get_reference();
@@ -163,17 +171,77 @@ void IgnWorldView::rebuild() {
 				d.material->set_shader_parameter("sunlight", d.air.sunlight);
 				d.material->set_shader_parameter("skylight", d.air.skylight);
 			}
-			d.node = memnew(MeshInstance3D);
-			d.node->set_mesh(mesh);
-			d.node->set_material_override(d.material);
-			d.node->set_cast_shadows_setting(GeometryInstance3D::SHADOW_CASTING_SETTING_OFF);
-			RenderingServer::get_singleton()->instance_set_ignore_culling(d.node->get_instance(), true);
-			add_child(d.node, false, INTERNAL_MODE_BACK);
-			bodies.push_back(d);
+			const auto add_sphere = [&](const Ref<ShaderMaterial> &material) {
+				MeshInstance3D *node = memnew(MeshInstance3D);
+				node->set_mesh(mesh);
+				node->set_material_override(material);
+				node->set_cast_shadows_setting(GeometryInstance3D::SHADOW_CASTING_SETTING_OFF);
+				RenderingServer::get_singleton()->instance_set_ignore_culling(node->get_instance(), true);
+				add_child(node, false, INTERNAL_MODE_BACK);
+				return node;
+			};
+			d.node = add_sphere(d.material);
+			const Ref<IgnTerrainDef> terrain = def->get_terrain();
+			if (terrain.is_valid()) {
+				const auto prepare = [&](const char *path) {
+					Ref<ShaderMaterial> material;
+					material.instantiate();
+					material->set_shader(ResourceLoader::get_singleton()->load(path));
+					material->set_shader_parameter("radius", b.radius);
+					material->set_shader_parameter("seed", i * 13.7);
+					if (d.has_air) {
+						material->set_shader_parameter("air_thickness", d.air.air.thickness * 0.001);
+						material->set_shader_parameter("sunlight", d.air.sunlight);
+						material->set_shader_parameter("skylight", d.air.skylight);
+					}
+					return material;
+				};
+				auto shape = std::make_shared<const ign::Terrain>(terrain->to_core(b.radius));
+				// Keep what is already built.
+				for (Drawn &old : before) {
+					if (old.terrain && old.id == b.id && old.terrain->get_terrain().radius == b.radius) {
+						d.terrain = std::move(old.terrain);
+						d.ground_material = old.ground_material;
+						d.terrain->change(shape);
+						if (!d.has_air) {
+							d.ground_material->set_shader_parameter("air_thickness", 0.0);
+						}
+					}
+				}
+				if (!d.terrain) {
+					d.ground_material = prepare(ground_shader_path);
+					d.terrain = std::make_unique<TerrainView>(shape, get_world_3d()->get_scenario(), d.ground_material->get_rid());
+				} else if (d.has_air) {
+					d.ground_material->set_shader_parameter("air_thickness", d.air.air.thickness * 0.001);
+					d.ground_material->set_shader_parameter("sunlight", d.air.sunlight);
+					d.ground_material->set_shader_parameter("skylight", d.air.skylight);
+				}
+				d.ground_material->set_shader_parameter("ground_color", terrain->get_ground_color());
+				d.ground_material->set_shader_parameter("dry_color", terrain->get_dry_color());
+				d.ground_material->set_shader_parameter("rock_color", terrain->get_rock_color());
+				d.ground_material->set_shader_parameter("shore_color", terrain->get_shore_color());
+				d.ground_material->set_shader_parameter("snow_color", terrain->get_snow_color());
+				d.ground_material->set_shader_parameter("rock_height", terrain->get_rock_height());
+				d.ground_material->set_shader_parameter("snow_height", terrain->get_snow_height());
+				d.ground_material->set_shader_parameter("sea", terrain->get_sea());
+				if (!terrain->get_sea()) {
+					d.ground_material->set_shader_parameter("draws_water", false);
+				} else {
+					d.ground_material->set_shader_parameter("sea_color", def->get_sea_color());
+					d.sea_material = prepare(sea_shader_path);
+					d.sea_material->set_shader_parameter("sea_color", def->get_sea_color());
+					d.sea = add_sphere(d.sea_material);
+				}
+			}
+			d.id = b.id;
+			bodies.push_back(std::move(d));
 		}
 	}
 	for (const Drawn &old : before) {
 		old.node->queue_free();
+		if (old.sea) {
+			old.sea->queue_free();
+		}
 	}
 	if (first || Engine::get_singleton()->is_editor_hint() || index_of(old_reference) < 0) {
 		place_again();
@@ -192,12 +260,159 @@ void IgnWorldView::set_time_days(double value) {
 
 void IgnWorldView::set_time_warp(double value) {
 	time_warp = value;
-	set_process(time_warp != 0.0);
 }
 
 void IgnWorldView::_process(double delta) {
-	clock.advance(delta * time_warp);
-	refresh();
+	if (time_warp != 0.0) {
+		clock.advance(delta * time_warp);
+		refresh();
+	}
+	update_terrain();
+}
+
+Camera3D *IgnWorldView::find_camera() const {
+	Object *editor = Engine::get_singleton()->is_editor_hint() ? Engine::get_singleton()->get_singleton("EditorInterface") : nullptr;
+	if (editor) {
+		const Viewport *viewport = Object::cast_to<Viewport>(editor->call("get_editor_viewport_3d", 0));
+		return viewport ? viewport->get_camera_3d() : nullptr;
+	}
+	return get_viewport() ? get_viewport()->get_camera_3d() : nullptr;
+}
+
+void IgnWorldView::update_terrain() {
+	const Camera3D *camera = bodies.empty() ? nullptr : find_camera();
+	if (!camera) {
+		return;
+	}
+	terrain_outdated = false;
+	const Vector2 size = camera->get_viewport()->get_visible_rect().size;
+	TerrainView::Eye eye;
+	eye.position = camera->get_global_position();
+	eye.far = camera->get_far();
+	eye.pixels_per_radian = 0.5 * size.y / Math::tan(0.5 * Math::deg_to_rad(MAX(static_cast<double>(camera->get_fov()), 1.0)));
+	const ign::System &core = star_system->core();
+	const double time = clock.time();
+	const ign::Quat from_fixed = to_fixed().conjugate();
+	const ign::Vec3 here = fixed_position();
+	for (int i = 0; i < core.size(); ++i) {
+		Drawn &d = bodies[i];
+		if (!d.terrain) {
+			continue;
+		}
+		const bool exact = i == reference && turning; // Then nothing changes while standing still.
+		const ign::Vec3 origin = exact ? position : core.orientation(i, time).conjugate() * (here - core.relative(i, reference, time).r);
+		const ign::Quat to_world = exact ? axes.conjugate() : from_fixed * core.orientation(i, time);
+		const double pixels = core.body(i).radius / std::max(origin.length(), 1.0) * eye.pixels_per_radian;
+		if (pixels > 3.0) {
+			// From far away a planet needs only a few cubes, so they can be finer: otherwise the
+			// flat triangles are seen in the air above them.
+			const double above = std::max(origin.length() - core.body(i).radius, 0.0) / core.body(i).radius;
+			d.terrain->update(origin, to_world, eye, pixels_per_cell / (1.0 + std::min(above, 1.5)), d.sea && above < 0.012 ? -30.0 : -1e30);
+		}
+		const bool shown = pixels > 3.0 && d.terrain->has_picture();
+		if (!shown) {
+			d.terrain->hide();
+		}
+		d.node->set_visible(!shown);
+		if (d.sea) {
+			// Depth of water is a small difference of large numbers. From high above, the graphics
+			// card cannot calculate it any more, but the ground knows its height exactly.
+			const ign::Vec3 looking = origin + to_world.conjugate() * to_core(eye.position);
+			const bool high = looking.length() - core.body(i).radius > std::max(0.012 * core.body(i).radius, 15000.0);
+			d.ground_material->set_shader_parameter("draws_water", high);
+			d.sea->set_visible(shown && !high);
+			const auto rest = [](double v) { return v - std::floor(v / 4096.0) * 4096.0; };
+			d.sea_material->set_shader_parameter("origin_pattern", Vector3(rest(origin.x), rest(origin.y), rest(origin.z)));
+			d.sea_material->set_shader_parameter("moment", std::fmod(Time::get_singleton()->get_ticks_msec() * 0.001, 4096.0));
+		}
+	}
+}
+
+double IgnWorldView::ground_height(int index, const ign::Vec3 &direction) const {
+	const Drawn &d = bodies[index];
+	const double ground = d.terrain ? d.terrain->get_terrain().ground(direction) : 0.0;
+	return d.sea ? std::max(ground, 0.0) : ground;
+}
+
+ign::Vec3 IgnWorldView::to_planet(const Vector3 &point) const {
+	const ign::Vec3 p = position + axes * to_core(point);
+	return turning ? p : star_system->core().orientation(reference, clock.time()).conjugate() * p;
+}
+
+Vector3 IgnWorldView::get_ground(const Vector3 &point) const {
+	if (bodies.empty()) {
+		return point;
+	}
+	const ign::Vec3 direction = to_planet(point).normalized();
+	ign::Vec3 on = direction * (star_system->core().body(reference).radius + ground_height(reference, direction));
+	if (!turning) {
+		on = star_system->core().orientation(reference, clock.time()) * on;
+	}
+	return to_godot(axes.conjugate() * (on - position));
+}
+
+double IgnWorldView::look_for_ground(const Vector3 &from, const Vector3 &direction) const {
+	if (bodies.empty()) {
+		return -1.0;
+	}
+	const ign::Vec3 start = to_planet(from), way = (to_planet(from + direction) - start).normalized();
+	ign::Terrain bare;
+	bare.radius = star_system->core().body(reference).radius;
+	return (bodies[reference].terrain ? bodies[reference].terrain->get_terrain() : bare).ray(start, way, 10.0 * bare.radius);
+}
+
+Vector2 IgnWorldView::get_place(const Vector3 &point) const {
+	if (bodies.empty()) {
+		return Vector2();
+	}
+	const ign::Vec3 p = to_planet(point).normalized();
+	return Vector2(std::asin(std::clamp(p.y, -1.0, 1.0)) / degree, std::atan2(-p.z, p.x) / degree);
+}
+
+Vector3 IgnWorldView::get_point(double latitude_deg, double longitude_deg) const {
+	if (bodies.empty()) {
+		return Vector3();
+	}
+	const double lat = latitude_deg * degree, lon = longitude_deg * degree;
+	const ign::Vec3 direction(std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon));
+	ign::Vec3 on = direction * (star_system->core().body(reference).radius + ground_height(reference, direction));
+	if (!turning) {
+		on = star_system->core().orientation(reference, clock.time()) * on;
+	}
+	return to_godot(axes.conjugate() * (on - position));
+}
+
+Ref<IgnBodyDef> IgnWorldView::get_body_def() const {
+	if (definition.is_valid()) {
+		const TypedArray<IgnBodyDef> defs = definition->get_bodies();
+		for (int i = 0; i < defs.size(); ++i) {
+			const Ref<IgnBodyDef> def = defs[i];
+			if (def.is_valid() && def->get_id() == get_reference()) {
+				return def;
+			}
+		}
+	}
+	return Ref<IgnBodyDef>();
+}
+
+bool IgnWorldView::is_terrain_ready() const {
+	if (terrain_outdated) {
+		return false;
+	}
+	for (const Drawn &d : bodies) {
+		if (d.terrain && !d.node->is_visible() && !d.terrain->complete()) {
+			return false;
+		}
+	}
+	return bodies.empty() || !bodies[reference].terrain || bodies[reference].terrain->complete();
+}
+
+int IgnWorldView::get_cube_count() const {
+	int count = 0;
+	for (const Drawn &d : bodies) {
+		count += d.terrain ? d.terrain->get_cube_count() : 0;
+	}
+	return count;
 }
 
 void IgnWorldView::set_body(const StringName &value) {
@@ -236,7 +451,8 @@ void IgnWorldView::place(const StringName &body_id, double latitude_deg, double 
 	// Longitude 0 is +X of the body, east is counted positively.
 	axes = ign::Quat::from_axis_angle({ 0, 1, 0 }, longitude_deg * degree) * ign::Quat::from_axis_angle({ 0, 0, 1 }, (latitude_deg - 90.0) * degree) *
 			ign::Quat::from_axis_angle({ 0, 1, 0 }, 0.5 * ign::pi);
-	position = axes * ign::Vec3(0, star_system->core().body(index).radius + altitude_m, 0);
+	const ign::Vec3 up = axes * ign::Vec3(0, 1, 0);
+	position = up * (star_system->core().body(index).radius + ground_height(index, up) + altitude_m);
 	refresh();
 }
 
@@ -277,7 +493,11 @@ void IgnWorldView::move(const Vector3 &offset, double lowest) {
 	const ign::System &core = star_system->core();
 	position += axes * to_core(offset);
 	use_reference(core.choose_reference(fixed_position(), reference, clock.time(), reference));
-	const double floor = core.body(reference).radius + lowest;
+	// The terrain is only asked when it is close.
+	const double above = position.length() - core.body(reference).radius;
+	const bool close = !bodies[reference].terrain || above < bodies[reference].terrain->get_terrain().highest() + lowest;
+	const ign::Vec3 below = turning ? position.normalized() : core.orientation(reference, clock.time()).conjugate() * position.normalized();
+	const double floor = core.body(reference).radius + lowest + (close ? ground_height(reference, below) : -1e30);
 	if (position.length() < floor) {
 		position = position.normalized() * floor;
 	}
@@ -294,6 +514,7 @@ void IgnWorldView::move(const Vector3 &offset, double lowest) {
 // --- Drawing
 
 void IgnWorldView::refresh() {
+	terrain_outdated = true;
 	if (bodies.empty()) {
 		if (air_effect.is_valid()) {
 			air_effect->set_planets({});
@@ -323,12 +544,20 @@ void IgnWorldView::refresh() {
 		const ign::Vec3 to_sun_far = sun_here - center;
 		const ign::Vec3 to_sun = i == 0 ? ign::Vec3(0, 1, 0) : to_sun_far.normalized();
 		const double strength = strength_at(to_sun_far.length());
-		d.node->set_transform(Transform3D(Basis().scaled(Vector3(1, 1, 1) * radius * 1.01), to_godot(center)));
-		d.material->set_shader_parameter("origin_up", to_godot(up));
-		d.material->set_shader_parameter("origin_height", height);
-		d.material->set_shader_parameter("to_body", to_basis((from_fixed * core.orientation(i, time)).conjugate()));
-		d.material->set_shader_parameter("to_sun", to_godot(to_sun));
-		d.material->set_shader_parameter("strength", Vector3(1, 1, 1) * strength);
+		const Transform3D sphere(Basis().scaled(Vector3(1, 1, 1) * radius * 1.01), to_godot(center));
+		d.node->set_transform(sphere);
+		if (d.sea) {
+			d.sea->set_transform(sphere);
+		}
+		for (const Ref<ShaderMaterial> &material : { d.material, d.ground_material, d.sea_material }) {
+			if (material.is_valid()) {
+				material->set_shader_parameter("origin_up", to_godot(up));
+				material->set_shader_parameter("origin_height", height);
+				material->set_shader_parameter("to_body", to_basis((from_fixed * core.orientation(i, time)).conjugate()));
+				material->set_shader_parameter("to_sun", to_godot(to_sun));
+				material->set_shader_parameter("strength", Vector3(1, 1, 1) * strength);
+			}
+		}
 		if (d.has_air) {
 			d.air.up = up;
 			d.air.height = height;
@@ -429,6 +658,13 @@ double IgnWorldView::get_height() const {
 	return bodies.empty() ? 0.0 : position.length() - star_system->core().body(reference).radius;
 }
 
+double IgnWorldView::get_height_above_ground() const {
+	if (bodies.empty()) {
+		return 0.0;
+	}
+	return get_height() - ground_height(reference, to_planet(Vector3()).normalized());
+}
+
 Vector3 IgnWorldView::get_up() const { return to_godot(axes.conjugate() * position.normalized()); }
 
 double IgnWorldView::get_current_latitude() const {
@@ -513,6 +749,7 @@ void IgnWorldView::_bind_methods() {
 	IGN_BIND(IgnWorldView, Variant::OBJECT, air_effect, PROPERTY_HINT_RESOURCE_TYPE, "IgnAirEffect");
 	IGN_BIND(IgnWorldView, Variant::OBJECT, sky, PROPERTY_HINT_RESOURCE_TYPE, "ShaderMaterial");
 	IGN_BIND(IgnWorldView, Variant::OBJECT, environment, PROPERTY_HINT_RESOURCE_TYPE, "Environment");
+	IGN_BIND(IgnWorldView, Variant::FLOAT, pixels_per_cell, PROPERTY_HINT_RANGE, "2,40,0.1");
 	IGN_BIND(IgnWorldView, Variant::FLOAT, exposure, PROPERTY_HINT_RANGE, "0.1,16,0.01,exp");
 
 	ClassDB::bind_method(D_METHOD("place", "body", "latitude", "longitude", "altitude"), &IgnWorldView::place);
@@ -521,6 +758,14 @@ void IgnWorldView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_turning_with_ground"), &IgnWorldView::is_turning_with_ground);
 	ClassDB::bind_method(D_METHOD("get_reference"), &IgnWorldView::get_reference);
 	ClassDB::bind_method(D_METHOD("get_height"), &IgnWorldView::get_height);
+	ClassDB::bind_method(D_METHOD("get_height_above_ground"), &IgnWorldView::get_height_above_ground);
+	ClassDB::bind_method(D_METHOD("get_ground", "point"), &IgnWorldView::get_ground);
+	ClassDB::bind_method(D_METHOD("look_for_ground", "from", "direction"), &IgnWorldView::look_for_ground);
+	ClassDB::bind_method(D_METHOD("get_place", "point"), &IgnWorldView::get_place);
+	ClassDB::bind_method(D_METHOD("get_point", "latitude", "longitude"), &IgnWorldView::get_point);
+	ClassDB::bind_method(D_METHOD("get_body_def"), &IgnWorldView::get_body_def);
+	ClassDB::bind_method(D_METHOD("is_terrain_ready"), &IgnWorldView::is_terrain_ready);
+	ClassDB::bind_method(D_METHOD("get_cube_count"), &IgnWorldView::get_cube_count);
 	ClassDB::bind_method(D_METHOD("get_up"), &IgnWorldView::get_up);
 	ClassDB::bind_method(D_METHOD("get_current_latitude"), &IgnWorldView::get_current_latitude);
 	ClassDB::bind_method(D_METHOD("get_current_longitude"), &IgnWorldView::get_current_longitude);

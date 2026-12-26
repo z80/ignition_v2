@@ -1,0 +1,351 @@
+#include "doctest.h"
+
+#include <chrono>
+#include <cstdio>
+#include <map>
+#include <set>
+
+#include "ign/noise.hpp"
+#include "ign/terrain_tree.hpp"
+
+using namespace ign;
+
+namespace {
+
+Terrain example(double radius = 200000.0) {
+	Terrain t;
+	t.radius = radius;
+	TerrainLayer land;
+	land.height = 2500.0;
+	land.wavelength = 150000.0;
+	land.finest = 4.0;
+	t.layers.push_back(land);
+	TerrainLayer mountains;
+	mountains.shape = TerrainLayer::Shape::Ridges;
+	mountains.height = 3500.0;
+	mountains.wavelength = 25000.0;
+	mountains.finest = 4.0;
+	mountains.coverage = 0.4;
+	mountains.lowest = 200.0;
+	mountains.seed = 7;
+	t.layers.push_back(mountains);
+	TerrainScatter craters;
+	craters.smallest = 10.0;
+	craters.largest = 5000.0;
+	t.scatters.push_back(craters);
+	return t;
+}
+
+const bool print_times = false; // For measurements.
+
+double seconds() {
+	return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+} // namespace
+
+TEST_CASE("noise is smooth, bounded and the same every time") {
+	Random random(5);
+	double lowest = 1.0, highest = -1.0, sum = 0.0;
+	for (int i = 0; i < 20000; ++i) {
+		const Vec3 p((random.next() - 0.5) * 1e6, (random.next() - 0.5) * 1e6, (random.next() - 0.5) * 1e6);
+		const double n = noise(p, 3);
+		lowest = std::min(lowest, n);
+		highest = std::max(highest, n);
+		sum += n;
+		CHECK(std::abs(noise(p + Vec3(1e-4, 0, 0), 3) - n) < 1e-3);
+	}
+	CHECK(lowest > -1.05);
+	CHECK(highest < 1.05);
+	CHECK(highest > 0.7);
+	CHECK(std::abs(sum / 20000) < 0.02);
+	for (int i = 0; i < 1000; ++i) {
+		Vec3 p[4];
+		uint32_t seed[4];
+		float four[4];
+		for (int k = 0; k < 4; ++k) {
+			p[k] = Vec3((random.next() - 0.5) * 1e7, (random.next() - 0.5) * 100.0, (random.next() - 0.5) * 1e4);
+			seed[k] = static_cast<uint32_t>(random.next() * 1e9);
+		}
+		noise4(p, seed, four);
+		for (int k = 0; k < 4; ++k) {
+			CHECK(std::abs(four[k] - noise(p[k], seed[k])) < 1e-6);
+		}
+	}
+	CHECK(noise(Vec3(3, 4, 5), 1) == 0.0);
+	// These values must never change, otherwise saved places would lie under new mountains.
+	CHECK(hash3(1, 2, 3, 4) == 1329170749u);
+	CHECK(noise(Vec3(0.3, 10.7, -5.2), 42) == doctest::Approx(0.247328));
+}
+
+TEST_CASE("the ground lies between the limits and value() agrees with ground()") {
+	Terrain t = example();
+	t.finish();
+	Random random(1);
+	for (int i = 0; i < 300; ++i) {
+		const Vec3 d = Vec3(random.next() - 0.5, random.next() - 0.5, random.next() - 0.5).normalized();
+		const double h = t.ground(d);
+		CHECK(h > t.lowest());
+		CHECK(h < t.highest());
+		CHECK(std::abs(t.value(d * (t.radius + h))) < 1e-6);
+		CHECK(t.value(d * (t.radius + h + 5.0)) > 0.0);
+	}
+}
+
+TEST_CASE("a level layer deepens the sea without a step at the coast") {
+	Terrain t = example();
+	const Terrain before = t;
+	TerrainLayer basin;
+	basin.shape = TerrainLayer::Shape::Level;
+	basin.height = -2000.0;
+	basin.highest = -400.0;
+	basin.fade = 380.0;
+	t.layers.insert(t.layers.begin() + 1, basin);
+	t.finish();
+	Random random(3);
+	for (int i = 0; i < 300; ++i) {
+		const Vec3 d = Vec3(random.next() - 0.5, random.next() - 0.5, random.next() - 0.5).normalized();
+		const double old = before.layers_height(d, 0.0), now = t.layers_height(d, 0.0);
+		CHECK((old < -20.0 || now == old));
+		CHECK((old > -400.0 || now == doctest::Approx(old - 2000.0)));
+	}
+}
+
+TEST_CASE("objects act only where they are, without a step at their border") {
+	for (const auto kind : { TerrainStamp::Kind::Hill, TerrainStamp::Kind::Mesa, TerrainStamp::Kind::Crater, TerrainStamp::Kind::Flat, TerrainStamp::Kind::Canyon }) {
+		Terrain t;
+		t.finish();
+		Terrain with = t;
+		TerrainStamp s;
+		s.kind = kind;
+		s.direction = Vec3(0.3, 0.8, 0.5).normalized();
+		s.size = 300.0;
+		s.height = 60.0;
+		s.raise = kind == TerrainStamp::Kind::Flat ? 60.0 : 0.0;
+		with.stamps.push_back(s);
+		with.finish();
+		const Vec3 across = s.direction.any_perpendicular();
+		double before = with.ground(s.direction), largest = 0.0;
+		CHECK(std::abs(before) > 40.0);
+		for (double x = 0.0; x < 900.0; x += 1.0) {
+			const double h = with.ground((s.direction * t.radius + across * x).normalized());
+			largest = std::max(largest, std::abs(h - before));
+			before = h;
+		}
+		CHECK(largest < 3.0);
+		CHECK(before == 0.0);
+	}
+}
+
+TEST_CASE("caves and arches have a roof") {
+	Terrain t;
+	TerrainStamp cave;
+	cave.kind = TerrainStamp::Kind::Cave;
+	cave.size = 60.0;
+	cave.height = 40.0;
+	t.stamps.push_back(cave);
+	TerrainStamp arch;
+	arch.kind = TerrainStamp::Kind::Arch;
+	arch.direction = Vec3(1, 0, 0);
+	arch.size = 40.0;
+	arch.height = 30.0;
+	t.stamps.push_back(arch);
+	t.finish();
+	const auto changes = [&](const Vec3 &beside) {
+		int count = 0;
+		bool rock = true;
+		for (double h = -100.0; h < 100.0; h += 0.25) {
+			const bool now = t.value(beside + beside.normalized() * h) < 0.0;
+			count += now != rock;
+			rock = now;
+		}
+		return count;
+	};
+	bool cave_has_roof = false;
+	for (double x = -60.0; x < 60.0; x += 2.0) {
+		for (double z = -60.0; z < 60.0; z += 2.0) {
+			cave_has_roof = cave_has_roof || changes(Vec3(x, t.radius, z)) == 3;
+		}
+	}
+	CHECK(cave_has_roof);
+	CHECK(changes(Vec3(t.radius, 0, 0)) == 3);
+	CHECK(t.has_overhangs(Vec3(0, t.radius, 0), 10.0));
+	CHECK_FALSE(t.has_overhangs(Vec3(0, 0, t.radius), 1000.0));
+	CHECK(t.ground(Vec3(1, 0, 0)) > 20.0);
+}
+
+TEST_CASE("the scattered craters cover the wanted share") {
+	Terrain t;
+	TerrainScatter s;
+	s.smallest = s.largest = 500.0;
+	s.share = 0.1;
+	s.roughness = 0.0;
+	t.scatters.push_back(s);
+	t.finish();
+	Random random(9);
+	int inside = 0;
+	const int count = 20000;
+	for (int i = 0; i < count; ++i) {
+		const Vec3 d = Vec3(random.next() - 0.5, random.next() - 0.5, random.next() - 0.5).normalized();
+		for (const auto &p : t.collect(d * t.radius, 0.0, 0.0).placed) {
+			if ((p.stamp.direction - d).length() * t.radius < p.stamp.size) {
+				++inside;
+				break;
+			}
+		}
+	}
+	CHECK(inside / static_cast<double>(count) == doctest::Approx(0.1).epsilon(0.25));
+}
+
+TEST_CASE("the mesh lies on the ground, faces outwards and has no holes") {
+	Terrain t = example();
+	t.finish();
+	const Vec3 d = Vec3(0.4, 0.5, -0.7).normalized();
+	const double size = 512.0;
+	const Vec3 on = d * (t.radius + t.ground(d));
+	const Vec3 center(std::floor(on.x / size) * size + 0.5 * size, std::floor(on.y / size) * size + 0.5 * size, std::floor(on.z / size) * size + 0.5 * size);
+	const TerrainMesh mesh = build_terrain_mesh(t, center, size);
+	REQUIRE_FALSE(mesh.empty());
+	const auto at = [&](int32_t i) { return Vec3(mesh.positions[3 * i], mesh.positions[3 * i + 1], mesh.positions[3 * i + 2]); };
+	const Terrain::Region region = t.collect(center, size, 0.5 * size / TerrainMesh::cells);
+	double worst = 0.0;
+	for (size_t i = 0; i < mesh.surface_points; ++i) {
+		worst = std::max(worst, std::abs(t.value(region, center + at(static_cast<int32_t>(i)))));
+	}
+	CHECK(worst < 0.25 * size / TerrainMesh::cells);
+	std::map<std::pair<int32_t, int32_t>, int> edges;
+	int wrong = 0;
+	const double limit = 0.5 * size - 1.01 * size / TerrainMesh::cells;
+	int holes = 0;
+	for (size_t i = 0; i < mesh.surface_indices; i += 3) {
+		const int32_t a = mesh.indices[i], b = mesh.indices[i + 1], c = mesh.indices[i + 2];
+		const Vec3 n = (at(b) - at(a)).cross(at(c) - at(a));
+		const Vec3 expected(mesh.normals[3 * a], mesh.normals[3 * a + 1], mesh.normals[3 * a + 2]);
+		wrong += n.length() > 1e-3 && n.normalized().dot(expected) < 0.0;
+		++edges[{ a, b }];
+		++edges[{ b, c }];
+		++edges[{ c, a }];
+	}
+	for (const auto &e : edges) {
+		const Vec3 p = at(e.first.first), q = at(e.first.second);
+		const bool inside = std::max({ std::abs(p.x), std::abs(p.y), std::abs(p.z), std::abs(q.x), std::abs(q.y), std::abs(q.z) }) < limit;
+		holes += inside && !edges.count({ e.first.second, e.first.first });
+	}
+	CHECK(holes == 0);
+	CHECK(wrong <= static_cast<int>(mesh.surface_indices / 3 / 100));
+}
+
+TEST_CASE("neighbours of the same size share their points exactly") {
+	Terrain t = example();
+	t.finish();
+	const Vec3 d = Vec3(0.1, 0.9, 0.3).normalized();
+	const double size = 256.0;
+	const Vec3 on = d * (t.radius + t.ground(d));
+	const Vec3 a(std::floor(on.x / size) * size + 0.5 * size, std::floor(on.y / size) * size + 0.5 * size, std::floor(on.z / size) * size + 0.5 * size);
+	const Vec3 b = a + Vec3(size, 0, 0);
+	const TerrainMesh left = build_terrain_mesh(t, a, size), right = build_terrain_mesh(t, b, size);
+	std::set<std::array<long long, 3>> points;
+	const auto rounded = [](const TerrainMesh &m, size_t i, const Vec3 &c) {
+		return std::array<long long, 3>{ std::llround((c.x + m.positions[3 * i]) * 200), std::llround((c.y + m.positions[3 * i + 1]) * 200), std::llround((c.z + m.positions[3 * i + 2]) * 200) };
+	};
+	int shared = 0, expected = 0;
+	for (size_t i = 0; i < left.surface_points; ++i) {
+		points.insert(rounded(left, i, a));
+	}
+	for (size_t i = 0; i < right.surface_points; ++i) {
+		if (right.positions[3 * i] < -0.5 * size) {
+			++expected;
+			shared += static_cast<int>(points.count(rounded(right, i, b)));
+		}
+	}
+	CHECK(expected > 5);
+	CHECK(shared >= expected - 1); // One may be rounded to the other side.
+}
+
+TEST_CASE("the tree covers the view and follows the eye") {
+	for (const double radius : { 200000.0, 6371000.0 }) {
+		auto t = std::make_shared<Terrain>(example(radius));
+		t->finish();
+		auto workers = std::make_shared<Workers>();
+		TerrainTree tree(t, workers);
+		const Vec3 d = Vec3(0.4, 0.5, -0.7).normalized();
+		int removed = 0;
+		tree.removed = [&](TerrainNode &) { ++removed; };
+		for (const double height : { 2.0, 3000.0, 100000.0, 5e6 }) {
+			TerrainTree::View view;
+			view.sea = -20.0;
+			view.eye = d * (radius + t->ground(d) + height);
+			const double start = seconds();
+			int rounds = 0, built = 0, samples = 0;
+			size_t triangles = 0;
+			double slowest = 0.0;
+			const std::vector<TerrainNode *> *drawn = nullptr;
+			do {
+				const double before = seconds();
+				drawn = &tree.update(view);
+				slowest = std::max(slowest, seconds() - before);
+				for (TerrainNode *node : tree.finished()) {
+					++built;
+					samples += node->job->mesh.samples;
+					triangles += node->job->mesh.indices.size() / 3;
+					tree.set_ready(node);
+				}
+				std::this_thread::sleep_for(std::chrono::microseconds(200));
+				REQUIRE(++rounds < 200000);
+			} while (!tree.complete());
+			// Under the eye the ground is drawn once.
+			int covering = 0;
+			const Vec3 below = d * (radius + t->ground(d));
+			double finest = 1e30;
+			for (const TerrainNode *node : *drawn) {
+				const Vec3 off = below - node->center;
+				covering += std::max({ std::abs(off.x), std::abs(off.y), std::abs(off.z) }) <= 0.5 * node->size;
+				finest = std::min(finest, node->size);
+			}
+			CHECK(covering == 1);
+			if (height < 10.0) {
+				CHECK(finest <= 16.0);
+			}
+			if (print_times) {
+				std::printf("R %7.0f km, height %9.0f m: %4d built, %4zu drawn, %5.2f M triangles built, %5.2f s, %5.0f samples each, update %.2f ms\n", radius / 1000,
+						height, built, drawn->size(), triangles / 1e6, seconds() - start, static_cast<double>(samples) / std::max(built, 1), slowest * 1000);
+			}
+		}
+		CHECK(removed > 0);
+	}
+}
+
+TEST_CASE("a change of the terrain rebuilds only what it touches") {
+	Terrain first = example();
+	first.finish();
+	Terrain second = first;
+	TerrainStamp hill;
+	hill.direction = Vec3(0.4, 0.5, -0.7).normalized();
+	hill.size = 100.0;
+	hill.height = 50.0;
+	second.stamps.push_back(hill);
+	second.finish();
+	TerrainTree tree(std::make_shared<Terrain>(first), std::make_shared<Workers>());
+	TerrainTree::View view;
+	view.eye = hill.direction * (first.radius + first.ground(hill.direction) + 300.0);
+	int built = 0;
+	const auto finish = [&] {
+		built = 0;
+		do {
+			tree.update(view);
+			for (TerrainNode *node : tree.finished()) {
+				++built;
+				tree.set_ready(node);
+			}
+			std::this_thread::sleep_for(std::chrono::microseconds(200));
+		} while (!tree.complete());
+	};
+	finish();
+	const int all = built;
+	const size_t before = tree.update(view).size();
+	tree.change(std::make_shared<Terrain>(second), { { hill.direction * second.radius, 200.0 } });
+	CHECK(tree.update(view).size() >= before - 5); // The old ground stays until the new one is ready.
+	finish();
+	CHECK(built > 3);
+	CHECK(built < all / 3);
+}

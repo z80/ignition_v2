@@ -1,0 +1,164 @@
+#include "terrain_def.hpp"
+
+using namespace godot;
+
+namespace {
+
+constexpr double degree = ign::pi / 180.0;
+const char *stamp_kinds = "Hill,Mesa,Crater,Flat,Canyon,Cave,Arch";
+
+} // namespace
+
+ign::TerrainLayer IgnTerrainLayer::to_core() const {
+	ign::TerrainLayer out;
+	out.shape = static_cast<ign::TerrainLayer::Shape>(shape);
+	out.height = height;
+	out.wavelength = wavelength;
+	out.finest = finest;
+	out.roughness = roughness;
+	out.warp = warp;
+	out.seed = static_cast<uint32_t>(seed);
+	out.coverage = coverage;
+	out.patch_size = patch_size;
+	out.lowest = lowest_ground;
+	out.highest = highest_ground;
+	out.fade = MAX(fade, 0.1);
+	return out;
+}
+
+void IgnTerrainLayer::_bind_methods() {
+	IGN_BIND(IgnTerrainLayer, Variant::BOOL, enabled, PROPERTY_HINT_NONE, "");
+	IGN_BIND(IgnTerrainLayer, Variant::INT, shape, PROPERTY_HINT_ENUM, "Smooth,Ridges,Dunes,Level");
+	IGN_BIND(IgnTerrainLayer, Variant::FLOAT, height, PROPERTY_HINT_RANGE, "-20000,20000,0.1,or_greater,or_less,suffix:m");
+	IGN_BIND(IgnTerrainLayer, Variant::FLOAT, wavelength, PROPERTY_HINT_RANGE, "1,10000000,1,exp,suffix:m");
+	IGN_BIND(IgnTerrainLayer, Variant::FLOAT, finest, PROPERTY_HINT_RANGE, "0.1,100000,0.1,exp,suffix:m");
+	IGN_BIND(IgnTerrainLayer, Variant::FLOAT, roughness, PROPERTY_HINT_RANGE, "0.2,0.8,0.01");
+	IGN_BIND(IgnTerrainLayer, Variant::FLOAT, warp, PROPERTY_HINT_RANGE, "0,1,0.01");
+	IGN_BIND(IgnTerrainLayer, Variant::INT, seed, PROPERTY_HINT_RANGE, "0,10000,1,or_greater");
+	ADD_GROUP("Where", "");
+	IGN_BIND(IgnTerrainLayer, Variant::FLOAT, coverage, PROPERTY_HINT_RANGE, "0,1,0.01");
+	IGN_BIND(IgnTerrainLayer, Variant::FLOAT, patch_size, PROPERTY_HINT_RANGE, "10,10000000,1,exp,suffix:m");
+	IGN_BIND(IgnTerrainLayer, Variant::FLOAT, lowest_ground, PROPERTY_HINT_RANGE, "-100000,100000,1,suffix:m");
+	IGN_BIND(IgnTerrainLayer, Variant::FLOAT, highest_ground, PROPERTY_HINT_RANGE, "-100000,100000,1,suffix:m");
+	IGN_BIND(IgnTerrainLayer, Variant::FLOAT, fade, PROPERTY_HINT_RANGE, "0.1,10000,0.1,exp,suffix:m");
+}
+
+ign::TerrainStamp IgnTerrainStamp::to_core() const {
+	ign::TerrainStamp out;
+	out.kind = static_cast<ign::TerrainStamp::Kind>(kind);
+	// Longitude 0 is +X, east is counted positively, as in IgnWorldView.
+	const double lat = latitude * degree, lon = longitude * degree;
+	out.direction = ign::Vec3(std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon));
+	out.size = MAX(size, 0.1);
+	out.height = height;
+	out.raise = raise;
+	out.turn = turn * degree;
+	out.roughness = roughness;
+	out.seed = static_cast<uint32_t>(seed);
+	return out;
+}
+
+void IgnTerrainStamp::_bind_methods() {
+	IGN_BIND(IgnTerrainStamp, Variant::BOOL, enabled, PROPERTY_HINT_NONE, "");
+	IGN_BIND(IgnTerrainStamp, Variant::INT, kind, PROPERTY_HINT_ENUM, stamp_kinds);
+	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, latitude, PROPERTY_HINT_RANGE, "-90,90,0.00001,degrees");
+	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, longitude, PROPERTY_HINT_RANGE, "-180,180,0.00001,degrees");
+	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, size, PROPERTY_HINT_RANGE, "1,1000000,0.1,exp,suffix:m");
+	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, height, PROPERTY_HINT_RANGE, "-5000,5000,0.1,or_greater,or_less,suffix:m");
+	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, raise, PROPERTY_HINT_RANGE, "-1000,1000,0.1,or_greater,or_less,suffix:m");
+	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, turn, PROPERTY_HINT_RANGE, "-180,180,0.1,degrees");
+	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, roughness, PROPERTY_HINT_RANGE, "0,1,0.01");
+	IGN_BIND(IgnTerrainStamp, Variant::INT, seed, PROPERTY_HINT_RANGE, "0,10000,1,or_greater");
+}
+
+ign::TerrainScatter IgnTerrainScatter::to_core() const {
+	ign::TerrainScatter out;
+	out.kind = static_cast<ign::TerrainStamp::Kind>(kind);
+	out.smallest = MAX(smallest, 1.0);
+	out.largest = MAX(largest, out.smallest);
+	out.share = share;
+	out.height = height;
+	out.roughness = roughness;
+	out.seed = static_cast<uint32_t>(seed);
+	return out;
+}
+
+void IgnTerrainScatter::_bind_methods() {
+	IGN_BIND(IgnTerrainScatter, Variant::BOOL, enabled, PROPERTY_HINT_NONE, "");
+	IGN_BIND(IgnTerrainScatter, Variant::INT, kind, PROPERTY_HINT_ENUM, "Hill,Mesa,Crater");
+	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, smallest, PROPERTY_HINT_RANGE, "1,100000,0.1,exp,suffix:m");
+	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, largest, PROPERTY_HINT_RANGE, "1,1000000,0.1,exp,suffix:m");
+	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, share, PROPERTY_HINT_RANGE, "0,0.3,0.001");
+	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, height, PROPERTY_HINT_RANGE, "0,1,0.01");
+	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, roughness, PROPERTY_HINT_RANGE, "0,1,0.01");
+	IGN_BIND(IgnTerrainScatter, Variant::INT, seed, PROPERTY_HINT_RANGE, "0,10000,1,or_greater");
+}
+
+void IgnTerrainDef::set_list(Array &list, const Array &value) {
+	// By name: function pointers would not survive a hot reload.
+	const Callable changed(this, "_part_changed");
+	for (int i = 0; i < list.size(); ++i) {
+		const Ref<Resource> part = list[i];
+		if (part.is_valid() && part->is_connected("changed", changed)) {
+			part->disconnect("changed", changed);
+		}
+	}
+	list = value;
+	for (int i = 0; i < list.size(); ++i) {
+		const Ref<Resource> part = list[i];
+		if (part.is_valid() && !part->is_connected("changed", changed)) {
+			part->connect("changed", changed);
+		}
+	}
+	emit_changed();
+}
+
+ign::Terrain IgnTerrainDef::to_core(double radius) const {
+	ign::Terrain out;
+	out.radius = radius;
+	for (int i = 0; i < layers.size(); ++i) {
+		const Ref<IgnTerrainLayer> layer = layers[i];
+		if (layer.is_valid() && layer->get_enabled()) {
+			out.layers.push_back(layer->to_core());
+		}
+	}
+	for (int i = 0; i < scatters.size(); ++i) {
+		const Ref<IgnTerrainScatter> scatter = scatters[i];
+		if (scatter.is_valid() && scatter->get_enabled() && scatter->get_share() > 0.0) {
+			out.scatters.push_back(scatter->to_core());
+		}
+	}
+	for (int i = 0; i < stamps.size(); ++i) {
+		const Ref<IgnTerrainStamp> stamp = stamps[i];
+		if (stamp.is_valid() && stamp->get_enabled()) {
+			out.stamps.push_back(stamp->to_core());
+		}
+	}
+	out.finish();
+	return out;
+}
+
+void IgnTerrainDef::_bind_methods() {
+	const auto list = [](const char *name, const char *type) {
+		return PropertyInfo(Variant::ARRAY, name, PROPERTY_HINT_ARRAY_TYPE, vformat("%d/%d:%s", Variant::OBJECT, PROPERTY_HINT_RESOURCE_TYPE, type));
+	};
+	ClassDB::bind_method(D_METHOD("set_layers", "layers"), &IgnTerrainDef::set_layers);
+	ClassDB::bind_method(D_METHOD("get_layers"), &IgnTerrainDef::get_layers);
+	ADD_PROPERTY(list("layers", "IgnTerrainLayer"), "set_layers", "get_layers");
+	ClassDB::bind_method(D_METHOD("set_scatters", "scatters"), &IgnTerrainDef::set_scatters);
+	ClassDB::bind_method(D_METHOD("get_scatters"), &IgnTerrainDef::get_scatters);
+	ADD_PROPERTY(list("scatters", "IgnTerrainScatter"), "set_scatters", "get_scatters");
+	ClassDB::bind_method(D_METHOD("set_stamps", "stamps"), &IgnTerrainDef::set_stamps);
+	ClassDB::bind_method(D_METHOD("get_stamps"), &IgnTerrainDef::get_stamps);
+	ADD_PROPERTY(list("stamps", "IgnTerrainStamp"), "set_stamps", "get_stamps");
+	IGN_BIND(IgnTerrainDef, Variant::BOOL, sea, PROPERTY_HINT_NONE, "");
+	ADD_GROUP("Look", "");
+	IGN_BIND(IgnTerrainDef, Variant::COLOR, ground_color, PROPERTY_HINT_COLOR_NO_ALPHA, "");
+	IGN_BIND(IgnTerrainDef, Variant::COLOR, dry_color, PROPERTY_HINT_COLOR_NO_ALPHA, "");
+	IGN_BIND(IgnTerrainDef, Variant::COLOR, rock_color, PROPERTY_HINT_COLOR_NO_ALPHA, "");
+	IGN_BIND(IgnTerrainDef, Variant::COLOR, shore_color, PROPERTY_HINT_COLOR_NO_ALPHA, "");
+	IGN_BIND(IgnTerrainDef, Variant::COLOR, snow_color, PROPERTY_HINT_COLOR_NO_ALPHA, "");
+	IGN_BIND(IgnTerrainDef, Variant::FLOAT, rock_height, PROPERTY_HINT_RANGE, "0,100000,1,suffix:m");
+	IGN_BIND(IgnTerrainDef, Variant::FLOAT, snow_height, PROPERTY_HINT_RANGE, "0,100000,1,suffix:m");
+	ClassDB::bind_method(D_METHOD("_part_changed"), &IgnTerrainDef::part_changed);
+}

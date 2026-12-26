@@ -13,18 +13,22 @@ extends Camera3D
 ## `sun`: wanted height of the sun in degrees, `morning` or evening. `look`: a body, or empty for
 ## a direction relative to the sun, `beside` degrees to the left.
 const PLACES: Array[Dictionary] = [
-	{"name": "Beach", "body": "home", "latitude": 13.5, "longitude": 50.692, "height": 1.7,
-		"sun": 40.0, "morning": true, "look": "", "beside": 125.0, "pitch": 2.0},
-	{"name": "Sunset", "body": "home", "latitude": 13.5, "longitude": 50.692, "height": 1.7,
-		"sun": 2.0, "morning": false, "look": "", "beside": -12.0, "pitch": 7.0},
-	{"name": "Above the coast", "body": "home", "latitude": 14.5, "longitude": 49.0, "height": 9000.0,
-		"sun": 25.0, "morning": true, "look": "", "beside": 60.0, "pitch": -8.0},
-	{"name": "Orbit", "body": "home", "latitude": 5.0, "longitude": 45.0, "height": 6.0e4,
+	{"name": "Beach", "body": "home", "latitude": 7.2145, "longitude": -177.5122, "height": 1.7,
+		"sun": 40.0, "morning": true, "look": "", "beside": 140.0, "pitch": 2.0},
+	{"name": "Sunset", "body": "home", "latitude": 7.2145, "longitude": -177.5122, "height": 1.7,
+		"sun": 3.0, "morning": false, "look": "", "beside": -12.0, "pitch": 5.0},
+	{"name": "Above the coast", "body": "home", "latitude": 6.4, "longitude": -178.4, "height": 2500.0,
+		"sun": 30.0, "morning": true, "look": "", "beside": 80.0, "pitch": -10.0},
+	{"name": "Mountains", "body": "home", "latitude": 9.4, "longitude": -178.1, "height": 150.0,
+		"sun": 25.0, "morning": false, "look": "", "beside": 80.0, "pitch": -6.0},
+	{"name": "Orbit", "body": "home", "latitude": 0.0, "longitude": 178.0, "height": 6.0e4,
 		"sun": 45.0, "morning": true, "look": "", "beside": 70.0, "pitch": -36.0},
-	{"name": "Far away", "body": "home", "latitude": 12.0, "longitude": 75.0, "height": 8.0e5,
+	{"name": "Far away", "body": "home", "latitude": 12.0, "longitude": -170.0, "height": 8.0e5,
 		"sun": 40.0, "morning": true, "look": "home", "beside": 0.0, "pitch": 0.0},
-	{"name": "On the Moon", "body": "moon", "latitude": 8.0, "longitude": 107.0, "height": 1.7,
+	{"name": "Above the Moon", "body": "moon", "latitude": 8.0, "longitude": 107.0, "height": 250.0,
 		"sun": 25.0, "morning": true, "look": "home", "beside": 0.0, "pitch": 0.0},
+	{"name": "Canyon of Rust", "body": "rust", "latitude": 10.0, "longitude": 20.0, "height": 30.0,
+		"sun": 20.0, "morning": true, "look": "", "beside": 70.0, "pitch": -2.0},
 ]
 
 var _last_up := Vector3.UP
@@ -41,7 +45,7 @@ func _process(delta: float) -> void:
 		Input.get_axis(&"move_down", &"move_up"),
 		Input.get_axis(&"move_forward", &"move_back"))
 	if direction != Vector3.ZERO:
-		var speed := clampf(world.get_height(), 3.0, 2.0e10) * (5.0 if Input.is_key_pressed(KEY_ALT) else 1.0)
+		var speed := clampf(world.get_height_above_ground(), 3.0, 2.0e10) * (5.0 if Input.is_key_pressed(KEY_ALT) else 1.0)
 		travel((basis * Vector3(direction.x, 0.0, direction.z) + world.get_up() * direction.y) * speed * delta)
 	_keep_level()
 	if info:
@@ -110,7 +114,10 @@ func go_to(place: Dictionary) -> void:
 	basis = Basis.looking_at(ahead, Vector3.FORWARD if absf(ahead.y) > 0.999 else Vector3.UP)
 	if on_the_ground:
 		on_the_ground.visible = place == PLACES[0] or place == PLACES[1]
-		on_the_ground.position = Vector3(0.0, -world.get_height(), 0.0)
+		on_the_ground.position = Vector3.ZERO
+		if on_the_ground.visible:
+			for thing: Node3D in on_the_ground.get_children():
+				thing.position = world.get_ground(thing.position)
 
 
 ## Goes to the time of this day when the sun has the wanted height.
@@ -130,8 +137,8 @@ func _wait_for_sun(elevation: float, morning: bool, day: float) -> void:
 
 
 func _describe() -> String:
-	return "%s   height %s   sun %.1f°   time x%s\n1-6 places   WASD, Shift, Ctrl move   Alt faster   right mouse button look   , . time" % [
-		String(world.get_reference()).capitalize(), _length(world.get_height()), world.get_sun_elevation(), String.num(world.time_warp, 0)]
+	return "%s   height %s   sun %.1f°   time x%s\n1-8 places   WASD, Shift, Ctrl move   Alt faster   right mouse button look   , . time" % [
+		String(world.get_reference()).capitalize(), _length(world.get_height_above_ground()), world.get_sun_elevation(), String.num(world.time_warp, 0)]
 
 
 func _length(metres: float) -> String:

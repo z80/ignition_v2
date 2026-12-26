@@ -8,6 +8,7 @@
 #include "space_view.hpp"
 #include "star_system.hpp"
 #include "system_def.hpp"
+#include "terrain_def.hpp"
 #include "world_view.hpp"
 
 using namespace godot;
@@ -20,6 +21,10 @@ void initialize(ModuleInitializationLevel level) {
 	}
 	// Normal classes also run in the editor, so the editor shows what the game shows.
 	GDREGISTER_CLASS(IgnAirDef);
+	GDREGISTER_CLASS(IgnTerrainLayer);
+	GDREGISTER_CLASS(IgnTerrainStamp);
+	GDREGISTER_CLASS(IgnTerrainScatter);
+	GDREGISTER_CLASS(IgnTerrainDef);
 	GDREGISTER_CLASS(IgnBodyDef);
 	GDREGISTER_CLASS(IgnSystemDef);
 	GDREGISTER_CLASS(IgnStarSystem);
