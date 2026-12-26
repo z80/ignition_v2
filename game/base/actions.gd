@@ -47,6 +47,8 @@ const LIST := {
 	&"aim_forward": [Set.FLIGHT, "Nose forward along the flight", "key:1", "joy:11"],
 	&"aim_backward": [Set.FLIGHT, "Nose backward, for braking", "key:2", "joy:12"],
 	&"aim_guide": [Set.FLIGHT, "Nose where the guide points", "key:3", "joy:9"],
+	&"next_step": [Set.FLIGHT, "Plan the next step", "key:N", ""],
+	&"legs": [Set.FLIGHT, "Landing legs", "key:L", ""],
 	&"autopilot": [Set.FLIGHT, "The guide flies for you", "key:G", "joy:10"],
 	&"zoom_in": [Set.FLIGHT, "Camera closer", "mouse:4", ""],
 	&"zoom_out": [Set.FLIGHT, "Camera farther away", "mouse:5", ""],

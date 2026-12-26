@@ -30,4 +30,5 @@ func _ready() -> void:
 				for failure in test.failures:
 					print("        ", failure)
 	print("Godot tests: %d passed, %d failed, %d checks" % [passed, failed, checks])
+	await get_tree().create_timer(0.3).timeout # The sound needs a moment to end.
 	get_tree().quit(0 if failed == 0 and passed > 0 else 1)

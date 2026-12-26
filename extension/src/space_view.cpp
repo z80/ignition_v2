@@ -270,6 +270,13 @@ void IgnSpaceView::set_vessel(const Ref<IgnVessel> &value) {
 	refresh();
 }
 
+void IgnSpaceView::show_moment(const StringName &body, double days, const Ref<IgnVessel> &value) {
+	focus = body;
+	clock.set(days * 86400.0);
+	vessel = value;
+	refresh();
+}
+
 std::vector<IgnSpaceView::LinePoint> IgnSpaceView::vessel_line() const {
 	std::vector<LinePoint> line;
 	const ign::System &core = star_system->core();
@@ -290,6 +297,99 @@ std::vector<IgnSpaceView::LinePoint> IgnSpaceView::vessel_line() const {
 		line.push_back({ to_godot((orbit.position_at(orbit.true_anomaly + (last - orbit.true_anomaly) * t) + shift) * unit), static_cast<float>(t) });
 	}
 	return line;
+}
+
+// The focus stands still. Paths around it are drawn as they are. Paths around one of its moons are
+// drawn where the moon will be when the vessel is closest. Paths around its parent are drawn as seen
+// from the moving focus: that shows directly how the vessel comes in.
+bool IgnSpaceView::leg_place(const ign::Leg &leg, const ign::Vec3 &r, double time, ign::Vec3 &out) const {
+	const ign::System &core = star_system->core();
+	const int origin = focus_index();
+	if (leg.reference == origin) {
+		out = r;
+		return true;
+	}
+	for (int i = leg.reference; i >= 0; i = core.body(i).parent) {
+		if (core.body(i).parent == origin) {
+			const double when = leg.lowest.empty() ? leg.points.front().time : leg.lowest.front().time;
+			out = r + core.relative(leg.reference, origin, when).r;
+			return true;
+		}
+	}
+	out = r + core.relative(leg.reference, origin, time).r;
+	return out.length() < 8.0 * core.sphere_of_influence(origin);
+}
+
+Array IgnSpaceView::get_path_marks() const {
+	Array out;
+	if (vessel.is_null() || star_system.is_null()) {
+		return out;
+	}
+	const ign::System &core = star_system->core();
+	const double unit = 1.0 / (km_per_unit * 1000.0);
+	const auto add = [&](const char *kind, const ign::Leg &leg, const ign::Vec3 &r, double time) {
+		Dictionary d;
+		ign::Vec3 place;
+		if (!leg_place(leg, r, time, place)) {
+			return d;
+		}
+		d["kind"] = kind;
+		d["place"] = to_godot(place * unit);
+		d["time"] = time;
+		d["height"] = r.length() - core.body(leg.reference).radius;
+		d["body"] = String::utf8(core.body(leg.reference).id.c_str());
+		out.push_back(d);
+		return d;
+	};
+	const ign::Prediction &path = vessel->get_prediction();
+	for (const ign::Leg &leg : path.legs) {
+		for (const ign::Flight &f : leg.lowest) {
+			add("lowest", leg, f.motion.r, f.time);
+		}
+		for (const ign::Flight &f : leg.highest) {
+			add("highest", leg, f.motion.r, f.time);
+		}
+		if (leg.hit >= 0) {
+			add("hit", leg, leg.points.back().r, leg.points.back().time);
+		}
+		if (leg.reference != focus_index() && core.body(leg.reference).parent == focus_index()) {
+			add("body", leg, ign::Vec3(), leg.lowest.empty() ? leg.points.front().time : leg.lowest.front().time);
+		}
+		for (const int index : leg.burns) {
+			const ign::Flight &f = path.at_burns[index];
+			Dictionary d = add("burn", leg, f.motion.r, f.time);
+			d["index"] = index;
+			d["forward"] = to_godot(ign::burn_direction(f, { 1, 0, 0 }));
+			d["sideways"] = to_godot(ign::burn_direction(f, { 0, 1, 0 }));
+			d["outward"] = to_godot(ign::burn_direction(f, { 0, 0, 1 }));
+		}
+	}
+	return out;
+}
+
+PackedVector3Array IgnSpaceView::get_path_places() const {
+	PackedVector3Array out;
+	if (vessel.is_valid() && star_system.is_valid()) {
+		for (const ign::Leg &leg : vessel->get_prediction().legs) {
+			for (const ign::PathPoint &p : leg.points) {
+				ign::Vec3 place;
+				out.push_back(leg_place(leg, p.r, p.time, place) ? to_godot(place / (km_per_unit * 1000.0)) : Vector3(1e9f, 1e9f, 1e9f));
+			}
+		}
+	}
+	return out;
+}
+
+PackedFloat64Array IgnSpaceView::get_path_times() const {
+	PackedFloat64Array out;
+	if (vessel.is_valid() && star_system.is_valid()) {
+		for (const ign::Leg &leg : vessel->get_prediction().legs) {
+			for (const ign::PathPoint &p : leg.points) {
+				out.push_back(p.time);
+			}
+		}
+	}
+	return out;
 }
 
 // In the coordinates of this node: the vessel, the highest and the lowest point of its path, and the
@@ -361,7 +461,40 @@ void IgnSpaceView::refresh() {
 		add_line(orbit_line(i), colors[i]);
 	}
 	if (vessel.is_valid()) {
-		add_line(vessel_line(), vessel_color);
+		const ign::Prediction &path = vessel->get_prediction();
+		const bool simple = path.legs.size() < 2 && path.at_burns.empty();
+		if (simple) {
+			add_line(vessel_line(), vessel_color);
+		} else {
+			// A new colour after every burn and for every body.
+			const Color path_colors[5] = { vessel_color, Color(0.35f, 0.75f, 1.0f), Color(0.85f, 0.5f, 1.0f), Color(0.45f, 0.95f, 0.6f), Color(1.0f, 0.85f, 0.35f) };
+			int number = 0;
+			for (const ign::Leg &leg : path.legs) {
+				std::vector<LinePoint> line;
+				size_t burn = 0;
+				const auto finish = [&] {
+					for (size_t k = 0; k < line.size(); ++k) {
+						line[k].part = 0.6f * k / line.size();
+					}
+					add_line(line, path_colors[std::min(number, 4)]);
+					++number;
+				};
+				for (const ign::PathPoint &p : leg.points) {
+					ign::Vec3 place;
+					if (p.time < clock.time() - 1.0 || !leg_place(leg, p.r, p.time, place)) {
+						continue; // Already flown.
+					}
+					const LinePoint point = { to_godot(place * unit), 0.0f };
+					line.push_back(point);
+					if (burn < leg.burns.size() && p.time >= path.at_burns[leg.burns[burn]].time - 1e-3) {
+						finish();
+						line = { point };
+						++burn;
+					}
+				}
+				finish();
+			}
+		}
 	}
 	orbit_mesh->clear_surfaces();
 	if (indices.is_empty()) {
@@ -433,7 +566,11 @@ void IgnSpaceView::_validate_property(PropertyInfo &property) const {
 
 void IgnSpaceView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_vessel", "vessel"), &IgnSpaceView::set_vessel);
+	ClassDB::bind_method(D_METHOD("show_moment", "body", "days", "vessel"), &IgnSpaceView::show_moment);
 	ClassDB::bind_method(D_METHOD("get_vessel_points"), &IgnSpaceView::get_vessel_points);
+	ClassDB::bind_method(D_METHOD("get_path_marks"), &IgnSpaceView::get_path_marks);
+	ClassDB::bind_method(D_METHOD("get_path_places"), &IgnSpaceView::get_path_places);
+	ClassDB::bind_method(D_METHOD("get_path_times"), &IgnSpaceView::get_path_times);
 	IGN_BIND(IgnSpaceView, Variant::OBJECT, system, PROPERTY_HINT_RESOURCE_TYPE, "IgnSystemDef");
 	IGN_BIND(IgnSpaceView, Variant::STRING_NAME, focus, PROPERTY_HINT_NONE, "");
 	ADD_GROUP("Time", "time_");

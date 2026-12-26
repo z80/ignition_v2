@@ -1,0 +1,27 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/rocket_part.gd" id="1"]
+[ext_resource type="ArrayMesh" path="res://parts/models/leg.res" id="2"]
+[ext_resource type="Script" path="res://parts/modules/leg_module.gd" id="3"]
+
+[sub_resource type="SphereShape3D" id="s"]
+radius = 0.12
+
+[node name="Leg" type="Node3D"]
+script = ExtResource("1")
+title = "Landing leg"
+dry_mass = 22.0
+radius = 0.15
+height = 0.4
+
+[node name="Leg" type="Node3D" parent="."]
+script = ExtResource("3")
+
+[node name="Strut" type="Node3D" parent="Leg"]
+
+[node name="Model" type="MeshInstance3D" parent="Leg/Strut"]
+mesh = ExtResource("2")
+
+[node name="Foot" type="CollisionShape3D" parent="Leg/Strut"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.067, 1.61, 0)
+shape = SubResource("s")

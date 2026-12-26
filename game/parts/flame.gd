@@ -54,4 +54,5 @@ func _process(delta: float) -> void:
 	material.set_shader_parameter("strength", _shown)
 	material.set_shader_parameter("thin", thin)
 	_light.position.y = -minf(length * 0.25, 6.0)
-	_light.light_energy = 9.0 * _shown * randf_range(0.85, 1.15) * lerpf(1.0, 0.35, thin)
+	_light.light_color = Color(1.0, 0.72, 0.42).lerp(Color(0.8, 0.88, 1.0), thin)
+	_light.light_energy = 9.0 * _shown * randf_range(0.85, 1.15) * lerpf(1.0, 0.12, thin)

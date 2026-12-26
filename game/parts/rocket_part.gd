@@ -55,6 +55,22 @@ func describe(place: Transform3D) -> Dictionary:
 	return out
 
 
+## Meshes or shapes of this part, also those that a module moves, but not those of parts attached to it.
+func get_own(type: String) -> Array[Node3D]:
+	var found: Array[Node3D] = []
+	_collect_own(self, type, found)
+	return found
+
+
+func _collect_own(node: Node, type: String, found: Array[Node3D]) -> void:
+	for child in node.get_children():
+		if child is RocketPart or child is Flame:
+			continue
+		if child.is_class(type) and not child.top_level:
+			found.append(child)
+		_collect_own(child, type, found)
+
+
 func _relative(node: Node3D) -> Transform3D:
 	var out := node.transform
 	var above := node.get_parent()

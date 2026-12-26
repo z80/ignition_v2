@@ -164,6 +164,7 @@ PackedVector3Array IgnVessel::get_push(IgnWorldView *world, double delta) {
 	const ign::AirState air = world->air_at(vessel.flight);
 	const ign::MassProperties m = vessel.mass();
 	last = vessel.forces(air, controls, m, delta);
+	vessel.pushed += vessel.q * last.push * (delta / m.mass);
 	vessel.consume(air, controls, delta);
 	const ign::Quat to_world = world->to_fixed().conjugate();
 	const ign::System &system = world->system_core();
@@ -300,7 +301,7 @@ ign::Vessel::Landing IgnVessel::find_landing(IgnWorldView *world, const ign::Fli
 		const double height = f.motion.r.length() - radius;
 		return height > 8000.0 ? height : world->height_over_ground(f);
 	};
-	return ship.landing(world->system_core(), air, ground, radius + world->top_of_air(start.reference), brake_to < 0.0 ? 0.0 : radius + brake_to);
+	return ship.landing(world->system_core(), air, ground, radius + world->top_of_air(start.reference), brake_to == -1.0 ? 0.0 : radius + brake_to);
 }
 
 namespace {
@@ -374,6 +375,150 @@ Dictionary IgnVessel::get_way_to(IgnWorldView *world, double latitude, double lo
 	Dictionary d = describe_landing(world, landing, vessel.flight.time);
 	d["brake_in"] = wait;
 	return d;
+}
+
+namespace {
+
+PackedFloat64Array to_numbers(const ign::Plan &plan) {
+	PackedFloat64Array out;
+	if (plan.found) {
+		for (const double x : { plan.burn.time, plan.burn.change.x, plan.burn.change.y, plan.burn.change.z }) {
+			out.push_back(x);
+		}
+	}
+	return out;
+}
+
+} // namespace
+
+void IgnVessel::predict(IgnWorldView *world, const PackedFloat64Array &burns) {
+	ERR_FAIL_NULL(world);
+	if (!burning) {
+		pushed_before = vessel.pushed;
+	}
+	planned.clear();
+	for (int64_t i = 0; i + 3 < burns.size(); i += 4) {
+		planned.push_back({ burns[i], { burns[i + 1], burns[i + 2], burns[i + 3] } });
+	}
+	path = ign::predict(world->system_core(), vessel.flight, planned, 3);
+}
+
+Array IgnVessel::get_legs(IgnWorldView *world) const {
+	Array out;
+	ERR_FAIL_NULL_V(world, out);
+	for (const ign::Leg &leg : path.legs) {
+		const ign::Body &body = world->system_core().body(leg.reference);
+		Dictionary d;
+		d["body"] = String::utf8(body.id.c_str());
+		d["begins"] = leg.points.front().time;
+		d["ends"] = leg.points.back().time;
+		// Burns change the path: what comes last counts.
+		d["lowest"] = leg.lowest.empty() ? -1.0 : leg.lowest.back().motion.r.length() - body.radius;
+		d["lowest_time"] = leg.lowest.empty() ? -1.0 : leg.lowest.back().time;
+		d["highest"] = leg.highest.empty() ? -1.0 : leg.highest.back().motion.r.length() - body.radius;
+		d["hits"] = leg.hit >= 0;
+		out.push_back(d);
+	}
+	return out;
+}
+
+PackedFloat64Array IgnVessel::plan_round(IgnWorldView *world, bool at_highest) const {
+	ERR_FAIL_NULL_V(world, PackedFloat64Array());
+	return to_numbers(ign::plan_round(world->system_core(), vessel.flight, at_highest));
+}
+
+PackedFloat64Array IgnVessel::plan_to_moon(IgnWorldView *world, const StringName &body, double height, double hours) const {
+	ERR_FAIL_NULL_V(world, PackedFloat64Array());
+	const ign::System &system = world->system_core();
+	const int target = system.find(String(body).utf8().get_data());
+	ERR_FAIL_COND_V(target < 0, PackedFloat64Array());
+	return to_numbers(ign::plan_to_moon(system, vessel.flight, target, system.body(target).radius + height, hours * 3600.0));
+}
+
+PackedFloat64Array IgnVessel::plan_home(IgnWorldView *world, double height) const {
+	ERR_FAIL_NULL_V(world, PackedFloat64Array());
+	const ign::System &system = world->system_core();
+	const int home = system.body(vessel.flight.reference).parent;
+	return home < 0 ? PackedFloat64Array() : to_numbers(ign::plan_home(system, vessel.flight, system.body(home).radius + height));
+}
+
+PackedFloat64Array IgnVessel::plan_correction(IgnWorldView *world, const StringName &body, double height, double time) const {
+	ERR_FAIL_NULL_V(world, PackedFloat64Array());
+	const ign::System &system = world->system_core();
+	const int target = system.find(String(body).utf8().get_data());
+	ERR_FAIL_COND_V(target < 0, PackedFloat64Array());
+	return to_numbers(ign::plan_correction(system, vessel.flight, target, system.body(target).radius + height, time));
+}
+
+Vector3 IgnVessel::get_burn(IgnWorldView *world) const {
+	ERR_FAIL_NULL_V(world, Vector3());
+	if (path.at_burns.empty() || planned.empty()) {
+		return Vector3();
+	}
+	return to_godot(world->to_fixed().conjugate() * ign::burn_direction(path.at_burns[0], planned[0].change));
+}
+
+void IgnVessel::begin_burn() {
+	if (path.at_burns.empty() || planned.empty()) {
+		return;
+	}
+	burning = true;
+	burn_total = ign::burn_direction(path.at_burns[0], planned[0].change);
+	pushed_before = vessel.pushed;
+}
+
+Vector3 IgnVessel::get_burn_left(IgnWorldView *world) const {
+	ERR_FAIL_NULL_V(world, Vector3());
+	if (!burning) {
+		return get_burn(world);
+	}
+	const ign::Vec3 left = burn_total - (vessel.pushed - pushed_before);
+	// Beyond the end nothing is left.
+	return left.dot(burn_total) > 0.0 ? to_godot(world->to_fixed().conjugate() * left) : Vector3();
+}
+
+PackedFloat64Array IgnVessel::get_burn_left_as_plan() const {
+	ign::Plan plan;
+	plan.found = burning;
+	plan.burn = { vessel.flight.time, ign::to_burn(vessel.flight, burn_total - (vessel.pushed - pushed_before)) };
+	return to_numbers(plan);
+}
+
+double IgnVessel::get_braking_throttle(IgnWorldView *world, double stop_height) const {
+	ERR_FAIL_NULL_V(world, 1.0);
+	return vessel.braking_throttle(world->system_core(), [&](const ign::Flight &f) { return world->height_over_ground(f); }, stop_height);
+}
+
+Dictionary IgnVessel::get_way_to_daylight(IgnWorldView *world, double brake_to) const {
+	ERR_FAIL_NULL_V(world, Dictionary());
+	const ign::System &system = world->system_core();
+	const double mu = system.body(vessel.flight.reference).mu;
+	const double period = ign::Elements::from_motion(vessel.flight.motion, mu).period(mu);
+	if (!std::isfinite(period)) {
+		return get_landing(world, brake_to);
+	}
+	Dictionary best;
+	double brightest = -1.0;
+	constexpr int phases = 24;
+	for (int i = 0; i < phases; ++i) {
+		const double wait = 40.0 + period * i / phases;
+		Dictionary d = describe_landing(world, find_landing(world, ign::fly(system, vessel.flight, vessel.flight.time + wait), brake_to), vessel.flight.time);
+		if (!d.get("lands", false)) {
+			continue;
+		}
+		d["brake_in"] = wait;
+		const double sun = d["sun"];
+		// Long shadows show the hills; a high sun hides them.
+		const double nice = 90.0 - std::abs(sun - 35.0);
+		if (sun > 18.0 && sun < 55.0) {
+			return d;
+		}
+		if (nice > brightest) {
+			brightest = nice;
+			best = d;
+		}
+	}
+	return best;
 }
 
 Dictionary IgnVessel::write() const {
@@ -461,6 +606,24 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_instruments", "world"), &IgnVessel::get_instruments);
 	ClassDB::bind_method(D_METHOD("get_landing", "world", "brake_to"), &IgnVessel::get_landing, DEFVAL(-1.0));
 	ClassDB::bind_method(D_METHOD("get_way_to", "world", "latitude", "longitude", "brake_to"), &IgnVessel::get_way_to);
+	ClassDB::bind_method(D_METHOD("predict", "world", "burns"), &IgnVessel::predict);
+	ClassDB::bind_method(D_METHOD("has_path"), &IgnVessel::has_path);
+	ClassDB::bind_method(D_METHOD("get_legs", "world"), &IgnVessel::get_legs);
+	ClassDB::bind_method(D_METHOD("plan_round", "world", "at_highest"), &IgnVessel::plan_round);
+	ClassDB::bind_method(D_METHOD("plan_to_moon", "world", "body", "height", "hours"), &IgnVessel::plan_to_moon);
+	ClassDB::bind_method(D_METHOD("plan_home", "world", "height"), &IgnVessel::plan_home);
+	ClassDB::bind_method(D_METHOD("plan_correction", "world", "body", "height", "time"), &IgnVessel::plan_correction);
+	ClassDB::bind_method(D_METHOD("get_burn", "world"), &IgnVessel::get_burn);
+	ClassDB::bind_method(D_METHOD("begin_burn"), &IgnVessel::begin_burn);
+	ClassDB::bind_method(D_METHOD("end_burn"), &IgnVessel::end_burn);
+	ClassDB::bind_method(D_METHOD("is_burning"), &IgnVessel::is_burning);
+	ClassDB::bind_method(D_METHOD("get_burn_left", "world"), &IgnVessel::get_burn_left);
+	ClassDB::bind_method(D_METHOD("get_burn_left_as_plan"), &IgnVessel::get_burn_left_as_plan);
+	ClassDB::bind_method(D_METHOD("get_burn_time", "speed_change"), &IgnVessel::get_burn_time);
+	ClassDB::bind_method(D_METHOD("get_braking_throttle", "world", "stop_height"), &IgnVessel::get_braking_throttle);
+	ClassDB::bind_method(D_METHOD("get_way_to_daylight", "world", "brake_to"), &IgnVessel::get_way_to_daylight);
+	ClassDB::bind_method(D_METHOD("has_engines"), &IgnVessel::has_engines);
+	ClassDB::bind_method(D_METHOD("has_sleeping_engines"), &IgnVessel::has_sleeping_engines);
 	ClassDB::bind_method(D_METHOD("get_time"), &IgnVessel::get_time);
 	ClassDB::bind_method(D_METHOD("write"), &IgnVessel::write);
 	ClassDB::bind_method(D_METHOD("read", "data"), &IgnVessel::read);

@@ -2,7 +2,7 @@ class_name PauseMenu
 extends Control
 ## Opens with Escape and stops the time.
 
-signal back_to_pad
+signal back_to_pad(rocket: StringName)
 signal opened
 signal closed
 
@@ -32,16 +32,20 @@ func _ready() -> void:
 	title.add_theme_font_size_override("font_size", 44)
 	_box.add_child(title)
 	_button("Continue", close)
-	_button("Back to the launch pad", func() -> void:
-		close()
-		back_to_pad.emit())
+	_button("New flight: Sparrow, to orbit and back", _start.bind(&"Sparrow"))
+	_button("New flight: Heron, to the Moon", _start.bind(&"Heron"))
 	_button("Quit", func() -> void: get_tree().quit())
+
+
+func _start(rocket: StringName) -> void:
+	close()
+	back_to_pad.emit(rocket)
 
 
 func _button(text: String, action: Callable) -> void:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size = Vector2(320, 48)
+	button.custom_minimum_size = Vector2(420, 48)
 	button.add_theme_font_size_override("font_size", 20)
 	button.pressed.connect(action)
 	_box.add_child(button)

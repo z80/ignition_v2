@@ -29,9 +29,14 @@ func _init() -> void:
 	_ring("ring", 0.18)
 	_tank("tank_small", 1.7)
 	_tank("tank_large", 4.4)
+	_tank("tank_medium", 2.6)
+	_tank("tank_wide", 4.4, 1.25)
 	_interstage()
+	_adapter()
+	_leg()
 	_engine("engine_small", 0.95, 0.50, 0.11)
 	_engine("engine_large", 1.25, 0.66, 0.20)
+	_engine("engine_wide", 1.25, 0.80, 0.25, 1.17)
 	_fin()
 	_pad()
 	quit()
@@ -221,27 +226,27 @@ func _ring(name: String, height: float) -> void:
 			_box(_of(by_paint, "metal"), Transform3D(Basis(Vector3.UP, -a), Vector3(cos(a) * 0.92, height * 0.5, sin(a) * 0.92)), Vector3(0.03, height * 0.5, 0.10)))
 
 
-func _tank(name: String, height: float) -> void:
+func _tank(name: String, height: float, r := 0.90) -> void:
 	var pieces := [
-		["metal", [[0.0, 0.0], [0.0, 0.86], [0.05, 0.885], [0.10, 0.90]]],
-		["orange", [[0.10, 0.90], [0.34, 0.90]]],
-		["white", [[0.34, 0.90], [height - 0.30, 0.90]]],
-		["dark", [[height - 0.30, 0.90], [height - 0.10, 0.90]]],
-		["metal", [[height - 0.10, 0.90], [height - 0.05, 0.885], [height, 0.86], [height, 0.0]]],
+		["metal", [[0.0, 0.0], [0.0, r - 0.04], [0.05, r - 0.015], [0.10, r]]],
+		["orange", [[0.10, r], [0.34, r]]],
+		["white", [[0.34, r], [height - 0.30, r]]],
+		["dark", [[height - 0.30, r], [height - 0.10, r]]],
+		["metal", [[height - 0.10, r], [height - 0.05, r - 0.015], [height, r - 0.04], [height, 0.0]]],
 	]
 	# Seams.
 	var y := 1.25
 	while y < height - 0.6:
-		pieces.append(["metal", [[y, 0.895], [y + 0.01, 0.908], [y + 0.03, 0.908], [y + 0.04, 0.895]]])
+		pieces.append(["metal", [[y, r - 0.005], [y + 0.01, r + 0.008], [y + 0.03, r + 0.008], [y + 0.04, r - 0.005]]])
 		y += 1.0
 	_store(name, pieces, func(by_paint: Dictionary) -> void:
 		# A cable duct along the side, and a chequered field that shows the rolling.
-		_box(_of(by_paint, "metal"), Transform3D(Basis(), Vector3(0.0, height * 0.5, 0.925)), Vector3(0.13, height - 0.12, 0.07))
-		var wall := func(_y: float) -> float: return 0.90
+		_box(_of(by_paint, "metal"), Transform3D(Basis(), Vector3(0.0, height * 0.5, r + 0.025)), Vector3(0.13, height - 0.12, 0.07))
+		var wall := func(_y: float) -> float: return r
 		for i in 4:
 			for k in 2:
 				if height > 2.0:
-					_plate(_of(by_paint, "dark"), i * PI / 2.0 + PI / 4.0 + (k - 0.5) * 0.36, height - 0.62 - k * 0.32, 0.32, 0.32, wall, 0.004, 0.02))
+					_plate(_of(by_paint, "dark"), i * PI / 2.0 + PI / 4.0 + (k - 0.5) * 0.32 / r, height - 0.62 - k * 0.32, 0.32, 0.32, wall, 0.004, 0.02))
 
 
 func _interstage() -> void:
@@ -253,7 +258,47 @@ func _interstage() -> void:
 	])
 
 
-func _engine(name: String, height: float, exit: float, throat: float) -> void:
+## From the wide first stage to the slimmer one above it.
+func _adapter() -> void:
+	_store("adapter", [
+		["dark", [[0.0, 0.0], [0.0, 1.22], [0.05, 1.25], [0.14, 1.25]]],
+		["white", [[0.14, 1.25], [0.98, 0.90]]],
+		["orange", [[0.98, 0.90], [1.10, 0.90]]],
+		["dark", [[1.10, 0.90], [1.15, 0.89], [1.15, 0.80], [0.95, 0.80], [0.14, 1.12], [0.06, 1.12], [0.06, 0.0]]],
+	])
+
+
+## Folded, standing against the wall of a tank that is at x = -0.07. The hinge is at the origin.
+func _leg() -> void:
+	var down := Vector3(0.95, -1.42, 0.0).normalized() # Where it points when it is open.
+	var long := 1.71
+	_store("leg", [], func(by_paint: Dictionary) -> void:
+		for side: float in [-1.0, 1.0]:
+			var from := Vector3(0.0, 0.0, side * 0.24)
+			var to := Vector3(0.0, long * 0.86, side * 0.02)
+			var way := to - from
+			var y := way.normalized()
+			var basis := Basis(Vector3.RIGHT, y, Vector3.RIGHT.cross(y)).orthonormalized()
+			_box(_of(by_paint, "white"), Transform3D(basis, (from + to) * 0.5), Vector3(0.075, way.length(), 0.075))
+		_box(_of(by_paint, "metal"), Transform3D(Basis(), Vector3(0.0, long * 0.88, 0.0)), Vector3(0.06, long * 0.22, 0.06))
+		_box(_of(by_paint, "dark"), Transform3D(Basis(), Vector3(0.0, 0.0, 0.0)), Vector3(0.13, 0.13, 0.62))
+		_box(_of(by_paint, "white"), Transform3D(Basis(), Vector3(0.0, 0.62, 0.0)), Vector3(0.045, 0.05, 0.26))
+		# The foot is level when the leg is open.
+		var turned := Basis(Vector3.BACK, acos(down.y))
+		var foot := _of(by_paint, "orange")
+		for k in 14:
+			var a := TAU * k / 14.0
+			var b := TAU * (k + 1) / 14.0
+			for v: Array in [[Vector3.ZERO, 0.05], [Vector3(cos(a), 0, sin(a)), 0.05], [Vector3(cos(b), 0, sin(b)), 0.05],
+					[Vector3(cos(a), 0, sin(a)), 0.05], [Vector3(cos(a), 0, sin(a)), 0.0], [Vector3(cos(b), 0, sin(b)), 0.05],
+					[Vector3(cos(b), 0, sin(b)), 0.05], [Vector3(cos(a), 0, sin(a)), 0.0], [Vector3(cos(b), 0, sin(b)), 0.0],
+					[Vector3.ZERO, 0.0], [Vector3(cos(b), 0, sin(b)), 0.0], [Vector3(cos(a), 0, sin(a)), 0.0]]:
+				foot.set_normal(turned * (Vector3.UP if v[1] > 0.0 else Vector3.DOWN))
+				foot.set_uv(Vector2.ZERO)
+				foot.add_vertex(Vector3(0.0, long, 0.0) + turned * (v[0] * 0.20 + Vector3.UP * v[1])))
+
+
+func _engine(name: String, height: float, exit: float, throat: float, plate := 0.84) -> void:
 	var bell := height * 0.62
 	# Contour after Rao: a parabola that opens steeply behind the throat and is almost straight at the
 	# exit, so that the exhaust leaves in parallel. From the exit upwards.
@@ -274,7 +319,7 @@ func _engine(name: String, height: float, exit: float, throat: float) -> void:
 		["dark", inside],
 		["metal", [[0.0, exit - 0.018], [0.0, exit], [0.02, exit + 0.014], [0.05, exit + 0.004]]],
 		["metal", [[bell, throat], [bell + 0.06, throat * 1.5], [height - 0.16, throat * 1.6], [height - 0.12, throat * 1.2]]],
-		["dark", [[height - 0.12, 0.0], [height - 0.12, 0.70], [height - 0.02, 0.84], [height, 0.84], [height, 0.0]]],
+		["dark", [[height - 0.12, 0.0], [height - 0.12, plate * 0.83], [height - 0.02, plate], [height, plate], [height, 0.0]]],
 	], func(by_paint: Dictionary) -> void:
 		for i in 6:
 			var a := TAU * (i + 0.5) / 6.0
@@ -331,23 +376,28 @@ func _pad() -> void:
 			_box(_of(by_paint, "metal"), Transform3D(Basis(Vector3.UP, -a), Vector3(cos(a) * 1.05, 1.15, sin(a) * 1.05)), Vector3(0.45, 1.4, 0.22))
 		# Ramp.
 		_box(_of(by_paint, "concrete"), Transform3D(Basis(Vector3.RIGHT, 0.13), Vector3(0.0, -0.18, 15.4)), Vector3(5.0, 0.5, 7.5)))
-	_store("tower", [["dark", [[0.0, 0.0], [0.0, 0.05]]]], func(by_paint: Dictionary) -> void:
-		var tall := 13.0
+	_tower("tower", 13.0, 9.35)
+	_tower("tower_tall", 17.1, 13.1)
+
+
+func _tower(name: String, tall: float, arm: float) -> void:
+	_store(name, [["dark", [[0.0, 0.0], [0.0, 0.05]]]], func(by_paint: Dictionary) -> void:
+		var levels := int((tall - 0.6) / 2.05) + 1
 		for x: float in [-0.9, 0.9]:
 			for z: float in [-0.9, 0.9]:
 				_box(_of(by_paint, "orange"), Transform3D(Basis(), Vector3(x, tall / 2.0, z)), Vector3(0.14, tall, 0.14))
-		for level in 7:
+		for level in levels:
 			var y := 0.2 + level * 2.05
 			for side in 4:
 				var turn := Basis(Vector3.UP, side * PI / 2.0)
 				_box(_of(by_paint, "orange"), Transform3D(turn, turn * Vector3(0.0, 0.0, 0.9) + Vector3.UP * y), Vector3(1.8, 0.09, 0.09))
-				if level < 6:
+				if level < levels - 1:
 					_box(_of(by_paint, "metal"), Transform3D(turn * Basis(Vector3.BACK, 0.85 * (1.0 if level % 2 else -1.0)), turn * Vector3(0.0, 0.0, 0.9) + Vector3.UP * (y + 1.02)), Vector3(0.05, 2.65, 0.05))
 			if level > 0:
 				_box(_of(by_paint, "dark"), Transform3D(Basis(), Vector3(0.0, y + 0.06, 0.0)), Vector3(1.75, 0.05, 1.75))
 		# The arm to the hatch.
-		_box(_of(by_paint, "dark"), Transform3D(Basis(), Vector3(0.0, 9.35, -1.9)), Vector3(0.9, 0.08, 2.2))
+		_box(_of(by_paint, "dark"), Transform3D(Basis(), Vector3(0.0, arm, -1.9)), Vector3(0.9, 0.08, 2.2))
 		for x: float in [-0.45, 0.45]:
-			_box(_of(by_paint, "orange"), Transform3D(Basis(), Vector3(x, 9.95, -1.9)), Vector3(0.05, 0.05, 2.2))
+			_box(_of(by_paint, "orange"), Transform3D(Basis(), Vector3(x, arm + 0.6, -1.9)), Vector3(0.05, 0.05, 2.2))
 			for k in 4:
-				_box(_of(by_paint, "orange"), Transform3D(Basis(), Vector3(x, 9.65, -0.9 - k * 0.68)), Vector3(0.05, 0.62, 0.05)))
+				_box(_of(by_paint, "orange"), Transform3D(Basis(), Vector3(x, arm + 0.3, -0.9 - k * 0.68)), Vector3(0.05, 0.62, 0.05)))

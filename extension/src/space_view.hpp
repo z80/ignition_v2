@@ -37,7 +37,16 @@ public:
 
 	// Draws the path of a vessel too.
 	void set_vessel(const godot::Ref<IgnVessel> &value);
+	// Everything at once, for every picture.
+	void show_moment(const godot::StringName &body, double days, const godot::Ref<IgnVessel> &value);
 	godot::Dictionary get_vessel_points() const;
+	// What the path of the vessel offers for marks and for the mouse, if IgnVessel.predict() was called.
+	// Dictionaries with "kind" (lowest, highest, burn, body, hit), "place", "time", "height", "body",
+	// "index" (of a burn) and, for burns, "forward", "sideways", "outward".
+	godot::Array get_path_marks() const;
+	// Points of the drawn path and their times.
+	godot::PackedVector3Array get_path_places() const;
+	godot::PackedFloat64Array get_path_times() const;
 
 	// Position of a body in this node's own coordinates.
 	godot::Vector3 get_body_position(const godot::StringName &id) const;
@@ -68,6 +77,8 @@ private:
 	};
 	std::vector<LinePoint> orbit_line(int index) const;
 	std::vector<LinePoint> vessel_line() const;
+	// Where a leg is drawn: a point of it at a time, in the coordinates of this node.
+	bool leg_place(const ign::Leg &leg, const ign::Vec3 &r, double time, ign::Vec3 &out) const;
 
 	godot::Ref<IgnSystemDef> definition;
 	godot::Ref<IgnStarSystem> star_system;

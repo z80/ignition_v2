@@ -79,6 +79,7 @@ public:
 	struct Forces {
 		Vec3 force; // N, axes of the vessel.
 		Vec3 torque; // N m around the centre of mass, axes of the vessel.
+		Vec3 push; // The part of the force that comes from the engines.
 		double thrust = 0.0, flow = 0.0; // Of all engines: N, kg/s.
 		double pressure = 0.0; // Of the oncoming air, Pa.
 		double mach = 0.0;
@@ -96,6 +97,9 @@ public:
 	// Activates the next stage. What falls off becomes vessels of their own.
 	std::vector<Vessel> activate_stage();
 	bool has_thrust() const; // An engine is running and has fuel.
+	bool has_engines() const; // Running or not, with or without fuel.
+	bool has_sleeping_engines() const; // A later stage has one.
+	double burn_time(double speed_change) const; // s at full thrust, over several stages if necessary.
 	double fuel_of_engines() const; // kg that the running engines can reach.
 	double capacity_of_engines() const;
 	struct StageInfo {
@@ -114,6 +118,18 @@ public:
 	};
 	// `ground`: height above the ground or sea. `top`: from this radius on there is air, or mountains.
 	Landing landing(const System &system, const Air &air, const std::function<double(const Flight &)> &ground, double top, double brake_to = 0.0) const;
+
+	// Braking against the motion over the ground, for landing without air.
+	struct Braking {
+		bool stops = false; // Before it hits the ground.
+		double height = 0.0; // Above the ground when it has stopped, m.
+		double duration = 0.0; // s
+	};
+	Braking brake(const System &system, const std::function<double(const Flight &)> &ground, double throttle) const;
+	// Thrust with which it stops at this height. More than 1: too late.
+	double braking_throttle(const System &system, const std::function<double(const Flight &)> &ground, double stop_height) const;
+
+	Vec3 pushed; // Sum of all changes of speed by the engines, fixed axes, m/s.
 
 	void forget_held_attitude() { holding = false; }
 

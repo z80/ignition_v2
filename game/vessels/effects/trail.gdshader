@@ -23,7 +23,7 @@ void vertex() {
 	float left = clamp(1.0 - age / lasts, 0.0, 1.0);
 	cover = INSTANCE_CUSTOM.w * left * left * smoothstep(0.0, 0.25, age) * pow(INSTANCE_CUSTOM.y / size, 0.6);
 	// Not directly in the face of the camera.
-	cover *= smoothstep(1.0, 6.0, -middle.z);
+	cover *= smoothstep(0.7 * size, 2.6 * size, -middle.z);
 	if (cover < 0.004) {
 		POSITION = vec4(2.0, 2.0, 2.0, 1.0);
 	}

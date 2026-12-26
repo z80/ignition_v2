@@ -2,9 +2,11 @@
 
 #include <future>
 #include <godot_cpp/classes/ref_counted.hpp>
+#include <godot_cpp/variant/packed_float64_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/typed_array.hpp>
 
+#include "ign/plan.hpp"
 #include "ign/vessel.hpp"
 
 class IgnWorldView;
@@ -73,6 +75,38 @@ public:
 	// The same with the best moment to brake, to land close to a place of the same body: "brake_in" (s).
 	godot::Dictionary get_way_to(IgnWorldView *world, double latitude, double longitude, double brake_to) const;
 
+	// Planned burns: four numbers each, time (s), then change of speed forward, sideways, outward (m/s).
+	// Calculates the path with these burns, for the map and for all functions below.
+	void predict(IgnWorldView *world, const godot::PackedFloat64Array &burns);
+	bool has_path() const { return !path.legs.empty(); }
+	const ign::Prediction &get_prediction() const { return path; }
+	// One Dictionary for each body on the way: "body", "begins" and "ends" (s), "lowest", "lowest_time",
+	// "highest" (heights in m, -1 if there is none), "hits".
+	godot::Array get_legs(IgnWorldView *world) const;
+	// Ready-made burns: four numbers, or nothing if there is no way. Heights above the surface, m.
+	godot::PackedFloat64Array plan_round(IgnWorldView *world, bool at_highest) const;
+	godot::PackedFloat64Array plan_to_moon(IgnWorldView *world, const godot::StringName &body, double height, double hours) const;
+	godot::PackedFloat64Array plan_home(IgnWorldView *world, double height) const;
+	godot::PackedFloat64Array plan_correction(IgnWorldView *world, const godot::StringName &body, double height, double time) const;
+
+	// The burn that is next: its whole change of speed, and what is still missing while it goes on.
+	godot::Vector3 get_burn(IgnWorldView *world) const;
+	void begin_burn();
+	void end_burn() { burning = false; }
+	bool is_burning() const { return burning; }
+	godot::Vector3 get_burn_left(IgnWorldView *world) const;
+	godot::PackedFloat64Array get_burn_left_as_plan() const; // For saving in the middle of it.
+	double get_burn_time(double speed_change) const { return vessel.burn_time(speed_change); }
+
+	// Landing without air: thrust to come to a stop at this height above the ground. Above 1: too late.
+	double get_braking_throttle(IgnWorldView *world, double stop_height) const;
+	// The next moment to brake down to `brake_to`, so that it lands in daylight: "brake_in" and the
+	// values of get_landing().
+	godot::Dictionary get_way_to_daylight(IgnWorldView *world, double brake_to) const;
+
+	bool has_engines() const { return vessel.has_engines(); }
+	bool has_sleeping_engines() const { return vessel.has_sleeping_engines(); }
+
 	double get_time() const { return vessel.flight.time; }
 	godot::Dictionary write() const;
 	void read(const godot::Dictionary &data);
@@ -88,6 +122,10 @@ private:
 
 	ign::Vessel vessel;
 	ign::Controls controls;
+	ign::Prediction path;
+	std::vector<ign::Burn> planned;
+	bool burning = false;
+	ign::Vec3 burn_total, pushed_before;
 	ign::Vessel::Forces last;
 	std::future<ign::WindTable> new_wind;
 };

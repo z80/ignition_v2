@@ -67,13 +67,15 @@ func _draw() -> void:
 	# Height, top middle.
 	var middle := size.x * 0.5
 	_panel(Rect2(middle - 150 * s, 10 * s, 300 * s, 74 * s))
-	_text(Vector2(middle - 150 * s, 46 * s), length(i["height"]), 32 * s, PALE, HORIZONTAL_ALIGNMENT_CENTER, 300 * s)
+	# Without a sea, only the ground below counts.
+	var over_ground: bool = i["ground_height"] < 20000.0 and not pilot.vessel.world.has_sea()
+	_text(Vector2(middle - 150 * s, 46 * s), length(i["ground_height"] if over_ground else i["height"]), 32 * s, PALE, HORIZONTAL_ALIGNMENT_CENTER, 300 * s)
 	var rises: float = i["vertical_speed"]
-	var low := "   ground %s" % length(i["ground_height"]) if i["ground_height"] < 5000.0 else ""
+	var low := "   above ground" if over_ground else ("   ground %s" % length(i["ground_height"]) if i["ground_height"] < 5000.0 else "")
 	_text(Vector2(middle - 150 * s, 72 * s), "%s %s%s" % ["▲" if rises >= 0.0 else "▼", speed(absf(rises)), low], 17 * s, DIM, HORIZONTAL_ALIGNMENT_CENTER, 300 * s)
 
 	# The guide.
-	var words := message if message != "" else pilot.guide.text
+	var words := message if message != "" else (pilot.message if pilot.message != "" else pilot.guide.text)
 	if words != "":
 		var wide := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(int(20 * s), 1)).x + 44 * s
 		_panel(Rect2(middle - wide * 0.5, 94 * s, wide, 40 * s))
@@ -95,6 +97,8 @@ func _draw() -> void:
 	_text(Vector2(right + 12 * s, row), "Orbit speed", 15 * s, DIM)
 	_text(Vector2(right + 104 * s, row), speed(i["orbit_speed"]), 19 * s, PALE, HORIZONTAL_ALIGNMENT_RIGHT, 144 * s)
 
+	_draw_plan(s, right)
+
 	# Time, top left.
 	_panel(Rect2(10 * s, 10 * s, 210 * s, 58 * s))
 	var warp := pilot.vessel.warp
@@ -102,6 +106,37 @@ func _draw() -> void:
 	_text(Vector2(22 * s, 57 * s), "%s slower   %s faster" % [Actions.label(&"time_slower"), Actions.label(&"time_faster")], 13 * s, DIM)
 
 	_draw_stages(s, core)
+
+
+## The next burn, and the next body on the way.
+func _draw_plan(s: float, right: float) -> void:
+	var vessel := pilot.vessel
+	var now := vessel.core.get_time()
+	var lines := []
+	if vessel.get_burn_count() > 0:
+		var left := vessel.core.get_burn_left(vessel.world).length()
+		var lasts := vessel.core.get_burn_time(left)
+		lines.append(["Next burn", speed(left)])
+		if vessel.core.is_burning():
+			lines.append(["Goes on", "%s left" % time(lasts)])
+		else:
+			lines.append(["Begins in", time(maxf(vessel.plan[0] - lasts * 0.5 - now, 0.0))])
+			lines.append(["Lasts", time(lasts)])
+	if vessel.path.size() > 1:
+		var next: Dictionary = vessel.path[1]
+		lines.append([FlightGuide._name_of(vessel, next["body"]), "in " + time(maxf(next["begins"] - now, 0.0))])
+		if next["lowest"] >= 0.0:
+			lines.append(["Lowest there", length(next["lowest"])])
+		elif next["hits"]:
+			lines.append(["Lowest there", "hits the ground"])
+	if lines.is_empty():
+		return
+	_panel(Rect2(right, 146 * s, 260 * s, (lines.size() * 26 + 14) * s))
+	var row := 172 * s
+	for line: Array in lines:
+		_text(Vector2(right + 12 * s, row), line[0], 15 * s, DIM)
+		_text(Vector2(right + 104 * s, row), line[1], 18 * s, Color(0.6, 0.85, 1.0), HORIZONTAL_ALIGNMENT_RIGHT, 144 * s)
+		row += 26 * s
 
 
 func _draw_ball(s: float, i: Dictionary) -> void:

@@ -175,6 +175,9 @@ func _make_sparks() -> void:
 	glow.vertex_color_use_as_albedo = true
 	glow.albedo_color = Color(1.4, 1.4, 1.4)
 	glow.render_priority = 5
+	glow.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA # No beams in front of the lens.
+	glow.distance_fade_min_distance = 2.5
+	glow.distance_fade_max_distance = 7.0
 	streak.material = glow
 	_sparks.draw_pass_1 = streak
 	add_child(_sparks)
@@ -185,7 +188,7 @@ func _show_skin() -> void:
 	if on != _glows:
 		_glows = on
 		for node: MeshInstance3D in vessel.find_children("*", "MeshInstance3D", true, false):
-			if node.get_parent() is RocketPart:
+			if not node.top_level and node.material_override == null:
 				node.material_overlay = _skin if on else null
 	_skin.set_shader_parameter("heat", _surface)
 	_skin.set_shader_parameter("flight", vessel.instruments["surface_direction"])

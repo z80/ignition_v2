@@ -51,7 +51,9 @@ func _process(_delta: float) -> void:
 	var time := world.get_time_seconds()
 	var density := vessel.air_density / 1.225
 	var pushes: bool = vessel.instruments["thrust"] > 0.0 and vessel.state != Vessel.State.DESTROYED and vessel.state != Vessel.State.RESTING
-	var strength := 0.3 * smoothstep(0.0012, 0.02, density) if pushes else 0.0
+	# Slowly at first: then the clouds lie close together.
+	var speed: float = vessel.instruments["surface_speed"]
+	var strength := 0.3 * smoothstep(0.0012, 0.02, density) * smoothstep(20.0, 160.0, speed) if pushes else 0.0
 	if strength > 0.0 and not visible:
 		_body = world.get_reference()
 		_foot = world.get_place(vessel.global_position)

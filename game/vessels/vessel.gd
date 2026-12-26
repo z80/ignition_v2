@@ -21,6 +21,7 @@ enum State {
 ## The world goes along with it. Only for the vessel of the player.
 @export var is_followed := false
 @export var crash_speed := 11.0 ## m/s
+@export var destination := &"" ## Another body, or nothing: only to orbit and back.
 
 const LEAVE_GROUND := 90.0 ## m. Higher than this, only the core flies.
 const NEAR_GROUND := 60.0
@@ -35,6 +36,9 @@ var instruments := {}
 var ground_velocity := Vector3.ZERO
 var air_density := 0.0
 var home := Vector2(7.215, -177.36) ## Latitude and longitude of the place it returns to.
+var legs_out := false
+var plan := PackedFloat64Array() ## Burns: time, then change of speed forward, sideways, outward for each.
+var path := [] ## See IgnVessel.get_legs().
 var next_event := INF ## Seconds until the pilot has something to do. Time warp ends before.
 var is_resting: bool:
 	get:
@@ -44,6 +48,9 @@ var air_show := AirShow.new()
 var lowest := Vector3.ZERO ## Lower end, in the axes of the vessel.
 
 var _parts: Dictionary[StringName, RocketPart] = {}
+var _shape_outdated := false
+var _path_age := INF
+var _path_body := &""
 var _still := 0.0
 var _last_velocity := Vector3.ZERO
 var _just_changed := 0
@@ -118,25 +125,29 @@ func _update_shape() -> void:
 	for part_name in _parts:
 		var part := _parts[part_name]
 		var place := _place_of(part)
-		for child in part.get_children():
-			if child is CollisionShape3D:
-				var copy := CollisionShape3D.new()
-				copy.shape = child.shape
-				copy.transform = place * child.transform
-				add_child(copy)
-			elif child is MeshInstance3D:
-				faces.append_array(place * child.transform * child.mesh.get_faces())
-				child.material_overlay = null
-	for part in _parts.values():
-		for child in part.get_children():
-			if child is CollisionShape3D:
-				child.disabled = true
+		for shape: CollisionShape3D in part.get_own("CollisionShape3D"):
+			var copy := CollisionShape3D.new()
+			copy.shape = shape.shape
+			copy.transform = place * part._relative(shape)
+			copy.disabled = state == State.FLYING or state == State.DESTROYED
+			add_child(copy)
+			shape.disabled = true
+		for model: MeshInstance3D in part.get_own("MeshInstance3D"):
+			faces.append_array(place * part._relative(model) * model.mesh.get_faces())
+			model.material_overlay = null
 	core.set_shape(faces)
 	air_show.set_shape(faces)
-	lowest = Vector3.ZERO
+	lowest = Vector3(0.0, INF, 0.0)
 	for corner in faces:
-		lowest.y = corner.y if lowest == Vector3.ZERO else minf(lowest.y, corner.y)
+		lowest.y = minf(lowest.y, corner.y)
+	if faces.is_empty():
+		lowest.y = 0.0
 	_update_mass()
+
+
+## After something has moved, for example landing legs.
+func shape_changed() -> void:
+	_shape_outdated = true
 
 
 func _update_mass() -> void:
@@ -280,6 +291,70 @@ func _process(delta: float) -> void:
 		var about: Dictionary = core.get_part_state(part_name)
 		for module in _parts[part_name].get_modules():
 			module.show_state(about, self)
+	if _shape_outdated:
+		_shape_outdated = false
+		_update_shape()
+	_update_path(delta)
+
+
+# --- Plan
+
+func get_burn_count() -> int:
+	@warning_ignore("integer_division")
+	return plan.size() / 4
+
+
+func set_plan(burns: PackedFloat64Array) -> void:
+	core.end_burn()
+	plan = burns
+	_path_age = INF
+	_update_path(0.0)
+
+
+## Puts a burn at its place in time. Returns its number.
+func add_burn(time: float, change := Vector3.ZERO) -> int:
+	var index := 0
+	while index < get_burn_count() and plan[index * 4] < time:
+		index += 1
+	var burns := plan.duplicate()
+	for k in 4:
+		burns.insert(index * 4 + k, [time, change.x, change.y, change.z][k])
+	set_plan(burns)
+	return index
+
+
+func set_burn(index: int, time: float, change: Vector3) -> void:
+	var burns := plan.duplicate()
+	for k in 4:
+		burns[index * 4 + k] = [time, change.x, change.y, change.z][k]
+	set_plan(burns)
+
+
+func remove_burn(index: int) -> void:
+	set_plan(plan.slice(0, index * 4) + plan.slice(index * 4 + 4))
+
+
+func _update_path(delta: float) -> void:
+	if not is_followed or instruments.is_empty():
+		return
+	if state != State.FLYING:
+		if not path.is_empty():
+			path = []
+			core.predict(world, PackedFloat64Array())
+		return
+	_path_age += delta
+	var body: StringName = instruments["body"]
+	var pushes: bool = instruments["thrust"] > 0.0 or air_density > 0.0
+	var over: bool = path.is_empty() or path[-1]["ends"] < core.get_time()
+	if _path_age > (0.2 if pushes else 5.0) or body != _path_body or over:
+		_path_age = 0.0
+		_path_body = body
+		# While a burn goes on, only the rest of it is ahead.
+		var burns := plan
+		if core.is_burning():
+			burns = core.get_burn_left_as_plan() + plan.slice(4)
+		core.predict(world, burns)
+		path = core.get_legs(world)
 
 
 func _update_instruments() -> void:
@@ -407,6 +482,8 @@ func write() -> Dictionary:
 	var out := core.write()
 	out["name"] = vessel_name
 	out["state"] = "flying" if state == State.FLYING else "resting"
+	out["legs_out"] = legs_out
+	out["plan"] = core.get_burn_left_as_plan() + plan.slice(4) if core.is_burning() else plan
 	return out
 
 
@@ -423,6 +500,11 @@ func read(data: Dictionary) -> void:
 				if child is RocketPart and String(child.name) in names:
 					child.reparent(self)
 			part.queue_free()
+	legs_out = data.get("legs_out", false)
+	for part in _parts.values():
+		for module in part.get_modules():
+			if module is LegModule:
+				module.put(legs_out)
 	_update_shape()
 	if is_followed:
 		world.follow(core)
@@ -432,3 +514,4 @@ func read(data: Dictionary) -> void:
 	else:
 		put(global_transform)
 	_update_instruments()
+	set_plan(data.get("plan", PackedFloat64Array()))

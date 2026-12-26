@@ -24,7 +24,7 @@ Open the folder `game` in Godot. F5 starts the game, F6 the open scene:
 | Scene | Content |
 |---|---|
 | `world/first_flight.tscn` | The game: a rocket on its launch pad |
-| `vessels/sparrow.tscn` | The rocket, to look at and to change. Its parts are in `parts` |
+| `vessels/sparrow.tscn`, `vessels/heron.tscn` | The rockets, to look at and to change. Their parts are in `parts` |
 | `world/first_planet.tscn` | The home planet in real scale, from the beach to far away |
 | `world/system_map.tscn` | Map of the home system |
 
@@ -48,16 +48,32 @@ Walk to the rocket and press F to get in. The orange sentence at the top always 
 | Z, X | Full thrust, engines off |
 | 1, 2, 3 | Nose along the flight, against it (for braking), to the orange ring of the guide |
 | G | The guide flies |
+| N | Plans the next step: to the Moon, landing, home |
+| L | Landing legs |
 | T | Holds the attitude, or lets go |
 | M | Map: path, launch pad and where you will land. Drag to turn, wheel to zoom |
 | Comma and period | Slower and faster time |
 | Right mouse button, wheel | Turn the camera, closer or farther away |
 | F | Get out, once the capsule stands still |
 | F5, F9 | Save, load, also in flight |
-| Escape | Pause menu, and back to the launch pad with a new rocket |
+| Escape | Pause menu, and a new flight with the Sparrow or the Heron |
 
 By hand: straight up until 700 m, then keep the nose on the ring. Engines off (X) when the guide
 says so, wait for the highest point, and burn again until the orbit is round.
+
+### To the Moon
+
+![To the Moon and back](docs/images/moon_flight.jpg)
+
+Escape, *New flight: Heron*. G flies all the way and hands over after the landing: F to get out and
+walk, F to get in again, G to fly home. By hand, press N in every orbit for the next step.
+
+### Planning burns
+
+On the map (M), click the path to add a burn. Pull its arrows: green forward and backward, purple
+sideways, blue outward and inward. The farther you pull, the faster it changes. Drag the burn itself
+to another moment, or type numbers. Buttons plan the way to the Moon, home, or a round orbit. Tab puts
+another body in the middle. During a burn the engines stop by themselves when it is done.
 
 ## On the first planet
 

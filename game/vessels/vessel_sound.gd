@@ -13,6 +13,11 @@ func _ready() -> void:
 	_wind = _player(3.4)
 
 
+func _exit_tree() -> void:
+	_engine.stop()
+	_wind.stop()
+
+
 func _player(pitch: float) -> AudioStreamPlayer:
 	var out := AudioStreamPlayer.new()
 	var stream: AudioStreamWAV = preload("res://vessels/rumble.wav")

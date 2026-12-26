@@ -200,6 +200,7 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 		const double tilt_x = part_of.z * p.gimbal * side, tilt_z = -part_of.x * p.gimbal * side;
 		const Vec3 way = Vec3(std::sin(tilt_x), std::cos(tilt_x) * std::cos(tilt_z), std::sin(tilt_z));
 		add(way * b.thrust, p.nozzle);
+		out.push += way * b.thrust;
 		out.thrust += b.thrust;
 	}
 	if (out.pressure > 1e-6) {
@@ -288,11 +289,84 @@ void Vessel::advance(const System &system, const Air &air, const Controls &contr
 		Tumble tumble{ q * principal, momentum };
 		tumble.advance(axes.values, q * f.torque, h);
 		const Vec3 push = q * f.force * (1.0 / m.mass);
+		pushed += q * f.push * (h / m.mass);
 		consume(now, controls, h);
 		flight = fly_step(system, flight, h, [&](const Flight &) { return push; });
 		q = (tumble.q * principal.conjugate()).normalized();
 		momentum = tumble.momentum;
 	}
+}
+
+bool Vessel::has_engines() const {
+	return std::any_of(parts.begin(), parts.end(), [](const VesselPart &p) { return p.thrust > 0.0; });
+}
+
+bool Vessel::has_sleeping_engines() const {
+	return std::any_of(parts.begin(), parts.end(), [](const VesselPart &p) { return p.thrust > 0.0 && p.stage >= 0; });
+}
+
+double Vessel::burn_time(double speed_change) const {
+	double time = 0.0;
+	for (const StageInfo &stage : stages()) {
+		if (stage.speed_change >= speed_change && stage.speed_change > 0.0) {
+			// The mass falls, so the second half of the fuel gives more speed.
+			const double part = speed_change / stage.speed_change;
+			return time + stage.duration * part * (1.0 + 0.12 * (1.0 - part));
+		}
+		time += stage.duration;
+		speed_change -= stage.speed_change;
+	}
+	return time;
+}
+
+Vessel::Braking Vessel::brake(const System &system, const std::function<double(const Flight &)> &ground, double throttle) const {
+	Braking out;
+	double thrust = 0.0, flow = 0.0;
+	for (const VesselPart &p : parts) {
+		if (p.running && p.thrust > 0.0) {
+			thrust += p.thrust * throttle;
+			flow += p.thrust / p.exhaust_space * throttle;
+		}
+	}
+	double heavy = mass().mass, fuel = fuel_of_engines();
+	Flight f = flight;
+	const Vec3 turning = system.spin(f.reference);
+	for (int i = 0; i < 1200; ++i) {
+		const Vec3 speed = f.motion.v - turning.cross(f.motion.r);
+		const double fast = speed.length(), a = fuel > 0.0 ? thrust / heavy : 0.0;
+		out.height = ground(f);
+		if (out.height <= 0.0) {
+			return out;
+		}
+		const double g = system.body(f.reference).mu / f.motion.r.length_squared();
+		if (fast < 2.0 || (fast < 25.0 && speed.dot(f.motion.r) > 0.0)) {
+			out.stops = true;
+			return out;
+		}
+		const double dt = std::clamp(0.2 * fast / std::max(a + g, 0.1), 0.1, 2.0);
+		const Vec3 push = speed * (-std::min(a, 0.9 * fast / dt) / fast);
+		f = fly_step(system, f, dt, [&](const Flight &) { return push; });
+		heavy -= flow * dt;
+		fuel -= flow * dt;
+		out.duration += dt;
+	}
+	return out;
+}
+
+double Vessel::braking_throttle(const System &system, const std::function<double(const Flight &)> &ground, double stop_height) const {
+	const auto enough = [&](double throttle) {
+		const Braking b = brake(system, ground, throttle);
+		return b.stops && b.height >= stop_height;
+	};
+	if (!enough(1.0)) {
+		return 1.1;
+	}
+	double low = 0.0, high = 1.0;
+	for (int i = 0; i < 7; ++i) {
+		const double middle = 0.5 * (low + high);
+		(enough(middle) ? high : low) = middle;
+	}
+	return high;
 }
 
 constexpr double blunt_drag = 1.04; // Of a capsule with its heat shield first.

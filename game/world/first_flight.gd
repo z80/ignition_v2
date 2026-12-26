@@ -1,13 +1,19 @@
 extends Node3D
 ## The first rocket flight: walk to the rocket, get in, fly to orbit, come back.
 
-const ROCKET := preload("res://vessels/sparrow.tscn")
+const ROCKETS := {
+	&"Sparrow": preload("res://vessels/sparrow.tscn"),
+	&"Heron": preload("res://vessels/heron.tscn"),
+}
 const PAD := Vector2(7.215, -177.36) ## Latitude and longitude.
 const ROCKET_ON_PAD := 0.60 ## m above the foot of the pad.
 const NAME := "quick"
 
 @export var world: IgnWorldView
 @export var player: Walker
+@export var tower: Node3D ## For the Sparrow.
+@export var tall_tower: Node3D ## For the Heron.
+@export var rocket := &"Sparrow" ## The one that stands on the pad.
 
 var vessel: Vessel
 var pilot := Pilot.new()
@@ -19,6 +25,8 @@ var _sound := VesselSound.new()
 var _menu := PauseMenu.new()
 var _hint: Label
 var _smoke: GPUParticles3D
+var _smoke_in_air := true
+var _smoke_place := Placed.new() ## The dust stays there, while the world goes along with the vessel.
 var _trail := SmokeTrail.new()
 
 
@@ -33,6 +41,7 @@ func _ready() -> void:
 	var screen := CanvasLayer.new()
 	add_child(screen)
 	_map.world = world
+	_map.pilot = pilot
 	_hud.pilot = pilot
 	screen.add_child(_map)
 	screen.add_child(_hud)
@@ -44,7 +53,9 @@ func _ready() -> void:
 	_hint.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	screen.add_child(_hint)
 	screen.add_child(_menu)
-	_menu.back_to_pad.connect(start_again)
+	_menu.back_to_pad.connect(func(wanted: StringName) -> void:
+		rocket = wanted
+		start_again())
 	_menu.closed.connect(func() -> void:
 		if player.is_active():
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
@@ -67,7 +78,7 @@ func start_again(in_vessel := true) -> void:
 	world.place(&"home", PAD.x, PAD.y, 0.0)
 	if world.get_sun_elevation() < 15.0 or world.get_sun_elevation() > 60.0:
 		_wait_for_morning()
-	vessel = _spawn()
+	vessel = _spawn(rocket)
 	vessel.put(world.get_place_transform(PAD.x, PAD.y, ROCKET_ON_PAD, 0.0))
 	_hud.message = ""
 	if in_vessel:
@@ -85,8 +96,12 @@ func _wait_for_morning() -> void:
 		world.time_days += 0.0006
 
 
-func _spawn() -> Vessel:
-	var made: Vessel = ROCKET.instantiate()
+func _spawn(kind: StringName) -> Vessel:
+	rocket = kind
+	for each: Array in [[tower, kind != &"Heron"], [tall_tower, kind == &"Heron"]]:
+		each[0].visible = each[1]
+		each[0].process_mode = PROCESS_MODE_INHERIT if each[1] else PROCESS_MODE_DISABLED # Also not solid.
+	var made: Vessel = ROCKETS[kind].instantiate()
 	made.world = world
 	add_child(made)
 	made.crashed.connect(_on_crashed)
@@ -128,12 +143,12 @@ func get_out() -> void:
 	var up := world.get_vertical(vessel.global_position)
 	var side := vessel.global_basis.z
 	side = (side - up * side.dot(up)).normalized() if absf(side.dot(up)) < 0.95 else vessel.global_basis.x
-	var far := 3.2 if vessel.has_part(&"MainEngine") else 2.0
+	var far := 3.2 if vessel.core.has_engines() else 2.0
 	player.enter(vessel.to_global(vessel.center_of_mass) + side * far, -side)
 
 
 func _on_crashed(speed: float) -> void:
-	_hud.message = "Crashed with %s. Escape, then \"Back to the launch pad\"." % FlightHud.speed(speed)
+	_hud.message = "Crashed with %s. Escape: a new flight." % FlightHud.speed(speed)
 
 
 func _process(_delta: float) -> void:
@@ -180,6 +195,7 @@ func _make_smoke() -> void:
 	_smoke.amount = 1500
 	_smoke.lifetime = 6.0
 	_smoke.emitting = false
+	_smoke.local_coords = true # They belong to the place, not to the moving world.
 	_smoke.visibility_aabb = AABB(Vector3(-150, -30, -150), Vector3(300, 160, 300))
 	var how := ParticleProcessMaterial.new()
 	how.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
@@ -213,8 +229,10 @@ func _make_smoke() -> void:
 	how.color_ramp = fade
 	_smoke.process_material = how
 	_smoke.draw_pass_1 = Puff.mesh(false)
-	add_child(_smoke)
-	world.origin_moved.connect(func(offset: Vector3) -> void: _smoke.global_position -= offset)
+	_smoke_place.world = world
+	_smoke_place.height = 0.6
+	add_child(_smoke_place)
+	_smoke_place.add_child(_smoke)
 
 
 func _update_smoke() -> void:
@@ -224,16 +242,46 @@ func _update_smoke() -> void:
 		blows = vessel.instruments["thrust"] > 0.0 and height < 45.0
 		if blows:
 			var ground := world.get_ground(vessel.global_position)
-			var up := world.get_vertical(ground)
-			_smoke.global_transform = Transform3D(Basis(Quaternion(Vector3.UP, up)), ground + up * 0.6)
+			if not _smoke.emitting or ground.distance_to(_smoke_place.global_position) > 8.0:
+				var place := world.get_place(ground)
+				_smoke_place.body = world.get_reference()
+				_smoke_place.latitude = place.x
+				_smoke_place.longitude = place.y
 			_smoke.amount_ratio = clampf(1.2 - height / 45.0, 0.1, 1.0)
 	_smoke.emitting = blows
+	var has_air := world.get_body_def() != null and world.get_body_def().air != null
+	if has_air != _smoke_in_air:
+		_smoke_in_air = has_air
+		_set_smoke(has_air)
+	# Without air the sky is black, but the sunlit ground lights everything from below.
+	var environment: Environment = world.environment
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY if has_air else Environment.AMBIENT_SOURCE_COLOR
+	if not has_air:
+		environment.ambient_light_color = Color(0.9, 0.88, 0.85)
+		environment.ambient_light_energy = 0.10 * maxf(sin(deg_to_rad(world.get_sun_elevation())), 0.0) + 0.004 if world.get_height_above_ground() < 20000.0 else 0.004
+	else:
+		environment.ambient_light_energy = 1.0
+
+
+## Clouds in the air. Without air, dust flies away in flat arcs and falls down again.
+func _set_smoke(has_air: bool) -> void:
+	var how: ParticleProcessMaterial = _smoke.process_material
+	how.flatness = 0.94 if has_air else 0.90
+	how.initial_velocity_min = 7.0 if has_air else 14.0
+	how.initial_velocity_max = 24.0 if has_air else 46.0
+	how.damping_min = 5.0 if has_air else 0.0
+	how.damping_max = 8.0 if has_air else 0.0
+	how.gravity = Vector3(0.0, 0.9, 0.0) if has_air else Vector3(0.0, -1.6, 0.0)
+	how.scale_min = 7.0 if has_air else 1.6
+	how.scale_max = 17.0 if has_air else 5.0
+	how.color = Color.WHITE if has_air else Color(0.62, 0.61, 0.59, 0.5)
+	_smoke.lifetime = 6.0 if has_air else 2.6
 
 
 # --- Saving
 
 func _write() -> Dictionary:
-	var out := {"in_vessel": pilot.active, "changes": world.get_changes()}
+	var out := {"in_vessel": pilot.active, "changes": world.get_changes(), "guide": pilot.guide.write()}
 	if vessel and vessel.state != Vessel.State.DESTROYED:
 		out["vessel"] = vessel.write()
 	if player.is_active():
@@ -254,11 +302,14 @@ func _read(data: Dictionary) -> void:
 	if data.has("player"):
 		world.place(StringName(data["player"]["body"]), data["player"]["latitude"], data["player"]["longitude"], 0.0)
 	if data.has("vessel"):
-		vessel = _spawn()
+		vessel = _spawn(StringName(data["vessel"]["name"]))
 		vessel.is_followed = not data.has("player")
 		vessel.read(data["vessel"])
 	if data["in_vessel"] and vessel:
 		board()
+		pilot.guide.read(data.get("guide", {}))
 	elif data.has("player"):
+		pilot.vessel = vessel
+		pilot.guide.read(data.get("guide", {}))
 		player.enter(Vector3.ZERO, Vector3.FORWARD)
 		player.set_heading(data["player"]["heading"])

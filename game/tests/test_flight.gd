@@ -98,6 +98,7 @@ func test_physics_hands_over_without_a_jump() -> void:
 	check(after_["surface_speed"] > before_speed and after_["surface_speed"] < before_speed + 12.0, "speed goes on")
 	check(after_["height"] - before_height > 5.0 and after_["height"] - before_height < 40.0, "height goes on")
 	check(vessel.global_position.length() < 20.0, "the world goes along")
+	check(scene._smoke.local_coords and scene._smoke.global_position.distance_to(vessel.global_position) > 60.0, "the dust stays on the ground")
 
 
 func test_guide_flies_to_orbit_and_home() -> void:
@@ -176,6 +177,104 @@ func test_guide_does_not_change_its_mind() -> void:
 			break
 	check(vessel.instruments["periapsis"] > vessel._top_of_air(), "in orbit: " + ", ".join(said))
 	check(burns <= 2, "not again and again, but %d burns: %s" % [burns, ", ".join(said)])
+
+
+func _in_orbit(kind: StringName) -> void:
+	scene.rocket = kind
+	scene.start_again()
+	await _launch()
+	_fly_until(func() -> bool: return scene.pilot.guide.goal != FlightGuide.Goal.ORBIT, 12000, "reaches an orbit")
+
+
+## Burns on the map, with the mouse.
+func test_burns_are_put_on_the_map_and_pulled() -> void:
+	await _in_orbit(&"Sparrow")
+	scene.pilot.autopilot = false
+	vessel.core.throttle = 0.0
+	vessel._process(0.05)
+	var map: FlightMap = scene._map
+	map.size = Vector2(1200, 800)
+	map.toggle()
+	map._process(0.05)
+	await tree.process_frame
+	var places := map._view.get_path_places()
+	var times := map._view.get_path_times()
+	check(places.size() > 60 and places.size() == times.size(), "a path of many points")
+	var chosen := -1
+	for k in range(5, places.size()):
+		if not map._is_hidden(map._view.to_global(places[k])) and map._on_screen(places[k]) != Vector2.INF:
+			chosen = k
+			break
+	var at := map._on_screen(places[chosen])
+	for pressed: bool in [true, false]:
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = pressed
+		click.position = at
+		map._gui_input(click)
+	check_equal(vessel.get_burn_count(), 1, "a click adds a burn")
+	check_near(vessel.plan[0], times[chosen], 25.0, "at this moment")
+	check_equal(map._panel.index, 0, "and chooses it")
+	map._process(0.05)
+	map._draw_burn_handles_for_test()
+	check_equal(map._handles.size(), 6, "with six handles")
+	map._held = 0 # Forward.
+	map._pull = Vector2(map._handles[0][0]) + Vector2(map._handles[0][3]) * 60.0
+	for i in 30:
+		map._pull_handle(0.05)
+	map._held = -1
+	check(vessel.plan[1] > 20.0 and vessel.plan[2] == 0.0, "pulling forward makes it faster")
+	check(vessel.path[0]["highest"] > float(vessel.instruments["apoapsis"]) + 10000.0, "and the path rises")
+	map._panel._remove()
+	check_equal(vessel.get_burn_count(), 0, "removed again")
+	map.toggle()
+
+
+func test_to_the_moon_and_home_again() -> void:
+	await _in_orbit(&"Heron")
+	var guide: FlightGuide = scene.pilot.guide
+	_fly_until(func() -> bool: return guide.goal == FlightGuide.Goal.TRAVEL and vessel.get_burn_count() == 0 and vessel.instruments["height"] > 1.0e6, 9000, "leaves for the Moon")
+	check(vessel.path.size() > 1 and vessel.path[1]["body"] == "moon", "the path leads there")
+
+	# Saved and loaded on the way.
+	var saved: Dictionary = bytes_to_var(var_to_bytes(scene._write()))
+	var height: float = vessel.instruments["height"]
+	scene._read(saved)
+	vessel.set_process(false)
+	scene.pilot.set_process(false)
+	vessel._process(0.0)
+	check_near(vessel.instruments["height"], height, 1.0, "same place after loading")
+	guide = scene.pilot.guide
+	check_equal(guide.goal, FlightGuide.Goal.TRAVEL, "the guide still knows where to go")
+	scene.pilot.autopilot = true
+
+	_fly_until(func() -> bool: return guide.goal == FlightGuide.Goal.LAND, 9000, "stays in orbit around the Moon")
+	check_equal(vessel.instruments["body"], "moon", "at the Moon")
+	_fly_until(func() -> bool: return vessel.state == Vessel.State.TOUCHING, 9000, "comes close to the ground")
+	check(vessel.instruments["surface_speed"] < 15.0, "slowly: %.1f m/s" % vessel.instruments["surface_speed"])
+	check(vessel.legs_out, "on its legs")
+	vessel.set_process(true)
+	scene.pilot.set_process(true)
+	Engine.time_scale = 4.0
+	await _wait_until(_is(Vessel.State.RESTING), 4000, "stands")
+	check(not scene.pilot.autopilot, "and waits for the player")
+	var up := world.get_vertical(vessel.global_position)
+	check(vessel.global_basis.y.dot(up) > 0.9, "upright")
+	scene.get_out()
+	check(player.is_active() and world.get_reference() == &"moon", "a walk on the Moon")
+	scene.board()
+
+	scene.pilot.autopilot = true
+	await _wait_until(_is(Vessel.State.FLYING), 2000, "starts again")
+	Engine.time_scale = 1.0
+	vessel.set_process(false)
+	scene.pilot.set_process(false)
+	guide = scene.pilot.guide
+	_fly_until(func() -> bool: return guide.goal == FlightGuide.Goal.GO_HOME, 9000, "into orbit, with a plan")
+	_fly_until(func() -> bool: return guide.goal == FlightGuide.Goal.RETURN, 20000, "to Home")
+	_fly_until(func() -> bool: return vessel.state == Vessel.State.TOUCHING, 20000, "through the air")
+	check_equal(vessel.instruments["body"], "home", "at home")
+	check(vessel.instruments["surface_speed"] < 9.0, "with the parachute")
 
 
 func test_hits_the_ground_hard() -> void:

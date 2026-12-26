@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 12**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. M2 has begun: a first rocket flies from the pad to orbit and back (sections 6.3, 6.9, 6.10 and 7.3; the list of what is missing is in section 10). Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 13**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3; the list of what is missing is in section 10). Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -683,7 +683,20 @@ More rules:
 
 **Vapour, shock and plasma** are one effect per vessel, no longer six ribbons per part. Smooth rings and stripes are generated along the outline found by the wind view, and drawn by one shader: white vapour near the speed of sound in humid air, glowing plasma at high speed. Parts need no preparation for it.
 
-**As built (M2).** The wind view is calculated in the core from all visible meshes, for a table of directions, in about 0.07 s in the background whenever the vessel changes. Fins follow the wing curve, drag rises around the speed of sound, and parachutes open by themselves when it is safe, half at first. Vapour, plasma, heat and the display of the centre of air force are still missing.
+**As built (M2).** The wind view is calculated in the core from all visible meshes, for a table of directions, in about 0.07 s in the background whenever the vessel changes. Fins follow the wing curve, drag rises around the speed of sound, and parachutes open by themselves when it is safe, half at first. 
+
+What the air shows follows from the same visible shape, without preparation of parts (`vessels/effects`):
+
+![Exhaust, vapour and plasma](docs/images/air_effects.jpg)
+
+| Effect | How |
+|---|---|
+| Exhaust | A volume of gas. Its spread follows from the logarithm of nozzle pressure over outside pressure: narrow with shock diamonds at sea level, a wide bell in space |
+| Vapour | Clouds behind every shoulder of the outline, close to the speed of sound, in humid air |
+| Trail | Clouds that stay in the air behind a running engine, up to about 18 km |
+| Plasma | Bow shock and wake, from about \(\sqrt{\rho}\,v^4\). Surfaces that face the flow glow and cool down slowly; the heat shield sheds sparks |
+
+These are pictures only. Heat does not damage anything yet, and the display of the centre of air force is still missing.
 
 ### 6.10 Map, manoeuvres and transfers
 
@@ -695,7 +708,24 @@ This prototype calculates a real Earth-to-Mars flight. The four panels are the f
 
 ![The map with the predicted landing](docs/images/flight_map.jpg)
 
-**The guide.** One sentence at the top says what a pilot would do next, and an orange ring on the attitude ball shows where to point. Key 3 lets the vessel follow the ring, and G lets the guide fly alone: to orbit, and back so that it lands near the launch pad. It flies with the same controls as the player.
+**The guide.** One sentence at the top says what a pilot would do next, and an orange ring on the attitude ball shows where to point. Key 3 lets the vessel follow the ring, and G lets the guide fly alone. It flies with the same controls as the player. A flight is a chain of goals (orbit, travel, land, home, return), and every step is finished before the next begins; judging each moment anew made it ask for the same burn again and again.
+
+**Burns (manoeuvre nodes).** A click on the path adds a burn; six handles pull it forward, sideways and outward, slowly near the handle and faster farther away; numbers can be typed. Every change calculates the path anew with the propagator of the flight, through all bodies. The burn is half done at its planned moment, and the engines stop by themselves when nothing is missing.
+
+![A planned flight to the Moon](docs/images/burn_plan.jpg)
+
+Ready-made plans in `core/src/plan.cpp`:
+
+| Plan | How |
+|---|---|
+| To the Moon | Lambert's problem for all departures of the next 60 hours, then exact corrections with all bodies until the lowest point fits. Takes about 0.06 s |
+| Home | Smallest push from an orbit around the Moon whose path comes down to 7 km. About 0.17 s |
+| Correction | Smallest change after which the lowest point fits |
+| Round | At the next highest or lowest point |
+
+**Landing without air.** The guide brakes out of orbit so that it lands in daylight, falls, and calculates ten times per second the thrust with which it stops 80 m above the real ground. Then it looks for the flattest place within 55 m and sinks slowly.
+
+In the test flight, everything after the first stage takes about 1,750 m/s: the last part into orbit, to the Moon, down, up and home. About 500 m/s are left in the lander at the end.
 
 **Orbit lines.** Smooth ribbons of constant pixel width, brighter ahead of the vessel and fading behind it, with more points where the curve is tight. The vessel's own position is always a point of the line, so it never floats beside it.
 
@@ -1139,7 +1169,11 @@ Learned so far:
 
 *Finished:* one body per vessel with everything it needs, both ways to move, time warp, back to the pad, quick save in flight, air forces from the visible model, parts with modules, attitude ball, map with landing point, guide, pause menu, sound, movable rocks, getting in and out, lamps for the night. Scene: `world/first_flight.tscn`.
 
-*Missing:* manoeuvre nodes, two more rockets and one that can land on the Moon (landing legs, no parachute), several vessels in one bubble, leaving the vessel in space, *new part from a model*, main menu and settings.
+*Also finished (parts of M4):* burns on the map, ready-made plans, the Heron with landing legs, landing on the Moon and flying home, effects of the air.
+
+![To the Moon](docs/images/moon_flight.jpg)
+
+*Missing:* a third rocket, several vessels in one bubble and docking, leaving the vessel in space, damage by heat, *new part from a model*, main menu and settings; for flights to other planets the transfer planner with its chart.
 
 ### M3. Hangar
 
