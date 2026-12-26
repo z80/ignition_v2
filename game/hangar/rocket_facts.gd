@@ -104,6 +104,10 @@ func _has(property: StringName) -> bool:
 	return false
 
 
+func _sum(property: StringName) -> int:
+	return design.parts.reduce(func(sum: int, part: VesselDesign.Part) -> int: return sum + int(part.get_info().get(property)), 0)
+
+
 ## [text, is it all right] for each point that a flight needs.
 func get_goals() -> Array:
 	var out := []
@@ -116,6 +120,10 @@ func get_goals() -> Array:
 		out.append(["%s, down and up: %d of %d m/s" % [lander["name"], roundi(lander["speed_change"]), roundi(LANDER)], lander["speed_change"] >= LANDER])
 	elif design.destination == &"moon":
 		out.append(["Landing legs", design.has(&"legs")])
+	var beds := _sum(&"beds")
+	if beds > 0:
+		var seats := _sum(&"seats")
+		out.append(["For long flights: beds for %d, seats for %d" % [beds, seats], true])
 	out.append(["Comes home: parachute, heat shield, decoupler", _comes_home()])
 	return out
 

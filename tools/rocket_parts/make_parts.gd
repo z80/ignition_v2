@@ -66,6 +66,8 @@ func _init() -> void:
 	_engine("engine_small", 0.95, 0.50, 0.11)
 	_engine("engine_large", 1.25, 0.66, 0.20)
 	_engine("engine_wide", 1.25, 0.80, 0.25, 1.17)
+	_engine_space()
+	_crew_quarters()
 	_fin()
 	_pad()
 	quit()
@@ -506,8 +508,8 @@ func _leg() -> void:
 				foot.add_vertex(Vector3(0.0, long, 0.0) + turned * (v[0] * 0.20 + Vector3.UP * v[1])))
 
 
-func _engine(name: String, height: float, exit: float, throat: float, plate := 0.84) -> void:
-	var bell := height * 0.62
+## Outline of a nozzle, from the exit upwards.
+func _bell(bell: float, exit: float, throat: float) -> Array:
 	# Contour after Rao: a parabola that opens steeply behind the throat and is almost straight at the
 	# exit, so that the exhaust leaves in parallel. From the exit upwards.
 	var steep := tan(deg_to_rad(50.0))
@@ -519,6 +521,12 @@ func _engine(name: String, height: float, exit: float, throat: float, plate := 0
 		var down := 2.0 * (1.0 - t) * t * corner + t * t * bell
 		var wide := (1.0 - t) * (1.0 - t) * throat + 2.0 * (1.0 - t) * t * (throat + corner * steep) + t * t * exit
 		outline.append([bell - down, wide])
+	return outline
+
+
+func _engine(name: String, height: float, exit: float, throat: float, plate := 0.84) -> void:
+	var bell := height * 0.62
+	var outline := _bell(bell, exit, throat)
 	var inside := []
 	for i in 17:
 		inside.append([outline[16 - i][0], outline[16 - i][1] - 0.018])
@@ -537,6 +545,90 @@ func _engine(name: String, height: float, exit: float, throat: float, plate := 0
 
 
 ## Points along +X; the hull is at x = 0. The flat side faces +Z.
+## A reactor heats the gas: long, heavy, with a wide nozzle.
+func _engine_space() -> void:
+	const HEIGHT := 2.0
+	const BELL := 1.02
+	var outline := _bell(BELL, 0.84, 0.10)
+	var inside := []
+	for i in outline.size():
+		var point: Array = outline[outline.size() - 1 - i]
+		inside.append([point[0], point[1] - 0.018])
+	_store("engine_space", [
+		["bell", outline],
+		["dark", inside],
+		["metal", [[0.0, 0.822], [0.0, 0.84], [0.02, 0.854], [0.05, 0.842]]],
+		["metal", [[0.42, _wide_at(outline, 0.42) - 0.01], [0.43, _wide_at(outline, 0.43) + 0.022], [0.47, _wide_at(outline, 0.47) + 0.022], [0.48, _wide_at(outline, 0.48) - 0.01]]],
+		["metal", [[BELL, 0.10], [BELL + 0.05, 0.17], [BELL + 0.12, 0.38]]],
+		["white", [[BELL + 0.12, 0.38], [BELL + 0.16, 0.43], [BELL + 0.60, 0.43]]],
+		["orange", [[BELL + 0.60, 0.432], [BELL + 0.68, 0.432]]],
+		["metal", [[BELL + 0.68, 0.43], [BELL + 0.74, 0.36], [HEIGHT - 0.12, 0.30]]],
+		["dark", [[HEIGHT - 0.12, 0.0], [HEIGHT - 0.12, 0.70], [HEIGHT - 0.02, 0.84], [HEIGHT, 0.84], [HEIGHT, 0.0]]],
+	], func(by_paint: Dictionary) -> void:
+		for i in 12:
+			# Rods around the reactor.
+			var a := TAU * i / 12.0
+			_box(_of(by_paint, "dark" if i % 3 else "orange"), Transform3D(Basis(Vector3.UP, -a), Vector3(cos(a) * 0.445, BELL + 0.38, sin(a) * 0.445)), Vector3(0.03, 0.40, 0.07))
+		for i in 6:
+			var a := TAU * (i + 0.5) / 6.0
+			_box(_of(by_paint, "metal"), Transform3D(Basis(Vector3.UP, -a) * Basis(Vector3.BACK, 0.30), Vector3(cos(a) * 0.50, HEIGHT - 0.24, sin(a) * 0.50)), Vector3(0.045, 0.36, 0.045))
+		for i in 3:
+			var a := TAU * i / 3.0
+			_box(_of(by_paint, "metal"), Transform3D(Basis(Vector3.UP, -a), Vector3(cos(a) * 0.50, BELL + 0.10, sin(a) * 0.50)), Vector3(0.16, 0.26, 0.16))
+			_box(_of(by_paint, "white"), Transform3D(Basis(Vector3.UP, -a) * Basis(Vector3.BACK, 0.42), Vector3(cos(a) * 0.36, BELL - 0.10, sin(a) * 0.36)), Vector3(0.05, 0.34, 0.05)))
+
+
+func _wide_at(outline: Array, y: float) -> float:
+	for i in range(1, outline.size()):
+		if outline[i][0] >= y:
+			var share: float = (y - outline[i - 1][0]) / (outline[i][0] - outline[i - 1][0])
+			return lerpf(outline[i - 1][1], outline[i][1], share)
+	return outline[-1][1]
+
+
+## Beds for three, a kitchen, and lettuce behind the long window.
+func _crew_quarters() -> void:
+	_paint("leaves", Color(0.24, 0.62, 0.20), 0.0, 0.7, false, 0.5)
+	const R := 1.25
+	const HEIGHT := 3.2
+	var wall := func(y: float) -> float: return R + (0.05 if y > 1.75 and y < 2.65 else 0.0)
+	_store("crew_quarters", [
+		["metal", [[0.0, 0.0], [0.0, R - 0.05], [0.05, R - 0.02], [0.12, R]]],
+		["orange", [[0.12, R], [0.30, R]]],
+		["white", [[0.30, R], [1.70, R]]],
+		["metal", [[1.70, R], [1.75, R + 0.05]]],
+		["white", [[1.75, R + 0.05], [2.65, R + 0.05]]],
+		["metal", [[2.65, R + 0.05], [2.70, R]]],
+		["white", [[2.70, R], [2.90, R]]],
+		["dark", [[2.90, R], [3.08, R]]],
+		["metal", [[3.08, R], [3.15, R - 0.02], [3.20, R - 0.05], [3.20, 0.0]]],
+	], func(by_paint: Dictionary) -> void:
+		# Portholes of the cabins.
+		for i in 10:
+			var a := TAU * (i + 0.5) / 10.0
+			_plate(_of(by_paint, "metal"), a, 2.20, 0.36, 0.42, wall, 0.014, 0.6)
+			_plate(_of(by_paint, "glass" if i % 5 else "lamp"), a, 2.20, 0.26, 0.32, wall, 0.024, 0.6)
+		for side in 2:
+			var a := side * PI
+			# The greenhouse.
+			_plate(_of(by_paint, "metal"), a, 1.05, 1.30, 0.62, wall, 0.010, 0.25)
+			_plate(_of(by_paint, "glass"), a, 1.05, 1.20, 0.52, wall, 0.020, 0.25)
+			for k in 7:
+				var b := a + (k - 3) * 0.125
+				_plate(_of(by_paint, "leaves"), b, 0.95 + 0.05 * (k % 2), 0.13, 0.22 + 0.08 * (k % 3), wall, 0.030, 1.0)
+			# Radiators against the wall.
+			var c := a + PI / 2.0
+			_plate(_of(by_paint, "wall"), c, 1.02, 1.05, 0.92, wall, 0.035, 0.06)
+			for k in 5:
+				_plate(_of(by_paint, "metal"), c, 0.66 + 0.18 * k, 0.95, 0.03, wall, 0.045, 0.1)
+		# Handrails.
+		for i in 4:
+			var a := TAU * (i + 0.5) / 4.0
+			_box(_of(by_paint, "orange"), Transform3D(Basis(Vector3.UP, -a), Vector3(cos(a) * (R + 0.07), 1.05, sin(a) * (R + 0.07))), Vector3(0.03, 1.0, 0.03))
+			for y: float in [0.58, 1.05, 1.52]:
+				_box(_of(by_paint, "orange"), Transform3D(Basis(Vector3.UP, -a), Vector3(cos(a) * (R + 0.03), y, sin(a) * (R + 0.03))), Vector3(0.08, 0.03, 0.03)))
+
+
 func _fin() -> void:
 	var outline := PackedVector2Array([Vector2(-0.03, 0.0), Vector2(0.80, -0.32), Vector2(0.86, 0.10), Vector2(0.42, 1.02), Vector2(-0.03, 1.22)])
 	var by_paint := {"white": _tool(), "orange": _tool()}

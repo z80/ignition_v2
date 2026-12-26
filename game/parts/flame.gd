@@ -4,6 +4,8 @@ extends Node3D
 
 var radius := 0.6 ## Of the nozzle exit, m.
 var exit_pressure := 0.65 ## Atmospheres.
+var glow := 1.0 ## 1: soot and flames; less: clean gas.
+var tint := Color.WHITE
 var strength := 0.0
 var air := 1.225 ## Density around, kg/m³.
 
@@ -53,6 +55,8 @@ func _process(delta: float) -> void:
 	material.set_shader_parameter("squeeze", squeeze)
 	material.set_shader_parameter("strength", _shown)
 	material.set_shader_parameter("thin", thin)
+	material.set_shader_parameter("glow", glow)
+	material.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 	_light.position.y = -minf(length * 0.25, 6.0)
 	_light.light_color = Color(1.0, 0.72, 0.42).lerp(Color(0.8, 0.88, 1.0), thin)
-	_light.light_energy = 9.0 * _shown * randf_range(0.85, 1.15) * lerpf(1.0, 0.12, thin)
+	_light.light_energy = 9.0 * _shown * randf_range(0.85, 1.15) * lerpf(1.0, 0.12, thin) * glow

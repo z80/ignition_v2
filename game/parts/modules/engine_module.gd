@@ -10,6 +10,8 @@ extends PartModule
 @export var is_solid := false ## Once lit, it burns at full thrust until it is empty.
 @export var flame_radius := 0.6 ## m
 @export var exit_pressure := 0.65 ## Of the exhaust, in atmospheres. Where the air is thinner, the flame spreads.
+@export_range(0.0, 2.0, 0.01) var glow := 1.0 ## How bright the exhaust is.
+@export var tint := Color.WHITE ## Its colour, on top of the usual one.
 
 
 func describe(part: Dictionary, place: Transform3D) -> void:
@@ -32,6 +34,8 @@ func show_state(state: Dictionary, vessel: Vessel) -> void:
 		_flame = Flame.new()
 		_flame.radius = flame_radius
 		_flame.exit_pressure = exit_pressure
+		_flame.glow = glow
+		_flame.tint = tint
 		add_child(_flame)
 	_flame.strength = strength
 	_flame.air = vessel.air_density

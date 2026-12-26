@@ -174,6 +174,84 @@ func test_a_port_at_the_side() -> void:
 	check_equal(vessel.get_seats_of(lander), 2, "and seats")
 
 
+func test_ten_days_without_a_bed_are_enough() -> void:
+	scene.design = ReadyMade.get_design(&"Heron")
+	scene.start_again()
+	var agency: Agency = scene.agency
+	var who := vessel.crew[0]
+	agency.live(20.0 * 86400.0)
+	check_equal(agency.get_weariness(who), 0.0, "on the ground at home nobody gets tired")
+	_put_into_orbit(vessel)
+	check_near(agency.get_patience(vessel), Agency.ENOUGH, 1.0, "ten days")
+	agency.live(9.0 * 86400.0)
+	check(agency.get_tired(vessel).is_empty(), "nine are possible")
+	var guide: FlightGuide = scene.pilot.guide
+	var words := []
+	fleet.news.connect(func(text: String) -> void: words.append(text))
+	agency.live(1.5 * 86400.0)
+	check_equal(agency.get_tired(vessel), [who] as Array[String], "ten are enough")
+	check_equal(words.size(), 1, "and are told once")
+	scene.pilot._process(0.0)
+	check("wants to go home" in guide.text, guide.text)
+	var saved: Dictionary = bytes_to_var(var_to_bytes(scene._write()))
+	scene._read(JSON.parse_string(JSON.stringify(saved, "", false, true)))
+	check_equal(agency.get_tired(vessel).size(), 1, "also after loading")
+	guide = scene.pilot.guide
+	check_equal(guide.next_step(vessel), "", "there is a next step")
+	check_equal(guide.goal, FlightGuide.Goal.RETURN, "home, not to the Moon")
+
+
+func _put_into_orbit(which: Vessel) -> void:
+	var data := which.write()
+	data["state"] = "flying"
+	data["reference"] = 1
+	data["place"] = [260000.0, 0.0, 0.0]
+	data["velocity"] = [0.0, 0.0, -sqrt(9.81 * 200000.0 * 200000.0 / 260000.0)]
+	data["momentum"] = [0.0, 0.0, 0.0]
+	which.read(data)
+	which._process(0.0)
+	scene.pilot.guide.set_goal(FlightGuide.Goal.STAY)
+
+
+## A bed for everybody, and an engine that needs several revolutions to leave.
+func test_the_long_distance_ship() -> void:
+	scene.design = ReadyMade.get_design(&"Stork")
+	scene.start_again()
+	var guide: FlightGuide = scene.pilot.guide
+	check_equal(vessel.get_beds(), 3, "three beds")
+	check_equal(vessel.get_seats(), 3, "three seats")
+	scene.pilot.autopilot = true
+	Engine.time_scale = 4.0
+	await _wait(func() -> bool: return vessel.state == Vessel.State.FLYING, 2500)
+	Engine.time_scale = 1.0
+	_hold_still()
+	await _fly(6000.0, func() -> bool: return guide.goal != FlightGuide.Goal.ORBIT, "into an orbit")
+	var stages := vessel.core.get_stages()
+	var left: float = stages.reduce(func(sum: float, stage: Dictionary) -> float: return sum + stage["speed_change"], 0.0)
+	check(left > 2600.0, "a long way is left: %.0f m/s" % left)
+	scene.agency.live(50.0 * 86400.0)
+	check_equal(scene.agency.get_patience(vessel), INF, "nobody gets tired")
+	check(scene.agency.get_tired(vessel).is_empty(), "really not")
+
+	# As a trial to the Moon, although nobody can land there.
+	vessel.destination = &"moon"
+	scene.pilot.autopilot = true
+	check_equal(guide.next_step(vessel), "", "a way to the Moon")
+	check(vessel.get_burn_count() > 1, "in %d pushes" % vessel.get_burn_count())
+	var planned := 0.0
+	for k in vessel.get_burn_count():
+		planned += Vector3(vessel.plan[k * 4 + 1], vessel.plan[k * 4 + 2], vessel.plan[k * 4 + 3]).length()
+	check(planned < 570.0, "with %.0f m/s" % planned)
+	await _fly(400000.0, func() -> bool: return vessel.instruments["body"] == "moon" and guide.goal == FlightGuide.Goal.STAY and vessel.get_burn_count() == 0, "around the Moon")
+	check(guide._corrections <= 3, "%d corrections" % guide._corrections)
+	scene.pilot._process(0.05)
+	check(not scene.pilot.autopilot and guide.visited, "it cannot land: " + scene.pilot.message)
+	scene.pilot.autopilot = true
+	await _fly(400000.0, func() -> bool: return guide.goal == FlightGuide.Goal.RETURN, "home")
+	await _fly(100000.0, func() -> bool: return vessel.state == Vessel.State.TOUCHING, "through the air")
+	check(vessel.instruments["surface_speed"] < 10.5, "with its parachutes: %.1f m/s" % vessel.instruments["surface_speed"])
+
+
 func test_the_big_ship_and_its_lander() -> void:
 	scene.design = ReadyMade.get_design(&"Albatross")
 	scene.start_again()

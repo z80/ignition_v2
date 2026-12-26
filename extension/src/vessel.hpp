@@ -159,6 +159,7 @@ public:
 	// Ready-made burns: four numbers, or nothing if there is no way. Heights above the surface, m.
 	godot::PackedFloat64Array plan_round(IgnWorldView *world, bool at_highest) const;
 	godot::PackedFloat64Array plan_to_moon(IgnWorldView *world, const godot::StringName &body, double height, double hours) const;
+	godot::PackedFloat64Array plan_again(IgnWorldView *world, const godot::PackedFloat64Array &burns, const godot::StringName &body, double height) const;
 	godot::PackedFloat64Array plan_home(IgnWorldView *world, double height) const;
 	godot::PackedFloat64Array plan_correction(IgnWorldView *world, const godot::StringName &body, double height, double time) const;
 

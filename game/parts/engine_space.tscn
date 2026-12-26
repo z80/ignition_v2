@@ -1,0 +1,48 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
+[ext_resource type="Script" path="res://parts/rocket_part.gd" id="1"]
+[ext_resource type="ArrayMesh" path="res://parts/models/engine_space.res" id="2"]
+[ext_resource type="Script" path="res://parts/modules/engine_module.gd" id="3"]
+
+[sub_resource type="CylinderShape3D" id="s"]
+height = 2.0
+radius = 0.6
+
+[node name="EngineSpace" type="Node3D"]
+script = ExtResource("1")
+title = "Osprey engine"
+description = "Only for space: goes more than twice as far with the same fuel, but pushes gently, for minutes. In thick air it does almost nothing."
+category = 2
+price = 2400.0
+dry_mass = 900.0
+radius = 0.84
+height = 2.0
+
+[node name="Model" type="MeshInstance3D" parent="."]
+mesh = ExtResource("2")
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.0, 0)
+shape = SubResource("s")
+
+[node name="Engine" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.0, 0)
+script = ExtResource("3")
+thrust = 20000.0
+exhaust_speed_space = 7000.0
+exhaust_speed_ground = 700.0
+swing = 3.0
+flame_radius = 0.80
+exit_pressure = 0.004
+glow = 0.13
+tint = Color(0.42, 0.72, 1, 1)
+
+[node name="Top" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.0, 0)
+script = ExtResource("point")
+
+[node name="Skirt" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 2.0, 0)
+script = ExtResource("point")
+kind = 1

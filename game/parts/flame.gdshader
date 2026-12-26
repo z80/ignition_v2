@@ -8,6 +8,8 @@ uniform float reach = 12.0; // m
 uniform float spread = 0.0; // How fast it gets wide. 0: straight.
 uniform float squeeze = 0.0; // Dense air presses it together.
 uniform float strength = 1.0;
+uniform float glow = 1.0; // Light of the gas.
+uniform vec3 tint = vec3(1.0);
 uniform float thin = 0.0; // 0: air at sea level, 1: space.
 
 varying vec3 local_place;
@@ -75,5 +77,5 @@ void fragment() {
 		vec3 cool = mix(vec3(1.0, 0.36, 0.08), vec3(0.42, 0.48, 0.85), thin);
 		light += mix(cool, hot, core) * (body * 0.5 + core) * dense * fade * knots * metres;
 	}
-	ALBEDO = min(light * strength * flicker * mix(5.5, 7.5, thin) / max(exit_radius, 0.2), vec3(30.0));
+	ALBEDO = min(light * tint * glow * strength * flicker * mix(5.5, 7.5, thin) / max(exit_radius, 0.2), vec3(30.0));
 }

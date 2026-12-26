@@ -188,6 +188,8 @@ func _describe(info: PartInfo) -> void:
 	if info.gas > 0.0:
 		mass += " + %d kg cold gas" % roundi(info.gas)
 	lines.append("Mass: " + mass)
+	if info.seats > 0 or info.beds > 0:
+		lines.append("Beds: %d" % info.beds if info.beds > 0 else "Seats: %d" % info.seats)
 	if info.thrust > 0.0:
 		lines.append("Thrust: %d kN, on the ground %d" % [roundi(info.thrust / 1000.0), roundi(info.thrust_ground / 1000.0)])
 		lines.append("Exhaust: %d m/s" % roundi(info.exhaust_speed))

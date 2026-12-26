@@ -140,7 +140,7 @@ TEST_CASE("to the moon and back again") {
 TEST_CASE("to the moon and back with a weak engine") {
 	const System s = home_system();
 	const double wanted = s.body(2).radius + 15000.0;
-	for (const double strength : { 9.0, 4.0, 2.0 }) { // m/s^2
+	for (const double strength : { 9.0, 4.0 }) { // m/s^2
 		CAPTURE(strength);
 		const Pace pace = [&](double speed) { return speed / strength; };
 		const Flight start = low_orbit(s, 0.38, 1.9);
@@ -177,6 +177,51 @@ TEST_CASE("to the moon and back with a weak engine") {
 		if (print_plans) {
 			std::printf("%.1f m/s2: %.0f m/s in %.0f s, stay %.0f, home %.0f\n", strength, go.burn.change.length(), go.burn.lasts, slow.change.length(), home.burn.change.length());
 		}
+	}
+}
+
+TEST_CASE("a very weak engine pushes several times") {
+	const System s = home_system();
+	const double wanted = s.body(2).radius + 15000.0;
+	for (const double strength : { 2.0, 1.2, 0.6 }) { // m/s^2
+		CAPTURE(strength);
+		const Pace pace = [&](double speed) { return speed / strength; };
+		const Flight start = low_orbit(s, 0.38, 1.9);
+		const Plan go = plan_to_moon(s, start, 2, wanted, 2.2e5, pace);
+		REQUIRE(go.found);
+		CHECK(!go.before.empty());
+		std::vector<Burn> burns = go.before;
+		burns.push_back(go.burn);
+		double speed = 0.0, longest = 0.0;
+		for (const Burn &burn : burns) {
+			speed += burn.change.length();
+			longest = std::max(longest, burn.lasts);
+		}
+		if (print_plans) {
+			std::printf("%.1f m/s2: %zu pushes, %.0f m/s, the longest takes %.0f s, %.1f h in all\n", strength, burns.size(), speed, longest, (go.burn.time - burns[0].time) / 3600.0);
+		}
+		CHECK(speed < 590.0);
+		CHECK(longest < 260.0);
+		const Prediction path = predict(s, start, burns);
+		REQUIRE(path.at_burns.size() == burns.size());
+		REQUIRE(path.legs.size() >= 2);
+		REQUIRE(path.legs[1].reference == 2);
+		REQUIRE(!path.legs[1].lowest.empty());
+		CHECK(std::abs(path.legs[1].lowest[0].motion.r.length() - wanted) < 2000.0);
+
+		// The first push was a little wrong. The last one makes up for it.
+		Burn clumsy = burns[0];
+		clumsy.change.x += 0.3;
+		const Flight after = apply(s, start, clumsy);
+		const Plan again = plan_again(s, after, { burns.begin() + 1, burns.end() }, 2, wanted, pace);
+		REQUIRE(again.found);
+		CHECK(again.before.size() + 2 == burns.size());
+		std::vector<Burn> rest = again.before;
+		rest.push_back(again.burn);
+		const Prediction better = predict(s, after, rest);
+		REQUIRE(better.legs.size() >= 2);
+		REQUIRE(!better.legs[1].lowest.empty());
+		CHECK(std::abs(better.legs[1].lowest[0].motion.r.length() - wanted) < 2000.0);
 	}
 }
 

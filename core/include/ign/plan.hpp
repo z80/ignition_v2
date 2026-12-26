@@ -56,6 +56,7 @@ Prediction predict(const System &system, const Flight &start, const std::vector<
 struct Plan {
 	bool found = false;
 	Burn burn;
+	std::vector<Burn> before; // Weak engines push several times at the same place of the orbit, and `burn` comes last.
 };
 
 // Makes the orbit round at its next highest or lowest point.
@@ -63,6 +64,8 @@ Plan plan_round(const System &system, const Flight &flight, bool at_highest);
 // Cheap way from an orbit to a moon of the same body. `lowest`: wanted closest distance from the
 // centre of the moon. Looks through the next `horizon` seconds.
 Plan plan_to_moon(const System &system, const Flight &flight, int moon, double lowest, double horizon, const Pace &pace = {});
+// After the first of these pushes: the same plan, with the last one made exact again.
+Plan plan_again(const System &system, const Flight &flight, const std::vector<Burn> &burns, int moon, double lowest, const Pace &pace);
 // From an orbit around a moon back to its planet, so that the path comes down to `lowest`.
 Plan plan_home(const System &system, const Flight &flight, double lowest, const Pace &pace = {});
 // Small push at `time` after which the path comes to `lowest` near `target`: the present reference, or

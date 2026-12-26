@@ -143,7 +143,7 @@ func _plan(what: String) -> void:
 	_note.text = "Drag the arrows at the burn, or type numbers."
 	vessel.set_plan(burn)
 	if what == "moon":
-		pilot.guide.travel_to(&"moon")
+		pilot.guide.travel_to(&"moon", burn)
 	elif what == "home" and here != "home":
 		pilot.guide.set_goal(FlightGuide.Goal.GO_HOME)
 	elif what == "home":

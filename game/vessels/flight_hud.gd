@@ -17,6 +17,7 @@ var _tanks := TankPanel.new()
 var _font: Font
 var _stages := []
 var _stages_age := 1.0
+var _crew := ""
 var hides_target := false ## While the map lies on the picture.
 var _closest := {} ## See IgnVessel.get_closest().
 var _closest_at := -10000 ## ms
@@ -54,7 +55,8 @@ func _process(delta: float) -> void:
 		_stages = pilot.vessel.core.get_stages()
 	var s := MenuLook.get_scale(get_viewport())
 	_lamps.place(Vector2(size.x * 0.5 - 338.0 * s, size.y - 212.0 * s), s)
-	_tanks.place(Vector2(10.0 * s, 226.0 * s if pilot.vessel.get_target() else 80.0 * s), s)
+	_crew = _describe_crew()
+	_tanks.place(Vector2(10.0 * s, (226.0 if pilot.vessel.get_target() else 80.0) * s + _get_crew_height() * s), s)
 	queue_redraw()
 
 
@@ -115,13 +117,34 @@ func _draw() -> void:
 	_draw_plan(s, right)
 
 	# Time, top left.
-	_panel(Rect2(10 * s, 10 * s, 210 * s, 58 * s))
+	_panel(Rect2(10 * s, 10 * s, 210 * s, (58 + _get_crew_height()) * s))
 	var warp := pilot.vessel.warp
 	_text(Vector2(22 * s, 34 * s), "Time  x%s" % String.num(warp, 0), 19 * s, ORANGE if warp > 1.0 else PALE)
 	_text(Vector2(22 * s, 57 * s), "%s slower   %s faster" % [Actions.label(&"time_slower"), Actions.label(&"time_faster")], 13 * s, DIM)
 
+	if _crew != "":
+		_text(Vector2(22 * s, 78 * s), _crew, 13 * s, ORANGE if pilot.vessel.fleet.agency.get_patience(pilot.vessel) <= 0.0 else DIM)
+
 	_draw_stages(s, core)
 	_draw_target(s)
+
+
+## How long the crew has been sitting, as soon as it matters.
+func _describe_crew() -> String:
+	var vessel := pilot.vessel
+	var agency := vessel.fleet.agency if vessel.fleet else null
+	if agency == null or vessel.crew.is_empty():
+		return ""
+	if vessel.get_beds() >= vessel.crew.size():
+		return "A bed for everybody"
+	var patience := agency.get_patience(vessel)
+	if patience <= 0.0:
+		return agency.describe_tired(vessel)
+	return "Without a bed: %s left" % time(patience) if patience < Agency.ENOUGH - 43200.0 else ""
+
+
+func _get_crew_height() -> float:
+	return 20.0 if _crew != "" else 0.0
 
 
 ## Where the other ship is, and how both move. In the picture, on the ball, and in numbers.
@@ -151,8 +174,9 @@ func _draw_target(s: float) -> void:
 		if _closest.get("found", false):
 			lines.append(["Closest", length(_closest["distance"])])
 			lines.append(["in", time(maxf(_closest["time"] - vessel.core.get_time(), 0.0))])
-	_panel(Rect2(10 * s, 76 * s, 210 * s, (lines.size() * 23 + 12) * s))
-	var row := 98 * s
+	var top := (76.0 + _get_crew_height()) * s
+	_panel(Rect2(10 * s, top, 210 * s, (lines.size() * 23 + 12) * s))
+	var row := top + 22 * s
 	for line: Array in lines:
 		_text(Vector2(22 * s, row), line[0], 14 * s, PINK if line == lines[0] else DIM)
 		_text(Vector2(90 * s, row), line[1], 16 * s, PALE, HORIZONTAL_ALIGNMENT_RIGHT, 120 * s)
@@ -335,4 +359,6 @@ static func time(seconds: float) -> String:
 		return "%d s" % whole
 	if whole < 3600:
 		return "%d min %02d s" % [whole / 60, whole % 60]
-	return "%d h %02d min" % [whole / 3600, whole / 60 % 60]
+	if whole < 172800:
+		return "%d h %02d min" % [whole / 3600, whole / 60 % 60]
+	return "%d d %d h" % [whole / 86400, whole / 3600 % 24]

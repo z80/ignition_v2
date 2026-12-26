@@ -948,8 +948,12 @@ namespace {
 PackedFloat64Array to_numbers(const ign::Plan &plan) {
 	PackedFloat64Array out;
 	if (plan.found) {
-		for (const double x : { plan.burn.time, plan.burn.change.x, plan.burn.change.y, plan.burn.change.z }) {
-			out.push_back(x);
+		std::vector<ign::Burn> burns = plan.before;
+		burns.push_back(plan.burn);
+		for (const ign::Burn &burn : burns) {
+			for (const double x : { burn.time, burn.change.x, burn.change.y, burn.change.z }) {
+				out.push_back(x);
+			}
 		}
 	}
 	return out;
@@ -1007,6 +1011,19 @@ PackedFloat64Array IgnVessel::plan_to_moon(IgnWorldView *world, const StringName
 	const int target = system.find(String(body).utf8().get_data());
 	ERR_FAIL_COND_V(target < 0, PackedFloat64Array());
 	return to_numbers(ign::plan_to_moon(system, vessel.flight, target, system.body(target).radius + height, hours * 3600.0,
+			[&](double speed) { return vessel.burn_time(speed); }));
+}
+
+PackedFloat64Array IgnVessel::plan_again(IgnWorldView *world, const PackedFloat64Array &burns, const StringName &body, double height) const {
+	ERR_FAIL_NULL_V(world, PackedFloat64Array());
+	const ign::System &system = world->system_core();
+	const int target = system.find(String(body).utf8().get_data());
+	ERR_FAIL_COND_V(target < 0, PackedFloat64Array());
+	std::vector<ign::Burn> old;
+	for (int64_t i = 0; i + 3 < burns.size(); i += 4) {
+		old.push_back({ burns[i], { burns[i + 1], burns[i + 2], burns[i + 3] } });
+	}
+	return to_numbers(ign::plan_again(system, vessel.flight, old, target, system.body(target).radius + height,
 			[&](double speed) { return vessel.burn_time(speed); }));
 }
 
@@ -1222,6 +1239,7 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_legs", "world"), &IgnVessel::get_legs);
 	ClassDB::bind_method(D_METHOD("plan_round", "world", "at_highest"), &IgnVessel::plan_round);
 	ClassDB::bind_method(D_METHOD("plan_to_moon", "world", "body", "height", "hours"), &IgnVessel::plan_to_moon);
+	ClassDB::bind_method(D_METHOD("plan_again", "world", "burns", "body", "height"), &IgnVessel::plan_again);
 	ClassDB::bind_method(D_METHOD("plan_home", "world", "height"), &IgnVessel::plan_home);
 	ClassDB::bind_method(D_METHOD("plan_correction", "world", "body", "height", "time"), &IgnVessel::plan_correction);
 	ClassDB::bind_method(D_METHOD("get_burn", "world"), &IgnVessel::get_burn);

@@ -387,11 +387,15 @@ func is_ship() -> bool:
 
 
 func get_seats() -> int:
-	var out := 0
-	for part in _parts.values():
-		if part.category == RocketPart.Category.COMMAND:
-			out += maxi(part.seats, 1)
-	return out
+	return _parts.values().reduce(func(sum: int, part: RocketPart) -> int: return sum + part.get_seats(), 0)
+
+
+func has_legs() -> bool:
+	return _parts.values().any(func(part: RocketPart) -> bool: return part.get_modules().any(func(module: PartModule) -> bool: return module is LegModule))
+
+
+func get_beds() -> int:
+	return _parts.values().reduce(func(sum: int, part: RocketPart) -> int: return sum + part.beds, 0)
 
 
 ## The pilot who stays on board, or at least his notes.
@@ -832,8 +836,8 @@ func set_crew(people: Array[String]) -> void:
 func get_seats_of(ship_id: int) -> int:
 	var out := 0
 	for part_name in _parts:
-		if core.get_member_of(part_name) == ship_id and _parts[part_name].category == RocketPart.Category.COMMAND:
-			out += maxi(_parts[part_name].seats, 1)
+		if core.get_member_of(part_name) == ship_id:
+			out += _parts[part_name].get_seats()
 	return out
 
 

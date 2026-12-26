@@ -57,6 +57,7 @@ func _ready() -> void:
 	add_child(fleet)
 	agency.world = world
 	agency.fleet = fleet
+	fleet.agency = agency
 	add_child(agency)
 	fleet.news.connect(func(words: String) -> void: _say(words, 6.0))
 	fleet.needs_player.connect(_ask_for_player)
@@ -870,6 +871,7 @@ func _write() -> Dictionary:
 		"mode": "foot" if player.is_active() else ("hangar" if hangar.is_open() or is_lost else "vessel"),
 		"person": _person,
 		"standing": agency.write(),
+		"weary": agency.write_weariness(),
 		"vessels": fleet.write(),
 		"changes": world.get_changes(),
 		"design": design.to_dictionary(),
@@ -905,6 +907,7 @@ func _read(data: Dictionary) -> void:
 	if saved_design:
 		design = saved_design
 	agency.read(data.get("standing", {}))
+	agency.read_weariness(data.get("weary", {}))
 	_person = data.get("person", "Lin")
 	for saved: Dictionary in data["vessels"]:
 		var blueprint := VesselDesign.from_dictionary(saved["design"])

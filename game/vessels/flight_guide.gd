@@ -51,10 +51,11 @@ var _spot_place := Vector2.ZERO
 var _last_direction := Vector3.ZERO
 var _window := {} ## See IgnVessel.get_launch_window().
 var _window_from := 0.0
+var _pushes := PackedFloat64Array() ## Several burns that belong together, as they were planned.
 
 
 func write() -> Dictionary:
-	return {"goal": goal, "climb": _climb, "landing": _landing, "visited": visited, "target": String(target), "brakes": _brakes, "corrections": _corrections}
+	return {"goal": goal, "climb": _climb, "landing": _landing, "visited": visited, "target": String(target), "brakes": _brakes, "corrections": _corrections, "pushes": _pushes}
 
 
 func read(data: Dictionary) -> void:
@@ -65,6 +66,7 @@ func read(data: Dictionary) -> void:
 	target = StringName(data.get("target", ""))
 	_brakes = data.get("brakes", false)
 	_corrections = data.get("corrections", 0)
+	_pushes = PackedFloat64Array(data.get("pushes", []))
 	_way = {}
 
 
@@ -77,12 +79,27 @@ func set_goal(new_goal: Goal) -> void:
 	_corrections = 0
 	_next_correction = 0.0
 	_spot = Vector3.INF
+	_pushes = PackedFloat64Array()
 	meeting.reset()
 
 
-func travel_to(body: StringName) -> void:
+## `burns`: the way there. Weak engines need several of them.
+func travel_to(body: StringName, burns := PackedFloat64Array()) -> void:
 	target = body
 	set_goal(Goal.TRAVEL)
+	_pushes = burns
+
+
+## After one push of several the next ones follow from what was really flown.
+func _plan_the_rest(vessel: Vessel) -> void:
+	var was_changed := _pushes.slice(4) != vessel.plan # By the player: then it is his plan.
+	_pushes = PackedFloat64Array()
+	if goal != Goal.TRAVEL or was_changed or vessel.get_burn_count() == 0:
+		return
+	var better := vessel.core.plan_again(vessel.world, vessel.plan, target, MOON_ORBIT)
+	if not better.is_empty():
+		vessel.set_plan(better)
+	_pushes = vessel.plan.duplicate()
 
 
 func return_home() -> void:
@@ -97,6 +114,10 @@ func next_step(vessel: Vessel) -> String:
 	if vessel.state != Vessel.State.FLYING or i["periapsis"] < vessel._top_of_air() - 500.0 or not is_finite(i["apoapsis"]):
 		return "First reach an orbit."
 	var lander := vessel.get_lander()
+	var tired := _get_tired(vessel)
+	if tired != "" and vessel.get_target() == null and not visited:
+		visited = true # Nothing else will be done any more: home.
+		vessel.fleet.news.emit("%s. Without a bed, ten days are enough." % tired)
 	if lander > 0 and not at_home and not visited:
 		if not vessel.start_lander(lander):
 			return "Nothing can be undocked here."
@@ -114,9 +135,12 @@ func next_step(vessel: Vessel) -> String:
 		if burn.is_empty():
 			return "No way found from this orbit."
 		vessel.set_plan(burn)
-		travel_to(vessel.destination)
+		travel_to(vessel.destination, burn)
 	elif at_home:
 		return_home()
+	elif not visited and not vessel.has_legs():
+		visited = true
+		return "Without landing legs this ship stays in orbit. %s plans the way home." % Actions.label(&"next_step")
 	elif not visited:
 		set_goal(Goal.LAND)
 	else:
@@ -286,7 +310,10 @@ func _stay(vessel: Vessel, i: Dictionary, top: float) -> void:
 	var body := _name_of(vessel, i["body"])
 	var target_ship := vessel.get_target()
 	var lander := vessel.get_lander()
-	if lander > 0 and i["body"] != "home" and not visited:
+	var tired := _get_tired(vessel)
+	if tired != "" and target_ship == null:
+		text = "%s: ten days without a bed. To fly home, press %s." % [tired, next]
+	elif lander > 0 and i["body"] != "home" and not visited:
 		text = "In orbit around the %s! To go down with %s, press %s. The rest waits here." % [body, vessel.ships[lander]["name"], next]
 	elif vessel.mother_id > 0 and vessel.ships.has(vessel.mother_id):
 		text = "Everybody is back. To leave %s and plan the way home, press %s." % [vessel.vessel_name, next]
@@ -300,6 +327,11 @@ func _stay(vessel: Vessel, i: Dictionary, top: float) -> void:
 		text = "In orbit around the %s. To plan the way home, press %s." % [body, next]
 	else:
 		text = "In orbit around the %s! To land, press %s." % [body, next]
+
+
+## "Lin wants to go home", or nothing.
+func _get_tired(vessel: Vessel) -> String:
+	return vessel.fleet.agency.describe_tired(vessel) if vessel.fleet and vessel.fleet.agency else ""
 
 
 ## When and where to launch, to come into the plane of the ship that we want to meet. Empty: no matter.
@@ -373,6 +405,7 @@ func _follow_plan(vessel: Vessel, i: Dictionary) -> void:
 		_last_direction = direction
 		if left.length() < 0.02:
 			vessel.remove_burn(0) # Ends the burn too.
+			_plan_the_rest(vessel)
 			core.throttle = 0.0
 			throttle = 0.0
 			text = "Done. The engines are off."

@@ -378,6 +378,42 @@ bool stretch(const System &system, const Flight &flight, Burn &burn, int target,
 
 } // namespace
 
+namespace {
+
+// The pace after some speed has already been gained.
+Pace later(const Pace &pace, double gained) {
+	if (!pace) {
+		return {};
+	}
+	return [pace, gained](double speed) { return pace(gained + speed) - pace(gained); };
+}
+
+struct Way {
+	double cost = HUGE_VAL;
+	double time = 0.0;
+	Vec3 change;
+};
+
+// Two bodies only: the cheapest way from here to the moon.
+void look_for_way(const System &system, const Motion &here, double time, int reference, int moon, double usual, double waited, const Vec3 &normal, double moment, Way &best) {
+	const double mu = system.body(reference).mu;
+	for (const double factor : { 0.62, 0.78, 0.92, 1.0 }) {
+		const Motion there = system.relative(moon, reference, time + factor * usual);
+		Vec3 v1, v2;
+		if (!lambert(here.r, there.r, factor * usual, mu, normal, v1, v2)) {
+			continue;
+		}
+		const Vec3 change = v1 - here.v;
+		// Waiting costs a little, and fast arrival has to be braked.
+		const double cost = change.length() + 0.35 * (v2 - there.v).length() + waited / 3600.0;
+		if (cost < best.cost) {
+			best = { cost, moment, change };
+		}
+	}
+}
+
+} // namespace
+
 Plan plan_to_moon(const System &system, const Flight &flight, int moon, double lowest, double horizon, const Pace &pace) {
 	Plan out;
 	if (moon < 0 || system.body(moon).parent != flight.reference) {
@@ -388,49 +424,110 @@ Plan plan_to_moon(const System &system, const Flight &flight, int moon, double l
 	if (!orbit.is_closed()) {
 		return out;
 	}
-	const double period = orbit.period(mu), first = flight.time + 90.0 + (pace ? 0.6 * pace(500.0) : 0.0);
+	const double period = orbit.period(mu);
 	const Vec3 normal = flight.motion.r.cross(flight.motion.v).normalized();
 	const double r1 = orbit.semi_major_axis(), r2 = system.relative(moon, flight.reference, flight.time).r.length();
 	const double usual = pi * std::sqrt(std::pow(0.5 * (r1 + r2), 3.0) / mu);
+	// A push should not turn farther around the planet than about 45 degrees. What needs longer is done in
+	// several revolutions, always at the same place.
+	const double rough_speed = std::max(std::sqrt(mu * (2.0 / r1 - 2.0 / (r1 + r2))) - std::sqrt(mu / r1), 0.0);
+	const int pushes = pace ? std::clamp(static_cast<int>(std::ceil(pace(rough_speed) / (0.125 * period))), 1, 9) : 1;
+	const double kick = rough_speed / pushes;
+	const double first = flight.time + 90.0 + (pace ? 0.6 * pace(kick) : 0.0);
 	// First without the pull of the moon: the best of all departures and durations.
-	double best = HUGE_VAL, best_time = 0.0;
-	Vec3 best_change;
+	Way best;
 	constexpr int phases = 40;
 	const int turns = std::max(static_cast<int>(horizon / period), 1);
 	const int stride = std::max(turns / 60, 1);
 	for (int turn = 0; turn < turns; turn += stride) {
 		for (int k = 0; k < phases; ++k) {
-			const double time = first + (turn + static_cast<double>(k) / phases) * period;
-			const Motion here = kepler_advance(flight.motion, time - flight.time, mu);
-			for (const double factor : { 0.62, 0.78, 0.92, 1.0 }) {
-				const Vec3 there = system.relative(moon, flight.reference, time + factor * usual).r;
-				Vec3 v1, v2;
-				if (!lambert(here.r, there, factor * usual, mu, normal, v1, v2)) {
-					continue;
-				}
-				const Vec3 change = v1 - here.v;
-				const double arrives = (v2 - system.relative(moon, flight.reference, time + factor * usual).v).length();
-				// Waiting costs a little, and fast arrival has to be braked.
-				const double cost = change.length() + 0.35 * arrives + (time - first) / 3600.0 * 1.0;
-				if (cost < best) {
-					best = cost;
-					best_time = time;
-					best_change = change;
-				}
+			const double begin = first + (turn + static_cast<double>(k) / phases) * period;
+			Motion here = kepler_advance(flight.motion, begin - flight.time, mu);
+			const Vec3 forward = here.v.normalized();
+			double time = begin;
+			for (int i = 1; i < pushes; ++i) {
+				here.v += forward * kick;
+				time += Elements::from_motion(here, mu).period(mu);
+			}
+			if (std::isfinite(time)) {
+				look_for_way(system, here, time, flight.reference, moon, usual, begin - first, normal, begin, best);
 			}
 		}
 	}
-	if (!std::isfinite(best)) {
+	if (!std::isfinite(best.cost)) {
 		return out;
 	}
-	const Flight before = fly(system, flight, best_time);
-	const Vec3 rough = to_burn(before, best_change);
+	// The pushes before the last one, with the pull of everything. Each at the lowest point of the orbit
+	// that the one before has left. They take a little longer than thought, so moments nearby may be better.
+	Flight now = flight;
+	double time = best.time;
+	if (pushes > 1) {
+		const double begin = best.time;
+		best = {};
+		for (const double shift : { 0.0, 0.01, -0.01, 0.02, -0.02, 0.04, -0.04, 0.07, -0.07, 0.1, -0.1 }) {
+			if (begin + shift * period < first) {
+				continue;
+			}
+			Flight f = flight;
+			double moment = begin + shift * period;
+			std::vector<Burn> burns;
+			for (int i = 1; i < pushes; ++i) {
+				burns.push_back({ moment, Vec3(kick, 0, 0), pace(kick * i) - pace(kick * (i - 1)) });
+				f = apply(system, f, burns.back());
+				moment = f.time + Elements::from_motion(f.motion, mu).time_to_periapsis(mu);
+				if (f.reference != flight.reference || !std::isfinite(moment)) {
+					return out;
+				}
+			}
+			const double before = best.cost;
+			look_for_way(system, fly(system, f, moment).motion, moment, flight.reference, moon, usual, 0.0, normal, moment, best);
+			if (best.cost < before) {
+				now = f;
+				time = moment;
+				out.before = burns;
+			}
+		}
+	}
+	const Flight before = fly(system, now, time);
+	const Pace rest = later(pace, kick * (pushes - 1));
+	const Vec3 rough = to_burn(before, best.change);
 	double least = HUGE_VAL;
 	for (const double side : { 1.0, -1.0 }) {
-		Burn burn{ best_time, rough };
-		if (refine(system, before, best_time, burn.change, moon, lowest, side, 200.0, 12.0) && burn.change.length() < least &&
-				stretch(system, flight, burn, moon, lowest, side, 200.0, 12.0, pace) && burn.change.length() < least) {
+		Burn burn{ time, rough };
+		if (refine(system, before, time, burn.change, moon, lowest, side, 200.0, 12.0) && burn.change.length() < least &&
+				stretch(system, now, burn, moon, lowest, side, 200.0, 12.0, rest) && burn.change.length() < least) {
 			least = burn.change.length();
+			out.found = true;
+			out.burn = burn;
+		}
+	}
+	return out;
+}
+
+Plan plan_again(const System &system, const Flight &flight, const std::vector<Burn> &burns, int moon, double lowest, const Pace &pace) {
+	Plan out;
+	if (burns.empty()) {
+		return out;
+	}
+	Flight now = flight;
+	double gained = 0.0;
+	for (size_t i = 0; i + 1 < burns.size(); ++i) {
+		Burn burn = burns[i];
+		const double speed = burn.change.length();
+		burn.lasts = pace(gained + speed) - pace(gained);
+		gained += speed;
+		now = apply(system, now, burn);
+		out.before.push_back(burn);
+	}
+	const Pace rest = later(pace, gained);
+	const double time = burns.back().time, lasts = rest(burns.back().change.length());
+	const Flight before = fly(system, now, std::max(time - 0.7 * lasts, now.time));
+	double least = HUGE_VAL;
+	for (const double side : { 1.0, -1.0 }) {
+		Burn burn = burns.back();
+		if (refine(system, before, time, burn.change, moon, lowest, side, 200.0, 12.0, rest) && burn.change.length() < least) {
+			least = burn.change.length();
+			burn.lasts = rest(burn.change.length());
 			out.found = true;
 			out.burn = burn;
 		}

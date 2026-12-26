@@ -26,6 +26,7 @@ enum Category { COMMAND, TANKS, ENGINES, CONNECT, AIR, LANDING }
 ## Separates from the part it is attached to, with everything below it.
 @export var is_decoupler := false
 @export var seats := 0 ## For people who can steer.
+@export var beds := 0 ## With a bed, somebody can stay in space for as long as he likes.
 
 @export_group("Building")
 ## Is put onto the wall of another part. Its +X axis points away from the wall.
@@ -74,6 +75,11 @@ func _get_configuration_warnings() -> PackedStringArray:
 	return out
 
 
+## For the crew it is a capsule with one seat, unless it says something else.
+func get_seats() -> int:
+	return seats if seats > 0 or beds > 0 or category != Category.COMMAND else 1
+
+
 ## Modules of this part, not those of parts attached to it.
 func get_modules() -> Array[PartModule]:
 	var found: Array[PartModule] = []
@@ -95,7 +101,7 @@ func describe(place: Transform3D) -> Dictionary:
 	var out := {
 		"name": String(name), "stage": stage, "center": place * Vector3(0.0, height * 0.5, 0.0),
 		"dry_mass": dry_mass, "radius": radius, "height": height, "splits": is_decoupler, "fins": [],
-		"turn": place.basis.get_rotation_quaternion(), "seats": seats if seats > 0 else (1 if category == Category.COMMAND else 0),
+		"turn": place.basis.get_rotation_quaternion(), "seats": get_seats(),
 	}
 	if goes_on_walls:
 		out["eject"] = place.basis.x

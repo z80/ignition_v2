@@ -15,6 +15,7 @@ const BUSY_WARP := 50.0
 const FORGET_AT := 4.0 ## Times the orbit of the outermost planet.
 
 var world: IgnWorldView
+var agency: Agency
 var vessels: Array[Vessel] = []
 
 var contacts := Contacts.new()
@@ -248,7 +249,8 @@ func describe(vessel: Vessel) -> String:
 		return "on the launch pad" if is_on_pad(vessel) else "landed on %s" % body
 	var def := vessel.get_body_def()
 	var top := def.air.thickness_km * 1000.0 if def and def.air else 0.0
-	return "%s %s, %s high" % ["in orbit around" if i["periapsis"] > top else "above", body, FlightHud.length(i["height"])]
+	var tired := agency.describe_tired(vessel) if agency else ""
+	return "%s %s, %s high" % ["in orbit around" if i["periapsis"] > top else "above", body, FlightHud.length(i["height"])] + (". " + tired if tired != "" else "")
 
 
 ## "Swift", or "Swift, docked with Swift 2".

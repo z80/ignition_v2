@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 18**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 19**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Crew quarters and an engine for space prepare the flights to other planets. What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -731,6 +731,7 @@ Ready-made plans in `core/src/plan.cpp`:
 | Plan | How |
 |---|---|
 | All | Know how long the engines burn. A weak engine turns far around the planet while it pushes: 520 m/s with 4 m/s² take 130 s and 40° of the orbit, and planned as a sudden push the ship would miss the Moon completely. So a burn begins as a sudden one and is stretched step by step until it is as long as the engines need. The path on the map is drawn with the same length |
+| Several pushes | A push that would turn farther than 45° around the planet is divided. All pushes happen at the same place, one revolution or more apart, and each makes the orbit longer. After every push the last one is calculated again |
 | To the Moon | Lambert's problem for all departures of the next 60 hours, then exact corrections with all bodies until the lowest point fits. Takes about 0.06 s |
 | Home | Smallest push from an orbit around the Moon whose path comes down to 7 km. About 0.17 s |
 | Correction | Smallest change after which the lowest point fits |
@@ -1009,7 +1010,23 @@ Tested without pictures, from the hangar to the parachutes: about 40 hours of ga
 
 *Limits:* the lander sits on the nose from the start, upside down, and pushes the ship from above; there is no turning around under way as with Apollo. It is left behind in its orbit. Ships that are docked to the side pull the engines out of balance; the nozzles only correct a little. The guide sends down only the first lander that it finds, and only once per flight.
 
-Order: thrusters and docking over Home (done), fuel transfer (done), the Moon as a dress rehearsal (done); then crew quarters and the engine for space, the planner for other planets, and Rust.
+**As built: beds and the engine for space.**
+
+![Stork](docs/images/stork.jpg)
+
+The way to Rust and back, calculated from the orbits: 46 days there, 81 days of waiting until Home is in the right place, 46 days back, **172 days in all**. From a low orbit it takes about 600 m/s to leave, 360 to stay at Rust and 360 to leave again.
+
+| Piece | Numbers | Why |
+|---|---|---|
+| Crew quarters | 2.5 t, 3 beds | Heavy enough that nobody wants to land them |
+| Osprey engine | 20 kN, exhaust 7,000 m/s in space, 0.9 t | A ship of 10 t gets 0.2 g: enough in an orbit, far too weak on the ground. In the air of Home it has a tenth of its thrust |
+| *Stork* | 31 t on the pad, 10 t in orbit, 2,700 m/s | Could go to Rust and back, with a lander at one of its ports |
+
+**The rule for beds** (`Agency.live`): every astronaut counts his own time without a bed. After ten days he wants to go home: the guide plans nothing else, except the way to a chosen target ship. By hand everything stays possible, and nobody dies or falls asleep, so no ship is ever lost by it. In a bed he recovers four times as fast. Beds count for the whole docked ship. The planner for other planets will ask `Agency.get_patience()` before it leaves.
+
+*Assumptions, to be judged by playing:* ten days, three beds, and the numbers of the engine.
+
+Order: thrusters and docking over Home (done), fuel transfer (done), the Moon as a dress rehearsal (done), crew quarters and the engine for space (done); then the planner for other planets, and Rust.
 
 ---
 
@@ -1329,7 +1346,7 @@ Learned so far:
 - Targets, closest approach, the three relative views, transfer planner, second planet.
 - Rendezvous and docking.
 
-*Finished:* targets, closest approach, rendezvous, docking, fuel transfer, landers (section 6.17). *Missing:* the planner for other planets, crew quarters, the engine for space.
+*Finished:* targets, closest approach, rendezvous, docking, fuel transfer, landers (section 6.17). Crew quarters, the engine for space. *Missing:* the planner for other planets.
 
 **Done when:** a player docks two vessels, and plans and flies to the Moon and to another planet, using only what the game shows.
 

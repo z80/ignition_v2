@@ -25,7 +25,7 @@ Open the folder `game` in Godot. F5 starts the game with its main menu, F6 the o
 |---|---|
 | `ignition.tscn` | The game, beginning with the main menu |
 | `world/first_flight.tscn` | The same without the menu: at once on foot beside the rocket |
-| `vessels/sparrow.tscn`, `heron`, `swift`, `albatross`, `wren` | The ready-made rockets, to look at and to change. Their parts are in `parts` |
+| `vessels/sparrow.tscn`, `heron`, `swift`, `albatross`, `wren`, `stork` | The ready-made rockets, to look at and to change. Their parts are in `parts` |
 | `hangar/hangar.tscn` | The hall in which rockets are built |
 | `world/first_planet.tscn` | The home planet in real scale, from the beach to far away |
 | `world/system_map.tscn` | Map of the home system |
@@ -141,6 +141,18 @@ you can walk. F to get in again, then G.
 
 By hand, press N at every step: to the Moon, over into the lander, down; from the ground back to *Albatross*; dock; home.
 The lander stays behind at the Moon.
+
+### Long flights
+
+![Stork](docs/images/stork.jpg)
+
+*Stork* is a ship for long distances: crew quarters with three beds, docking ports on the nose and at both sides, and the
+Osprey engine.
+
+- **Osprey** goes more than twice as far with the same fuel, but only pushes with 20 kN, and does almost nothing in air. Leaving
+  an orbit takes several pushes, always at the same place; the autopilot plans and flies them. Period makes the time pass up to 4x during a push.
+- **Beds:** whoever has none has had enough after ten days. From then on he only flies home, or to a ship that you choose
+  as a target. Nothing worse happens. In a bed, and at home, people recover. Docked ships share their beds.
 
 ### Meeting another ship, and docking
 
