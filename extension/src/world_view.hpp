@@ -11,6 +11,7 @@
 #include "air_effect.hpp"
 #include "ign/clock.hpp"
 #include "star_system.hpp"
+#include "surface_view.hpp"
 #include "terrain_solid.hpp"
 #include "terrain_view.hpp"
 
@@ -66,6 +67,15 @@ public:
 	// Makes the ground solid around a node, at least this far. 0 ends it. For walking and landing.
 	void keep_solid_near(godot::Node3D *node, double reach);
 	bool is_solid_near(godot::Node3D *node) const;
+	// Something at `at` pushes a body of the ground with the speed `velocity` and at most this
+	// impulse (kg m/s). True if it was a stone or the like, which then moves.
+	bool push(const godot::RID &body, const godot::Vector3 &at, const godot::Vector3 &velocity, double strongest);
+	// Everything that is not where it was generated, by body. For save games.
+	godot::Dictionary get_changes() const;
+	void set_changes(const godot::Dictionary &value);
+	godot::Array get_things_near(const godot::Vector3 &point, double reach) const;
+	int get_thing_count() const;
+	int get_loose_count() const;
 	// True: the world stands still relative to the ground. False: relative to the stars.
 	// Changing it moves nothing at that moment.
 	void set_turning_with_ground(bool value);
@@ -100,6 +110,7 @@ public:
 	~IgnWorldView();
 	void _ready() override;
 	void _process(double delta) override;
+	void _physics_process(double delta) override;
 	godot::PackedStringArray _get_configuration_warnings() const override;
 
 protected:
@@ -117,6 +128,7 @@ private:
 		godot::MeshInstance3D *sea = nullptr;
 		godot::Ref<godot::ShaderMaterial> ground_material, sea_material;
 		std::unique_ptr<TerrainView> terrain;
+		std::unique_ptr<SurfaceView> surface;
 		bool terrain_shown = false;
 	};
 
@@ -133,6 +145,7 @@ private:
 	ign::Vec3 to_planet(const godot::Vector3 &point) const; // Reference body, axes that turn with it.
 	void update_terrain();
 	void update_solid();
+	std::vector<ign::Vec3> heavy_places();
 	godot::Camera3D *find_camera() const;
 
 	godot::Ref<IgnSystemDef> definition;

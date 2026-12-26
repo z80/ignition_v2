@@ -1,0 +1,32 @@
+[gd_resource type="IgnSurfaceRule" format=3]
+
+[ext_resource type="ArrayMesh" path="res://world/nature/palm_1.res" id="1"]
+[ext_resource type="ArrayMesh" path="res://world/nature/palm_2.res" id="2"]
+[ext_resource type="Material" path="res://world/nature/palm.tres" id="3"]
+[ext_resource type="Mesh" path="res://world/nature/far_quad.tres" id="4"]
+[ext_resource type="Material" path="res://world/nature/far_palm.tres" id="5"]
+
+[resource]
+id = &"palms"
+meshes = Array[Mesh]([ExtResource("1"), ExtResource("2")])
+material = ExtResource("3")
+far_mesh = ExtResource("4")
+far_material = ExtResource("5")
+far_from = 170.0
+reach = 1600.0
+cell = 64.0
+density = 0.22
+smallest = 0.75
+largest = 1.2
+lowest_ground = 2.5
+highest_ground = 11.0
+height_fade = 0.8
+steepest = 16.0
+coverage = 0.5
+patch_size = 160.0
+patch_seed = 4
+upright = 0.9
+solid = 2
+trunk_radius = 0.17
+trunk_height = 5.5
+seed = 16

@@ -1,0 +1,31 @@
+[gd_resource type="IgnSurfaceRule" format=3]
+
+[ext_resource type="ArrayMesh" path="res://world/nature/spruce_1.res" id="1"]
+[ext_resource type="ArrayMesh" path="res://world/nature/spruce_2.res" id="2"]
+[ext_resource type="Material" path="res://world/nature/spruce.tres" id="3"]
+[ext_resource type="Mesh" path="res://world/nature/far_quad.tres" id="4"]
+[ext_resource type="Material" path="res://world/nature/far_spruce.tres" id="5"]
+
+[resource]
+id = &"spruces"
+meshes = Array[Mesh]([ExtResource("1"), ExtResource("2")])
+material = ExtResource("3")
+far_mesh = ExtResource("4")
+far_material = ExtResource("5")
+far_from = 170.0
+reach = 2600.0
+cell = 128.0
+density = 0.9
+smallest = 0.6
+largest = 1.35
+lowest_ground = 260.0
+highest_ground = 1550.0
+height_fade = 130.0
+steepest = 36.0
+coverage = 0.5
+patch_size = 1100.0
+patch_seed = 3
+solid = 2
+trunk_radius = 0.22
+trunk_height = 6.0
+seed = 15

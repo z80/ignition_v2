@@ -1,0 +1,10 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://addons/ignition/shaders/plant.gdshader" id="1"]
+[ext_resource type="Texture2D" path="res://world/nature/leaves.png" id="2"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/leaves = ExtResource("2")
+shader_parameter/leaf_tint = Color(0.85, 0.88, 0.76, 1)
+shader_parameter/bark_color = Color(0.3, 0.24, 0.18, 1)

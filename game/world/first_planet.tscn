@@ -8,6 +8,7 @@
 [ext_resource type="PackedScene" uid="uid://do6penlqtbqqv" path="res://world/residents/edwin.glb" id="6"]
 [ext_resource type="Script" uid="uid://bsavnln8hdf28" path="res://world/residents/idle.gd" id="7"]
 [ext_resource type="PackedScene" path="res://world/player.tscn" id="8"]
+[ext_resource type="Script" path="res://world/quick_save.gd" id="9"]
 
 [sub_resource type="ShaderMaterial" id="sky_material"]
 shader = ExtResource("3")
@@ -96,3 +97,23 @@ offset_top = 12.0
 offset_right = 900.0
 offset_bottom = 60.0
 theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.7)
+
+[node name="Message" type="Label" parent="Screen"]
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -200.0
+offset_top = 80.0
+offset_right = 200.0
+offset_bottom = 120.0
+grow_horizontal = 2
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.7)
+theme_override_font_sizes/font_size = 24
+horizontal_alignment = 1
+
+[node name="QuickSave" type="Node" parent="." node_paths=PackedStringArray("world", "explorer", "walker", "message")]
+script = ExtResource("9")
+world = NodePath("../World")
+explorer = NodePath("../Explorer")
+walker = NodePath("../Player")
+message = NodePath("../Screen/Message")

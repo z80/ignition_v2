@@ -9,6 +9,7 @@ radius = 0.24
 height = 1.5
 
 [node name="Player" type="CharacterBody3D"]
+physics_interpolation_mode = 1
 script = ExtResource("1")
 figure = ExtResource("2")
 suited_figure = ExtResource("3")

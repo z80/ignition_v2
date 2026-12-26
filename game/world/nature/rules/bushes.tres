@@ -1,0 +1,24 @@
+[gd_resource type="IgnSurfaceRule" format=3]
+
+[ext_resource type="ArrayMesh" path="res://world/nature/bush_1.res" id="1"]
+[ext_resource type="ArrayMesh" path="res://world/nature/bush_2.res" id="2"]
+[ext_resource type="Material" path="res://world/nature/bush.tres" id="3"]
+
+[resource]
+id = &"bushes"
+meshes = Array[Mesh]([ExtResource("1"), ExtResource("2")])
+material = ExtResource("3")
+reach = 260.0
+cell = 32.0
+density = 0.55
+smallest = 0.6
+largest = 1.7
+lowest_ground = 22.0
+highest_ground = 1500.0
+height_fade = 6.0
+steepest = 36.0
+coverage = 0.45
+patch_size = 240.0
+patch_seed = 1
+sunk = 0.03
+seed = 13

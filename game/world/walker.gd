@@ -16,6 +16,7 @@ extends CharacterBody3D
 @export var jump_height := 1.1 ## At the gravity of the Earth. Lower gravity carries farther.
 @export var jetpack_thrust := 7.0 ## m/s² more than the gravity. Hold the jump key in the air.
 @export var jetpack_speed := 14.0
+@export var push_strength := 850.0 ## N. Enough for stones up to about 100 kg on Home.
 
 @export_group("Camera")
 @export var camera_distance := 4.2
@@ -41,8 +42,8 @@ var _flies := false
 
 
 func _init() -> void:
-	# Moves in steps of the physics; the picture shows what lies between them.
-	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
+	# He moves in steps of the physics, and the picture shows what lies between them. The camera and
+	# the figure follow that by themselves.
 	_arm = SpringArm3D.new()
 	_arm.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_arm.top_level = true
@@ -207,14 +208,47 @@ func _physics_process(delta: float) -> void:
 		level = (level + way * steering * delta).limit_length(fastest)
 
 	velocity = level + up * rising
+	var wanted := velocity
 	floor_snap_length = 0.35 if rising <= 0.0 and not _swims else 0.0
 	move_and_slide()
+	_push_things(wanted, up, delta)
 	_keep_above_ground(up)
 	if way != Vector3.ZERO:
 		_facing = way.normalized()
 	_animate(level.length())
 	if global_position.length() > FAR_FROM_ORIGIN:
 		world.move_origin(global_position)
+
+
+## A body that is moved by command pushes nothing by itself.
+func _push_things(wanted: Vector3, up: Vector3, delta: float) -> void:
+	for i in get_slide_collision_count():
+		var hit := get_slide_collision(i)
+		if hit.get_collider() == world:
+			# Small stones touch only the feet, but are kicked away all the same.
+			var into := -hit.get_normal()
+			into = (into - up * into.dot(up)).normalized()
+			var speed := maxf(wanted.dot(into), 0.0)
+			world.push(hit.get_collider_rid(), hit.get_position(), into * speed * 0.9 + wanted * 0.4 + up * speed * 0.15, push_strength * delta)
+
+
+## Where he looks: degrees from north to east. For save games.
+func get_heading() -> float:
+	var north := _north()
+	return rad_to_deg(north.signed_angle_to(_forward, -world.get_vertical(global_position)))
+
+
+func set_heading(degrees: float) -> void:
+	_forward = _north().rotated(world.get_vertical(global_position), -deg_to_rad(degrees))
+	_facing = _forward
+	_update_camera()
+
+
+func _north() -> Vector3:
+	var up := world.get_vertical(global_position)
+	var place := world.get_place(global_position)
+	var other := world.get_point(minf(place.x + 0.01, 90.0), place.y) - world.get_ground(global_position)
+	return (other - up * other.dot(up)).normalized()
 
 
 ## Nobody falls through the ground, whatever happens. Caves are allowed.

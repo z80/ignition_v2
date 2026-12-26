@@ -153,6 +153,9 @@ void IgnTerrainDef::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_stamps", "stamps"), &IgnTerrainDef::set_stamps);
 	ClassDB::bind_method(D_METHOD("get_stamps"), &IgnTerrainDef::get_stamps);
 	ADD_PROPERTY(list("stamps", "IgnTerrainStamp"), "set_stamps", "get_stamps");
+	ClassDB::bind_method(D_METHOD("set_things", "things"), &IgnTerrainDef::set_things);
+	ClassDB::bind_method(D_METHOD("get_things"), &IgnTerrainDef::get_things);
+	ADD_PROPERTY(list("things", "IgnSurfaceRule"), "set_things", "get_things");
 	IGN_BIND(IgnTerrainDef, Variant::BOOL, sea, PROPERTY_HINT_NONE, "");
 	ADD_GROUP("Look", "");
 	IGN_BIND(IgnTerrainDef, Variant::COLOR, ground_color, PROPERTY_HINT_COLOR_NO_ALPHA, "");

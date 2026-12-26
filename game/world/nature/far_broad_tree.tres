@@ -1,0 +1,13 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://addons/ignition/shaders/far_tree.gdshader" id="1"]
+[ext_resource type="Texture2D" path="res://world/nature/far_trees_color.png" id="2"]
+[ext_resource type="Texture2D" path="res://world/nature/far_trees_direction.png" id="3"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/pictures_color = ExtResource("2")
+shader_parameter/pictures_direction = ExtResource("3")
+shader_parameter/rows = 6.0
+shader_parameter/first_row = 0.0
+shader_parameter/sizes = PackedFloat32Array(10.684, 8.15, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0)

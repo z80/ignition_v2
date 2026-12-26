@@ -1,0 +1,29 @@
+[gd_resource type="IgnSurfaceRule" format=3]
+
+[ext_resource type="ArrayMesh" path="res://world/nature/stone_1.res" id="1"]
+[ext_resource type="ArrayMesh" path="res://world/nature/stone_2.res" id="2"]
+[ext_resource type="ArrayMesh" path="res://world/nature/stone_3.res" id="3"]
+[ext_resource type="ArrayMesh" path="res://world/nature/stone_4.res" id="4"]
+[ext_resource type="ArrayMesh" path="res://world/nature/stone_5.res" id="5"]
+[ext_resource type="ArrayMesh" path="res://world/nature/stone_6.res" id="6"]
+[ext_resource type="Material" path="res://world/nature/stone.tres" id="7"]
+
+[resource]
+id = &"bare_boulders"
+meshes = Array[Mesh]([ExtResource("1"), ExtResource("2"), ExtResource("3"), ExtResource("4"), ExtResource("5"), ExtResource("6")])
+material = ExtResource("7")
+reach = 1500.0
+cell = 64.0
+density = 0.05
+smallest = 1.2
+largest = 6.0
+rarer = 1.2
+steepest = 50.0
+coverage = 0.5
+patch_size = 500.0
+patch_seed = 6
+sunk = 0.25
+seed = 21
+any_side_up = true
+upright = 0.0
+solid = 1

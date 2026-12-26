@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 10**. Milestone M0 is finished. Of M1, sky, far and near views, the terrain with its editor tool, ground textures and a resident on foot exist (sections 6.4 to 6.7 and 6.11). Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 11**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab: sky, far and near views, terrain with its editor tool, ground textures, rocks and plants, and a resident on foot (sections 6.4 to 6.8 and 6.11). Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -596,27 +596,28 @@ It costs up to about 1.5 ms more than plain colours, at full HD on a GeForce RTX
 
 ### 6.8 Surface objects: everywhere, but only near the player
 
-Rocks, pebbles and plants seem to cover the whole planet, but exist only in cells near the player.
+![Forest, meadow, Rust, Moon](docs/images/nature.jpg)
 
-**Two sources of objects:**
+**Implemented** (`core/surface`, `SurfaceView`, `IgnSurfaceRule`). Rocks and plants seem to cover the whole planet, but exist only in cells near the player. A planet has a list `things` of rules; each says which shapes, how many, how large, at which heights and slopes, in which patches, and how far they are visible.
 
-| Node in the editor | Meaning |
-|---|---|
-| `SurfaceScatter` | A rule: which assets, how dense, on which slope, altitude and material, which sizes. Same idea as `TerrainScatter` |
-| `SurfaceAsset` | One predefined thing at a fixed place: launch site, hangar, ruin, landmark. It can flatten the ground under it |
+| Rule | Per 100 m² | Visible to | Solid | Can move |
+|---|---:|---:|---|---|
+| Grass, flowers | 750 and 60 | 40 m | No | No |
+| Pebbles | 130 | 28 m | No | No |
+| Stones, 12 to 75 cm | 1.1 | 170 m | Near bodies | **Yes** |
+| Boulders, 1 to 5 m | 0.04 | 1.2 km | Near bodies | No |
+| Bushes | 0.55 | 260 m | No | No |
+| Broad-leaved trees, spruces, palms | 0.2 to 0.9 | 1.6 to 2.6 km | Trunk | Not yet |
 
-**Different sizes need different distances.** One cell size for everything wastes work:
+- **Evenly spread and always the same:** a cell is a cube in space; its things follow from the rule and the number of the cell. The test compares repeated cells and the density in several directions.
+- Things are drawn in groups with `MultiMesh`. Trees beyond 170 m are pictures taken from eight sides, which are lit like real ones.
+- Grass takes the colour of the ground below it and grows only where the ground shader shows grass.
+- About 90,000 to 140,000 things around the player in a forest: 7 to 8 ms for the whole picture at full HD on a GeForce RTX 4070, slowest frame 18.1 ms while running or flying at a limit of 60 pictures per second.
+- All shapes are made by code: `tools/surface_assets` draws the leaves, builds stones and plants, and takes the pictures of distant trees.
 
-| Class | Example density | Loaded to | Objects | Collision | Can move |
-|---|---:|---:|---:|---|---|
-| Pebbles, grass | 1 per m² | 30 m | about 2,800 | No | No |
-| Rocks, bushes | 1 per 50 m² | 150 m | about 1,400 | Near bodies | **Yes** |
-| Trees | 1 per 200 m² | 2 km | about 63,000 | Near bodies | Falls over |
-| Boulders, cliffs | – | always | – | As terrain | No, they are terrain stamps |
+Still missing: predefined things at fixed places (hangar, ruins), trees that fall, sounds.
 
-Objects are drawn in groups with `MultiMesh`, and distant trees as flat pictures. The old code used one scene node for each plant. Cells are filled on worker threads, together with the terrain chunk they stand on.
-
-**Rocks that obey physics:**
+**Rocks that obey physics (implemented):**
 
 1. A rock is part of the group drawing, with a fixed collision shape when a body is near.
 2. When something hits it, or an engine blows at it, it becomes a real rigid body.
@@ -624,19 +625,12 @@ Objects are drawn in groups with `MultiMesh`, and distant trees as flat pictures
 
 So only a handful of rocks are simulated at any time.
 
-**Saving only what changed.** Each object has a permanent identity: planet, cell, rule and number within the cell. The generator always produces the same cell from the same seed. The save game stores only differences:
-
-- *gone*: numbers of objects that were destroyed or have left this cell;
-- *moved*: number and new position;
-- *arrived*: objects from other cells, dropped parts, parked vessels.
-
-An untouched cell stores **nothing**. When a cell loads, it is generated and the differences are applied.
+**Saving only what changed (implemented).** Each thing has a permanent identity: planet, rule with its version, cell, and number within the cell. The generator always produces the same cell. The save game stores only the things that lie elsewhere now, each exactly once, with its identity and its new place. When a cell is filled, it leaves out its own moved things and adds those that came to rest in it. So nothing can be lost or doubled, and an untouched place stores **nothing**. F5 saves and F9 loads.
 
 Details that must be right:
 
-- A rock that rolls into another cell is *gone* here and *arrived* there. Both changes are saved together, so it is never lost or doubled.
 - If a cell unloads while a rock is rolling, the rock is first set down on the ground.
-- Changing a rule changes the numbering. The save game stores the generator version, and a released version is not changed for existing worlds.
+- Changing a rule can change the numbering. Then its `version` is increased, and changes saved for the old version are forgotten.
 - If the ground below is dug away, the objects on it are woken.
 - Cells are also loaded around vessels that are simulated without the player.
 
@@ -1084,7 +1078,8 @@ Learned, and to be kept in mind:
 - **Done:** one planet in real scale from the ground to far away, sky and atmosphere (`IgnWorldView`, scene `world/first_planet.tscn`).
 - **Done:** terrain from layers, stamps and rules for Home, Moon, Rust, and the real Earth and Moon; placing objects in the editor. Colours are provisional.
 - **Done:** ground textures; solid ground; a resident who walks, runs, jumps, swims and uses a jetpack.
-- Next: rocks and plants in cells near the player.
+- **Done:** rocks and plants in cells near the player; stones that can be kicked; saving what was moved.
+- Left: a first version of the "Ignition" tab, and soft transitions between levels of terrain detail.
 - Static rocks and plants in cells.
 - The astronaut walks and jumps, which is also the best way to judge the terrain. He or she is a generated resident.
 - Editing planets in the editor; first version of the "Ignition" tab.
@@ -1095,6 +1090,7 @@ Learned so far:
 
 - What the renderer needs only for drawing (tables, exposure, direction of the sun) is given to the `RenderingServer` directly. Set on the resources, it would be saved with the scene.
 - In shaders, a uniform and a local variable of an included file must not have the same name; Godot 4.8 mixes them up.
+- A library that starts at Godot's scene level must release the helper objects of singletons itself (`terminate` in `register_types.cpp`), otherwise Godot sometimes crashes when it closes.
 - Noise from fractions of `float` shows seams between cells. Integer noise does not.
 - Flat triangles of a planet seen from far away show up in the air above them, so far planets need finer cubes than their size on the screen suggests.
 

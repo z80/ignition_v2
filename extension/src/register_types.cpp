@@ -7,6 +7,7 @@
 #include "body_def.hpp"
 #include "space_view.hpp"
 #include "star_system.hpp"
+#include "surface_def.hpp"
 #include "system_def.hpp"
 #include "terrain_def.hpp"
 #include "world_view.hpp"
@@ -21,6 +22,7 @@ void initialize(ModuleInitializationLevel level) {
 	}
 	// Normal classes also run in the editor, so the editor shows what the game shows.
 	GDREGISTER_CLASS(IgnAirDef);
+	GDREGISTER_CLASS(IgnSurfaceRule);
 	GDREGISTER_CLASS(IgnTerrainLayer);
 	GDREGISTER_CLASS(IgnTerrainStamp);
 	GDREGISTER_CLASS(IgnTerrainScatter);
@@ -33,7 +35,14 @@ void initialize(ModuleInitializationLevel level) {
 	GDREGISTER_CLASS(IgnWorldView);
 }
 
-void terminate(ModuleInitializationLevel) {}
+void terminate(ModuleInitializationLevel level) {
+	if (level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		// Godot keeps helper objects of this library for its own singletons. godot-cpp releases them
+		// only at the core level, which a library that starts at the scene level never reaches.
+		// Without this, Godot calls code that is already gone, at the end or after a hot reload.
+		ClassDB::deinitialize(GDEXTENSION_INITIALIZATION_CORE);
+	}
+}
 
 } // namespace
 

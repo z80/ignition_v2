@@ -1,0 +1,25 @@
+[gd_resource type="IgnSurfaceRule" format=3]
+
+[ext_resource type="ArrayMesh" path="res://world/nature/pebble_1.res" id="1"]
+[ext_resource type="ArrayMesh" path="res://world/nature/pebble_2.res" id="2"]
+[ext_resource type="ArrayMesh" path="res://world/nature/pebble_3.res" id="3"]
+[ext_resource type="Material" path="res://world/nature/stone.tres" id="4"]
+
+[resource]
+id = &"bare_pebbles"
+meshes = Array[Mesh]([ExtResource("1"), ExtResource("2"), ExtResource("3")])
+material = ExtResource("4")
+reach = 28.0
+cell = 8.0
+density = 200.0
+smallest = 0.02
+largest = 0.1
+rarer = 0.7
+steepest = 50.0
+coverage = 0.75
+patch_size = 25.0
+patch_seed = 5
+casts_shadow = false
+any_side_up = true
+upright = 0.0
+seed = 22

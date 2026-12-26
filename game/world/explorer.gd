@@ -31,6 +31,8 @@ const PLACES: Array[Dictionary] = [
 		"sun": 25.0, "morning": true, "look": "home", "beside": 0.0, "pitch": 0.0},
 	{"name": "Canyon of Rust", "body": "rust", "latitude": 10.0, "longitude": 20.0, "height": 30.0,
 		"sun": 20.0, "morning": true, "look": "", "beside": 70.0, "pitch": -2.0},
+	{"name": "Forest", "body": "home", "latitude": 8.0, "longitude": -177.0, "height": 1.7,
+		"sun": 35.0, "morning": true, "look": "", "beside": 70.0, "pitch": -2.0},
 ]
 
 var _last_up := Vector3.UP
@@ -180,7 +182,7 @@ func _describe() -> String:
 	var walks := walker and walker.is_active()
 	var height := world.get_height_of(walker.global_position) if walks else world.get_height_above_ground()
 	var keys := "Enter fly   WASD walk   Shift run   Space jump, hold for the jetpack   V view   mouse look" if walks \
-		else "Enter walk   1-8 places   WASD, Shift, Ctrl move   Alt faster   right mouse button look"
+		else "Enter walk   1-9 places   WASD, Shift, Ctrl move   Alt faster   right mouse button look"
 	return "%s   height %s   sun %.1f°   time x%s\n%s   , . time" % [
 		String(world.get_reference()).capitalize(), _length(height), world.get_sun_elevation(), String.num(world.time_warp, 0), keys]
 

@@ -1,5 +1,18 @@
 [gd_resource type="IgnSystemDef" format=3 uid="uid://cqahp4y4p416e"]
 
+[ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/bare_boulders.tres" id="thing_bare_boulders"]
+[ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/bare_pebbles.tres" id="thing_bare_pebbles"]
+[ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/bare_stones.tres" id="thing_bare_stones"]
+[ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/boulders.tres" id="thing_boulders"]
+[ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/broad_trees.tres" id="thing_broad_trees"]
+[ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/bushes.tres" id="thing_bushes"]
+[ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/flowers.tres" id="thing_flowers"]
+[ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/grass.tres" id="thing_grass"]
+[ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/palms.tres" id="thing_palms"]
+[ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/pebbles.tres" id="thing_pebbles"]
+[ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/spruces.tres" id="thing_spruces"]
+[ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/stones.tres" id="thing_stones"]
+
 [sub_resource type="IgnBodyDef" id="sun"]
 id = &"sun"
 display_name = "Sun"
@@ -65,6 +78,7 @@ size = 400.0
 height = 0.0
 
 [sub_resource type="IgnTerrainDef" id="home_terrain"]
+things = Array[IgnSurfaceRule]([ExtResource("thing_grass"), ExtResource("thing_flowers"), ExtResource("thing_bushes"), ExtResource("thing_broad_trees"), ExtResource("thing_spruces"), ExtResource("thing_palms"), ExtResource("thing_stones"), ExtResource("thing_boulders"), ExtResource("thing_pebbles")])
 layers = Array[IgnTerrainLayer]([SubResource("home_continents"), SubResource("home_basins"), SubResource("home_hills"), SubResource("home_mountains")])
 stamps = Array[IgnTerrainStamp]([SubResource("beach_arch"), SubResource("launch_site")])
 sea = true
@@ -107,6 +121,7 @@ share = 0.07
 height = 0.24
 
 [sub_resource type="IgnTerrainDef" id="moon_terrain"]
+things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_boulders"), ExtResource("thing_bare_pebbles")])
 ground_material = 5
 dry_material = 5
 layers = Array[IgnTerrainLayer]([SubResource("moon_highlands"), SubResource("moon_dust")])
@@ -192,6 +207,7 @@ roughness = 0.5
 seed = 7
 
 [sub_resource type="IgnTerrainDef" id="rust_terrain"]
+things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_boulders"), ExtResource("thing_bare_pebbles")])
 ground_material = 4
 dry_material = 3
 rock_material = 7

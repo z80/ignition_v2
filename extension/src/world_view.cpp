@@ -93,6 +93,7 @@ IgnWorldView::~IgnWorldView() = default;
 
 void IgnWorldView::_ready() {
 	set_process(true);
+	set_physics_process(true);
 	rebuild();
 }
 
@@ -231,6 +232,23 @@ void IgnWorldView::rebuild() {
 				d.ground_material->set_shader_parameter("rock_height", terrain->get_rock_height());
 				d.ground_material->set_shader_parameter("snow_height", terrain->get_snow_height());
 				d.ground_material->set_shader_parameter("sea", terrain->get_sea());
+				for (Drawn &old : before) {
+					if (old.surface && old.id == b.id) {
+						d.surface = std::move(old.surface);
+					}
+				}
+				if (!terrain->get_things().is_empty() || d.surface) {
+					if (!d.surface) {
+						d.surface = std::make_unique<SurfaceView>(get_world_3d()->get_scenario(), d.terrain->share_workers());
+					}
+					d.surface->set_rules(terrain->get_things(), shape);
+					const ShaderMaterial &from = **d.ground_material;
+					for (const char *name : { "radius", "seed", "ground_color", "dry_color", "rock_color", "shore_color", "snow_color", "pictures", "more_pictures",
+								 "ground_colors", "ground_surfaces", "rock_height", "snow_height" }) {
+						d.surface->set_material_value(name, from.get_shader_parameter(name));
+					}
+					d.surface->set_material_value("sea", terrain->get_sea());
+				}
 				if (!terrain->get_sea()) {
 					d.ground_material->set_shader_parameter("draws_water", false);
 				} else {
@@ -287,6 +305,84 @@ void IgnWorldView::keep_solid_near(Node3D *node, double reach) {
 	}
 }
 
+std::vector<ign::Vec3> IgnWorldView::heavy_places() {
+	std::vector<ign::Vec3> out;
+	for (const auto &entry : heavy) {
+		const Node3D *node = Object::cast_to<Node3D>(ObjectDB::get_instance(entry.first));
+		if (node && node->is_inside_tree()) {
+			out.push_back(to_planet(node->get_global_position()));
+		}
+	}
+	if (!out.empty()) {
+		bodies[reference].surface->add_loose_places(out); // Stones push stones.
+	}
+	return out;
+}
+
+void IgnWorldView::_physics_process(double delta) {
+	if (!bodies.empty() && bodies[reference].surface) {
+		bodies[reference].surface->physics(delta);
+	}
+}
+
+bool IgnWorldView::push(const RID &body, const Vector3 &at, const Vector3 &velocity, double strongest) {
+	if (bodies.empty() || !bodies[reference].surface) {
+		return false;
+	}
+	SurfaceView &surface = *bodies[reference].surface;
+	double mass = 0.0;
+	Vector3 now;
+	if (!surface.is_movable(body, &mass, &now) || velocity.length() < 0.05) {
+		return false;
+	}
+	const Vector3 way = velocity.normalized();
+	const double faster = velocity.length() - now.dot(way);
+	if (faster <= 0.0) {
+		return true;
+	}
+	// Too heavy to overcome the friction: stays part of the ground.
+	const ign::Body &here = star_system->core().body(reference);
+	const double gravity = here.mu / (here.radius * here.radius);
+	if (now.length_squared() == 0.0 && strongest / mass < 0.7 * gravity * get_physics_process_delta_time()) {
+		return false;
+	}
+	// Until it is as fast as whoever pushes it, but not beyond his strength.
+	return surface.push(body, at, way * std::min(faster * mass, strongest));
+}
+
+Dictionary IgnWorldView::get_changes() const {
+	Dictionary out;
+	for (const Drawn &d : bodies) {
+		if (d.surface) {
+			const Dictionary changes = d.surface->get_changes();
+			if (!changes.is_empty()) {
+				out[String::utf8(d.id.c_str())] = changes;
+			}
+		}
+	}
+	return out;
+}
+
+void IgnWorldView::set_changes(const Dictionary &value) {
+	for (Drawn &d : bodies) {
+		if (d.surface) {
+			d.surface->set_changes(value.get(String::utf8(d.id.c_str()), Dictionary()));
+		}
+	}
+}
+
+Array IgnWorldView::get_things_near(const Vector3 &point, double reach) const {
+	return bodies.empty() || !bodies[reference].surface ? Array() : bodies[reference].surface->get_near(to_planet(point), reach);
+}
+
+int IgnWorldView::get_thing_count() const {
+	return bodies.empty() || !bodies[reference].surface ? 0 : static_cast<int>(bodies[reference].surface->get_count());
+}
+
+int IgnWorldView::get_loose_count() const {
+	return bodies.empty() || !bodies[reference].surface ? 0 : bodies[reference].surface->get_loose_count();
+}
+
 void IgnWorldView::update_solid() {
 	std::vector<TerrainSolid::Point> points;
 	for (size_t i = heavy.size(); i-- > 0;) {
@@ -295,6 +391,13 @@ void IgnWorldView::update_solid() {
 			heavy.erase(heavy.begin() + static_cast<std::ptrdiff_t>(i));
 		} else if (node->is_inside_tree() && !bodies.empty()) {
 			points.push_back({ to_planet(node->get_global_position()), heavy[i].second });
+		}
+	}
+	if (!points.empty() && bodies[reference].surface) {
+		std::vector<ign::Vec3> stones;
+		bodies[reference].surface->add_loose_places(stones);
+		for (const ign::Vec3 &place : stones) {
+			points.push_back({ place, 3.0 });
 		}
 	}
 	if (points.empty() || bodies.empty() || !bodies[reference].terrain) {
@@ -336,6 +439,9 @@ void IgnWorldView::move_origin(const Vector3 &offset) {
 		return;
 	}
 	position += axes * to_core(offset);
+	if (bodies[reference].surface) {
+		bodies[reference].surface->shift(offset);
+	}
 	emit_signal("origin_moved", offset); // First the things, then the ground that follows them.
 	refresh();
 	// At once, so that nothing is seen or touched at the old place.
@@ -381,6 +487,27 @@ void IgnWorldView::update_terrain() {
 			// flat triangles are seen in the air above them.
 			const double above = std::max(origin.length() - core.body(i).radius, 0.0) / core.body(i).radius;
 			d.terrain->update(origin, to_world, eye, pixels_per_cell / (1.0 + std::min(above, 1.5)), d.sea && above < 0.012 ? -30.0 : -1e30);
+		}
+		if (d.surface) {
+			if (i == reference) {
+				SurfaceView::Frame frame;
+				frame.origin = origin;
+				frame.to_world = to_world;
+				frame.eye = origin + to_world.conjugate() * to_core(eye.position);
+				const double eye_height = frame.eye.length() - core.body(i).radius;
+				frame.eye_height = eye_height > d.terrain->get_terrain().highest() + 5000.0 ? eye_height : std::max(eye_height - ground_height(i, frame.eye.normalized()), 0.0);
+				frame.gravity = core.body(i).mu / (core.body(i).radius * core.body(i).radius);
+				frame.space = get_world_3d()->get_space();
+				frame.owner = get_instance_id();
+				d.surface->set_material_value("to_body", to_basis(to_world.conjugate()));
+				const auto rest = [](double v) { return v - std::floor(v / 4096.0) * 4096.0; };
+				d.surface->set_material_value("origin_pattern", Vector3(rest(origin.x), rest(origin.y), rest(origin.z)));
+				d.surface->set_material_value("origin_up", to_godot(to_world * origin.normalized()));
+				d.surface->set_material_value("origin_height", origin.length() - core.body(i).radius);
+				d.surface->update(frame, heavy_places());
+			} else {
+				d.surface->hide();
+			}
 		}
 		const bool shown = pixels > 3.0 && d.terrain->has_picture();
 		if (!shown) {
@@ -477,7 +604,7 @@ bool IgnWorldView::is_terrain_ready() const {
 			return false;
 		}
 	}
-	return bodies.empty() || !bodies[reference].terrain || bodies[reference].terrain->complete();
+	return bodies.empty() || !bodies[reference].terrain || (bodies[reference].terrain->complete() && (!bodies[reference].surface || bodies[reference].surface->complete()));
 }
 
 int IgnWorldView::get_cube_count() const {
@@ -830,6 +957,12 @@ void IgnWorldView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("move_origin", "offset"), &IgnWorldView::move_origin);
 	ClassDB::bind_method(D_METHOD("keep_solid_near", "node", "reach"), &IgnWorldView::keep_solid_near);
 	ClassDB::bind_method(D_METHOD("is_solid_near", "node"), &IgnWorldView::is_solid_near);
+	ClassDB::bind_method(D_METHOD("push", "body", "at", "velocity", "strongest"), &IgnWorldView::push);
+	ClassDB::bind_method(D_METHOD("get_changes"), &IgnWorldView::get_changes);
+	ClassDB::bind_method(D_METHOD("set_changes", "changes"), &IgnWorldView::set_changes);
+	ClassDB::bind_method(D_METHOD("get_things_near", "point", "reach"), &IgnWorldView::get_things_near);
+	ClassDB::bind_method(D_METHOD("get_thing_count"), &IgnWorldView::get_thing_count);
+	ClassDB::bind_method(D_METHOD("get_loose_count"), &IgnWorldView::get_loose_count);
 	ClassDB::bind_method(D_METHOD("get_vertical", "point"), &IgnWorldView::get_vertical);
 	ClassDB::bind_method(D_METHOD("get_height_of", "point"), &IgnWorldView::get_height_of);
 	ClassDB::bind_method(D_METHOD("has_sea"), &IgnWorldView::has_sea);

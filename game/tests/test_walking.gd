@@ -10,6 +10,7 @@ func before() -> void:
 	scene = preload("res://world/first_planet.tscn").instantiate()
 	tree.root.add_child(scene)
 	world = scene.get_node("World")
+	world.pixels_per_cell = 30.0 # Coarse far away: faster tests.
 	player = scene.get_node("Player")
 
 

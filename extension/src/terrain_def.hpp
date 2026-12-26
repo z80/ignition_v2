@@ -6,6 +6,7 @@
 
 #include "ign/terrain.hpp"
 #include "property_macros.hpp"
+#include "surface_def.hpp"
 
 // Noise over the whole planet: continents, hills, mountain chains, dunes.
 class IgnTerrainLayer : public godot::Resource {
@@ -101,6 +102,9 @@ public:
 	void set_stamps(const godot::TypedArray<IgnTerrainStamp> &value) { set_list(stamps, value); }
 	godot::TypedArray<IgnTerrainStamp> get_stamps() const { return stamps; }
 
+	void set_things(const godot::TypedArray<IgnSurfaceRule> &value) { set_list(things, value); }
+	godot::TypedArray<IgnSurfaceRule> get_things() const { return things; }
+
 	ign::Terrain to_core(double radius) const;
 
 protected:
@@ -113,4 +117,5 @@ private:
 	godot::TypedArray<IgnTerrainLayer> layers;
 	godot::TypedArray<IgnTerrainScatter> scatters;
 	godot::TypedArray<IgnTerrainStamp> stamps;
+	godot::TypedArray<IgnSurfaceRule> things;
 };

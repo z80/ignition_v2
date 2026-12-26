@@ -1,0 +1,33 @@
+[gd_resource type="IgnSurfaceRule" format=3]
+
+[ext_resource type="ArrayMesh" path="res://world/nature/stone_1.res" id="1"]
+[ext_resource type="ArrayMesh" path="res://world/nature/stone_2.res" id="2"]
+[ext_resource type="ArrayMesh" path="res://world/nature/stone_3.res" id="3"]
+[ext_resource type="ArrayMesh" path="res://world/nature/stone_4.res" id="4"]
+[ext_resource type="ArrayMesh" path="res://world/nature/stone_5.res" id="5"]
+[ext_resource type="ArrayMesh" path="res://world/nature/stone_6.res" id="6"]
+[ext_resource type="Material" path="res://world/nature/stone.tres" id="7"]
+
+[resource]
+id = &"stones"
+meshes = Array[Mesh]([ExtResource("1"), ExtResource("2"), ExtResource("3"), ExtResource("4"), ExtResource("5"), ExtResource("6")])
+material = ExtResource("7")
+reach = 170.0
+cell = 32.0
+density = 1.1
+smallest = 0.12
+largest = 0.75
+rarer = 0.8
+lowest_ground = 0.4
+height_fade = 0.3
+steepest = 48.0
+coverage = 0.55
+patch_size = 55.0
+patch_seed = 5
+sunk = 0.05
+movable = true
+mass = 900.0
+seed = 17
+any_side_up = true
+upright = 0.0
+solid = 1

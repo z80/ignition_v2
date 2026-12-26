@@ -2,7 +2,7 @@
 
 Build rockets, fly them, land somewhere else. The plan is in [design.md](design.md).
 
-![The first planet, from the beach to far away](docs/images/first_planet.png)
+![The first planet, from the beach to far away](docs/images/nature.jpg)
 
 ## Getting started
 
@@ -38,7 +38,8 @@ running game (F6 starts the open scene):
 
 | Keys | Effect |
 |---|---|
-| 1 to 8 | Beach, sunset, above the coast, mountains, orbit, far away, above the Moon, canyon of Rust |
+| 1 to 9 | Beach, sunset, above the coast, mountains, orbit, far away, above the Moon, canyon of Rust, forest |
+| F5, F9 | Save, load |
 | W A S D, Shift, Ctrl | Move, up, down. The speed grows with the height |
 | Alt | Five times faster |
 | Right mouse button | Look around |
@@ -67,7 +68,8 @@ Select `World` in `world/first_planet.tscn`. In the toolbar above the 3D view:
 - Drag the round handle to move an object. Delete removes it, Ctrl+Z undoes.
 - *Go here* moves you to the middle of the view; *Ground*, *1 km* and *Orbit* change the height.
 
-Ctrl+S saves the planet too. Continents, mountains and dunes are the `layers` of its terrain, in
+Ctrl+S saves the planet too. Rocks and plants are the `things` of the terrain; their rules are in
+`game/world/nature/rules`. Continents, mountains and dunes are the `layers` of its terrain, in
 `game/bodies/home_system.tres`.
 
 ## In the map

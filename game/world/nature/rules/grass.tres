@@ -1,0 +1,22 @@
+[gd_resource type="IgnSurfaceRule" format=3]
+
+[ext_resource type="ArrayMesh" path="res://world/nature/grass_1.res" id="1"]
+[ext_resource type="ArrayMesh" path="res://world/nature/grass_2.res" id="2"]
+[ext_resource type="ArrayMesh" path="res://world/nature/grass_3.res" id="3"]
+[ext_resource type="Material" path="res://world/nature/grass.tres" id="4"]
+
+[resource]
+id = &"grass"
+meshes = Array[Mesh]([ExtResource("1"), ExtResource("2"), ExtResource("3")])
+material = ExtResource("4")
+reach = 42.0
+cell = 8.0
+density = 750.0
+smallest = 0.9
+largest = 1.8
+lowest_ground = 6.0
+height_fade = 3.0
+steepest = 35.0
+casts_shadow = false
+upright = 0.3
+seed = 11
