@@ -60,9 +60,12 @@ void main() {
 	light *= v.light.rgb;
 
 	vec4 color = imageLoad(picture, pixel);
-	if (depth == 0.0) {
-		pass *= exp(-v.layer_glare.a * dot(light, vec3(0.333)));
+	if (depth == 0.0 || end > 1e6) {
+		// A bright sky hides stars and planets, but not the sun.
+		float bright = dot(color.rgb, vec3(0.333));
+		pass *= exp(-v.layer_glare.a * dot(light, vec3(0.333)) / (1.0 + bright * bright));
 	}
-	color.rgb = color.rgb * pass + light;
+	// The limit keeps glow and tone mapping from overflowing in the middle of the sun.
+	color.rgb = min(color.rgb * pass + light, vec3(40.0));
 	imageStore(picture, pixel, color);
 }

@@ -49,7 +49,7 @@ private:
 	std::mutex mutex;
 	std::vector<AirForDrawing> planets;
 	int steps = 32;
-	double glare = 150.0;
+	double glare = 800.0;
 
 	godot::Ref<godot::RDShaderFile> shader_file;
 	godot::RID shader, pipeline, smooth_sampler, exact_sampler;

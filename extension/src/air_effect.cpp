@@ -183,5 +183,5 @@ void IgnAirEffect::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "steps", PROPERTY_HINT_RANGE, "4,128"), "set_steps", "get_steps");
 	ClassDB::bind_method(D_METHOD("set_glare", "glare"), &IgnAirEffect::set_glare);
 	ClassDB::bind_method(D_METHOD("get_glare"), &IgnAirEffect::get_glare);
-	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "glare", PROPERTY_HINT_RANGE, "0,500,0.1"), "set_glare", "get_glare");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "glare", PROPERTY_HINT_RANGE, "0,5000,1"), "set_glare", "get_glare");
 }
