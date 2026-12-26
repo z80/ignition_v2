@@ -23,6 +23,7 @@ ign::Air IgnAirDef::to_core(double radius) const {
 void IgnAirDef::_bind_methods() {
 	IGN_BIND(IgnAirDef, Variant::FLOAT, thickness_km, PROPERTY_HINT_RANGE, "1,1000,0.1,exp,suffix:km");
 	IGN_BIND(IgnAirDef, Variant::FLOAT, sunset, PROPERTY_HINT_RANGE, "1,6,0.05");
+	IGN_BIND(IgnAirDef, Variant::BOOL, breathable, PROPERTY_HINT_NONE, "");
 	ADD_GROUP("Gas", "gas");
 	IGN_BIND(IgnAirDef, Variant::VECTOR3, gas, PROPERTY_HINT_RANGE, "0,1000,0.1,or_greater");
 	IGN_BIND(IgnAirDef, Variant::FLOAT, gas_height_km, PROPERTY_HINT_RANGE, "0.1,200,0.01,exp,suffix:km");

@@ -11,6 +11,7 @@
 #include "air_effect.hpp"
 #include "ign/clock.hpp"
 #include "star_system.hpp"
+#include "terrain_solid.hpp"
 #include "terrain_view.hpp"
 
 // A place in a star system in real size: one unit is one metre, and everything from a pebble to
@@ -59,6 +60,12 @@ public:
 	// Moves the origin by some metres, in the axes of the world. Not closer to the ground or the
 	// sea than `lowest` metres.
 	void move(const godot::Vector3 &offset, double lowest = 0.0);
+	// Puts the origin elsewhere without moving anything on the ground: every node that stands in the
+	// world must subtract the offset from its position. They hear the signal `origin_moved`.
+	void move_origin(const godot::Vector3 &offset);
+	// Makes the ground solid around a node, at least this far. 0 ends it. For walking and landing.
+	void keep_solid_near(godot::Node3D *node, double reach);
+	bool is_solid_near(godot::Node3D *node) const;
 	// True: the world stands still relative to the ground. False: relative to the stars.
 	// Changing it moves nothing at that moment.
 	void set_turning_with_ground(bool value);
@@ -74,6 +81,9 @@ public:
 	godot::Vector2 get_place(const godot::Vector3 &point) const; // Latitude and longitude, degrees.
 	godot::Vector3 get_point(double latitude_deg, double longitude_deg) const; // On the ground.
 	godot::Ref<IgnBodyDef> get_body_def() const; // Of the reference.
+	godot::Vector3 get_vertical(const godot::Vector3 &point) const; // Away from the centre.
+	double get_height_of(const godot::Vector3 &point) const; // Above the radius, or the sea.
+	bool has_sea() const; // Of the reference.
 	bool is_terrain_ready() const; // Everything for the present view is built.
 	int get_cube_count() const;
 	godot::Vector3 get_up() const;
@@ -122,6 +132,7 @@ private:
 	double ground_height(int index, const ign::Vec3 &direction) const; // Or the sea.
 	ign::Vec3 to_planet(const godot::Vector3 &point) const; // Reference body, axes that turn with it.
 	void update_terrain();
+	void update_solid();
 	godot::Camera3D *find_camera() const;
 
 	godot::Ref<IgnSystemDef> definition;
@@ -136,6 +147,8 @@ private:
 	double exposure = 3.0, exposure_here = 1.0;
 	double pixels_per_cell = 8.0;
 	bool terrain_outdated = true;
+	std::unique_ptr<TerrainSolid> solid;
+	std::vector<std::pair<uint64_t, double>> heavy; // Nodes that need solid ground, and how far.
 
 	// The origin: position and axes relative to the reference body, which turn with it or not.
 	int reference = 0;

@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 9**. Milestone M0 is finished. Of M1, sky, far and near views and the terrain with its editor tool exist (sections 6.4 to 6.6). Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 10**. Milestone M0 is finished. Of M1, sky, far and near views, the terrain with its editor tool, ground textures and a resident on foot exist (sections 6.4 to 6.7 and 6.11). Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -576,18 +576,23 @@ Calculated example, craters of 20 m to 40 km covering 3 % of the ground in each 
 | Complete view after a jump to another place, coarse picture first | 0.1 to 7 s |
 | Holes in 16 test views | 0 |
 
-The budget is met for the picture. **Not done yet:** collision with the ground and its test at 300 m/s, digging, choosing the order by where the vessel will be, and soft transitions between levels of detail.
+The budget is met for the picture. **Not done yet:** a test of the solid ground at 300 m/s (60 m/s works), digging, choosing the order by where the vessel will be, and soft transitions between levels of detail.
 
 The sea is an exact sphere of water through which the ground shines. From high above, the ground draws the water itself: the depth of the water is then a small difference of large numbers, which the graphics card cannot calculate, but every point of the ground knows its height.
 
 ### 6.7 Ground texturing
 
-- **Sharpness:** near material tiles of about 2 m with 2048 pixels, 1 mm per pixel, against 13 cm before. Further sizes of about 30 m and 500 m are blended in with distance, so neither blur nor repetition shows.
-- **Real materials:** colour, normal, roughness and height maps. Where two materials meet, height decides which one shows, so grass grows between stones.
-- **Material chosen by the terrain:** slope, altitude, latitude, curvature, and noise. Stamps can paint their own, for example dark crater floors.
-- **Distant relief:** normals calculated from the density function, finer than the mesh. This keeps mountains crisp from orbit.
-- **No visible tiling:** random rotation and offset per patch.
-- Textures with a free licence, for example from ambientCG.
+**Implemented** (`terrain_surface.gdshader`, `ground_materials.gdshaderinc`):
+
+![A resident on different ground](docs/images/walking.jpg)
+
+- **Ten materials** from ambientCG (free, CC0), packed by `tools/ground_textures.py`: grass, meadow, sand, ripples, gravel, dust, rock, layered rock, scree, snow. Colour, relief and height, 2048 pixels on 2 m: 1 mm per pixel, against 13 cm before.
+- **The planet gives the colour, the material the structure.** The pictures are stored relative to their average colour, so one library serves all planets, and nothing changes colour between near and far. Colours and materials are chosen in `IgnTerrainDef`.
+- **Material chosen by the terrain:** slope, altitude, latitude, distance to the sea, and noise. The two strongest are drawn; where they meet, the higher one covers the other, so grass grows between stones.
+- **Sharp at every distance:** pictures of 2, 16, 128 and 1024 m follow each other.
+- **No visible repetition:** each picture is mixed from two offsets that change from place to place.
+
+It costs up to about 1.5 ms more than plain colours, at full HD on a GeForce RTX 4070. Later: materials painted by stamps, for example dark crater floors, and wet, shining sand.
 
 ### 6.8 Surface objects: everywhere, but only near the player
 
@@ -698,6 +703,14 @@ The old astronaut was a simulated body, held upright by a feedback torque. That 
 | **Ladder, seat** | Attached to the vessel |
 | **In space** | Real physics for motion and collisions, with strong assistance |
 | **Knocked over** | After a hard hit: loose tumbling for a moment, then he gets up. This is allowed to be funny |
+
+**Implemented:** walking, running, jumping, jetpack and swimming (`world/walker.gd`, `world/player.tscn`). On bodies without breathable air he wears a suit.
+
+- The ground is solid within 24 m of everything that asks for it (`IgnWorldView.keep_solid_near`), built in the background from the same finest cubes that are drawn, and independent of the camera. The same will carry vessels.
+- After 1 km, the origin of the scene moves to the player (`move_origin`). A test checks that nobody notices.
+- Between two physics steps the position is interpolated; without that, the speed seen on a 144 Hz screen changed between 0 and 9 m/s while running at 7.
+
+Still missing: ladders, seats, walking on vessels, pushing things, tumbling, and moving about in space.
 
 Tests in Godot 4.8:
 
@@ -1070,7 +1083,8 @@ Learned, and to be kept in mind:
 
 - **Done:** one planet in real scale from the ground to far away, sky and atmosphere (`IgnWorldView`, scene `world/first_planet.tscn`).
 - **Done:** terrain from layers, stamps and rules for Home, Moon, Rust, and the real Earth and Moon; placing objects in the editor. Colours are provisional.
-- Next: ground textures, then the resident who walks, with collision.
+- **Done:** ground textures; solid ground; a resident who walks, runs, jumps, swims and uses a jetpack.
+- Next: rocks and plants in cells near the player.
 - Static rocks and plants in cells.
 - The astronaut walks and jumps, which is also the best way to judge the terrain. He or she is a generated resident.
 - Editing planets in the editor; first version of the "Ignition" tab.

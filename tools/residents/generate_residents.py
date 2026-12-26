@@ -1,7 +1,7 @@
 """Prototype generator for the residents of Ignition.
 
 Builds people from smooth shapes (signed distance functions), turns them into meshes,
-binds them to a skeleton and writes glTF files with walk, idle and wave animations.
+binds them to a skeleton and writes glTF files with walk, run, fall, idle and wave animations.
 
     uv run --with numpy tools/residents/generate_residents.py OUTPUT_FOLDER
 
@@ -768,6 +768,34 @@ def walk(phase, style):
     return pose, (0, .012*np.cos(4*np.pi*phase + .4), 0)
 
 
+def run(phase, style):
+    """One running cycle: long steps, bent arms, both feet off the ground twice."""
+    s = np.sin(2*np.pi*phase)
+    knee = lambda p: 16 + 78*np.clip(np.sin(2*np.pi*p + 1.0), 0, 1)**1.3
+    sway = style.get("sway", 2)*.6
+    pose = {
+        "hips": [(X, 6), (Y_, 9*s)], "spine": [(X, 5)], "chest": [(X, 5), (Y_, -16*s)], "head": [(X, -9), (Y_, 7*s), (Z, -sway*.4*np.cos(2*np.pi*phase))],
+        "thighL": [(X, -44*s - 12)], "thighR": [(X, 44*s - 12)],
+        "shinL": [(X, knee(phase))], "shinR": [(X, knee(phase + .5))],
+        "footL": [(X, 14*s)], "footR": [(X, -14*s)],
+        "upperarmL": [(X, 46*s), (Z, -24)], "upperarmR": [(X, -46*s), (Z, 24)],
+        "forearmL": [(X, -78), (Z, -6)], "forearmR": [(X, -78), (Z, 6)],
+    }
+    return pose, (0, .045*np.cos(4*np.pi*phase + .4), 0)
+
+
+def fall(k):
+    """In the air: arms out for balance, knees bent."""
+    s = np.sin(2*np.pi*k)
+    pose = {
+        "chest": [(X, 4)], "head": [(X, 6)],
+        "thighL": [(X, -34 + 4*s)], "thighR": [(X, -8 - 4*s)], "shinL": [(X, 46)], "shinR": [(X, 30)],
+        "upperarmL": [(X, 8*s), (Z, 22 + 5*s)], "upperarmR": [(X, -8*s), (Z, -22 - 5*s)],
+        "forearmL": [(X, -20)], "forearmR": [(X, -20)],
+    }
+    return pose, (0, 0, 0)
+
+
 def breathe(k):
     s = np.sin(2*np.pi*k)
     return {**DOWN_L, **DOWN_R, "chest": [(X, 1.2*s)], "head": [(X, -1.5*s), (Y_, 6*np.sin(2*np.pi*k + 1))]}, (0, .003*s, 0)
@@ -917,6 +945,8 @@ def main():
         clips = {
             "walk": (0.9, [walk(k / 16, style) for k in range(17)]),
             "idle": (3.0, [breathe(k / 12) for k in range(13)]),
+            "run": (0.6, [run(k / 16, style) for k in range(17)]),
+            "fall": (1.2, [fall(k / 8) for k in range(9)]),
             "wave": (1.6, [wave_(k / 16) for k in range(17)]),
         }
         for suffix, options in (("", {}), ("_suit", {"suit": True})):

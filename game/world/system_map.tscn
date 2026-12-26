@@ -8,6 +8,7 @@ background_mode = 1
 background_color = Color(0.012, 0.015, 0.03, 1)
 
 [node name="SystemMap" type="Node3D" unique_id=1058002819]
+physics_interpolation_mode = 2
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1815758891]
 environment = SubResource("space")

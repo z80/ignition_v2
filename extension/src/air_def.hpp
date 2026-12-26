@@ -12,6 +12,7 @@ class IgnAirDef : public godot::Resource {
 
 	IGN_PROPERTY(double, thickness_km, 35.0)
 	IGN_PROPERTY(double, sunset, 1.0)
+	IGN_PROPERTY(bool, breathable, true) // Otherwise people wear a suit.
 	// Scattering and absorption at the ground, per 1000 km.
 	IGN_PROPERTY(godot::Vector3, gas, godot::Vector3(16.6f, 38.7f, 94.6f))
 	IGN_PROPERTY(double, gas_height_km, 2.8)

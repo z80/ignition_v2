@@ -1,0 +1,18 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/walker.gd" id="1"]
+[ext_resource type="PackedScene" path="res://world/residents/lin.glb" id="2"]
+[ext_resource type="PackedScene" path="res://world/residents/lin_suit.glb" id="3"]
+
+[sub_resource type="CapsuleShape3D" id="body"]
+radius = 0.24
+height = 1.5
+
+[node name="Player" type="CharacterBody3D"]
+script = ExtResource("1")
+figure = ExtResource("2")
+suited_figure = ExtResource("3")
+
+[node name="Body" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.75, 0)
+shape = SubResource("body")

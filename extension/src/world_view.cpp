@@ -275,6 +275,72 @@ void IgnWorldView::_process(double delta) {
 		refresh();
 	}
 	update_terrain();
+	update_solid();
+}
+
+void IgnWorldView::keep_solid_near(Node3D *node, double reach) {
+	ERR_FAIL_NULL(node);
+	const uint64_t id = node->get_instance_id();
+	heavy.erase(std::remove_if(heavy.begin(), heavy.end(), [&](const auto &entry) { return entry.first == id; }), heavy.end());
+	if (reach > 0.0) {
+		heavy.push_back({ id, reach });
+	}
+}
+
+void IgnWorldView::update_solid() {
+	std::vector<TerrainSolid::Point> points;
+	for (size_t i = heavy.size(); i-- > 0;) {
+		const Node3D *node = Object::cast_to<Node3D>(ObjectDB::get_instance(heavy[i].first));
+		if (!node) {
+			heavy.erase(heavy.begin() + static_cast<std::ptrdiff_t>(i));
+		} else if (node->is_inside_tree() && !bodies.empty()) {
+			points.push_back({ to_planet(node->get_global_position()), heavy[i].second });
+		}
+	}
+	if (points.empty() || bodies.empty() || !bodies[reference].terrain) {
+		solid.reset();
+		return;
+	}
+	const TerrainView &view = *bodies[reference].terrain;
+	if (!solid) {
+		solid = std::make_unique<TerrainSolid>(view.share_workers());
+	}
+	const ign::Quat body_axes = star_system->core().orientation(reference, clock.time());
+	const ign::Vec3 origin = turning ? position : body_axes.conjugate() * position;
+	const ign::Quat to_world = turning ? axes.conjugate() : axes.conjugate() * body_axes;
+	solid->update(view.share_terrain(), points, origin, to_world, get_world_3d()->get_space(), get_instance_id());
+}
+
+bool IgnWorldView::is_solid_near(Node3D *node) const {
+	ERR_FAIL_NULL_V(node, false);
+	for (const auto &entry : heavy) {
+		if (entry.first == node->get_instance_id()) {
+			return solid && !bodies.empty() && solid->is_ready({ to_planet(node->get_global_position()), std::min(entry.second, 4.0) });
+		}
+	}
+	return false;
+}
+
+Vector3 IgnWorldView::get_vertical(const Vector3 &point) const {
+	return bodies.empty() ? Vector3(0, 1, 0) : to_godot(axes.conjugate() * (position + axes * to_core(point)).normalized());
+}
+
+double IgnWorldView::get_height_of(const Vector3 &point) const {
+	return bodies.empty() ? point.y : (position + axes * to_core(point)).length() - star_system->core().body(reference).radius;
+}
+
+bool IgnWorldView::has_sea() const { return !bodies.empty() && bodies[reference].sea != nullptr; }
+
+void IgnWorldView::move_origin(const Vector3 &offset) {
+	if (bodies.empty()) {
+		return;
+	}
+	position += axes * to_core(offset);
+	emit_signal("origin_moved", offset); // First the things, then the ground that follows them.
+	refresh();
+	// At once, so that nothing is seen or touched at the old place.
+	update_terrain();
+	update_solid();
 }
 
 Camera3D *IgnWorldView::find_camera() const {
@@ -761,6 +827,13 @@ void IgnWorldView::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("place", "body", "latitude", "longitude", "altitude"), &IgnWorldView::place);
 	ClassDB::bind_method(D_METHOD("move", "offset", "lowest"), &IgnWorldView::move, DEFVAL(0.0));
+	ClassDB::bind_method(D_METHOD("move_origin", "offset"), &IgnWorldView::move_origin);
+	ClassDB::bind_method(D_METHOD("keep_solid_near", "node", "reach"), &IgnWorldView::keep_solid_near);
+	ClassDB::bind_method(D_METHOD("is_solid_near", "node"), &IgnWorldView::is_solid_near);
+	ClassDB::bind_method(D_METHOD("get_vertical", "point"), &IgnWorldView::get_vertical);
+	ClassDB::bind_method(D_METHOD("get_height_of", "point"), &IgnWorldView::get_height_of);
+	ClassDB::bind_method(D_METHOD("has_sea"), &IgnWorldView::has_sea);
+	ADD_SIGNAL(MethodInfo("origin_moved", PropertyInfo(Variant::VECTOR3, "offset")));
 	ClassDB::bind_method(D_METHOD("set_turning_with_ground", "value"), &IgnWorldView::set_turning_with_ground);
 	ClassDB::bind_method(D_METHOD("is_turning_with_ground"), &IgnWorldView::is_turning_with_ground);
 	ClassDB::bind_method(D_METHOD("get_reference"), &IgnWorldView::get_reference);

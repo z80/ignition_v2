@@ -1,0 +1,98 @@
+extends TestCase
+## The resident on solid ground, with real physics.
+
+var scene: Node
+var world: IgnWorldView
+var player: Walker
+
+
+func before() -> void:
+	scene = preload("res://world/first_planet.tscn").instantiate()
+	tree.root.add_child(scene)
+	world = scene.get_node("World")
+	player = scene.get_node("Player")
+
+
+func after() -> void:
+	for action: StringName in [&"walk_forward", &"sprint", &"jump"]:
+		Input.action_release(action)
+	player.leave()
+	scene.free()
+	Actions.activate(Actions.Set.MAP)
+
+
+func _stand(body: StringName, latitude: float, longitude: float) -> void:
+	world.place(body, latitude, longitude, 1.7)
+	player.enter(Vector3.ZERO, Vector3.FORWARD)
+	for i in 2000:
+		await tree.physics_frame
+		if world.is_solid_near(player) and player.is_on_floor():
+			break
+	check(player.is_on_floor(), "stands on " + body)
+
+
+func _above_ground() -> float:
+	return (player.global_position - world.get_ground(player.global_position)).dot(world.get_vertical(player.global_position))
+
+
+func _highest_of_a_jump() -> float:
+	var start := world.get_height_of(player.global_position)
+	var highest := 0.0
+	Input.action_press(&"jump")
+	await tree.physics_frame
+	await tree.physics_frame
+	Input.action_release(&"jump")
+	for i in 2000:
+		await tree.physics_frame
+		highest = maxf(highest, world.get_height_of(player.global_position) - start)
+		if player.is_on_floor():
+			break
+	return highest
+
+
+func test_walks_on_the_ground() -> void:
+	await _stand(&"home", 7.45, -177.2)
+	var start := player.global_position
+	Input.action_press(&"walk_forward")
+	for i in 240:
+		await tree.physics_frame
+		check(absf(_above_ground()) < 0.25, "on the ground, not in or above it")
+	Input.action_release(&"walk_forward")
+	check_near(player.global_position.distance_to(start), 2.0 * player.walk_speed, 0.4, "two seconds of walking")
+	await tree.physics_frame
+	await tree.physics_frame
+	var stop := player.global_position
+	for i in 60:
+		await tree.physics_frame
+	check(player.global_position.distance_to(stop) < 0.01, "stops at once and does not slide")
+
+
+func test_jumps_higher_on_the_moon() -> void:
+	await _stand(&"home", 7.45, -177.2)
+	check_near(await _highest_of_a_jump(), player.jump_height, 0.1, "on Home")
+	await _stand(&"moon", 8.0, 107.0)
+	check_near(await _highest_of_a_jump(), player.jump_height * 9.81 / 1.62, 0.7, "on the Moon")
+
+
+func test_moving_the_origin_is_not_felt() -> void:
+	await _stand(&"home", 7.45, -177.2)
+	var place := world.get_place(player.global_position)
+	var height := world.get_height_of(player.global_position)
+	var other: Node3D = scene.get_node("OnTheGround")
+	var between := other.global_position - player.global_position
+	world.move_origin(Vector3(700.0, 0.0, -500.0))
+	check(world.get_place(player.global_position).distance_to(place) < 1.0e-4, "same place")
+	check_near(world.get_height_of(player.global_position), height, 0.01, "same height")
+	check((other.global_position - player.global_position).distance_to(between) < 0.01, "others too")
+	for i in 30:
+		await tree.physics_frame
+	check(player.is_on_floor(), "still stands")
+
+
+func test_swims() -> void:
+	world.place(&"home", 7.2145, -177.56, 1.7)
+	check(world.get_ground(Vector3.ZERO).distance_to(Vector3(0.0, -1.7, 0.0)) < 0.01, "at sea")
+	player.enter(Vector3.ZERO, Vector3.FORWARD)
+	for i in 900:
+		await tree.physics_frame
+	check_near(world.get_height_of(player.global_position), -1.05, 0.1, "the head stays above the water")

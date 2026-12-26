@@ -46,6 +46,19 @@ running game (F6 starts the open scene):
 
 In the editor, select `World` and change latitude, longitude, altitude or time to look at any other place.
 
+### On foot
+
+Press Enter near the ground, and Enter again to fly.
+
+| Keys | Effect |
+|---|---|
+| W A S D, mouse | Walk, look around |
+| Shift | Run |
+| Space | Jump; hold it in the air for the jetpack |
+| V | Through the eyes, or from behind |
+| Mouse wheel | Camera closer or farther away |
+| Escape | Frees the mouse; click to take it back |
+
 ## Editing a planet
 
 Select `World` in `world/first_planet.tscn`. In the toolbar above the 3D view:

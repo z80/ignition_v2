@@ -9,6 +9,8 @@ extends Camera3D
 @export var info: Label
 ## Things that stand on the ground at the first place.
 @export var on_the_ground: Node3D
+## Walks when Enter is pressed.
+@export var walker: Walker
 
 ## `sun`: wanted height of the sun in degrees, `morning` or evening. `look`: a body, or empty for
 ## a direction relative to the sun, `beside` degrees to the left.
@@ -36,10 +38,15 @@ var _last_up := Vector3.UP
 
 func _ready() -> void:
 	Actions.activate(Actions.Set.SPACE_WALK)
+	world.origin_moved.connect(_on_origin_moved)
 	go_to(PLACES[0])
 
 
 func _process(delta: float) -> void:
+	if info:
+		info.text = _describe()
+	if walker and walker.is_active():
+		return
 	var direction := Vector3(
 		Input.get_axis(&"move_left", &"move_right"),
 		Input.get_axis(&"move_down", &"move_up"),
@@ -48,8 +55,31 @@ func _process(delta: float) -> void:
 		var speed := clampf(world.get_height_above_ground(), 3.0, 2.0e10) * (5.0 if Input.is_key_pressed(KEY_ALT) else 1.0)
 		travel((basis * Vector3(direction.x, 0.0, direction.z) + world.get_up() * direction.y) * speed * delta)
 	_keep_level()
-	if info:
-		info.text = _describe()
+
+
+func _on_origin_moved(offset: Vector3) -> void:
+	if on_the_ground:
+		on_the_ground.position -= offset
+
+
+## Changes between flying and walking.
+func _change_mode() -> void:
+	if walker == null:
+		return
+	if walker.is_active():
+		var view := walker.camera.global_transform
+		walker.leave()
+		world.move_origin(view.origin)
+		_last_up = world.get_up()
+		basis = view.basis.orthonormalized()
+		make_current()
+		Actions.activate(Actions.Set.SPACE_WALK)
+	elif world.get_height_above_ground() < 3000.0:
+		var up := world.get_up()
+		var ahead := -basis.z - up * -basis.z.dot(up)
+		if ahead.length() < 0.01:
+			ahead = basis.y
+		walker.enter(ahead.normalized() * minf(4.0, world.get_height_above_ground() * 2.0), ahead.normalized())
 
 
 func travel(offset: Vector3) -> void:
@@ -73,23 +103,33 @@ func _keep_level() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+	if event is InputEventKey and event.pressed and not event.echo:
+		var number: int = event.physical_keycode - KEY_1
+		if number >= 0 and number < PLACES.size():
+			go_to(PLACES[number])
+			return
+		if event.physical_keycode == KEY_ENTER:
+			_change_mode()
+			return
+	if event.is_action_pressed(&"time_faster"):
+		world.time_warp = maxf(world.time_warp, 1.0) * 10.0
+	elif event.is_action_pressed(&"time_slower"):
+		world.time_warp = 0.0 if world.time_warp <= 1.0 else world.time_warp / 10.0
+	elif walker and walker.is_active():
+		return
+	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 		var up := world.get_up()
 		basis = Basis(up, -event.relative.x * 0.003) * basis
 		var pitch := asin(clampf(-basis.z.dot(up), -1.0, 1.0))
 		var change := clampf(pitch - event.relative.y * 0.003, -1.55, 1.55) - pitch
 		basis = (Basis(basis.x, change) * basis).orthonormalized()
-	elif event.is_action_pressed(&"time_faster"):
-		world.time_warp = maxf(world.time_warp, 1.0) * 10.0
-	elif event.is_action_pressed(&"time_slower"):
-		world.time_warp = 0.0 if world.time_warp <= 1.0 else world.time_warp / 10.0
-	elif event is InputEventKey and event.pressed and not event.echo:
-		var number: int = event.physical_keycode - KEY_1
-		if number >= 0 and number < PLACES.size():
-			go_to(PLACES[number])
 
 
 func go_to(place: Dictionary) -> void:
+	if walker and walker.is_active():
+		walker.leave()
+		make_current()
+		Actions.activate(Actions.Set.SPACE_WALK)
 	var body: StringName = place["body"]
 	var def: IgnBodyDef = null
 	for candidate: IgnBodyDef in world.system.bodies:
@@ -137,8 +177,12 @@ func _wait_for_sun(elevation: float, morning: bool, day: float) -> void:
 
 
 func _describe() -> String:
-	return "%s   height %s   sun %.1f°   time x%s\n1-8 places   WASD, Shift, Ctrl move   Alt faster   right mouse button look   , . time" % [
-		String(world.get_reference()).capitalize(), _length(world.get_height_above_ground()), world.get_sun_elevation(), String.num(world.time_warp, 0)]
+	var walks := walker and walker.is_active()
+	var height := world.get_height_of(walker.global_position) if walks else world.get_height_above_ground()
+	var keys := "Enter fly   WASD walk   Shift run   Space jump, hold for the jetpack   V view   mouse look" if walks \
+		else "Enter walk   1-8 places   WASD, Shift, Ctrl move   Alt faster   right mouse button look"
+	return "%s   height %s   sun %.1f°   time x%s\n%s   , . time" % [
+		String(world.get_reference()).capitalize(), _length(height), world.get_sun_elevation(), String.num(world.time_warp, 0), keys]
 
 
 func _length(metres: float) -> String:

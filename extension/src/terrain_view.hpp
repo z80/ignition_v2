@@ -15,6 +15,8 @@ public:
 	// Shows another terrain; only what differs is built again.
 	void change(std::shared_ptr<const ign::Terrain> terrain);
 	const ign::Terrain &get_terrain() const { return *terrain; }
+	const std::shared_ptr<const ign::Terrain> &share_terrain() const { return terrain; }
+	const std::shared_ptr<ign::Workers> &share_workers() const { return workers; }
 
 	struct Eye {
 		godot::Vector3 position; // In the world.

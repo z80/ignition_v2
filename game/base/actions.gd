@@ -27,6 +27,9 @@ const LIST := {
 	&"jump": [Set.ON_FOOT, "Jump, jetpack", "key:Space", "joy:0"],
 	&"sprint": [Set.ON_FOOT, "Run", "key:Shift", "joy:7"],
 	&"use": [Set.ON_FOOT, "Use, enter", "key:F", "joy:2"],
+	&"change_view": [Set.ON_FOOT, "Through the eyes, from behind", "key:V", "joy:9"],
+	&"camera_closer": [Set.ON_FOOT, "Camera closer", "mouse:4", ""],
+	&"camera_farther": [Set.ON_FOOT, "Camera farther away", "mouse:5", ""],
 
 	&"pitch_down": [Set.FLIGHT, "Nose down", "key:W", "axis:1-"],
 	&"pitch_up": [Set.FLIGHT, "Nose up", "key:S", "axis:1+"],

@@ -7,6 +7,7 @@
 [ext_resource type="PackedScene" uid="uid://dhbuw5rggg0ki" path="res://world/residents/ada.glb" id="5"]
 [ext_resource type="PackedScene" uid="uid://do6penlqtbqqv" path="res://world/residents/edwin.glb" id="6"]
 [ext_resource type="Script" uid="uid://bsavnln8hdf28" path="res://world/residents/idle.gd" id="7"]
+[ext_resource type="PackedScene" path="res://world/player.tscn" id="8"]
 
 [sub_resource type="ShaderMaterial" id="sky_material"]
 shader = ExtResource("3")
@@ -49,6 +50,7 @@ adjustment_saturation = 1.15
 compositor_effects = Array[CompositorEffect]([SubResource("air")])
 
 [node name="FirstPlanet" type="Node3D" unique_id=1319246705]
+physics_interpolation_mode = 2
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=2107616403]
 environment = SubResource("environment")
@@ -63,7 +65,7 @@ air_effect = SubResource("air")
 sky = SubResource("sky_material")
 environment = SubResource("environment")
 
-[node name="Explorer" type="Camera3D" parent="." unique_id=191442717 node_paths=PackedStringArray("world", "info", "on_the_ground")]
+[node name="Explorer" type="Camera3D" parent="." unique_id=191442717 node_paths=PackedStringArray("world", "info", "on_the_ground", "walker")]
 fov = 62.0
 near = 0.1
 far = 100000.0
@@ -71,6 +73,10 @@ script = ExtResource("2")
 world = NodePath("../World")
 info = NodePath("../Screen/Info")
 on_the_ground = NodePath("../OnTheGround")
+walker = NodePath("../Player")
+
+[node name="Player" parent="." node_paths=PackedStringArray("world") instance=ExtResource("8")]
+world = NodePath("../World")
 
 [node name="OnTheGround" type="Node3D" parent="." unique_id=1556954870]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1.7, 0)
