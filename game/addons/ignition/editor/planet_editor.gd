@@ -12,6 +12,7 @@ var kind_button: OptionButton
 var message: Label
 var selected: IgnTerrainStamp
 var dragging := false
+var delete_is_held := false
 var drag_start: Vector2 ## Latitude and longitude before dragging.
 var changed_systems: Array[IgnSystemDef] = []
 
@@ -171,14 +172,42 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 			selected.longitude = place.y
 			update_overlays()
 		return AFTER_GUI_INPUT_STOP
-	elif event is InputEventKey and event.pressed and selected:
-		if event.keycode == KEY_DELETE:
-			_remove(selected)
-			return AFTER_GUI_INPUT_STOP
-		if event.keycode == KEY_ESCAPE:
-			selected = null
-			update_overlays()
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE and selected:
+		selected = null
+		update_overlays()
 	return AFTER_GUI_INPUT_PASS
+
+
+## Delete is taken here, before the editor sees it. Otherwise the Scene panel would react too, and
+## ask whether to delete the whole World.
+func _input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or key.keycode != KEY_DELETE:
+		return
+	if not key.pressed:
+		delete_is_held = false
+	elif key.echo and delete_is_held:
+		get_viewport().set_input_as_handled() # The key is still down after removing an object.
+	elif world and selected and not dragging and _is_ours(get_viewport().gui_get_focus_owner()):
+		delete_is_held = true
+		_remove(selected)
+		get_viewport().set_input_as_handled()
+
+
+## True if the keyboard belongs to the 3D view or to the properties of the object, but not while
+## text is edited, and not in other panels such as Scene or FileSystem.
+func _is_ours(focus: Control) -> bool:
+	if focus == null:
+		return true
+	if focus is LineEdit or focus is TextEdit:
+		return false
+	if EditorInterface.get_inspector().is_ancestor_of(focus):
+		return true
+	# The 3D editor is what contains both its view and our buttons.
+	var editor: Node = EditorInterface.get_editor_viewport_3d(0)
+	while editor and not editor.is_ancestor_of(bar):
+		editor = editor.get_parent()
+	return editor != null and editor.is_ancestor_of(focus)
 
 
 func _select(stamp: IgnTerrainStamp) -> void:
