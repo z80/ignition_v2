@@ -5,6 +5,8 @@ using namespace godot;
 namespace {
 
 constexpr double degree = ign::pi / 180.0;
+// In the order of tools/ground_textures.py.
+const char *materials = "Grass,Meadow,Sand,Ripples,Gravel,Dust,Rock,Layered Rock,Scree,Snow";
 const char *stamp_kinds = "Hill,Mesa,Crater,Flat,Canyon,Cave,Arch";
 
 } // namespace
@@ -158,6 +160,12 @@ void IgnTerrainDef::_bind_methods() {
 	IGN_BIND(IgnTerrainDef, Variant::COLOR, rock_color, PROPERTY_HINT_COLOR_NO_ALPHA, "");
 	IGN_BIND(IgnTerrainDef, Variant::COLOR, shore_color, PROPERTY_HINT_COLOR_NO_ALPHA, "");
 	IGN_BIND(IgnTerrainDef, Variant::COLOR, snow_color, PROPERTY_HINT_COLOR_NO_ALPHA, "");
+	IGN_BIND(IgnTerrainDef, Variant::INT, ground_material, PROPERTY_HINT_ENUM, materials);
+	IGN_BIND(IgnTerrainDef, Variant::INT, dry_material, PROPERTY_HINT_ENUM, materials);
+	IGN_BIND(IgnTerrainDef, Variant::INT, rock_material, PROPERTY_HINT_ENUM, materials);
+	IGN_BIND(IgnTerrainDef, Variant::INT, shore_material, PROPERTY_HINT_ENUM, materials);
+	IGN_BIND(IgnTerrainDef, Variant::INT, snow_material, PROPERTY_HINT_ENUM, materials);
+	IGN_BIND(IgnTerrainDef, Variant::INT, scree_material, PROPERTY_HINT_ENUM, materials);
 	IGN_BIND(IgnTerrainDef, Variant::FLOAT, rock_height, PROPERTY_HINT_RANGE, "0,100000,1,suffix:m");
 	IGN_BIND(IgnTerrainDef, Variant::FLOAT, snow_height, PROPERTY_HINT_RANGE, "0,100000,1,suffix:m");
 	ClassDB::bind_method(D_METHOD("_part_changed"), &IgnTerrainDef::part_changed);

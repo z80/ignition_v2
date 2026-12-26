@@ -68,7 +68,7 @@ height = 0.0
 layers = Array[IgnTerrainLayer]([SubResource("home_continents"), SubResource("home_basins"), SubResource("home_hills"), SubResource("home_mountains")])
 stamps = Array[IgnTerrainStamp]([SubResource("beach_arch"), SubResource("launch_site")])
 sea = true
-ground_color = Color(0.33, 0.42, 0.17, 1)
+ground_color = Color(0.30, 0.35, 0.19, 1)
 dry_color = Color(0.47, 0.46, 0.24, 1)
 rock_color = Color(0.42, 0.39, 0.36, 1)
 rock_height = 1700.0
@@ -107,6 +107,8 @@ share = 0.07
 height = 0.24
 
 [sub_resource type="IgnTerrainDef" id="moon_terrain"]
+ground_material = 5
+dry_material = 5
 layers = Array[IgnTerrainLayer]([SubResource("moon_highlands"), SubResource("moon_dust")])
 scatters = Array[IgnTerrainScatter]([SubResource("moon_craters")])
 ground_color = Color(0.46, 0.455, 0.44, 1)
@@ -189,6 +191,9 @@ roughness = 0.5
 seed = 7
 
 [sub_resource type="IgnTerrainDef" id="rust_terrain"]
+ground_material = 4
+dry_material = 3
+rock_material = 7
 layers = Array[IgnTerrainLayer]([SubResource("rust_highlands"), SubResource("rust_ridges"), SubResource("rust_dunes")])
 scatters = Array[IgnTerrainScatter]([SubResource("rust_craters")])
 stamps = Array[IgnTerrainStamp]([SubResource("rust_canyon"), SubResource("rust_mesa")])

@@ -78,12 +78,18 @@ class IgnTerrainDef : public godot::Resource {
 	GDCLASS(IgnTerrainDef, godot::Resource)
 
 	IGN_PROPERTY(bool, sea, false)
-	// Colours, until there are textures.
+	// Colours, and the materials that they give a colour to.
 	IGN_PROPERTY(godot::Color, ground_color, godot::Color(0.45f, 0.45f, 0.43f))
 	IGN_PROPERTY(godot::Color, dry_color, godot::Color(0.52f, 0.51f, 0.48f))
 	IGN_PROPERTY(godot::Color, rock_color, godot::Color(0.36f, 0.35f, 0.34f))
 	IGN_PROPERTY(godot::Color, shore_color, godot::Color(0.63f, 0.55f, 0.42f))
 	IGN_PROPERTY(godot::Color, snow_color, godot::Color(0.9f, 0.92f, 0.95f))
+	IGN_PROPERTY(int, ground_material, 0)
+	IGN_PROPERTY(int, dry_material, 1)
+	IGN_PROPERTY(int, rock_material, 6)
+	IGN_PROPERTY(int, shore_material, 2)
+	IGN_PROPERTY(int, snow_material, 9)
+	IGN_PROPERTY(int, scree_material, 8)
 	IGN_PROPERTY(double, rock_height, 100000.0)
 	IGN_PROPERTY(double, snow_height, 100000.0)
 

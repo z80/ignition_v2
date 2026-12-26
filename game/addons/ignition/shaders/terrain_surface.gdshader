@@ -1,14 +1,18 @@
 shader_type spatial;
-// Ground of a planet, built by IgnWorldView. Colours only, until there are textures.
+// Ground of a planet, built by IgnWorldView.
 render_mode cull_back, depth_draw_always, ambient_light_disabled, specular_disabled, fog_disabled;
 
 #include "planet_water.gdshaderinc"
+#include "ground_materials.gdshaderinc"
 
 uniform vec3 ground_color : source_color = vec3(0.5);
 uniform vec3 dry_color : source_color = vec3(0.5);
 uniform vec3 rock_color : source_color = vec3(0.4);
 uniform vec3 shore_color : source_color = vec3(0.6);
 uniform vec3 snow_color : source_color = vec3(0.9);
+// Which pictures: ground, dry, rock, shore; snow, scree. Numbers in ground_materials.gdshaderinc.
+uniform vec4 pictures = vec4(0.0, 1.0, 6.0, 2.0);
+uniform vec2 more_pictures = vec2(9.0, 8.0);
 uniform bool sea = false;
 // From high above, the water is drawn by this shader: the ground below it is raised to the surface.
 uniform bool draws_water = false;
@@ -38,10 +42,10 @@ void fragment() {
 	float distance_here = length(VERTEX);
 	float pixel = distance_here * 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
 
-	// Small forms that the mesh does not show, from 32 m down to 6 cm, and patches of colour.
+	// Small forms that the mesh does not show, from 32 to 2 m; finer ones are in the pictures.
 	vec3 bumps = vec3(0.0);
 	float grain = 0.0, wavelength = 32.0, tall = 1.0;
-	for (int i = 0; i < 10; i++) {
+	for (int i = 0; i < 5; i++) {
 		float visible = clamp(0.35 * wavelength / pixel - 0.7, 0.0, 1.0);
 		if (visible <= 0.0) {
 			break;
@@ -52,10 +56,7 @@ void fragment() {
 		tall *= 0.8;
 		wavelength *= 0.5;
 	}
-	grain /= 4.0;
-	vec3 slope = bumps * to_body;
-	slope -= normal * dot(slope, normal);
-	vec3 slope_normal = normalize(normal - 0.055 * slope);
+	grain /= 3.0;
 
 	// Wide patches.
 	float km = radius * 0.001;
@@ -64,31 +65,90 @@ void fragment() {
 	float close = 0.6 * mix(0.5, noise_slope(pattern / 256.0, 15).x, clamp(100.0 / pixel - 0.7, 0.0, 1.0)) +
 			0.4 * mix(0.5, noise_slope(pattern / 64.0, 63).x, clamp(25.0 / pixel - 0.7, 0.0, 1.0));
 
-	float dry = smoothstep(0.40, 0.64, wide + 0.35 * (close - 0.5) + 0.5 * grain);
-	vec3 surface = mix(ground_color, dry_color, dry);
-	surface *= 0.85 + 0.3 * close;
-	float cold = smoothstep(0.80, 0.93, abs(p.y) + (wide - 0.5) * 0.3);
-	if (sea) {
-		surface = mix(shore_color, surface, smoothstep(6.0, 30.0, ground_height + 25.0 * (close - 0.5) + 10.0 * grain));
-		surface = mix(surface * vec3(0.45, 0.5, 0.5), surface, smoothstep(-0.5, 0.7, ground_height + grain)); // Wet.
-	}
+	// How much of each material belongs here.
+	float dry = smoothstep(0.36, 0.66, wide + 0.35 * (close - 0.5) + 0.4 * grain);
+	float shore = sea ? 1.0 - smoothstep(6.0, 30.0, ground_height + 25.0 * (close - 0.5) + 10.0 * grain) : 0.0;
 	float rock = smoothstep(0.16, 0.30, steep + 0.25 * grain + 0.1 * (close - 0.5));
 	rock = max(rock, smoothstep(0.85, 1.1, (ground_height + 500.0 * (wide - 0.5) + 150.0 * (close - 0.5)) / rock_height));
-	surface = mix(surface, rock_color * (0.8 + 0.4 * noise_slope(vec3(0.0, ground_height / 9.0, 0.0) + pattern / 128.0, 31).x), rock);
+	// Small spots of one material reach into the other.
+	float spots = (noise_slope(pattern / 0.5, 8191).x + 0.7 * noise_slope(pattern / 2.0, 2047).x - 0.85) * smoothstep(0.1, 0.02, pixel);
+	float scree = 0.8 * smoothstep(0.06, 0.18, steep + 0.2 * grain + 0.1 * (close - 0.5) + 0.12 * spots);
 	float snow = smoothstep(0.9, 1.05, (ground_height + 900.0 * (wide - 0.5) + 200.0 * (close - 0.5)) / snow_height);
 	if (sea) {
-		snow = max(snow, cold * smoothstep(-2.0, 2.0, ground_height));
+		snow = max(snow, smoothstep(0.80, 0.93, abs(p.y) + (wide - 0.5) * 0.3) * smoothstep(-2.0, 2.0, ground_height));
 	}
-	surface = mix(surface, snow_color, snow * smoothstep(0.42, 0.25, steep + 0.2 * grain));
-	surface *= 1.0 + 0.5 * grain;
+	snow *= smoothstep(0.42, 0.25, steep + 0.2 * grain);
+
+	float share[6];
+	float rest = 1.0;
+	share[4] = snow;
+	rest -= snow;
+	share[2] = rest * rock;
+	rest *= 1.0 - rock;
+	share[5] = rest * scree;
+	rest *= 1.0 - scree;
+	share[3] = rest * shore;
+	rest *= 1.0 - shore;
+	share[1] = rest * dry;
+	share[0] = rest * (1.0 - dry);
+
+	// The two strongest are drawn. Without the share of the third, nothing jumps when they change.
+	int first = 0, second = 1;
+	float third = 0.0;
+	if (share[1] > share[0]) {
+		first = 1;
+		second = 0;
+	}
+	for (int i = 2; i < 6; i++) {
+		if (share[i] > share[first]) {
+			third = share[second];
+			second = first;
+			first = i;
+		} else if (share[i] > share[second]) {
+			third = share[second];
+			second = i;
+		} else {
+			third = max(third, share[i]);
+		}
+	}
+	float mixing = (share[second] - third) / max(share[first] + share[second] - 2.0 * third, 1e-4);
+
+	vec3 colors[6] = { ground_color, dry_color, rock_color * (0.8 + 0.4 * noise_slope(vec3(0.0, ground_height / 9.0, 0.0) + pattern / 128.0, 31).x),
+		shore_color, snow_color, rock_color };
+	float layers[6] = { pictures.x, pictures.y, pictures.z, pictures.w, more_pictures.x, more_pictures.y };
+	vec3 dx = dFdx(pattern), dy = dFdy(pattern), planet_normal = to_body * normal;
+	Material m = read_material(layers[first], pattern, dx, dy, planet_normal, pixel);
+	vec3 surface = colors[first] * m.color;
+	if (mixing > 0.17) {
+		// The higher one covers the other: grass grows between the stones.
+		Material other_one = read_material(layers[second], pattern, dx, dy, planet_normal, pixel);
+		float soft = mix(0.5, 2.0, smoothstep(0.02, 0.5, pixel));
+		float ha = m.height + 2.0 * (1.0 - mixing), hb = other_one.height + 2.0 * mixing;
+		float border = max(ha, hb) - soft;
+		float wa = max(ha - border, 0.0), wb = max(hb - border, 0.0);
+		float t = wb / (wa + wb);
+		t *= smoothstep(0.17, 0.25, mixing);
+		surface = mix(surface, colors[second] * other_one.color, t);
+		m.height = mix(m.height, other_one.height, t);
+		m.slope = mix(m.slope, other_one.slope, t);
+	}
+	surface *= (0.85 + 0.3 * close) * (1.0 + 0.4 * grain);
+	if (sea) {
+		surface = mix(surface * vec3(0.45, 0.5, 0.5), surface, smoothstep(-0.5, 0.7, ground_height + grain)); // Wet.
+	}
+	float open = mix(0.6, 1.0, smoothstep(0.0, 0.6, m.height)); // Light that reaches the gaps.
+
+	vec3 slope = (0.055 * bumps + m.slope) * to_body;
+	slope -= normal * dot(slope, normal);
+	vec3 slope_normal = normalize(normal - slope);
 
 	float sun_up = dot(up, to_sun);
 	vec3 arriving, from_sky;
 	arriving_light(sun_up, ground_height, arriving, from_sky);
-	sunlit = surface * arriving * strength * max(dot(slope_normal, to_sun), 0.0) * smoothstep(-0.05, 0.05, dot(normal, to_sun));
+	sunlit = surface * mix(1.0, open, 0.4) * arriving * strength * max(dot(slope_normal, to_sun), 0.0) * smoothstep(-0.05, 0.05, dot(normal, to_sun));
 	// Away from the ground by some centimetres, so it casts no stripes of shadow on itself.
 	LIGHT_VERTEX = VERTEX + NORMAL * (0.02 + 0.004 * distance_here);
-	vec3 other = surface * from_sky * strength * (0.55 + 0.45 * dot(slope_normal, up));
+	vec3 other = surface * open * from_sky * strength * (0.55 + 0.45 * dot(slope_normal, up));
 	if (draws_water && ground_height < 0.0) {
 		vec3 direction = mat3(INV_VIEW_MATRIX) * normalize(VERTEX);
 		float deep = -ground_height / mix(1.0, clamp(-dot(up, direction), 0.05, 1.0), 0.3);

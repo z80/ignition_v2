@@ -18,6 +18,8 @@ namespace {
 
 const char *surface_shader_path = "res://addons/ignition/shaders/planet_surface.gdshader";
 const char *ground_shader_path = "res://addons/ignition/shaders/terrain_surface.gdshader";
+const char *ground_colors_path = "res://addons/ignition/textures/ground_color.jpg";
+const char *ground_surfaces_path = "res://addons/ignition/textures/ground_surface.jpg";
 const char *sea_shader_path = "res://addons/ignition/shaders/sea_surface.gdshader";
 constexpr double degree = ign::pi / 180.0;
 
@@ -221,6 +223,11 @@ void IgnWorldView::rebuild() {
 				d.ground_material->set_shader_parameter("rock_color", terrain->get_rock_color());
 				d.ground_material->set_shader_parameter("shore_color", terrain->get_shore_color());
 				d.ground_material->set_shader_parameter("snow_color", terrain->get_snow_color());
+				d.ground_material->set_shader_parameter("pictures",
+						Vector4(terrain->get_ground_material(), terrain->get_dry_material(), terrain->get_rock_material(), terrain->get_shore_material()));
+				d.ground_material->set_shader_parameter("more_pictures", Vector2(terrain->get_snow_material(), terrain->get_scree_material()));
+				d.ground_material->set_shader_parameter("ground_colors", ResourceLoader::get_singleton()->load(ground_colors_path));
+				d.ground_material->set_shader_parameter("ground_surfaces", ResourceLoader::get_singleton()->load(ground_surfaces_path));
 				d.ground_material->set_shader_parameter("rock_height", terrain->get_rock_height());
 				d.ground_material->set_shader_parameter("snow_height", terrain->get_snow_height());
 				d.ground_material->set_shader_parameter("sea", terrain->get_sea());
