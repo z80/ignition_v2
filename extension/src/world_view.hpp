@@ -59,6 +59,10 @@ public:
 	void set_things_reach(double value);
 	double get_things_reach() const { return things_reach; }
 
+	// Lamps around the eye: it does not adapt to the darkness outside. 0: none, 1: as bright as day.
+	void set_lamplight(double value) { lamplight = value; }
+	double get_lamplight() const { return lamplight; }
+
 	// Puts the origin at a place: Y up, -Z north, X east. Turns with the ground. The altitude
 	// counts from the ground, or from the sea.
 	void place(const godot::StringName &body_id, double latitude_deg, double longitude_deg, double altitude_m);
@@ -121,6 +125,8 @@ public:
 	double height_over_ground(const ign::Flight &flight) const; // Or over the sea.
 	double height_over_sea(const ign::Flight &flight) const; // Very high if there is none.
 	double top_of_air(int index) const; // Or of the highest mountain, if there is no air. Height, m.
+	bool has_air(int index) const { return bodies[index].has_air; }
+	double ground_height(int index, const ign::Vec3 &direction) const; // Or the sea.
 	// The origin of the world goes along with a vessel, and the time is that of its flight.
 	void follow(const godot::Ref<IgnVessel> &vessel);
 	double get_time_seconds() const { return clock.time(); }
@@ -160,7 +166,6 @@ private:
 	int index_of(const godot::StringName &id) const;
 	ign::Vec3 fixed_position() const; // Origin relative to the reference body, fixed axes.
 	void use_reference(int index);
-	double ground_height(int index, const ign::Vec3 &direction) const; // Or the sea.
 	ign::Vec3 to_planet(const godot::Vector3 &point) const; // Reference body, axes that turn with it.
 	void update_terrain();
 	void update_solid();
@@ -178,7 +183,7 @@ private:
 	godot::Ref<godot::Environment> environment;
 	double exposure = 3.0, exposure_here = 1.0;
 	double pixels_per_cell = 8.0;
-	double things_reach = 1.0;
+	double things_reach = 1.0, lamplight = 0.0;
 	bool terrain_outdated = true;
 	std::unique_ptr<TerrainSolid> solid;
 	std::vector<std::pair<uint64_t, double>> heavy; // Nodes that need solid ground, and how far.

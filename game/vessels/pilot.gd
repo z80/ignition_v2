@@ -1,7 +1,7 @@
 class_name Pilot
 extends Node
-## The hands of the player on the controls of a vessel.
-
+## The hands of the player on the controls of a vessel. When he leaves, a copy stays on board
+## (Vessel.own_pilot): with AP on it flies on without him, otherwise it only remembers the switches.
 ##
 ## Three switches build on each other, and each has a lamp on the screen:
 ## ATT holds the attitude, AIM turns the nose to a target, AP flies by itself.
@@ -35,23 +35,85 @@ var _last_aim := Aim.RING
 
 
 func take(new_vessel: Vessel) -> void:
-	if vessel != new_vessel:
-		guide = FlightGuide.new()
 	vessel = new_vessel
-	message = ""
 	vessel.is_followed = true
-	autopilot = false
-	holds = true
-	aim = Aim.NONE
+	message = ""
+	if vessel.own_pilot:
+		_become(vessel.own_pilot)
+		vessel.own_pilot.queue_free()
+		vessel.own_pilot = null
+	else:
+		guide = FlightGuide.new()
+		autopilot = false
+		holds = true
+		aim = Aim.NONE
 	blinks = 0.0
 	active = true
 	Actions.activate(Actions.Set.FLIGHT)
 
 
-func release() -> void:
+## The vessel goes on without the player, with everything switched as it is now.
+func let_go() -> void:
 	active = false
-	if vessel:
+	if vessel == null:
+		return
+	if is_instance_valid(vessel) and vessel.state != Vessel.State.DESTROYED:
 		vessel.core.turn = Vector3.ZERO
+		vessel.is_followed = false
+		vessel.get_pilot()._become(self)
+	vessel = null
+	guide = FlightGuide.new()
+	autopilot = false
+
+
+func _become(other: Pilot) -> void:
+	guide = other.guide
+	autopilot = other.autopilot
+	holds = other.holds
+	aim = other.aim
+	_last_aim = other._last_aim
+	_was_flying = other._was_flying
+	_hurried = true # Whoever comes on board wants to look around first.
+
+
+func write() -> Dictionary:
+	return {"guide": guide.write(), "autopilot": autopilot, "holds": holds, "aim": aim}
+
+
+func read(data: Dictionary) -> void:
+	guide.read(data.get("guide", {}))
+	autopilot = data.get("autopilot", false)
+	holds = data.get("holds", true)
+	aim = int(data.get("aim", Aim.NONE)) as Aim
+
+
+## Without the player, until this moment: in long steps while nothing happens, in short ones when it
+## matters. The same guide and the same engines as under his eyes.
+func fly_alone(until: float) -> void:
+	const MOST_STEPS := 700 ## In one picture. What is left follows in the next one.
+	var core := vessel.core
+	var step := 0.0
+	for count in MOST_STEPS:
+		var left := until - core.get_time()
+		if left < 1.0e-4 or vessel.state != Vessel.State.FLYING or not autopilot:
+			return
+		vessel.look(step)
+		guide.update(vessel)
+		_fly_by_itself(step)
+		if not autopilot:
+			return
+		_steer()
+		var quiet := core.throttle == 0.0 and not guide.wants_stage and (guide.may_hurry or guide.is_idle)
+		if quiet:
+			step = minf(left, maxf(guide.waits, 0.25))
+		else:
+			step = minf(left, 0.1 if vessel.instruments["ground_height"] < 3000.0 else 0.25)
+		vessel.go_on(step, quiet)
+
+
+## Does the crew work at this moment, so that time must not run too fast?
+func is_busy() -> bool:
+	return autopilot and not (guide.may_hurry or guide.is_idle)
 
 
 func _process(delta: float) -> void:
@@ -81,6 +143,12 @@ func _process(delta: float) -> void:
 	else:
 		var change := Input.get_axis(&"throttle_down", &"throttle_up")
 		core.throttle = clampf(core.throttle + change * delta * 0.7, 0.0, 1.0)
+	_steer()
+
+
+## Gives the attitude control its target.
+func _steer() -> void:
+	var core := vessel.core
 	var direction := Vector3.ZERO
 	match get_aim():
 		Aim.FORWARD:
@@ -89,7 +157,7 @@ func _process(delta: float) -> void:
 			direction = -_flight_direction()
 		Aim.RING:
 			direction = guide.direction
-	if direction != Vector3.ZERO and turn == Vector3.ZERO:
+	if direction != Vector3.ZERO and core.turn == Vector3.ZERO:
 		core.hold = IgnVessel.HOLD_DIRECTION
 		core.aim(vessel.world, direction)
 	else:
@@ -161,7 +229,7 @@ func _fly_by_itself(delta: float) -> void:
 		vessel.activate_stage()
 	if guide.is_idle and vessel.destination != &"" and vessel.core.throttle == 0.0:
 		_go_on()
-	if guide.may_hurry and not _hurried:
+	if guide.may_hurry and not _hurried and active:
 		vessel.warp_index = Vessel.WARPS.size() - 1 # Only once, so that the player can still choose.
 	_hurried = guide.may_hurry
 

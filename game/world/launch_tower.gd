@@ -8,6 +8,26 @@ const STEP := 2.05 ## Height of one floor, m.
 var _floors: Array[MeshInstance3D] = []
 var _arm: MeshInstance3D
 var _swing: Tween
+var _lamps: Array[SpotLight3D] = []
+
+
+## At night two lamps show the rocket.
+func shine(dark: float) -> void:
+	if _lamps.is_empty():
+		for side: float in [-1.0, 1.0]:
+			var lamp := SpotLight3D.new()
+			lamp.light_color = Color(1.0, 0.95, 0.86)
+			lamp.spot_range = 60.0
+			lamp.spot_angle = 34.0
+			lamp.spot_attenuation = 0.6
+			lamp.shadow_enabled = true
+			lamp.position = Vector3(side * 15.0, 0.6, 7.0)
+			add_child(lamp)
+			_lamps.append(lamp)
+	for lamp in _lamps:
+		lamp.visible = dark > 0.02
+		lamp.light_energy = 0.55 * dark
+		lamp.look_at(to_global(Vector3(0.0, 9.0, -position.z)), global_basis.y)
 
 
 ## `bridge`: height of the hatch above this node, or 0 without a crew: then there is only a low tower.

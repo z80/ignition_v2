@@ -2,6 +2,9 @@ class_name FlightMap
 extends SubViewportContainer
 ## The map over the whole screen: the bodies, the path of the vessel, its highest and lowest point.
 
+signal chosen(vessel: Vessel) ## The player has clicked at another vessel.
+
+var fleet: Fleet
 var vessel: Vessel
 var world: IgnWorldView
 var pilot: Pilot
@@ -66,7 +69,10 @@ func _ready() -> void:
 func toggle() -> void:
 	visible = not visible
 	_held = -1
-	if visible and not vessel.instruments.is_empty():
+	if visible and not _has_vessel():
+		_focus = &""
+		_distance = world.get_body_def().radius_km / 1000.0 * 5.0
+	elif visible and not vessel.instruments.is_empty():
 		_focus = &""
 		var far: float = vessel.instruments["apoapsis"]
 		var radius := world.get_body_def().radius_km / 1000.0
@@ -76,7 +82,7 @@ func toggle() -> void:
 
 ## So far away that the path to the next body is visible.
 func _show_whole_path() -> void:
-	if vessel.path.size() < 2 or vessel.path[0]["body"] != String(_get_focus()):
+	if not _has_vessel() or vessel.path.size() < 2 or vessel.path[0]["body"] != String(_get_focus()):
 		return
 	for def in world.system.bodies:
 		if String(def.id) == vessel.path[1]["body"] and def.parent_id == _get_focus():
@@ -84,15 +90,21 @@ func _show_whole_path() -> void:
 
 
 func _process(delta: float) -> void:
-	if not visible or vessel == null or not is_instance_valid(vessel):
+	if not visible:
 		return
-	var time := vessel.core.get_time() / 86400.0 if vessel.state == Vessel.State.FLYING else world.time_days
-	_view.show_moment(_get_focus(), time, vessel.core)
+	var has := _has_vessel()
+	_panel.visible = has
+	_view.set_others(_get_others().filter(func(other: Vessel) -> bool: return other.is_ship() and other.state == Vessel.State.FLYING).map(func(other: Vessel) -> IgnVessel: return other.core))
+	var time := vessel.core.get_time() / 86400.0 if has and vessel.state == Vessel.State.FLYING else world.time_days
+	_view.show_moment(_get_focus(), time, vessel.core if has else null)
 	_camera.basis = Basis.from_euler(Vector3(_pitch, _yaw, 0.0))
 	_camera.position = _camera.basis.z * _distance
 	_camera.v_offset = -_distance * 0.09 # Above the attitude ball.
 	_camera.near = _distance * 0.002
 	_camera.far = _distance * 4000.0
+	_marks.queue_redraw()
+	if not has:
+		return
 	_landing_age -= delta
 	if _landing_age < 0.0:
 		_landing_age = 1.0
@@ -103,7 +115,18 @@ func _process(delta: float) -> void:
 	_bodies_before = vessel.path.size()
 	if _held >= 0 and _held < MOVES:
 		_pull_handle(delta)
-	_marks.queue_redraw()
+
+
+## The player may look at the map from the ground or from the hangar too.
+func _has_vessel() -> bool:
+	return pilot.active and vessel != null and is_instance_valid(vessel) and vessel.state != Vessel.State.DESTROYED
+
+
+func _get_others() -> Array[Vessel]:
+	var none: Array[Vessel] = []
+	if fleet == null:
+		return none
+	return fleet.vessels.filter(func(other: Vessel) -> bool: return other.state != Vessel.State.DESTROYED and not (_has_vessel() and other == vessel))
 
 
 func _get_focus() -> StringName:
@@ -145,7 +168,7 @@ func _gui_input(event: InputEvent) -> void:
 		elif event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
 				_moved = 0.0
-				_held = _find_handle(event.position)
+				_held = _find_handle(event.position) if _has_vessel() else -1
 				_pull = event.position
 			else:
 				if _held < 0 and _moved < 5.0:
@@ -178,6 +201,13 @@ func _on_screen(place: Vector3) -> Vector2:
 
 ## Chooses a burn, or puts a new one onto the path.
 func _click(at: Vector2) -> void:
+	for other in _get_others():
+		var place := _view.get_place_of(other.core)
+		if other.is_ship() and at.distance_to(_on_screen(place)) < 14.0 and not _is_hidden(_view.to_global(place)):
+			chosen.emit(other)
+			return
+	if not _has_vessel():
+		return
 	for mark: Dictionary in _view.get_path_marks():
 		if mark["kind"] == "burn" and at.distance_to(_on_screen(mark["place"])) < 14.0:
 			_panel.choose(mark["index"])
@@ -237,6 +267,22 @@ func _move_burn(at: Vector2) -> void:
 func _draw_marks() -> void:
 	_handles.clear()
 	_used.clear()
+	if _has_vessel():
+		_draw_own_marks()
+	for other in _get_others():
+		var place := _view.get_place_of(other.core)
+		if other.is_ship():
+			_mark(place, other.vessel_name, Color(0.75, 0.82, 0.9), 3)
+		else:
+			_mark(place, "", Color(0.6, 0.6, 0.6, 0.8), 6)
+	var pad: Vector2 = vessel.home if vessel and is_instance_valid(vessel) else Vector2(7.215, -177.36)
+	_mark(_view.get_place_position(&"home", pad.x, pad.y), "Launch pad", Color(0.55, 1.0, 0.6), 1, true)
+	for def in world.system.bodies:
+		if def.id != _get_focus():
+			_mark(_view.get_body_position(def.id), def.display_name, FlightHud.DIM, 5)
+
+
+func _draw_own_marks() -> void:
 	var points := _view.get_vessel_points()
 	if points.is_empty():
 		return
@@ -262,10 +308,6 @@ func _draw_marks() -> void:
 					_mark(mark["place"], "Hits the ground", Color(1.0, 0.45, 0.35), 2)
 			"body":
 				_mark(mark["place"], "%s in %s" % [FlightGuide._name_of(vessel, mark["body"]), FlightHud.time(maxf(mark["time"] - now, 0.0))], Color(0.75, 0.75, 0.9), 4)
-	_mark(_view.get_place_position(&"home", vessel.home.x, vessel.home.y), "Launch pad", Color(0.55, 1.0, 0.6), 1, true)
-	for def in world.system.bodies:
-		if def.id != _get_focus():
-			_mark(_view.get_body_position(def.id), def.display_name, FlightHud.DIM, 5)
 
 
 func _draw_burn(mark: Dictionary, now: float) -> void:
@@ -326,7 +368,7 @@ func core_is_burning() -> bool:
 	return vessel.core.is_burning()
 
 
-## Kinds: 0 ring, 1 square, 2 cross, 3 arrow, 4 dashed ring, 5 only words.
+## Kinds: 0 ring, 1 square, 2 cross, 3 arrow, 4 dashed ring, 5 only words, 6 dot.
 func _mark(place: Vector3, words: String, color: Color, kind: int, words_left := false) -> void:
 	place = _view.to_global(place)
 	if _camera.is_position_behind(place) or _is_hidden(place):
@@ -347,6 +389,10 @@ func _mark(place: Vector3, words: String, color: Color, kind: int, words_left :=
 		4:
 			for k in 8:
 				_marks.draw_arc(at, 9 * s, TAU * k / 8.0, TAU * (k + 0.55) / 8.0, 4, color, 2.0 * s, true)
+		6:
+			_marks.draw_circle(at, 2.0 * s, color)
+	if words == "":
+		return
 	_words(at, words, color, words_left)
 
 

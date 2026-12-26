@@ -40,8 +40,8 @@ var _brakes := false
 var _corrections := 0
 var _next_correction := 0.0
 var _needed := 0.0 ## Thrust for braking.
-var _needed_age := 1.0
-var _spot := Vector3.INF ## Flat place to land on, relative to the ground.
+var _needed_at := -1.0 ## s
+var _spot := Vector3.INF ## Zero as soon as a flat place to land on is chosen.
 var _spot_place := Vector2.ZERO
 var _last_direction := Vector3.ZERO
 
@@ -164,7 +164,7 @@ func _to_orbit(vessel: Vessel, i: Dictionary, top: float) -> void:
 	var up: Vector3 = i["up"]
 	var east: Vector3 = i["east"]
 	var height: float = i["height"]
-	var has_air := vessel.world.get_body_def().air != null
+	var has_air := vessel.get_body_def().air != null
 	var goal_height := maxf(top + 9500.0, 15000.0) if has_air else MOON_ORBIT
 	var enough := top + 2500.0 if has_air else MOON_ORBIT - 4000.0
 	var lead := _burn_time(vessel, i) * 0.5 + 3.0
@@ -456,25 +456,21 @@ func _land(vessel: Vessel, i: Dictionary) -> void:
 
 
 func _think(vessel: Vessel, stop_height: float) -> void:
-	_needed_age += vessel.get_process_delta_time()
-	if _needed_age > 0.1:
-		_needed_age = 0.0
+	var now := vessel.core.get_time()
+	if absf(now - _needed_at) > 0.1:
+		_needed_at = now
 		_needed = vessel.core.get_braking_throttle(vessel.world, stop_height)
 
 
 ## The last hundred metres: over to a flat place, and slowly down.
 func _touch_down(vessel: Vessel, i: Dictionary) -> void:
-	var world := vessel.world
 	var up: Vector3 = i["up"]
-	var middle := vessel.to_global(vessel.center_of_mass)
 	var feet: float = vessel.center_of_mass.y - vessel.lowest.y
 	var height: float = i["ground_height"] - feet
 	if _spot == Vector3.INF:
-		_spot_place = _find_flat_place(world, middle, up, feet)
+		_spot_place = vessel.core.get_flat_place(vessel.world, feet)
 		_spot = Vector3.ZERO
-	var spot := world.get_point(_spot_place.x, _spot_place.y)
-	var way := spot - middle
-	way -= up * way.dot(up)
+	var way := vessel.core.get_way_over_ground(vessel.world, _spot_place.x, _spot_place.y)
 	var speed := vessel.ground_velocity
 	var sinks := -speed.dot(up)
 	var sideways := speed + up * sinks
@@ -497,27 +493,6 @@ func _touch_down(vessel: Vessel, i: Dictionary) -> void:
 		text = "Contact. Engines off with %s." % Actions.label(&"throttle_cut")
 	else:
 		text = "%s above the ground, sinks with %.1f m/s, better %.1f. Follow the ring." % [FlightHud.length(maxf(height, 0.0)), sinks, wanted_down]
-
-
-func _find_flat_place(world: IgnWorldView, middle: Vector3, up: Vector3, wide: float) -> Vector2:
-	var side := up.cross(Vector3.RIGHT if absf(up.x) < 0.9 else Vector3.BACK).normalized()
-	var other := up.cross(side)
-	var best := INF
-	var found := world.get_place(middle)
-	for ring in 6:
-		for k in maxi(ring * 6, 1):
-			var a := TAU * k / maxf(ring * 6, 1)
-			var at := middle + (side * cos(a) + other * sin(a)) * ring * 11.0
-			var heights := []
-			for corner in 6:
-				var c := TAU * corner / 6.0
-				heights.append((world.get_ground(at + (side * cos(c) + other * sin(c)) * (wide + 0.6)) - middle).dot(up))
-			heights.append((world.get_ground(at) - middle).dot(up))
-			var uneven: float = heights.max() - heights.min() + ring * 0.035
-			if uneven < best:
-				best = uneven
-				found = world.get_place(at)
-	return found
 
 
 # --- Back to the ground of the home planet
@@ -568,6 +543,12 @@ func _find_way(vessel: Vessel) -> void:
 	if _way.is_empty():
 		_way = vessel.core.get_way_to(vessel.world, vessel.home.x, vessel.home.y, BRAKE_TO)
 		_way_from = vessel.core.get_time()
+
+
+## "the Moon", but "Home".
+static func call_body(vessel: Vessel, body: String) -> String:
+	var title := _name_of(vessel, body)
+	return "the " + title if title in ["Moon", "Sun"] else title
 
 
 static func _name_of(vessel: Vessel, body: String) -> String:

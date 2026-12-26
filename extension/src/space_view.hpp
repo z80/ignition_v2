@@ -40,6 +40,9 @@ public:
 	// Everything at once, for every picture.
 	void show_moment(const godot::StringName &body, double days, const godot::Ref<IgnVessel> &value);
 	godot::Dictionary get_vessel_points() const;
+	// Other vessels: their orbits as thin pale lines.
+	void set_others(const godot::Array &value);
+	godot::Vector3 get_place_of(const godot::Ref<IgnVessel> &value) const;
 	// What the path of the vessel offers for marks and for the mouse, if IgnVessel.predict() was called.
 	// Dictionaries with "kind" (lowest, highest, burn, body, hit), "place", "time", "height", "body",
 	// "index" (of a burn) and, for burns, "forward", "sideways", "outward".
@@ -76,7 +79,7 @@ private:
 		float part; // 0 at the body, 1 after one revolution.
 	};
 	std::vector<LinePoint> orbit_line(int index) const;
-	std::vector<LinePoint> vessel_line() const;
+	std::vector<LinePoint> vessel_line(const ign::Flight &flight) const;
 	// Where a leg is drawn: a point of it at a time, in the coordinates of this node.
 	bool leg_place(const ign::Leg &leg, const ign::Vec3 &r, double time, ign::Vec3 &out) const;
 
@@ -86,6 +89,7 @@ private:
 	ign::Clock clock;
 	double time_warp = 0.0;
 	godot::Ref<IgnVessel> vessel;
+	std::vector<godot::Ref<IgnVessel>> others;
 	godot::Color vessel_color = godot::Color(1.0f, 0.62f, 0.2f);
 	double km_per_unit = 1000.0;
 	double orbit_width = 2.0;

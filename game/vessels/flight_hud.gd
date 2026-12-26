@@ -238,7 +238,7 @@ func _draw_stages(s: float, core: IgnVessel) -> void:
 
 
 func _radius() -> float:
-	var def := pilot.vessel.world.get_body_def()
+	var def := pilot.vessel.get_body_def()
 	return def.radius_km * 1000.0 if def else 1.0e6
 
 

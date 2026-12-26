@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 15**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 16**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -916,6 +916,63 @@ Game modes are sets of rules: *Sandbox* (everything free), *Discovery* (technolo
 
 **As built:** a save game is a JSON file with a small picture beside it, and says title, place and time played for the list. There are named ones, one quick one, and three automatic ones of which the oldest is overwritten: before a launch, after a landing, every few minutes, and when the player leaves. Saving takes about 20 ms. It is refused only while a rocket slides over the ground, and after a crash. A rocket that has just left the pad is saved as flying, so it does not hang in the air after loading.
 
+### 6.16 One world, many missions
+
+**Decided: one world and one clock.** Whatever the player leaves, goes on without him: ships, crews, people on foot, old stages.
+
+![Mission control](docs/images/missions.jpg)
+
+| What | Fate |
+|---|---|
+| In an orbit | Stays for years |
+| Path into the air | Slowed down by the air; old stages burn up above about the heat of a return from orbit, or hit the ground |
+| Comes down slower than 11 m/s | Stays there |
+| Around the Sun | Stays; removed only if it leaves the system for good, and never with a crew |
+| More than 100 old stages | The oldest ones disappear |
+
+- **The player leads an agency** and can take over anybody: six residents, then recruits. Every rocket gets its own crew. Whoever is left on foot far from home waits there.
+- **The clock** also runs in the hangar and on foot, and can be hurried there. It never jumps: *Wait for morning* lets the night pass quickly. It slows down and asks 60 s before a crew without autopilot reaches air, ground or a planned burn: *go there*, or *let it happen*.
+- **The autopilot goes on alone**: with AP on, a crew does everything that it would do under the eyes of the player: climbs, burns, lands on the Moon. With AP off, a burn is missed.
+- **Leaving** is possible when landed, when coasting outside the air, or at any time above 90 m with AP on. **Undoing** is something else: *Back to before the launch* restores the whole world of that moment.
+- A crash destroys the ship; its crew comes home. *(Assumption, for fun; a stricter mode can follow.)*
+
+**As built.** `Fleet` knows all vessels and looks ahead for the crews; `Agency` knows the people; each `Vessel` moves itself. Without the player there is no Godot physics: `IgnVessel.drift()` takes long exact steps through space, short ones through air, and `settle()` puts it down on the ground, upright or on its side. A pilot stays on board as a copy with the same guide, and flies in steps as long as the situation allows (`Pilot.fly_alone`).
+
+| Measured | |
+|---|---|
+| 100 old stages in orbit | 146 pictures per second in the hangar, at 1,000 times faster time |
+| Loading them | 0.4 s, because vessels with the same shape share their wind table |
+| Heron by itself from Home orbit to a landing on the Moon | lands upright |
+
+### 6.17 Assembly in orbit (next)
+
+**Decided: stations and large ships are there for interplanetary missions with a crew.** The ship is put together in a low orbit from several launches. At the other planet the heavy part stays in orbit, and only a small lander goes down. The way back works the same way.
+
+A rough calculation for Rust and back (one stage per burn, 15 % dry mass, 46 days each way) shows that our small planets do not enforce this by themselves:
+
+| Crew quarters | Landing the whole ship | Lander of 1.5 t, the rest stays in orbit |
+|---:|---:|---:|
+| 6 t | 79 t on the pad | 58 t |
+| 3 t | 46 t | 37 t |
+| none | 12 t | 16 t |
+
+So the game gives two reasons, both agreed:
+
+1. **Long flights need crew quarters.** A capsule is enough for the Moon.
+2. **An efficient engine that only works well in space**, too weak to land or to take off.
+
+What it needs:
+
+- **Cold gas thrusters**: small parts for any place on the hull, with their own gas. They push sideways as well as turn; the core finds out which of them to use for a wanted push and turn. Today vessels only turn, with nozzles, fins and reaction wheels.
+- **Docking ports that carry thrust.** What is docked is one rigid body (section 6.3), so nothing wobbles.
+- **Undocking gives two complete ships**, each with its name, fuel, stages, controls and crew.
+- **Fuel transfer** between docked parts.
+- **Target and closest approach** on the map. **With AP on, the autopilot does the whole rendezvous and the docking**, as it does landings, also without the player. By hand it stays possible.
+- **Payloads in the hangar:** a ship is designed as a whole, cut at its docking ports, and each section goes onto a launcher.
+- **Parts:** docking port, thrusters with a gas tank, crew quarters, capsule for three, space engine, lander cabin.
+
+Order: thrusters, docking and fuel transfer over Home; then the same at the Moon as a dress rehearsal, with the ship in orbit and the lander on the ground; then the planner for other planets, and Rust.
+
 ---
 
 ## 7. Editor integration
@@ -1218,7 +1275,7 @@ Learned so far:
 
 ![To the Moon](docs/images/moon_flight.jpg)
 
-*Missing:* a third rocket, several vessels in one bubble and docking, leaving the vessel in space, damage by heat, *new part from a model*; for flights to other planets the transfer planner with its chart.
+*Missing:* a third rocket, contacts between vessels far from the ground, docking and thrusters, leaving the vessel in space, damage by heat, *new part from a model*; for flights to other planets the transfer planner with its chart.
 
 ### M3. Hangar
 
@@ -1314,6 +1371,11 @@ Practices that make this reliable:
 | 16 | Controls | **All can be reassigned**, separate sets for each situation |
 | 17 | Technology and economy | **Later**, but prepared from the start |
 | 18 | Residents | **Nerdy humans, generated by code**; look still open to your taste |
+| 21 | Other missions while the player builds or flies | **One world, one clock** that also runs in the hangar, with warnings (6.16) |
+| 22 | Who is the player? | **The agency**: he can take over any astronaut |
+| 23 | Burns, landings and docking of unattended ships | **Only with AP on**, then completely |
+| 24 | What are stations for? | **Ships assembled in orbit for other planets, with a detachable lander** (6.17) |
+| 25 | Reasons to split a ship | **Crew quarters for long flights; an efficient engine for space only** |
 
 Still open, none of them blocks M0:
 

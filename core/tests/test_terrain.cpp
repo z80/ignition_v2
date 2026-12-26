@@ -284,7 +284,8 @@ TEST_CASE("the tree covers the view and follows the eye") {
 				const double before = seconds();
 				drawn = &tree.update(view);
 				slowest = std::max(slowest, seconds() - before);
-				for (TerrainNode *node : tree.finished()) {
+				for (std::vector<TerrainNode *> done = tree.finished(); !done.empty(); done = tree.finished()) {
+					TerrainNode *node = done.front();
 					++built;
 					samples += node->job->mesh.samples;
 					triangles += node->job->mesh.indices.size() / 3;
@@ -333,7 +334,8 @@ TEST_CASE("a change of the terrain rebuilds only what it touches") {
 		built = 0;
 		do {
 			tree.update(view);
-			for (TerrainNode *node : tree.finished()) {
+			for (std::vector<TerrainNode *> done = tree.finished(); !done.empty(); done = tree.finished()) {
+				TerrainNode *node = done.front();
 				++built;
 				tree.set_ready(node);
 			}
@@ -348,4 +350,35 @@ TEST_CASE("a change of the terrain rebuilds only what it touches") {
 	finish();
 	CHECK(built > 3);
 	CHECK(built < all / 3);
+}
+
+TEST_CASE("an empty cube may take finished ones with it") {
+	// Quick jumps to and fro, and slow taking over: whatever was removed must not be offered any more.
+	auto t = std::make_shared<Terrain>(example());
+	t->finish();
+	std::set<uint64_t> gone;
+	TerrainTree tree(t, std::make_shared<Workers>());
+	tree.removed = [&](TerrainNode &node) { gone.insert(node.id); };
+	int lost = 0;
+	for (int i = 0; i < 60; ++i) {
+		const Vec3 d = Vec3(std::cos(i * 0.7), 0.3 * std::sin(i * 1.3), std::sin(i * 0.7)).normalized();
+		TerrainTree::View view;
+		view.eye = d * (t->radius + t->ground(d) + (i % 3 ? 40.0 : 4000.0));
+		for (int k = 0; k < 6; ++k) {
+			tree.update(view);
+			std::this_thread::sleep_for(std::chrono::milliseconds(3));
+			std::vector<uint64_t> offered;
+			for (const TerrainNode *node : tree.finished()) {
+				offered.push_back(node->id);
+			}
+			for (std::vector<TerrainNode *> done = tree.finished(); !done.empty(); done = tree.finished()) {
+				REQUIRE(gone.count(done.front()->id) == 0);
+				tree.set_ready(done.front());
+			}
+			for (const uint64_t id : offered) {
+				lost += gone.count(id) ? 1 : 0;
+			}
+		}
+	}
+	CHECK(lost > 0); // Otherwise this test has shown nothing.
 }

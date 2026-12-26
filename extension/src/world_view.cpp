@@ -921,7 +921,7 @@ void IgnWorldView::adapt_eye(double height, double sun_up) {
 	const double facing = std::max(sun_up, 0.15) * (1.0 - far) + far;
 	const auto brightness = [](const Color &c) { return 0.3 * c.r + 0.6 * c.g + 0.1 * c.b; };
 	const double light = brightness(sunlight_here) * facing + brightness(skylight_here) + (sun_up < 0.0 ? far : 0.0);
-	exposure_here = exposure * std::clamp(std::pow(std::max(light, 1e-6), -0.3), 0.8, 9.0);
+	exposure_here = exposure * std::clamp(std::pow(std::max({ light, lamplight, 1e-6 }), -0.3), 0.8, 9.0);
 	if (environment.is_valid()) {
 		RenderingServer::get_singleton()->environment_set_tonemap(environment->get_rid(),
 				static_cast<RenderingServer::EnvironmentToneMapper>(environment->get_tonemapper()), exposure_here, environment->get_tonemap_white());
@@ -1031,6 +1031,7 @@ void IgnWorldView::_bind_methods() {
 	IGN_BIND(IgnWorldView, Variant::OBJECT, environment, PROPERTY_HINT_RESOURCE_TYPE, "Environment");
 	IGN_BIND(IgnWorldView, Variant::FLOAT, pixels_per_cell, PROPERTY_HINT_RANGE, "2,40,0.1");
 	IGN_BIND(IgnWorldView, Variant::FLOAT, things_reach, PROPERTY_HINT_RANGE, "0.2,2,0.05");
+	IGN_BIND(IgnWorldView, Variant::FLOAT, lamplight, PROPERTY_HINT_RANGE, "0,1,0.01");
 	IGN_BIND(IgnWorldView, Variant::FLOAT, exposure, PROPERTY_HINT_RANGE, "0.1,16,0.01,exp");
 
 	ClassDB::bind_method(D_METHOD("place", "body", "latitude", "longitude", "altitude"), &IgnWorldView::place);

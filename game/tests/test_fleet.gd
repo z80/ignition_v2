@@ -1,0 +1,310 @@
+extends TestCase
+## One world: vessels and stages go on while the player is elsewhere.
+
+var scene: Node
+var world: IgnWorldView
+var player: Walker
+var fleet: Fleet
+var vessel: Vessel:
+	get:
+		return scene.vessel
+
+
+func before() -> void:
+	scene = preload("res://world/first_flight.tscn").instantiate()
+	world = scene.get_node("World")
+	world.pixels_per_cell = 30.0
+	player = scene.get_node("Player")
+	fleet = scene.fleet
+	tree.root.add_child(scene)
+
+
+func after() -> void:
+	tree.paused = false
+	Engine.time_scale = 1.0
+	if player.is_active():
+		player.leave()
+	scene.free()
+	Actions.activate(Actions.Set.MAP)
+
+
+## Lets the time of the world go by for everything that the player does not fly.
+func _pass(time: float, step := 20.0, stop := func() -> bool: return false) -> void:
+	var left := time
+	while left > 0.0 and not stop.call():
+		var now := minf(step, left)
+		left -= now
+		world.time_days += now / 86400.0
+		for other in fleet.vessels.duplicate():
+			if not other.is_followed:
+				other._process(now)
+		fleet._process(now)
+		await tree.process_frame
+
+
+## Puts the vessel of the pad into a path around Home: heights of the lowest and highest point, m.
+func _in_orbit(kind: StringName, low: float, high: float, upwards := false) -> Vessel:
+	scene.design = ReadyMade.get_design(kind)
+	scene.start_again()
+	return _throw(vessel, low, high, upwards)
+
+
+func _throw(which: Vessel, low: float, high: float, at_low := false) -> Vessel:
+	var mu := 9.81 * 200000.0 * 200000.0
+	var near := 200000.0 + low
+	var far := 200000.0 + high
+	var r := near if at_low else far
+	var speed := sqrt(mu * (2.0 / r - 2.0 / (near + far)))
+	var data := which.write()
+	data["state"] = "flying"
+	data["time"] = world.get_time_seconds()
+	data["reference"] = 1
+	data["place"] = [r, 0.0, 0.0]
+	data["velocity"] = [0.0, 0.0, -speed]
+	data["momentum"] = [0.0, 0.0, 0.0]
+	which.read(data)
+	which._process(0.0)
+	return which
+
+
+func test_a_mission_goes_on_while_building() -> void:
+	var ship := _in_orbit(&"Sparrow", 60000.0, 80000.0)
+	check_equal(ship.crew, ["Lin"] as Array[String], "Lin is on board")
+	var low: float = ship.instruments["periapsis"]
+	scene.enter_hangar()
+	check(scene.hangar.is_open() and not scene.pilot.active, "in the hangar")
+	check(is_instance_valid(ship) and not ship.is_followed, "the ship is still there")
+	check(world.time_warp == 1.0, "and the clock runs")
+	await _pass(6.0 * 3600.0, 60.0)
+	check_equal(ship.state, Vessel.State.FLYING, "still in flight after six hours")
+	ship._update_instruments()
+	check_near(ship.instruments["periapsis"], low, 400.0, "in the same orbit")
+	check(not ship.visible, "too far away to be drawn")
+
+	var sparrow := ReadyMade.get_design(&"Sparrow")
+	scene.hangar.launched.emit(sparrow)
+	check(vessel != ship and scene.pilot.active, "the next rocket is on the pad")
+	check_equal(vessel.vessel_name, "Sparrow 2", "with a name of its own")
+	check(vessel.crew != ship.crew, "and somebody else on board: %s" % [vessel.crew])
+	check_equal(fleet.get_ships().size(), 2, "two missions")
+
+	scene.take_over(ship)
+	check(vessel == ship and ship.is_followed and scene.pilot.active, "back in the first one")
+	check_equal(scene._person, "Lin", "as Lin")
+	check(ship.global_position.length() < 20.0, "the world is around it again")
+	check_near(world.time_warp, 0.0, 0.0, "it moves the clock")
+	check_equal(fleet.get_ships().size(), 2, "the other one waits on the pad")
+
+
+func test_everything_is_saved_and_loaded() -> void:
+	var ship := _in_orbit(&"Heron", 50000.0, 90000.0)
+	ship.set_plan(PackedFloat64Array([ship.core.get_time() + 4000.0, 100.0, 0.0, 0.0]))
+	scene.pilot.autopilot = true
+	scene.enter_hangar()
+	scene.hangar.launched.emit(ReadyMade.get_design(&"Sparrow"))
+	ship.instruments = ship.core.get_instruments(world)
+	var height: float = ship.instruments["height"]
+	check_equal(scene._saves.save("fleet", null), OK, "saved")
+	scene.new_game()
+	check_equal(fleet.vessels.size(), 1, "a new world is empty")
+	scene.load_game("fleet")
+	check_equal(fleet.get_ships().size(), 2, "both are there again")
+	check_equal(vessel.vessel_name, "Sparrow", "in the one on the pad")
+	var other: Vessel = fleet.get_ships().filter(func(one: Vessel) -> bool: return one != vessel)[0]
+	check_equal(other.vessel_name, "Heron", "the other one")
+	check_near(other.core.get_instruments(world)["height"], height, 40.0, "where it was")
+	check_equal(other.get_burn_count(), 1, "with its plan")
+	check(other.own_pilot.autopilot, "and its autopilot")
+	check(other.crew[0] != vessel.crew[0], "everybody at his place")
+	Saves.delete("fleet")
+
+
+func test_old_stages_fall_down_or_stay() -> void:
+	# From a round orbit: stays. From a path into the air: burns up. From a hop: hits the ground.
+	var fates := {}
+	for path: Array in [["stays", 40000.0, 60000.0], ["burns", -20000.0, 60000.0], ["falls", -150000.0, 30000.0]]:
+		scene.design = ReadyMade.get_design(&"Sparrow")
+		scene.start_again()
+		var ship := _throw(vessel, path[1], path[2])
+		ship.core.throttle = 0.0
+		var before := fleet.get_stages()
+		ship.activate_stage()
+		ship.activate_stage()
+		var stage: Vessel = fleet.get_stages().filter(func(one: Vessel) -> bool: return not one in before)[0]
+		check(not stage.is_ship(), "nobody can steer it")
+		fates[path[0]] = weakref(stage)
+		# The ship itself is not needed any more.
+		ship.crew.clear()
+		scene.enter_hangar()
+		fleet.remove(ship)
+	await _pass(3600.0, 10.0)
+	check(fates["stays"].get_ref() != null and fates["stays"].get_ref().state == Vessel.State.FLYING, "one flies on")
+	check(fates["burns"].get_ref() == null, "one has burnt up")
+	check(fates["falls"].get_ref() == null, "one has hit the ground")
+	check_equal(fleet.get_stages().size(), 1, "the fleet knows it")
+
+
+func test_warns_before_a_crew_needs_its_player() -> void:
+	var ship := _in_orbit(&"Sparrow", 5000.0, 90000.0)
+	scene.enter_hangar()
+	var asked := []
+	fleet.needs_player.connect(func(who: Vessel, words: String) -> void: asked.append([who, words]))
+	fleet._look_ahead()
+	check_equal(fleet._dangers[ship.id]["kind"], "air", "the air is ahead")
+	check(fleet.get_fastest() > 20.0 and fleet.get_fastest() < 2000.0, "the clock will slow down: %.0f" % fleet.get_fastest())
+	await _pass(3000.0, 5.0, func() -> bool: return not asked.is_empty())
+	check(not asked.is_empty() and asked[0][0] == ship, "asks in time")
+	check(ship.core.get_instruments(world)["height"] > 28000.0, "before the air begins")
+	check(scene._question.visible and tree.paused, "and the clock stops")
+	(scene._question._answers.get_child(0) as Button).pressed.emit()
+	check(vessel == ship and scene.pilot.active and not tree.paused, "goes there")
+
+
+func test_a_burn_without_autopilot_is_missed() -> void:
+	var ship := _in_orbit(&"Sparrow", 60000.0, 80000.0)
+	ship.set_plan(PackedFloat64Array([ship.core.get_time() + 200.0, 50.0, 0.0, 0.0]))
+	var low: float = ship.instruments["periapsis"]
+	scene.enter_hangar()
+	fleet._look_ahead()
+	check_equal(fleet._dangers[ship.id]["kind"], "burn", "a warning")
+	await _pass(260.0, 5.0)
+	tree.paused = false
+	check_equal(ship.get_burn_count(), 0, "missed")
+	check_near(ship.core.get_instruments(world)["periapsis"], low, 300.0, "the path is the same")
+
+
+func test_the_autopilot_does_burns_alone() -> void:
+	var ship := _in_orbit(&"Sparrow", 60000.0, 80000.0)
+	ship.core.throttle = 0.0
+	ship.activate_stage()
+	ship.set_plan(PackedFloat64Array([ship.core.get_time() + 400.0, 60.0, 0.0, 0.0]))
+	var speed_before: float = ship.core.get_instruments(world)["apoapsis"] + ship.core.get_instruments(world)["periapsis"]
+	scene.pilot.guide.set_goal(FlightGuide.Goal.STAY)
+	scene.pilot.autopilot = true
+	check_equal(scene._why_not_leave(), "", "may be left alone")
+	scene.enter_hangar()
+	await _pass(700.0, 4.0)
+	check_equal(ship.get_burn_count(), 0, "done")
+	check(ship.core.throttle == 0.0, "engines off")
+	var i := ship.core.get_instruments(world)
+	check(i["apoapsis"] + i["periapsis"] > speed_before + 25000.0, "higher: %.0f and %.0f km" % [i["periapsis"] / 1000.0, i["apoapsis"] / 1000.0])
+
+
+func test_the_autopilot_reaches_an_orbit_alone() -> void:
+	scene.board()
+	scene.pilot.autopilot = true
+	Engine.time_scale = 4.0
+	await _wait(func() -> bool: return vessel.state == Vessel.State.FLYING, 1500)
+	Engine.time_scale = 1.0
+	var ship := vessel
+	check_equal(ship.state, Vessel.State.FLYING, "in the air")
+	check_equal(scene._why_not_leave(), "", "with the autopilot it may be left there")
+	scene.pilot.autopilot = false
+	check(scene._why_not_leave() != "", "without it not")
+	scene.pilot.autopilot = true
+	scene.enter_hangar()
+	await _pass(900.0, 1.0, func() -> bool: return ship.state != Vessel.State.FLYING or ship.own_pilot.guide.goal == FlightGuide.Goal.STAY)
+	var i := ship.core.get_instruments(world)
+	check(ship.state == Vessel.State.FLYING and i["periapsis"] > 28000.0, "reaches it: %.0f km, %s" % [i["periapsis"] / 1000.0, ship.own_pilot.guide.text])
+	check_equal(fleet.get_stages().size(), 1, "the lower stage falls behind")
+	await _pass(1500.0, 5.0)
+	check_equal(fleet.get_stages().size(), 0, "and hits the ground")
+
+
+func test_the_autopilot_flies_to_the_moon_alone() -> void:
+	var ship := _in_orbit(&"Heron", 39000.0, 40000.0)
+	ship.core.throttle = 0.0
+	for k in 2:
+		ship.activate_stage() # The upper stage is next.
+	scene.pilot.guide.set_goal(FlightGuide.Goal.STAY)
+	scene.pilot.autopilot = true
+	scene.enter_hangar()
+	var words := []
+	fleet.news.connect(func(text: String) -> void: words.append(text))
+	await _pass(5.0 * 86400.0, 120.0, func() -> bool: return ship.state != Vessel.State.FLYING or not ship.own_pilot.autopilot)
+	check_equal(ship.state, Vessel.State.RESTING, "stands: %s, %s" % [words, ship.own_pilot.guide.text])
+	var i := ship.core.get_instruments(world)
+	check_equal(i["body"], "moon", "on the Moon")
+	check(Vector3(i["nose"]).dot(i["up"]) > 0.9, "upright")
+	check(not words.is_empty() and "landed" in words[0], "and reports it: %s" % [words])
+	# The player goes there and takes a walk, then he is needed elsewhere.
+	scene.take_over(ship)
+	check_equal(world.get_reference(), &"moon", "there")
+	check(ship.visible and ship.state == Vessel.State.RESTING, "it still stands")
+	scene.get_out()
+	check(player.is_active() and scene._person == "Lin", "a walk")
+	scene.enter_hangar()
+	check_equal(scene.agency.get_standing(), ["Lin"] as Array[String], "Lin waits on the Moon")
+	check_equal(world.get_reference(), &"home", "while somebody else builds")
+	scene._leave_hangar()
+	check(scene._person != "Lin", "it is %s" % scene._person)
+	var saved: Dictionary = bytes_to_var(var_to_bytes(scene._write()))
+	scene._read(saved)
+	check_equal(scene.agency.get_standing(), ["Lin"] as Array[String], "also after loading")
+	scene.walk_as("Lin")
+	check(player.is_active() and world.get_reference() == &"moon", "back on the Moon")
+	check(scene._find_boardable() != null, "beside the lander")
+
+
+func test_a_launch_that_never_happened() -> void:
+	scene.board()
+	var time := world.get_time_seconds()
+	await _wait(func() -> bool: return world.is_solid_near(vessel) or vessel._rested > 5, 300)
+	vessel.core.throttle = 1.0
+	vessel.activate_stage()
+	check(not scene._before_launch.is_empty(), "remembered")
+	Engine.time_scale = 3.0
+	await _wait(func() -> bool: return vessel._height() > 60.0, 1500)
+	check_equal(scene._why_not_leave(), "Not so close to the ground.", "cannot be left now")
+	scene.enter_hangar()
+	check(not scene.hangar.is_open(), "really not")
+	vessel.destroy(80.0)
+	Engine.time_scale = 1.0
+	scene.undo_launch()
+	check(vessel.state == Vessel.State.RESTING and fleet.is_on_pad(vessel) and scene.pilot.active, "on the pad again")
+	check_near(world.get_time_seconds(), time, 20.0, "at the old time")
+	check_equal(vessel.core.throttle, 0.0, "engines off")
+	check_equal(fleet.vessels.size(), 1, "and nothing else")
+
+
+func _wait(condition: Callable, frames: int) -> void:
+	for i in frames:
+		if condition.call():
+			return
+		await tree.physics_frame
+
+
+func test_a_save_game_from_before() -> void:
+	scene.board()
+	_throw(vessel, 60000.0, 80000.0)
+	var now: Dictionary = scene._write()
+	var old := {
+		"in_vessel": true, "in_hangar": false, "changes": {}, "guide": {"goal": 1}, "design": now["design"],
+		"time_days": now["time_days"], "played": 12.0, "vessel": now["vessels"][0].duplicate(),
+	}
+	for key: String in ["id", "crew", "design", "pilot"]:
+		old["vessel"].erase(key)
+	scene._read(scene._upgrade(old))
+	check(scene.pilot.active and vessel.state == Vessel.State.FLYING, "in flight")
+	check_equal(vessel.crew, ["Lin"] as Array[String], "with Lin")
+	check_equal(scene.pilot.guide.goal, FlightGuide.Goal.STAY, "the guide remembers")
+
+
+func test_the_page_and_the_map_show_all_missions() -> void:
+	var ship := _in_orbit(&"Sparrow", 60000.0, 80000.0)
+	scene.enter_hangar()
+	scene.hangar.launched.emit(ReadyMade.get_design(&"Heron"))
+	var page: MissionsPage = scene._menu.missions
+	page.refresh()
+	check_equal(page._list.get_child_count(), 2, "two lines")
+	var lines: Array = scene._get_mission_lines()
+	var far: Dictionary = lines.filter(func(line: Dictionary) -> bool: return not line["here"])[0]
+	check("Lin" in far["title"] and "orbit" in far["place"] and far["problem"] == "", "%s" % far)
+	var map: FlightMap = scene._map
+	map.toggle()
+	map._process(0.05)
+	var at := map._view.get_place_of(ship.core)
+	check_near(at.length(), (200000.0 + ship.core.get_instruments(world)["height"]) / 1.0e6, 0.001, "at its height")
+	map.toggle()
+	scene._go_to_mission(far["key"])
+	check(vessel == ship, "one click, and we are there")

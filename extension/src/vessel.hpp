@@ -4,6 +4,7 @@
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/packed_float64_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
+#include <godot_cpp/variant/vector2.hpp>
 #include <godot_cpp/variant/typed_array.hpp>
 
 #include "ign/plan.hpp"
@@ -44,6 +45,23 @@ public:
 	bool fly(IgnWorldView *world, double delta);
 	// Long times without engines and air: exact and quick. Spin is stopped.
 	bool coast(IgnWorldView *world, double delta);
+
+	// Without the eyes of a player: until this time (s), through space in long steps and through the air
+	// in short ones, without engines. `burns_up`: nothing protects it from the heat of the air.
+	enum Fate { FLIES, HITS, BURNT };
+	int drift(IgnWorldView *world, double until, bool burns_up);
+	// Height of the lowest corner of its shape above the ground, m. The shape is taken as a box.
+	double get_clearance(IgnWorldView *world) const;
+	// Lies or stands on the ground from now on: where it is, or put down exactly onto the ground.
+	void begin_rest(IgnWorldView *world);
+	void settle(IgnWorldView *world);
+	// Goes along with the ground on which it rests, until now.
+	void keep(IgnWorldView *world);
+	// What the path of predict() runs into: "kind" (air, ground), "body", "time". Empty: nothing.
+	godot::Dictionary get_danger(IgnWorldView *world) const;
+	// For the last metres of a landing: the flattest place close below, and the way to a place.
+	godot::Vector2 get_flat_place(IgnWorldView *world, double wide) const;
+	godot::Vector3 get_way_over_ground(IgnWorldView *world, double latitude, double longitude) const;
 
 	// Where the origin of the vessel is, and how it moves.
 	godot::Transform3D get_transform(IgnWorldView *world) const;
@@ -124,14 +142,21 @@ private:
 	void take_shape();
 	ign::Vessel::Landing find_landing(IgnWorldView *world, const ign::Flight &start, double brake_to) const;
 
+	double reach_down(const ign::Vec3 &up) const; // From the centre of mass to the lowest corner, m.
+
 	ign::Vessel vessel;
 	ign::Controls controls;
+	ign::Vec3 low, high; // Corners of the box around its shape.
+	ign::Vec3 rest_place; // On the ground: in the axes that turn with the body.
+	ign::Quat rest_turn;
+	double hot = 0.0; // Seconds in air that is hot enough to destroy it.
 	ign::Prediction path;
 	std::vector<ign::Burn> planned;
 	bool burning = false;
 	ign::Vec3 burn_total, pushed_before;
 	ign::Vessel::Forces last;
-	std::future<ign::WindTable> new_wind;
+	std::shared_future<ign::WindTable> new_wind;
 };
 
 VARIANT_ENUM_CAST(IgnVessel::Hold);
+VARIANT_ENUM_CAST(IgnVessel::Fate);

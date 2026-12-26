@@ -277,10 +277,27 @@ void IgnSpaceView::show_moment(const StringName &body, double days, const Ref<Ig
 	refresh();
 }
 
-std::vector<IgnSpaceView::LinePoint> IgnSpaceView::vessel_line() const {
+void IgnSpaceView::set_others(const Array &value) {
+	others.clear();
+	for (int i = 0; i < value.size(); ++i) {
+		const Ref<IgnVessel> other = value[i];
+		if (other.is_valid()) {
+			others.push_back(other);
+		}
+	}
+}
+
+Vector3 IgnSpaceView::get_place_of(const Ref<IgnVessel> &value) const {
+	if (value.is_null() || star_system.is_null()) {
+		return Vector3();
+	}
+	const ign::Flight &flight = value->core().flight;
+	return to_godot((flight.motion.r + star_system->core().relative(flight.reference, focus_index(), clock.time()).r) / (km_per_unit * 1000.0));
+}
+
+std::vector<IgnSpaceView::LinePoint> IgnSpaceView::vessel_line(const ign::Flight &flight) const {
 	std::vector<LinePoint> line;
 	const ign::System &core = star_system->core();
-	const ign::Flight &flight = vessel->core().flight;
 	const double unit = 1.0 / (km_per_unit * 1000.0);
 	const ign::Elements orbit = ign::Elements::from_motion(flight.motion, core.body(flight.reference).mu);
 	const ign::Vec3 shift = core.relative(flight.reference, focus_index(), clock.time()).r;
@@ -460,11 +477,14 @@ void IgnSpaceView::refresh() {
 
 		add_line(orbit_line(i), colors[i]);
 	}
+	for (const Ref<IgnVessel> &other : others) {
+		add_line(vessel_line(other->core().flight), Color(0.40f, 0.47f, 0.55f));
+	}
 	if (vessel.is_valid()) {
 		const ign::Prediction &path = vessel->get_prediction();
 		const bool simple = path.legs.size() < 2 && path.at_burns.empty();
 		if (simple) {
-			add_line(vessel_line(), vessel_color);
+			add_line(vessel_line(vessel->core().flight), vessel_color);
 		} else {
 			// A new colour after every burn and for every body.
 			const Color path_colors[5] = { vessel_color, Color(0.35f, 0.75f, 1.0f), Color(0.85f, 0.5f, 1.0f), Color(0.45f, 0.95f, 0.6f), Color(1.0f, 0.85f, 0.35f) };
@@ -568,6 +588,8 @@ void IgnSpaceView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_vessel", "vessel"), &IgnSpaceView::set_vessel);
 	ClassDB::bind_method(D_METHOD("show_moment", "body", "days", "vessel"), &IgnSpaceView::show_moment);
 	ClassDB::bind_method(D_METHOD("get_vessel_points"), &IgnSpaceView::get_vessel_points);
+	ClassDB::bind_method(D_METHOD("set_others", "vessels"), &IgnSpaceView::set_others);
+	ClassDB::bind_method(D_METHOD("get_place_of", "vessel"), &IgnSpaceView::get_place_of);
 	ClassDB::bind_method(D_METHOD("get_path_marks"), &IgnSpaceView::get_path_marks);
 	ClassDB::bind_method(D_METHOD("get_path_places"), &IgnSpaceView::get_path_places);
 	ClassDB::bind_method(D_METHOD("get_path_times"), &IgnSpaceView::get_path_times);

@@ -156,8 +156,9 @@ void TerrainView::hide() {
 
 void TerrainView::update(const ign::Vec3 &origin, const ign::Quat &to_world, const Eye &eye, double pixels_per_cell, double sea) {
 	const uint64_t start = Time::get_singleton()->get_ticks_usec();
-	for (ign::TerrainNode *node : tree->finished()) {
-		take_over(node);
+	// Asks again after each one: an empty cube takes its smaller ones with it, which may be finished too.
+	for (std::vector<ign::TerrainNode *> done = tree->finished(); !done.empty(); done = tree->finished()) {
+		take_over(done.front());
 		if (Time::get_singleton()->get_ticks_usec() - start > upload_time) {
 			break;
 		}

@@ -9,6 +9,9 @@ signal state_changed
 signal stage_activated(stage: int)
 signal separated ## Something has fallen off.
 signal crashed(speed: float)
+signal dropped(rest: Vessel) ## The same, as a vessel of its own.
+signal wakes ## Is about to start its engines after a rest.
+signal landed ## Came to rest without the eyes of the player.
 
 enum State {
 	RESTING, ## Stands or lies on the ground. No physics at all.
@@ -19,8 +22,12 @@ enum State {
 
 @export var vessel_name := "Vessel"
 @export var world: IgnWorldView
-## The world goes along with it. Only for the vessel of the player.
-@export var is_followed := false
+## The world goes along with it. Only for the vessel of the player. All others move after the world.
+@export var is_followed := false:
+	set(value):
+		is_followed = value
+		process_priority = 0 if value else 45
+		_path_age = INF
 @export var crash_speed := 11.0 ## m/s
 @export var destination := &"" ## Another body, or nothing: only to orbit and back.
 
@@ -28,6 +35,9 @@ const LEAVE_GROUND := 90.0 ## m. Higher than this, only the core flies.
 const NEAR_GROUND := 60.0
 const WARPS: PackedFloat64Array = [1.0, 2.0, 4.0, 10.0, 50.0, 100.0, 1000.0, 10000.0]
 const FASTEST_WITH_FORCES := 4.0
+const VISIBLE_TO := 40000.0 ## m. Farther away nothing of it is shown, and nothing can touch it.
+const PHYSICS_TO := 2500.0 ## m. Farther away the core lands it, without Godot's physics.
+const BREAKS_AT := 11.0 ## m/s, for whatever comes down without the eyes of the player.
 
 var core := IgnVessel.new()
 var state := State.RESTING
@@ -45,6 +55,13 @@ var is_resting: bool:
 	get:
 		return state == State.RESTING
 
+## Permanent number, given by the [Fleet].
+var id := 0
+var design: VesselDesign ## From which it was built, with parts that may be gone by now.
+var crew: Array[String] = []
+var own_pilot: Pilot ## Stays on board while the player is elsewhere.
+var most_warp := INF ## Other vessels need the time to run no faster than this.
+
 var air_show := AirShow.new()
 var lowest := Vector3.ZERO ## Lower end, in the axes of the vessel.
 
@@ -57,6 +74,9 @@ var _waits := false ## Until the ground below is solid.
 var _rested := 0 ## Physics steps since it stands here.
 var _last_velocity := Vector3.ZERO
 var _just_changed := 0
+var _is_near := true
+var _age := 0.0 ## Since the last look at the instruments, s.
+var _body_def: IgnBodyDef
 var _below: Node3D ## On the ground under the vessel, so that it is solid before we arrive.
 
 
@@ -132,7 +152,7 @@ func _update_shape() -> void:
 			var copy := CollisionShape3D.new()
 			copy.shape = shape.shape
 			copy.transform = place * part._relative(shape)
-			copy.disabled = state == State.FLYING or state == State.DESTROYED
+			copy.disabled = not _is_solid()
 			add_child(copy)
 			shape.disabled = true
 		for model: MeshInstance3D in part.get_own("MeshInstance3D"):
@@ -175,6 +195,7 @@ func put(place: Transform3D) -> void:
 	_rested = 0
 	global_transform = place
 	core.from_body(world, place, Vector3.ZERO, Vector3.ZERO)
+	core.begin_rest(world)
 	ground_velocity = Vector3.ZERO
 	reset_physics_interpolation()
 	_update_instruments()
@@ -189,9 +210,9 @@ func _change_state(new_state: State) -> void:
 	_just_changed = 4
 	freeze = state != State.TOUCHING
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON if state == State.TOUCHING else Node.PHYSICS_INTERPOLATION_MODE_OFF
-	for child in get_children():
-		if child is CollisionShape3D:
-			child.disabled = state == State.FLYING or state == State.DESTROYED
+	_update_solid()
+	if state == State.RESTING:
+		core.begin_rest(world)
 	if world:
 		world.keep_solid_near(self, 26.0 if state == State.TOUCHING else 0.0)
 		if is_followed:
@@ -210,6 +231,7 @@ func _change_state(new_state: State) -> void:
 func wake() -> void:
 	# The physics engine first has to know where it stands. After that, running engines wake it.
 	if state == State.RESTING and _rested > 2:
+		wakes.emit()
 		_change_state(State.TOUCHING)
 
 
@@ -226,6 +248,9 @@ func _physics_process(delta: float) -> void:
 			wake()
 		return
 	if state != State.TOUCHING:
+		return
+	if not is_followed and global_position.length() > PHYSICS_TO:
+		hand_over()
 		return
 	if not world.is_solid_near(self) and _height() < 25.0:
 		# The ground is still being built.
@@ -283,28 +308,33 @@ func _height() -> float:
 func _process(delta: float) -> void:
 	if world == null or state == State.DESTROYED:
 		return
-	if state == State.FLYING:
-		var time := delta
-		var alive := true
-		if is_followed:
-			warp = _possible_warp(delta)
-			time *= warp
-		else:
-			warp = 1.0
-			time = world.get_time_seconds() - core.get_time() # Together with the player's vessel.
-		if time > 0.0:
-			alive = core.coast(world, time) if warp > FASTEST_WITH_FORCES and is_followed or time > 0.5 else core.fly(world, time)
-		if is_followed:
-			world.follow(core)
+	if state == State.RESTING:
+		_stay_on_ground()
+	elif state == State.FLYING and is_followed:
+		warp = _possible_warp(delta)
+		var time := delta * warp
+		var alive := time <= 0.0 or (core.coast(world, time) if warp > FASTEST_WITH_FORCES else core.fly(world, time))
+		world.follow(core)
 		global_transform = core.get_transform(world)
 		ground_velocity = core.get_ground_velocity(world)
 		if not alive:
 			destroy(ground_velocity.length())
 			return
+	elif state == State.FLYING:
+		_fly_unwatched()
+		if state == State.DESTROYED:
+			return
+	_see_whether_near()
+	_age += delta
+	if not _is_near and _age < 1.0:
+		return
+	_age = 0.0
 	_update_instruments()
 	if state == State.FLYING:
 		_update_mass()
 		_approach_ground()
+	if not _is_near:
+		return
 	for part_name in _parts:
 		var about: Dictionary = core.get_part_state(part_name)
 		for module in _parts[part_name].get_modules():
@@ -313,6 +343,97 @@ func _process(delta: float) -> void:
 		_shape_outdated = false
 		_update_shape()
 	_update_path(delta)
+
+
+# --- Without the eyes of the player
+
+## Somebody could steer it from here. Everything else is what is left of old stages.
+func is_ship() -> bool:
+	return get_seats() > 0
+
+
+func get_seats() -> int:
+	return _parts.values().filter(func(part: RocketPart) -> bool: return part.category == RocketPart.Category.COMMAND).size()
+
+
+## The pilot who stays on board, or at least his notes.
+func get_pilot() -> Pilot:
+	if own_pilot == null:
+		own_pilot = Pilot.new()
+		own_pilot.vessel = self
+		add_child(own_pilot)
+	return own_pilot
+
+
+func _fly_unwatched() -> void:
+	warp = 1.0
+	var now := world.get_time_seconds()
+	if own_pilot and own_pilot.autopilot:
+		own_pilot.fly_alone(now)
+	if state == State.FLYING and not (own_pilot and own_pilot.autopilot) and now > core.get_time():
+		go_on(now - core.get_time(), true)
+	if state == State.FLYING:
+		global_transform = core.get_transform(world)
+
+
+## Flies for some seconds. `quiet`: without engines, then any length of time is possible.
+func go_on(time: float, quiet: bool) -> void:
+	var fate := IgnVessel.FLIES
+	if quiet:
+		fate = core.drift(world, core.get_time() + time, not is_ship()) as IgnVessel.Fate
+	elif not core.fly(world, time) or core.get_clearance(world) < 0.0:
+		fate = IgnVessel.HITS
+	ground_velocity = core.get_ground_velocity(world)
+	if fate == IgnVessel.HITS and ground_velocity.length() < BREAKS_AT:
+		core.settle(world)
+		_change_state(State.RESTING)
+		landed.emit()
+	elif fate != IgnVessel.FLIES:
+		global_transform = core.get_transform(world)
+		destroy(ground_velocity.length())
+
+
+## For the pilot who flies alone: what the instruments show after a step of this length.
+func look(step: float) -> void:
+	_update_instruments()
+	_update_path(step)
+
+
+func _stay_on_ground() -> void:
+	core.keep(world)
+	var place := core.get_transform(world)
+	if place.origin.distance_to(global_position) > 0.004 or not place.basis.is_equal_approx(global_basis):
+		global_transform = place
+		reset_physics_interpolation()
+
+
+## Leaves Godot's physics, because the player goes away.
+func hand_over() -> void:
+	if state != State.TOUCHING:
+		return
+	core.from_body(world, global_transform, linear_velocity, angular_velocity)
+	_change_state(State.FLYING)
+	if core.get_clearance(world) < 0.6 and core.get_ground_velocity(world).length() < BREAKS_AT:
+		core.settle(world)
+		_change_state(State.RESTING)
+
+
+func _see_whether_near() -> void:
+	var near := is_followed or global_position.length() < VISIBLE_TO
+	if near != _is_near:
+		_is_near = near
+		_update_solid()
+	visible = near
+
+
+func _is_solid() -> bool:
+	return _is_near and (state == State.RESTING or state == State.TOUCHING)
+
+
+func _update_solid() -> void:
+	for child in get_children():
+		if child is CollisionShape3D:
+			child.disabled = not _is_solid()
 
 
 # --- Plan
@@ -353,7 +474,8 @@ func remove_burn(index: int) -> void:
 
 
 func _update_path(delta: float) -> void:
-	if not is_followed or instruments.is_empty():
+	var is_flown := is_followed or own_pilot != null and own_pilot.autopilot
+	if not is_flown or instruments.is_empty():
 		return
 	if state != State.FLYING:
 		if not path.is_empty():
@@ -364,7 +486,7 @@ func _update_path(delta: float) -> void:
 	var body: StringName = instruments["body"]
 	var pushes: bool = instruments["thrust"] > 0.0 or air_density > 0.0
 	var over: bool = path.is_empty() or path[-1]["ends"] < core.get_time()
-	if _path_age > (0.2 if pushes else 5.0) or body != _path_body or over:
+	if _path_age > ((0.2 if is_followed else 2.0) if pushes else 5.0) or body != _path_body or over:
 		_path_age = 0.0
 		_path_body = body
 		# While a burn goes on, only the rest of it is ahead.
@@ -382,7 +504,7 @@ func _update_instruments() -> void:
 
 func _approach_ground() -> void:
 	var height: float = instruments["ground_height"]
-	if height > 1500.0:
+	if height > 1500.0 or not is_followed and global_position.length() > PHYSICS_TO:
 		world.keep_solid_near(_below, 0.0)
 		return
 	# Where it will be when it arrives.
@@ -420,9 +542,11 @@ func activate_stage() -> void:
 func _drop(lower: IgnVessel) -> void:
 	var names := lower.get_part_names()
 	var rest := Vessel.new()
-	rest.name = vessel_name + "Debris"
-	rest.vessel_name = "Debris"
+	rest.name = vessel_name.validate_node_name() + "Stage"
+	rest.vessel_name = "Stage of " + vessel_name
+	rest.design = design
 	rest.world = world
+	rest.is_followed = false
 	rest.core = lower
 	rest.crash_speed = 1.0e9
 	for part_name in names:
@@ -441,6 +565,7 @@ func _drop(lower: IgnVessel) -> void:
 	for other: Vessel in get_tree().get_nodes_in_group(&"debris"):
 		if other != rest:
 			rest.add_collision_exception_with(other)
+	dropped.emit(rest)
 
 
 func change_warp(step: int) -> void:
@@ -466,6 +591,7 @@ func _possible_warp(delta: float) -> float:
 			if instruments["vertical_speed"] < 0.0:
 				allowed = minf(allowed, maxf(above / maxf(-float(instruments["vertical_speed"]), 1.0) / 2.0, FASTEST_WITH_FORCES))
 		allowed = minf(allowed, maxf(next_event / 2.0, 1.0))
+	allowed = minf(allowed, most_warp)
 	if allowed < wanted and warp_index > 0 and allowed <= FASTEST_WITH_FORCES:
 		while warp_index > 0 and WARPS[warp_index] > maxf(allowed, 1.0):
 			warp_index -= 1
@@ -473,8 +599,18 @@ func _possible_warp(delta: float) -> float:
 
 
 func _top_of_air() -> float:
-	var def := world.get_body_def()
+	var def := get_body_def()
 	return def.air.thickness_km * 1000.0 + 500.0 if def and def.air else 3000.0
+
+
+## The body in whose neighbourhood it is.
+func get_body_def() -> IgnBodyDef:
+	var body: String = instruments.get("body", "home")
+	if _body_def == null or String(_body_def.id) != body:
+		for def in world.system.bodies:
+			if String(def.id) == body:
+				_body_def = def
+	return _body_def
 
 
 func get_up_vector() -> Vector3:
@@ -486,10 +622,11 @@ func destroy(speed: float) -> void:
 		return
 	_change_state(State.DESTROYED)
 	hide()
-	var boom := Explosion.new()
-	boom.size = clampf(mass / 900.0, 1.2, 5.0)
-	get_parent().add_child(boom)
-	boom.global_position = to_global(center_of_mass)
+	if _is_near:
+		var boom := Explosion.new()
+		boom.size = clampf(mass / 900.0, 1.2, 5.0)
+		get_parent().add_child(boom)
+		boom.global_position = to_global(center_of_mass)
 	crashed.emit(speed)
 	if not is_followed:
 		queue_free()
@@ -500,6 +637,12 @@ func destroy(speed: float) -> void:
 func write() -> Dictionary:
 	var out := core.write()
 	out["name"] = vessel_name
+	out["id"] = id
+	out["crew"] = crew
+	if design:
+		out["design"] = design.to_dictionary()
+	if own_pilot:
+		out["pilot"] = own_pilot.write()
 	out["state"] = "flying" if state == State.FLYING or is_in_air() else "resting"
 	out["legs_out"] = legs_out
 	out["plan"] = core.get_burn_left_as_plan() + plan.slice(4) if core.is_burning() else plan
@@ -525,12 +668,18 @@ func read(data: Dictionary) -> void:
 			if module is LegModule:
 				module.put(legs_out)
 	_update_shape()
+	vessel_name = data.get("name", vessel_name)
+	id = int(data.get("id", 0))
+	crew.assign(data.get("crew", []))
+	if data.has("pilot"):
+		get_pilot().read(data["pilot"])
 	if is_followed:
 		world.follow(core)
 	global_transform = core.get_transform(world)
 	if data["state"] == "flying":
 		_change_state(State.FLYING)
 	else:
-		put(global_transform)
+		core.begin_rest(world)
+		reset_physics_interpolation()
 	_update_instruments()
 	set_plan(PackedFloat64Array(data.get("plan", [])))

@@ -1,5 +1,7 @@
 #include "vessel.hpp"
 
+#include <map>
+
 #include "ign/state.hpp"
 #include "world_view.hpp"
 
@@ -62,6 +64,30 @@ Dictionary from_part(const ign::VesselPart &p) {
 	return d;
 }
 
+// Calculated in the background, and only once for all vessels with the same shape: old stages come in
+// large numbers.
+std::shared_future<ign::WindTable> wind_table_of(std::vector<ign::Vec3> corners) {
+	static std::map<size_t, std::shared_future<ign::WindTable>> known;
+	size_t key = corners.size();
+	for (const ign::Vec3 &c : corners) {
+		for (const double x : { c.x, c.y, c.z }) {
+			key = key * 1099511628211ULL ^ std::hash<float>()(static_cast<float>(std::round(x * 1000.0)));
+		}
+	}
+	const auto found = known.find(key);
+	if (found != known.end()) {
+		return found->second;
+	}
+	if (known.size() > 60) {
+		for (auto entry = known.begin(); entry != known.end();) {
+			entry = entry->second.wait_for(std::chrono::seconds(0)) == std::future_status::ready ? known.erase(entry) : std::next(entry);
+		}
+	}
+	const std::shared_future<ign::WindTable> out = std::async(std::launch::async, [corners = std::move(corners)] { return ign::WindTable(corners); }).share();
+	known[key] = out;
+	return out;
+}
+
 } // namespace
 
 void IgnVessel::set_parts(const Array &parts) {
@@ -78,12 +104,18 @@ void IgnVessel::set_shape(const PackedVector3Array &faces) {
 	for (int64_t i = 0; i < faces.size(); ++i) {
 		corners.push_back(to_core(faces[i]));
 	}
-	new_wind = std::async(std::launch::async, [corners = std::move(corners)] { return ign::WindTable(corners); });
+	low = high = corners.empty() ? ign::Vec3() : corners[0];
+	for (const ign::Vec3 &c : corners) {
+		low = { std::min(low.x, c.x), std::min(low.y, c.y), std::min(low.z, c.z) };
+		high = { std::max(high.x, c.x), std::max(high.y, c.y), std::max(high.z, c.z) };
+	}
+	new_wind = wind_table_of(std::move(corners));
 }
 
 void IgnVessel::take_shape() {
 	if (new_wind.valid() && (vessel.wind.empty() || new_wind.wait_for(std::chrono::seconds(0)) == std::future_status::ready)) {
 		vessel.wind = new_wind.get();
+		new_wind = {};
 	}
 }
 
@@ -119,6 +151,208 @@ bool IgnVessel::coast(IgnWorldView *world, double delta) {
 	vessel.momentum = ign::Vec3();
 	last = ign::Vessel::Forces();
 	return hit < 0;
+}
+
+namespace {
+
+// A body cannot be reached sooner than this, however it pulls: s.
+double soonest_arrival(const ign::System &system, const ign::Flight &flight, int body, double top) {
+	const ign::Motion m = ign::seen_from(system, flight, body).motion;
+	const double radius = system.body(body).radius, height = m.r.length() - radius - top;
+	return height / (m.v.length() + std::sqrt(2.0 * system.body(body).mu / radius));
+}
+
+} // namespace
+
+int IgnVessel::drift(IgnWorldView *world, double until, bool burns_up) {
+	ERR_FAIL_NULL_V(world, FLIES);
+	take_shape();
+	const ign::System &system = world->system_core();
+	const auto air = [&](const ign::Flight &f) { return world->air_at(f); };
+	ign::Controls nobody = controls;
+	nobody.throttle = 0.0;
+	nobody.turn = ign::Vec3();
+	while (until - vessel.flight.time > 1e-9) {
+		const double left = until - vessel.flight.time;
+		vessel.flight = ign::seen_from(system, vessel.flight, system.choose_reference(vessel.flight.motion.r, vessel.flight.reference, vessel.flight.time, vessel.flight.reference));
+		const int here = vessel.flight.reference;
+		const double radius = system.body(here).radius, top = world->top_of_air(here);
+		if (vessel.flight.motion.r.length() - radius > top) {
+			hot = 0.0;
+			double safe = HUGE_VAL;
+			for (int i = 0; i < system.size(); ++i) {
+				const ign::Elements orbit = ign::Elements::from_motion(vessel.flight.motion, system.body(here).mu);
+				if (i == here && orbit.is_closed() && orbit.periapsis() - radius > top + 200.0) {
+					safe = std::min(safe, 0.5 * orbit.period(system.body(here).mu)); // Stays above it.
+				} else {
+					safe = std::min(safe, soonest_arrival(system, vessel.flight, i, world->top_of_air(i)));
+				}
+			}
+			const double step = std::min(left, std::max(safe, 0.5));
+			if (step > 0.5) {
+				int hit = -1;
+				vessel.flight = ign::fly(system, vessel.flight, vessel.flight.time + step, {}, {}, &hit);
+				vessel.momentum = ign::Vec3();
+				if (hit >= 0) {
+					return HITS;
+				}
+				continue;
+			}
+		}
+		const double step = std::min(left, 0.25);
+		vessel.advance(system, air, nobody, step);
+		const ign::AirState now = world->air_at(vessel.flight);
+		// The same measure as for the glow around a returning capsule: 1 is a return from an orbit.
+		const double speed = (vessel.flight.motion.v - now.velocity).length() * 0.001;
+		const double heat = (std::sqrt(now.density) * speed * speed * speed * speed * 100.0 - 2.6) / 4.5;
+		hot = heat > 0.7 ? hot + step : std::max(hot - step, 0.0);
+		if (burns_up && hot > 4.0) {
+			return BURNT;
+		}
+		if (get_clearance(world) < 0.0) {
+			return HITS;
+		}
+	}
+	last = vessel.forces(world->air_at(vessel.flight), nobody, vessel.mass(), 0.02);
+	return FLIES;
+}
+
+double IgnVessel::reach_down(const ign::Vec3 &up) const {
+	const ign::Vec3 down = vessel.q.conjugate() * up * -1.0, center = vessel.mass().center;
+	double out = 0.0;
+	for (int k = 0; k < 8; ++k) {
+		const ign::Vec3 corner(k & 1 ? high.x : low.x, k & 2 ? high.y : low.y, k & 4 ? high.z : low.z);
+		out = std::max(out, (corner - center).dot(down));
+	}
+	return out;
+}
+
+double IgnVessel::get_clearance(IgnWorldView *world) const {
+	ERR_FAIL_NULL_V(world, 0.0);
+	return world->height_over_ground(vessel.flight) - reach_down(vessel.flight.motion.r.normalized());
+}
+
+void IgnVessel::begin_rest(IgnWorldView *world) {
+	ERR_FAIL_NULL(world);
+	const ign::Quat body = world->system_core().orientation(vessel.flight.reference, vessel.flight.time).conjugate();
+	rest_place = body * vessel.flight.motion.r;
+	rest_turn = (body * vessel.q).normalized();
+	hot = 0.0;
+	vessel.momentum = ign::Vec3();
+}
+
+void IgnVessel::settle(IgnWorldView *world) {
+	ERR_FAIL_NULL(world);
+	const ign::Vec3 up = vessel.flight.motion.r.normalized();
+	const ign::Vec3 nose = vessel.q * ign::Vec3(0, 1, 0);
+	const double steep = nose.dot(up);
+	if (steep < 0.9) {
+		// Falls over and lies on its side.
+		const ign::Vec3 level = nose - up * steep;
+		const ign::Vec3 lies = level.length() > 0.05 ? level.normalized() : up.any_perpendicular();
+		const ign::Vec3 axis = nose.cross(lies);
+		if (axis.length() > 1e-6) {
+			vessel.q = (ign::Quat::from_axis_angle(axis.normalized(), std::acos(std::clamp(nose.dot(lies), -1.0, 1.0))) * vessel.q).normalized();
+		}
+	}
+	vessel.flight.motion.r += up * -get_clearance(world);
+	vessel.flight.motion.v = world->system_core().spin(vessel.flight.reference).cross(vessel.flight.motion.r);
+	begin_rest(world);
+}
+
+void IgnVessel::keep(IgnWorldView *world) {
+	ERR_FAIL_NULL(world);
+	const ign::System &system = world->system_core();
+	vessel.flight.time = world->get_time_seconds();
+	const ign::Quat body = system.orientation(vessel.flight.reference, vessel.flight.time);
+	vessel.flight.motion.r = body * rest_place;
+	vessel.flight.motion.v = system.spin(vessel.flight.reference).cross(vessel.flight.motion.r);
+	vessel.q = (body * rest_turn).normalized();
+	last = ign::Vessel::Forces();
+}
+
+Dictionary IgnVessel::get_danger(IgnWorldView *world) const {
+	Dictionary d;
+	ERR_FAIL_NULL_V(world, d);
+	const ign::System &system = world->system_core();
+	for (const ign::Leg &leg : path.legs) {
+		const ign::Body &body = system.body(leg.reference);
+		const double top = body.radius + world->top_of_air(leg.reference);
+		const bool has_air = world->has_air(leg.reference);
+		double time = HUGE_VAL;
+		if (has_air && !leg.points.empty() && leg.points.front().r.length() < top) {
+			time = leg.points.front().time;
+		}
+		for (size_t k = 1; has_air && k < leg.points.size() && !std::isfinite(time); ++k) {
+			const double before = leg.points[k - 1].r.length(), after = leg.points[k].r.length();
+			if (before >= top && after < top) {
+				time = leg.points[k - 1].time + (leg.points[k].time - leg.points[k - 1].time) * (before - top) / (before - after);
+			}
+		}
+		for (const ign::Flight &f : leg.lowest) {
+			if (has_air && f.motion.r.length() < top) {
+				// The points may lie too far apart to show it.
+				ign::Elements entry = ign::Elements::from_motion(f.motion, body.mu);
+				entry.true_anomaly = -std::acos(std::clamp((entry.semi_latus_rectum / top - 1.0) / std::max(entry.eccentricity, 1e-9), -1.0, 1.0));
+				time = std::min(time, std::max(f.time + entry.time_since_periapsis(body.mu), leg.points.front().time));
+			}
+		}
+		if (std::isfinite(time) || leg.hit >= 0) {
+			d["kind"] = std::isfinite(time) ? "air" : "ground";
+			d["body"] = String::utf8(body.id.c_str());
+			d["time"] = std::isfinite(time) ? time : leg.points.back().time;
+			return d;
+		}
+	}
+	return d;
+}
+
+namespace {
+
+Vector2 to_place(const ign::Vec3 &on) {
+	const double degree = ign::pi / 180.0;
+	return Vector2(std::asin(std::clamp(on.y, -1.0, 1.0)) / degree, std::atan2(-on.z, on.x) / degree);
+}
+
+} // namespace
+
+Vector2 IgnVessel::get_flat_place(IgnWorldView *world, double wide) const {
+	ERR_FAIL_NULL_V(world, Vector2());
+	const ign::Quat body = world->system_core().orientation(vessel.flight.reference, vessel.flight.time).conjugate();
+	const double far = vessel.flight.motion.r.length();
+	const ign::Vec3 up = body * vessel.flight.motion.r.normalized();
+	const ign::Vec3 side = up.any_perpendicular(), other = up.cross(side);
+	const auto around = [&](double angle, double distance) { return side * (std::cos(angle) * distance) + other * (std::sin(angle) * distance); };
+	const auto height = [&](const ign::Vec3 &offset) { return world->ground_height(vessel.flight.reference, (up * far + offset).normalized()); };
+	double best = HUGE_VAL;
+	ign::Vec3 found;
+	for (int ring = 0; ring < 6; ++ring) {
+		const int count = std::max(ring * 6, 1);
+		for (int k = 0; k < count; ++k) {
+			const ign::Vec3 at = around(2.0 * ign::pi * k / count, ring * 11.0);
+			double least = height(at), most = least;
+			for (int corner = 0; corner < 6; ++corner) {
+				const double h = height(at + around(2.0 * ign::pi * corner / 6.0, wide + 0.6));
+				least = std::min(least, h);
+				most = std::max(most, h);
+			}
+			const double uneven = most - least + ring * 0.035;
+			if (uneven < best) {
+				best = uneven;
+				found = at;
+			}
+		}
+	}
+	return to_place((up * far + found).normalized());
+}
+
+Vector3 IgnVessel::get_way_over_ground(IgnWorldView *world, double latitude, double longitude) const {
+	ERR_FAIL_NULL_V(world, Vector3());
+	const double degree = ign::pi / 180.0, lat = latitude * degree, lon = longitude * degree;
+	const ign::Vec3 on(std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon));
+	const ign::Vec3 up = vessel.flight.motion.r.normalized();
+	const ign::Vec3 way = world->system_core().orientation(vessel.flight.reference, vessel.flight.time) * on * vessel.flight.motion.r.length() - vessel.flight.motion.r;
+	return to_godot(world->to_fixed().conjugate() * (way - up * way.dot(up)));
 }
 
 Transform3D IgnVessel::get_transform(IgnWorldView *world) const {
@@ -640,6 +874,17 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_time"), &IgnVessel::get_time);
 	ClassDB::bind_method(D_METHOD("write"), &IgnVessel::write);
 	ClassDB::bind_method(D_METHOD("read", "data"), &IgnVessel::read);
+	ClassDB::bind_method(D_METHOD("drift", "world", "until", "burns_up"), &IgnVessel::drift);
+	ClassDB::bind_method(D_METHOD("get_clearance", "world"), &IgnVessel::get_clearance);
+	ClassDB::bind_method(D_METHOD("begin_rest", "world"), &IgnVessel::begin_rest);
+	ClassDB::bind_method(D_METHOD("settle", "world"), &IgnVessel::settle);
+	ClassDB::bind_method(D_METHOD("keep", "world"), &IgnVessel::keep);
+	ClassDB::bind_method(D_METHOD("get_danger", "world"), &IgnVessel::get_danger);
+	ClassDB::bind_method(D_METHOD("get_flat_place", "world", "wide"), &IgnVessel::get_flat_place);
+	ClassDB::bind_method(D_METHOD("get_way_over_ground", "world", "latitude", "longitude"), &IgnVessel::get_way_over_ground);
+	BIND_ENUM_CONSTANT(FLIES);
+	BIND_ENUM_CONSTANT(HITS);
+	BIND_ENUM_CONSTANT(BURNT);
 	BIND_ENUM_CONSTANT(HOLD_OFF);
 	BIND_ENUM_CONSTANT(HOLD_ATTITUDE);
 	BIND_ENUM_CONSTANT(HOLD_DIRECTION);

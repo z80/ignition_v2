@@ -54,7 +54,8 @@ public:
 	// one is ready. Starts the work for everything that is missing.
 	const std::vector<TerrainNode *> &update(const View &view);
 	// Cubes whose mesh was finished since the last call, most important first. Take over the mesh
-	// (node->job->mesh), then call set_ready(). The others are offered again.
+	// (node->job->mesh), then call set_ready(). The others are offered again. After set_ready() the
+	// rest of the list is no longer valid, because it may delete cubes.
 	std::vector<TerrainNode *> finished();
 	void set_ready(TerrainNode *node);
 	// Uses another terrain of the same planet. Cubes that touch one of these spheres, given on the

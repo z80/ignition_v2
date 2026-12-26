@@ -85,6 +85,14 @@ func _make_mark(color: Color) -> Node3D:
 	return out
 
 
+## At night the lamps of the hall must not dazzle those who stand outside.
+func dim(dark: float) -> void:
+	for lamp: Light3D in $Lights.get_children():
+		if not lamp.has_meta(&"energy"):
+			lamp.set_meta(&"energy", lamp.light_energy)
+		lamp.light_energy = float(lamp.get_meta(&"energy")) * lerpf(1.0, 0.12, dark)
+
+
 func is_open() -> bool:
 	return _layer.visible
 

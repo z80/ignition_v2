@@ -49,9 +49,23 @@ one page inside it.
 - **Settings, Picture:** *Low* is about twice as fast as *High*. *Sharpness* helps most.
 - **Settings, Game:** sentences of the guide, automatic saving, mouse, size of all texts, shaking of the camera.
 - **Save games:** as many as you like with a name; F5 and F9 for one quick save; and three that the game writes by
-  itself: before a launch, after a landing, every five minutes, and when you leave. They can be loaded anywhere:
+  itself: before a launch, after a landing, every five minutes, and when you leave. The whole world is saved, with all missions. They can be loaded anywhere:
   on foot, in flight, in orbit, or with a half-built rocket in the hangar.
 - F12 saves a picture of the screen. *Settings, Game, Open the folder* shows where everything lies.
+
+## Several missions
+
+![Mission control](docs/images/missions.jpg)
+
+There is one world with one clock. Whatever you leave goes on without you: ships in orbit, crews, people on the Moon,
+and old stages until they burn up or hit the ground.
+
+- **Escape, Mission control** lists everything; *Go there* takes over. A click on another ship on the map does the same.
+- **With AP on, a crew flies on alone**, even to the Moon and onto its ground. With AP off it only coasts, and planned burns
+  are missed. The clock stops and asks before that, and before a ship reaches the air or the ground.
+- You can leave a ship when it has landed or coasts in space, and with AP on at any time above 90 m.
+- **Back to before the launch** undoes a flight completely.
+- Comma and period change the time on foot and in the hangar too. *Wait for morning* is in the Escape menu at night.
 
 ## Flying
 
@@ -74,7 +88,7 @@ Walk to the rocket and press F to get in. The orange sentence at the top always 
 | Right mouse button, wheel | Turn the camera, closer or farther away |
 | F | Get out, once the capsule stands still |
 | F5, F9 | Save, load, also in flight |
-| Escape | Pause menu: save, load, the same rocket again, another one, the hangar, settings |
+| Escape | Pause menu: save, load, mission control, back to before the launch, another rocket, the hangar, settings |
 
 ![The switches](docs/images/switches.jpg)
 

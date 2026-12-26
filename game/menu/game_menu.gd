@@ -7,6 +7,9 @@ signal wants_load(save_name: String)
 signal wants_save(save_name: String)
 signal wants_rocket(design: VesselDesign) ## Null: the same one again.
 signal wants_hangar
+signal wants_undo ## Back to the moment before the launch.
+signal wants_morning
+signal wants_mission(line: Dictionary) ## Of mission control.
 signal wants_main_menu
 signal wants_quit
 signal opened
@@ -16,6 +19,9 @@ var is_main := false ## The main menu, not a pause in a game.
 var can_save := func() -> String: return "" ## Why not, or nothing.
 var get_suggestion := func() -> String: return "" ## Name for a new save game.
 var in_hangar := func() -> bool: return false
+var why_not_leave := func() -> String: return "" ## Why the vessel cannot be left alone now.
+var can_undo := func() -> bool: return false
+var can_wait_for_morning := func() -> bool: return false
 
 var _shade: ColorRect
 var _title: Label
@@ -29,6 +35,7 @@ var _settings := SettingsPage.new()
 var _saves := SavesPage.new()
 var _rockets := RocketsPage.new()
 var _credits := CreditsPage.new()
+var missions := MissionsPage.new()
 
 
 func _init() -> void:
@@ -58,11 +65,12 @@ func _ready() -> void:
 	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_version = MenuLook.label(self, "Version %s" % ProjectSettings.get_setting("application/config/version", "in development"), 14, MenuLook.DIM)
 	_version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
-	for page: MenuPage in [_settings, _saves, _rockets, _credits]:
+	for page: MenuPage in [_settings, _saves, _rockets, _credits, missions]:
 		page.left.connect(back)
 		add_child(page)
 		_pages.append(page)
 	_saves.chosen.connect(_on_save_chosen)
+	missions.chosen.connect(func(line: Dictionary) -> void: _leave_with(wants_mission.emit.bind(line)))
 	_rockets.chosen.connect(func(design: VesselDesign) -> void: _leave_with(wants_rocket.emit.bind(design)))
 
 
@@ -125,13 +133,17 @@ func _make_buttons() -> void:
 		var save_button := _add("Save", _show_saves.bind(true), problem)
 		save_button.disabled = problem != ""
 		_add("Load", _show_saves.bind(false))
+		var stays: String = why_not_leave.call()
+		_add("Mission control", show_page.bind(missions), "All vessels, and what they do")
+		if can_undo.call():
+			_add("Back to before the launch", func() -> void: _leave_with(wants_undo.emit), "Nothing of this flight has ever happened.")
 		if in_hangar.call():
 			_add("To the rocket on the launch pad", func() -> void: _leave_with(wants_rocket.emit.bind(null)), "What lies on the desk stays there.")
 		else:
-			_add("The same rocket again", func() -> void: _leave_with(wants_rocket.emit.bind(null)), "Back to the launch pad")
-		_add("Another rocket", show_page.bind(_rockets))
-		if not in_hangar.call():
-			_add("To the hangar", func() -> void: _leave_with(wants_hangar.emit))
+			_add("To the hangar", func() -> void: _leave_with(wants_hangar.emit), "This flight goes on." if stays == "" else stays).disabled = stays != ""
+		_add("Another rocket", show_page.bind(_rockets), "This flight goes on." if stays == "" else stays).disabled = stays != ""
+		if can_wait_for_morning.call():
+			_add("Wait for morning", func() -> void: _leave_with(wants_morning.emit))
 	_add("Settings", show_page.bind(_settings))
 	if is_main:
 		_add("Credits", show_page.bind(_credits))

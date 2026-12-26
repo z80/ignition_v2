@@ -98,7 +98,7 @@ func test_physics_hands_over_without_a_jump() -> void:
 	check(after_["surface_speed"] > before_speed and after_["surface_speed"] < before_speed + 12.0, "speed goes on")
 	check(after_["height"] - before_height > 5.0 and after_["height"] - before_height < 40.0, "height goes on")
 	check(vessel.global_position.length() < 20.0, "the world goes along")
-	check(scene._smoke.local_coords and scene._smoke.global_position.distance_to(vessel.global_position) > 60.0, "the dust stays on the ground")
+	check(scene._smoke._smoke.local_coords and scene._smoke._smoke.global_position.distance_to(vessel.global_position) > 60.0, "the dust stays on the ground")
 
 
 func test_guide_flies_to_orbit_and_home() -> void:
