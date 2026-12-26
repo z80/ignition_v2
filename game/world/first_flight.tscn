@@ -1,0 +1,104 @@
+[gd_scene format=3]
+
+[ext_resource type="IgnSystemDef" path="res://bodies/home_system.tres" id="1"]
+[ext_resource type="Script" path="res://world/first_flight.gd" id="2"]
+[ext_resource type="Shader" path="res://addons/ignition/shaders/space_sky.gdshader" id="3"]
+[ext_resource type="Texture2D" path="res://world/textures/starmap_2020_4k.jpg" id="4"]
+[ext_resource type="PackedScene" path="res://world/residents/ada.glb" id="5"]
+[ext_resource type="PackedScene" path="res://world/residents/edwin.glb" id="6"]
+[ext_resource type="Script" path="res://world/residents/idle.gd" id="7"]
+[ext_resource type="PackedScene" path="res://world/player.tscn" id="8"]
+[ext_resource type="Script" path="res://world/placed.gd" id="9"]
+[ext_resource type="ArrayMesh" path="res://parts/models/pad.res" id="10"]
+[ext_resource type="ArrayMesh" path="res://parts/models/tower.res" id="11"]
+[ext_resource type="Script" path="res://world/solid_mesh.gd" id="12"]
+
+[sub_resource type="ShaderMaterial" id="sky_material"]
+shader = ExtResource("3")
+shader_parameter/stars = ExtResource("4")
+shader_parameter/brightness = 0.6
+shader_parameter/to_fixed = Basis(1, 0, 0, 0, 1, 0, 0, 0, 1)
+shader_parameter/has_air = false
+shader_parameter/up = Vector3(0, 1, 0)
+shader_parameter/to_sun = Vector3(0, 1, 0)
+shader_parameter/strength = Vector3(1, 1, 1)
+shader_parameter/height = 0.0
+shader_parameter/air_lengths = Vector4(0, 0, 0, 0)
+shader_parameter/air_gas_forward = Vector4(0, 0, 0, 0)
+shader_parameter/air_haze_layer_height = Vector4(0, 0, 0, 0)
+shader_parameter/air_absorption_layer_width = Vector4(0, 0, 0, 0)
+shader_parameter/air_layer = Vector3(0, 0, 0)
+shader_parameter/ground_light = Vector3(0.1, 0.1, 0.1)
+
+[sub_resource type="Sky" id="sky"]
+sky_material = SubResource("sky_material")
+process_mode = 3
+
+[sub_resource type="Environment" id="environment"]
+background_mode = 2
+sky = SubResource("sky")
+ambient_light_source = 3
+reflected_light_source = 2
+tonemap_mode = 4
+tonemap_agx_contrast = 1.4
+glow_enabled = true
+glow_intensity = 0.35
+glow_blend_mode = 0
+glow_hdr_threshold = 1.6
+adjustment_enabled = true
+adjustment_saturation = 1.15
+
+[sub_resource type="IgnAirBefore" id="air_before"]
+
+[sub_resource type="IgnAirEffect" id="air"]
+
+[sub_resource type="Compositor" id="compositor"]
+compositor_effects = Array[CompositorEffect]([SubResource("air_before"), SubResource("air")])
+
+[node name="FirstFlight" type="Node3D" node_paths=PackedStringArray("world", "player")]
+physics_interpolation_mode = 2
+script = ExtResource("2")
+world = NodePath("World")
+player = NodePath("Player")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("environment")
+compositor = SubResource("compositor")
+
+[node name="World" type="IgnWorldView" parent="."]
+system = ExtResource("1")
+latitude = 7.215
+longitude = -177.36
+altitude = 0.0
+time_days = 0.02
+air_effect = SubResource("air")
+sky = SubResource("sky_material")
+environment = SubResource("environment")
+
+[node name="Player" parent="." node_paths=PackedStringArray("world") instance=ExtResource("8")]
+world = NodePath("../World")
+
+[node name="LaunchSite" type="Node3D" parent="." node_paths=PackedStringArray("world")]
+script = ExtResource("9")
+world = NodePath("../World")
+latitude = 7.215
+longitude = -177.36
+
+[node name="Pad" type="MeshInstance3D" parent="LaunchSite"]
+mesh = ExtResource("10")
+script = ExtResource("12")
+
+[node name="Tower" type="MeshInstance3D" parent="LaunchSite"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 4.05)
+mesh = ExtResource("11")
+script = ExtResource("12")
+
+[node name="People" type="Node3D" parent="LaunchSite"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 0, 26)
+script = ExtResource("7")
+
+[node name="Ada" parent="LaunchSite/People" instance=ExtResource("5")]
+transform = Transform3D(-0.88, 0, -0.475, 0, 1, 0, 0.475, 0, -0.88, 0, 0, 0)
+
+[node name="Edwin" parent="LaunchSite/People" instance=ExtResource("6")]
+transform = Transform3D(-0.92, 0, -0.39, 0, 1, 0, 0.39, 0, -0.92, 1.3, 0, 0.5)

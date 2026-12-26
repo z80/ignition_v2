@@ -12,7 +12,7 @@ config_version=5
 
 config/name="Ignition"
 config/description="Build rockets, fly them, land somewhere else."
-run/main_scene="res://world/system_map.tscn"
+run/main_scene="res://world/first_flight.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 
 [autoload]

@@ -1,0 +1,28 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/rocket_part.gd" id="1"]
+[ext_resource type="ArrayMesh" path="res://parts/models/fin.res" id="2"]
+[ext_resource type="Script" path="res://parts/modules/fin_module.gd" id="3"]
+
+[sub_resource type="BoxShape3D" id="s"]
+size = Vector3(0.82, 1.1, 0.08)
+
+[node name="Fin" type="Node3D"]
+script = ExtResource("1")
+title = "Steering fin"
+dry_mass = 30.0
+radius = 0.3
+height = 1.2
+
+[node name="Model" type="MeshInstance3D" parent="."]
+mesh = ExtResource("2")
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.4, 0.42, 0)
+shape = SubResource("s")
+
+[node name="Fin" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.38, 0.42, 0)
+script = ExtResource("3")
+area = 0.7
+steering = 14.0

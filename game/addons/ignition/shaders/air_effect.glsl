@@ -23,6 +23,11 @@ layout(set = 0, binding = 4, std140) uniform Values {
 	vec4 layer_glare; // How much a bright sky hides the stars behind it.
 } v;
 
+// The picture before flames and smoke, if there is an IgnAirBefore. They have no depth, so they
+// would get all the air up to the sky or the ground far behind them.
+layout(set = 0, binding = 5, rgba16f) uniform restrict image2D before;
+layout(set = 0, binding = 6) uniform sampler2D before_depth;
+
 #include "air.gdshaderinc"
 
 void main() {
@@ -60,12 +65,26 @@ void main() {
 	light *= v.light.rgb;
 
 	vec4 color = imageLoad(picture, pixel);
+	int turn = int(v.to_sun.w + 0.5); // 1: first planet, 2: last planet, 4: `before` is there.
+	if ((turn & 5) == 5) {
+		vec4 earlier = imageLoad(before, pixel);
+		vec3 near = vec3(0.0);
+		if (depth == texelFetch(before_depth, pixel, 0).r) { // Otherwise it is water.
+			near = color.rgb - earlier.rgb;
+			color.rgb = earlier.rgb;
+		}
+		imageStore(before, pixel, vec4(near, 1.0));
+	}
 	if (depth == 0.0 || end > 1e6) {
 		// A bright sky hides stars and planets, but not the sun.
 		float bright = dot(color.rgb, vec3(0.333));
 		pass *= exp(-v.layer_glare.a * dot(light, vec3(0.333)) / (1.0 + bright * bright));
 	}
 	// The limit keeps glow and tone mapping from overflowing in the middle of the sun.
-	color.rgb = min(color.rgb * pass + light, vec3(40.0));
+	color.rgb = color.rgb * pass + light;
+	if ((turn & 6) == 6) {
+		color.rgb = max(color.rgb + imageLoad(before, pixel).rgb, vec3(0.0));
+	}
+	color.rgb = min(color.rgb, vec3(40.0));
 	imageStore(picture, pixel, color);
 }

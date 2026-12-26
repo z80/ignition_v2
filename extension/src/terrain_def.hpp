@@ -44,6 +44,7 @@ class IgnTerrainStamp : public godot::Resource {
 	IGN_PROPERTY(double, size, 100.0)
 	IGN_PROPERTY(double, height, 20.0)
 	IGN_PROPERTY(double, raise, 0.0)
+	IGN_PROPERTY(bool, keeps_free, false)
 	IGN_PROPERTY(double, turn, 0.0)
 	IGN_PROPERTY(double, roughness, 0.2)
 	IGN_PROPERTY(int, seed, 1)

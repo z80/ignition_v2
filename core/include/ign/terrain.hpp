@@ -45,6 +45,7 @@ struct TerrainStamp {
 	double turn = 0.0; // Around the vertical, radians.
 	double roughness = 0.2;
 	uint32_t seed = 1;
+	bool keeps_free = false; // Nothing grows or lies on its inner part.
 };
 
 // Many stamps, placed at random by a rule. They are never stored.
@@ -97,6 +98,8 @@ public:
 	double highest() const { return high; }
 	// True if something with overhangs lies in this sphere.
 	bool has_overhangs(const Vec3 &center, double reach) const;
+
+	bool is_kept_free(const Vec3 &direction) const;
 
 	// Height of the noise layers alone.
 	double layers_height(const Vec3 &direction, double detail) const;

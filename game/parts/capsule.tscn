@@ -1,0 +1,42 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/rocket_part.gd" id="1"]
+[ext_resource type="ArrayMesh" path="res://parts/models/capsule.res" id="2"]
+[ext_resource type="Script" path="res://parts/modules/wheel_module.gd" id="3"]
+
+[ext_resource type="Script" path="res://parts/modules/lamp_module.gd" id="4"]
+
+[sub_resource type="ConvexPolygonShape3D" id="s"]
+points = PackedVector3Array(0.88, 0.0, 0.0, 0.7621, 0.0, 0.44, 0.44, 0.0, 0.7621, 0.0, 0.0, 0.88, -0.44, 0.0, 0.7621, -0.7621, 0.0, 0.44, -0.88, 0.0, 0.0, -0.7621, 0.0, -0.44, -0.44, 0.0, -0.7621, -0.0, 0.0, -0.88, 0.44, 0.0, -0.7621, 0.7621, 0.0, -0.44, 0.93, 0.12, 0.0, 0.8054, 0.12, 0.465, 0.465, 0.12, 0.8054, 0.0, 0.12, 0.93, -0.465, 0.12, 0.8054, -0.8054, 0.12, 0.465, -0.93, 0.12, 0.0, -0.8054, 0.12, -0.465, -0.465, 0.12, -0.8054, -0.0, 0.12, -0.93, 0.465, 0.12, -0.8054, 0.8054, 0.12, -0.465, 0.42, 1.46, 0.0, 0.3637, 1.46, 0.21, 0.21, 1.46, 0.3637, 0.0, 1.46, 0.42, -0.21, 1.46, 0.3637, -0.3637, 1.46, 0.21, -0.42, 1.46, 0.0, -0.3637, 1.46, -0.21, -0.21, 1.46, -0.3637, -0.0, 1.46, -0.42, 0.21, 1.46, -0.3637, 0.3637, 1.46, -0.21, 0.3, 1.62, 0.0, 0.2598, 1.62, 0.15, 0.15, 1.62, 0.2598, 0.0, 1.62, 0.3, -0.15, 1.62, 0.2598, -0.2598, 1.62, 0.15, -0.3, 1.62, 0.0, -0.2598, 1.62, -0.15, -0.15, 1.62, -0.2598, -0.0, 1.62, -0.3, 0.15, 1.62, -0.2598, 0.2598, 1.62, -0.15)
+
+[node name="Capsule" type="Node3D"]
+script = ExtResource("1")
+title = "Capsule for one"
+dry_mass = 850.0
+radius = 0.9
+height = 1.62
+
+[node name="Model" type="MeshInstance3D" parent="."]
+mesh = ExtResource("2")
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+shape = SubResource("s")
+
+[node name="Wheels" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+script = ExtResource("3")
+torque = 3500.0
+
+[node name="Lamps" type="Node3D" parent="."]
+script = ExtResource("4")
+
+[node name="Down" type="SpotLight3D" parent="Lamps"]
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0.1, 0)
+visible = false
+light_color = Color(1, 0.95, 0.85, 1)
+light_energy = 14.0
+spot_range = 400.0
+spot_attenuation = 0.6
+spot_angle = 50.0
+spot_angle_attenuation = 0.6

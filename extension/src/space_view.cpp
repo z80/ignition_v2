@@ -1,5 +1,9 @@
 #include "space_view.hpp"
 
+#include <chrono>
+#include <cstring>
+#include <godot_cpp/classes/image.hpp>
+#include <godot_cpp/classes/image_texture.hpp>
 #include <godot_cpp/classes/rendering_server.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
 
@@ -11,6 +15,23 @@ const char *orbit_shader_path = "res://addons/ignition/shaders/orbit_line.gdshad
 const char *body_shader_path = "res://addons/ignition/shaders/map_body.gdshader";
 
 Vector3 to_godot(const ign::Vec3 &v) { return Vector3(v.x, v.y, v.z); }
+
+constexpr int relief_width = 1024, relief_height = 512;
+
+// Rows from north to south, columns from longitude -180 to 180.
+std::vector<float> measure_ground(const ign::Terrain &terrain) {
+	std::vector<float> out(relief_width * relief_height);
+	const double detail = ign::pi * terrain.radius / relief_height;
+	for (int y = 0; y < relief_height; ++y) {
+		const double lat = (0.5 - (y + 0.5) / relief_height) * ign::pi;
+		for (int x = 0; x < relief_width; ++x) {
+			const double lon = ((x + 0.5) / relief_width - 0.5) * 2.0 * ign::pi;
+			const ign::Vec3 direction(std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon));
+			out[y * relief_width + x] = static_cast<float>(terrain.layers_height(direction, detail));
+		}
+	}
+	return out;
+}
 
 // Godot would leave out what lies beyond the far limit of the camera.
 void always_draw(MeshInstance3D *instance) {
@@ -52,7 +73,7 @@ void IgnSpaceView::set_time_days(double value) {
 
 void IgnSpaceView::set_time_warp(double value) {
 	time_warp = value;
-	set_process(time_warp != 0.0);
+	set_process(time_warp != 0.0 || !relief.empty());
 }
 
 void IgnSpaceView::set_km_per_unit(double value) {
@@ -91,8 +112,8 @@ void IgnSpaceView::create_materials() {
 	sphere_mesh.instantiate();
 	sphere_mesh->set_radius(1.0);
 	sphere_mesh->set_height(2.0);
-	sphere_mesh->set_radial_segments(48);
-	sphere_mesh->set_rings(24);
+	sphere_mesh->set_radial_segments(96);
+	sphere_mesh->set_rings(48);
 	orbit_mesh.instantiate();
 }
 
@@ -104,13 +125,37 @@ void IgnSpaceView::_notification(int what) {
 
 void IgnSpaceView::_ready() {
 	set_notify_transform(true);
-	set_process(time_warp != 0.0);
 	rebuild();
+	set_process(time_warp != 0.0 || !relief.empty());
 }
 
 void IgnSpaceView::_process(double delta) {
+	take_relief();
+	if (time_warp == 0.0) {
+		set_process(!relief.empty());
+		return;
+	}
 	clock.advance(delta * time_warp);
 	refresh();
+}
+
+void IgnSpaceView::take_relief() {
+	for (size_t i = 0; i < relief.size();) {
+		if (relief[i].heights.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+			++i;
+			continue;
+		}
+		const std::vector<float> heights = relief[i].heights.get();
+		PackedByteArray bytes;
+		bytes.resize(heights.size() * sizeof(float));
+		std::memcpy(bytes.ptrw(), heights.data(), bytes.size());
+		const Ref<Image> image = Image::create_from_data(relief_width, relief_height, false, Image::FORMAT_RF, bytes);
+		image->convert(Image::FORMAT_RH);
+		image->generate_mipmaps();
+		body_materials[relief[i].body]->set_shader_parameter("heights", ImageTexture::create_from_image(image));
+		body_materials[relief[i].body]->set_shader_parameter("has_heights", true);
+		relief.erase(relief.begin() + i);
+	}
 }
 
 int IgnSpaceView::focus_index() const {
@@ -126,6 +171,7 @@ void IgnSpaceView::rebuild() {
 	spheres.clear();
 	body_materials.clear();
 	colors.clear();
+	relief.clear();
 	star_system.unref();
 	if (!orbits) {
 		// After a hot reload the drawing nodes of the previous build are still there.
@@ -153,15 +199,33 @@ void IgnSpaceView::rebuild() {
 	const TypedArray<IgnBodyDef> defs = definition->get_bodies();
 	for (int i = 0; i < core.size(); ++i) {
 		Color color(1, 1, 1);
-		for (int k = 0; k < defs.size(); ++k) {
-			const Ref<IgnBodyDef> def = defs[k];
-			if (def.is_valid() && String(def->get_id()) == String::utf8(core.body(i).id.c_str())) {
-				color = def->get_color();
-			}
-		}
 		Ref<ShaderMaterial> material;
 		material.instantiate();
 		material->set_shader(body_shader);
+		for (int k = 0; k < defs.size(); ++k) {
+			const Ref<IgnBodyDef> def = defs[k];
+			if (!def.is_valid() || String(def->get_id()) != String::utf8(core.body(i).id.c_str())) {
+				continue;
+			}
+			color = def->get_color();
+			material->set_shader_parameter("has_air", def->get_air().is_valid());
+			const Ref<IgnTerrainDef> ground = def->get_terrain();
+			if (ground.is_null()) {
+				continue;
+			}
+			material->set_shader_parameter("radius", core.body(i).radius);
+			material->set_shader_parameter("seed", i * 13.7); // The same patches as in IgnWorldView.
+			material->set_shader_parameter("sea", ground->get_sea());
+			material->set_shader_parameter("sea_color", def->get_sea_color());
+			material->set_shader_parameter("ground_color", ground->get_ground_color());
+			material->set_shader_parameter("dry_color", ground->get_dry_color());
+			material->set_shader_parameter("rock_color", ground->get_rock_color());
+			material->set_shader_parameter("shore_color", ground->get_shore_color());
+			material->set_shader_parameter("snow_color", ground->get_snow_color());
+			material->set_shader_parameter("rock_height", ground->get_rock_height());
+			material->set_shader_parameter("snow_height", ground->get_snow_height());
+			relief.push_back({ i, std::async(std::launch::async, measure_ground, ground->to_core(core.body(i).radius)) });
+		}
 		material->set_shader_parameter("color", color);
 		material->set_shader_parameter("shines", core.body(i).parent < 0);
 		material->set_shader_parameter("smallest_radius", smallest_body);
@@ -175,6 +239,7 @@ void IgnSpaceView::rebuild() {
 		spheres.push_back(sphere);
 		colors.push_back(color);
 	}
+	set_process(time_warp != 0.0 || !relief.empty());
 	refresh();
 }
 
@@ -200,6 +265,53 @@ std::vector<IgnSpaceView::LinePoint> IgnSpaceView::orbit_line(int index) const {
 	return line;
 }
 
+void IgnSpaceView::set_vessel(const Ref<IgnVessel> &value) {
+	vessel = value;
+	refresh();
+}
+
+std::vector<IgnSpaceView::LinePoint> IgnSpaceView::vessel_line() const {
+	std::vector<LinePoint> line;
+	const ign::System &core = star_system->core();
+	const ign::Flight &flight = vessel->core().flight;
+	const double unit = 1.0 / (km_per_unit * 1000.0);
+	const ign::Elements orbit = ign::Elements::from_motion(flight.motion, core.body(flight.reference).mu);
+	const ign::Vec3 shift = core.relative(flight.reference, focus_index(), clock.time()).r;
+	if (orbit.is_closed() && orbit.eccentricity < 0.995) {
+		for (const ign::OrbitPoint &p : ign::orbit_points(orbit, orbit_points, -shift)) {
+			line.push_back({ to_godot((p.r + shift) * unit), static_cast<float>(p.part) });
+		}
+		return line;
+	}
+	// Leaves for good: from here to far away.
+	const double last = std::acos(std::max(-1.0 / std::max(orbit.eccentricity, 1.0), -1.0)) - 0.02;
+	for (int i = 0; i <= 256; ++i) {
+		const double t = i / 256.0;
+		line.push_back({ to_godot((orbit.position_at(orbit.true_anomaly + (last - orbit.true_anomaly) * t) + shift) * unit), static_cast<float>(t) });
+	}
+	return line;
+}
+
+// In the coordinates of this node: the vessel, the highest and the lowest point of its path, and the
+// ascending point where it would hit the ground is left to the eye.
+Dictionary IgnSpaceView::get_vessel_points() const {
+	Dictionary out;
+	if (vessel.is_null() || star_system.is_null()) {
+		return out;
+	}
+	const ign::System &core = star_system->core();
+	const ign::Flight &flight = vessel->core().flight;
+	const double unit = 1.0 / (km_per_unit * 1000.0);
+	const ign::Vec3 shift = core.relative(flight.reference, focus_index(), clock.time()).r;
+	const ign::Elements orbit = ign::Elements::from_motion(flight.motion, core.body(flight.reference).mu);
+	out["vessel"] = to_godot((flight.motion.r + shift) * unit);
+	out["periapsis"] = to_godot((orbit.position_at(0.0) + shift) * unit);
+	if (orbit.is_closed()) {
+		out["apoapsis"] = to_godot((orbit.position_at(ign::pi) + shift) * unit);
+	}
+	return out;
+}
+
 void IgnSpaceView::refresh() {
 	if (star_system.is_null() || spheres.empty()) {
 		return;
@@ -217,14 +329,7 @@ void IgnSpaceView::refresh() {
 	PackedVector2Array sides; // x: side of the ribbon, y: part of the orbit, starting at the body
 	PackedFloat32Array directions;
 	PackedInt32Array indices;
-	for (int i = 0; i < core.size(); ++i) {
-		const double radius = core.body(i).radius * unit;
-		const ign::Quat q = core.orientation(i, clock.time());
-		const Basis basis = Basis(Quaternion(q.x, q.y, q.z, q.w)).scaled(Vector3(radius, radius, radius));
-		spheres[i]->set_transform(Transform3D(basis, to_godot(core.relative(i, origin, clock.time()).r * unit)));
-		body_materials[i]->set_shader_parameter("light_position", light);
-
-		const std::vector<LinePoint> line = orbit_line(i);
+	const auto add_line = [&](const std::vector<LinePoint> &line, const Color &color) {
 		const int count = static_cast<int>(line.size());
 		for (int k = 0; k + 1 < count; ++k) {
 			// Every piece has its own four corners and its exact direction. With a direction
@@ -234,7 +339,7 @@ void IgnSpaceView::refresh() {
 			for (const int end : { k, k + 1 }) {
 				for (const float side : { -1.0f, 1.0f }) {
 					vertices.push_back(line[end].position);
-					vertex_colors.push_back(colors[i]);
+					vertex_colors.push_back(color);
 					sides.push_back(Vector2(side, line[end].part));
 					directions.push_back(direction.x);
 					directions.push_back(direction.y);
@@ -245,6 +350,18 @@ void IgnSpaceView::refresh() {
 				indices.push_back(first + offset);
 			}
 		}
+	};
+	for (int i = 0; i < core.size(); ++i) {
+		const double radius = core.body(i).radius * unit;
+		const ign::Quat q = core.orientation(i, clock.time());
+		const Basis basis = Basis(Quaternion(q.x, q.y, q.z, q.w)).scaled(Vector3(radius, radius, radius));
+		spheres[i]->set_transform(Transform3D(basis, to_godot(core.relative(i, origin, clock.time()).r * unit)));
+		body_materials[i]->set_shader_parameter("light_position", light);
+
+		add_line(orbit_line(i), colors[i]);
+	}
+	if (vessel.is_valid()) {
+		add_line(vessel_line(), vessel_color);
 	}
 	orbit_mesh->clear_surfaces();
 	if (indices.is_empty()) {
@@ -266,6 +383,16 @@ Vector3 IgnSpaceView::get_body_position(const StringName &id) const {
 	const int index = star_system->core().find(String(id).utf8().get_data());
 	ERR_FAIL_COND_V_MSG(index < 0, Vector3(), vformat("Unknown body '%s'.", String(id)));
 	return to_godot(star_system->core().relative(index, focus_index(), clock.time()).r / (km_per_unit * 1000.0));
+}
+
+Vector3 IgnSpaceView::get_place_position(const StringName &id, double latitude, double longitude) const {
+	ERR_FAIL_COND_V(star_system.is_null(), Vector3());
+	const ign::System &core = star_system->core();
+	const int index = core.find(String(id).utf8().get_data());
+	ERR_FAIL_COND_V_MSG(index < 0, Vector3(), vformat("Unknown body '%s'.", String(id)));
+	const double degree = ign::pi / 180.0, lat = latitude * degree, lon = longitude * degree;
+	const ign::Vec3 on = ign::Vec3(std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon)) * core.body(index).radius;
+	return to_godot((core.relative(index, focus_index(), clock.time()).r + core.orientation(index, clock.time()) * on) / (km_per_unit * 1000.0));
 }
 
 PackedVector3Array IgnSpaceView::get_orbit_line(const StringName &id) const {
@@ -305,6 +432,8 @@ void IgnSpaceView::_validate_property(PropertyInfo &property) const {
 }
 
 void IgnSpaceView::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_vessel", "vessel"), &IgnSpaceView::set_vessel);
+	ClassDB::bind_method(D_METHOD("get_vessel_points"), &IgnSpaceView::get_vessel_points);
 	IGN_BIND(IgnSpaceView, Variant::OBJECT, system, PROPERTY_HINT_RESOURCE_TYPE, "IgnSystemDef");
 	IGN_BIND(IgnSpaceView, Variant::STRING_NAME, focus, PROPERTY_HINT_NONE, "");
 	ADD_GROUP("Time", "time_");
@@ -317,6 +446,7 @@ void IgnSpaceView::_bind_methods() {
 	IGN_BIND(IgnSpaceView, Variant::FLOAT, smallest_body, PROPERTY_HINT_RANGE, "0,20,0.1,suffix:px");
 
 	ClassDB::bind_method(D_METHOD("get_body_position", "id"), &IgnSpaceView::get_body_position);
+	ClassDB::bind_method(D_METHOD("get_place_position", "id", "latitude", "longitude"), &IgnSpaceView::get_place_position);
 	ClassDB::bind_method(D_METHOD("get_orbit_line", "id"), &IgnSpaceView::get_orbit_line);
 	ClassDB::bind_method(D_METHOD("get_star_system"), &IgnSpaceView::get_star_system);
 	ClassDB::bind_method(D_METHOD("_definition_changed"), &IgnSpaceView::definition_changed);

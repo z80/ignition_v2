@@ -156,6 +156,7 @@ void IgnWorldView::rebuild() {
 			d.material->set_shader_parameter("seed", i * 13.7);
 			if (def->get_air().is_valid()) {
 				d.has_air = true;
+				d.air_density = def->get_air()->get_density();
 				d.air.air = def->get_air()->to_core(b.radius);
 				// The tables take a moment; keep them if this air did not change.
 				const auto same = std::find_if(before.begin(), before.end(), [&](const Drawn &old) {
@@ -711,6 +712,77 @@ void IgnWorldView::move(const Vector3 &offset, double lowest) {
 	refresh();
 }
 
+// --- Vessels
+
+ign::Vec3 IgnWorldView::from_flight(const ign::Flight &flight) const {
+	const ign::Vec3 r = ign::seen_from(star_system->core(), flight, reference).motion.r;
+	return to_fixed().conjugate() * (r - fixed_position());
+}
+
+ign::Flight IgnWorldView::flight_at(const ign::Vec3 &place) const {
+	return { reference, clock.time(), { fixed_position() + to_fixed() * place, ign::Vec3() } };
+}
+
+ign::AirState IgnWorldView::air_at(const ign::Flight &flight) const {
+	ign::AirState out;
+	const ign::System &core = star_system->core();
+	const Drawn &d = bodies[flight.reference];
+	const double height = flight.motion.r.length() - core.body(flight.reference).radius;
+	if (d.has_air && height < d.air.air.thickness) {
+		out.density = d.air_density * std::exp(-std::max(height, 0.0) / d.air.air.gas_height);
+		out.pressure = out.density / 1.225;
+		out.velocity = core.spin(flight.reference).cross(flight.motion.r);
+		out.height = height < 8000.0 ? height_over_ground(flight) : height;
+	}
+	return out;
+}
+
+double IgnWorldView::height_over_ground(const ign::Flight &flight) const {
+	const ign::System &core = star_system->core();
+	const double height = flight.motion.r.length() - core.body(flight.reference).radius;
+	return height - ground_height(flight.reference, core.orientation(flight.reference, flight.time).conjugate() * flight.motion.r.normalized());
+}
+
+double IgnWorldView::height_over_sea(const ign::Flight &flight) const {
+	return bodies[flight.reference].sea ? flight.motion.r.length() - star_system->core().body(flight.reference).radius : 1e30;
+}
+
+double IgnWorldView::top_of_air(int index) const {
+	const Drawn &d = bodies[index];
+	const double mountains = d.terrain ? d.terrain->get_terrain().highest() : 0.0;
+	return std::max(d.has_air ? d.air.air.thickness : 0.0, mountains) + 10.0;
+}
+
+void IgnWorldView::follow(const Ref<IgnVessel> &vessel) {
+	ERR_FAIL_COND(vessel.is_null() || bodies.empty());
+	const ign::System &core = star_system->core();
+	const ign::Flight &flight = vessel->core().flight;
+	// First the time, with the axes that belong to it.
+	clock.set(flight.time);
+	use_reference(flight.reference);
+	const double radius = core.body(reference).radius, height = flight.motion.r.length() - radius;
+	if (height < 0.3 * radius) {
+		set_turning_with_ground(true);
+	} else if (height > 0.4 * radius) {
+		set_turning_with_ground(false);
+	}
+	position = turning ? core.orientation(reference, clock.time()).conjugate() * flight.motion.r : flight.motion.r;
+	refresh();
+}
+
+Transform3D IgnWorldView::get_place_transform(double latitude_deg, double longitude_deg, double height, double heading) const {
+	if (bodies.empty()) {
+		return Transform3D();
+	}
+	const double lat = latitude_deg * degree, lon = longitude_deg * degree;
+	const ign::Vec3 up(std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon));
+	const ign::Vec3 on = up * (star_system->core().body(reference).radius + ground_height(reference, up) + height);
+	const ign::Quat stands = ign::Quat::from_axis_angle({ 0, 1, 0 }, longitude_deg * degree) * ign::Quat::from_axis_angle({ 0, 0, 1 }, (latitude_deg - 90.0) * degree) *
+			ign::Quat::from_axis_angle({ 0, 1, 0 }, 0.5 * ign::pi - heading * degree);
+	const ign::Quat body_axes = turning ? ign::Quat() : star_system->core().orientation(reference, clock.time());
+	return Transform3D(to_basis(axes.conjugate() * body_axes * stands), to_godot(axes.conjugate() * (body_axes * on - position)));
+}
+
 // --- Drawing
 
 void IgnWorldView::refresh() {
@@ -957,6 +1029,9 @@ void IgnWorldView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("move_origin", "offset"), &IgnWorldView::move_origin);
 	ClassDB::bind_method(D_METHOD("keep_solid_near", "node", "reach"), &IgnWorldView::keep_solid_near);
 	ClassDB::bind_method(D_METHOD("is_solid_near", "node"), &IgnWorldView::is_solid_near);
+	ClassDB::bind_method(D_METHOD("follow", "vessel"), &IgnWorldView::follow);
+	ClassDB::bind_method(D_METHOD("get_time_seconds"), &IgnWorldView::get_time_seconds);
+	ClassDB::bind_method(D_METHOD("get_place_transform", "latitude", "longitude", "height", "heading"), &IgnWorldView::get_place_transform);
 	ClassDB::bind_method(D_METHOD("push", "body", "at", "velocity", "strongest"), &IgnWorldView::push);
 	ClassDB::bind_method(D_METHOD("get_changes"), &IgnWorldView::get_changes);
 	ClassDB::bind_method(D_METHOD("set_changes", "changes"), &IgnWorldView::set_changes);

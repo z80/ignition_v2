@@ -54,6 +54,7 @@ ign::TerrainStamp IgnTerrainStamp::to_core() const {
 	out.size = MAX(size, 0.1);
 	out.height = height;
 	out.raise = raise;
+	out.keeps_free = keeps_free;
 	out.turn = turn * degree;
 	out.roughness = roughness;
 	out.seed = static_cast<uint32_t>(seed);
@@ -68,6 +69,7 @@ void IgnTerrainStamp::_bind_methods() {
 	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, size, PROPERTY_HINT_RANGE, "1,1000000,0.1,exp,suffix:m");
 	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, height, PROPERTY_HINT_RANGE, "-5000,5000,0.1,or_greater,or_less,suffix:m");
 	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, raise, PROPERTY_HINT_RANGE, "-1000,1000,0.1,or_greater,or_less,suffix:m");
+	IGN_BIND(IgnTerrainStamp, Variant::BOOL, keeps_free, PROPERTY_HINT_NONE, "");
 	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, turn, PROPERTY_HINT_RANGE, "-180,180,0.1,degrees");
 	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, roughness, PROPERTY_HINT_RANGE, "0,1,0.01");
 	IGN_BIND(IgnTerrainStamp, Variant::INT, seed, PROPERTY_HINT_RANGE, "0,10000,1,or_greater");

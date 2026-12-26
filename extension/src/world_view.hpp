@@ -14,6 +14,7 @@
 #include "surface_view.hpp"
 #include "terrain_solid.hpp"
 #include "terrain_view.hpp"
+#include "vessel.hpp"
 
 // A place in a star system in real size: one unit is one metre, and everything from a pebble to
 // the farthest planet is in one scene. There is no switch between near and far.
@@ -108,6 +109,21 @@ public:
 	double get_current_exposure() const { return exposure_here; }
 
 	~IgnWorldView();
+	// For vessels. A flight is relative to a body, in the fixed axes of the system.
+	const ign::System &system_core() const { return star_system->core(); }
+	ign::Quat to_fixed() const; // Axes of the world to the fixed axes of the system.
+	ign::Vec3 from_flight(const ign::Flight &flight) const; // Place in the world.
+	ign::Flight flight_at(const ign::Vec3 &place) const; // At rest relative to the axes.
+	ign::AirState air_at(const ign::Flight &flight) const;
+	double height_over_ground(const ign::Flight &flight) const; // Or over the sea.
+	double height_over_sea(const ign::Flight &flight) const; // Very high if there is none.
+	double top_of_air(int index) const; // Or of the highest mountain, if there is no air. Height, m.
+	// The origin of the world goes along with a vessel, and the time is that of its flight.
+	void follow(const godot::Ref<IgnVessel> &vessel);
+	double get_time_seconds() const { return clock.time(); }
+	// For things that stand at a fixed place: Y up, -Z towards `heading` (degrees from north to east).
+	godot::Transform3D get_place_transform(double latitude_deg, double longitude_deg, double height, double heading) const;
+
 	void _ready() override;
 	void _process(double delta) override;
 	void _physics_process(double delta) override;
@@ -123,6 +139,7 @@ private:
 		godot::MeshInstance3D *node = nullptr;
 		godot::Ref<godot::ShaderMaterial> material;
 		bool has_air = false;
+		double air_density = 0.0;
 		AirForDrawing air;
 		ign::AirTables tables;
 		godot::MeshInstance3D *sea = nullptr;
@@ -138,7 +155,6 @@ private:
 	void place_again();
 	void adapt_eye(double height, double sun_up);
 	int index_of(const godot::StringName &id) const;
-	ign::Quat to_fixed() const; // Axes of the world to the fixed axes of the system.
 	ign::Vec3 fixed_position() const; // Origin relative to the reference body, fixed axes.
 	void use_reference(int index);
 	double ground_height(int index, const ign::Vec3 &direction) const; // Or the sea.

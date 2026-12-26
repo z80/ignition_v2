@@ -306,6 +306,15 @@ bool Terrain::has_overhangs(const Vec3 &center, double reach) const {
 	return false;
 }
 
+bool Terrain::is_kept_free(const Vec3 &direction) const {
+	for (const Region::Placed &p : prepared) {
+		if (p.stamp.keeps_free && (p.stamp.direction - direction).length() * radius < 0.7 * p.stamp.size) {
+			return true;
+		}
+	}
+	return false;
+}
+
 double Terrain::ground(const Vec3 &direction) const {
 	const Vec3 d = direction.normalized();
 	const Region region = collect(d * radius, 0.0, 0.0);

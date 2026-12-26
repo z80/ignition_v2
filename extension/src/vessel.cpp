@@ -1,0 +1,465 @@
+#include "vessel.hpp"
+
+#include "ign/state.hpp"
+#include "world_view.hpp"
+
+using namespace godot;
+
+namespace {
+
+Vector3 to_godot(const ign::Vec3 &v) { return Vector3(v.x, v.y, v.z); }
+ign::Vec3 to_core(const Vector3 &v) { return { v.x, v.y, v.z }; }
+Quaternion to_godot(const ign::Quat &q) { return Quaternion(q.x, q.y, q.z, q.w); }
+Array to_array(const ign::Vec3 &v) { return Array::make(v.x, v.y, v.z); }
+ign::Vec3 from_array(const Array &a) { return a.size() == 3 ? ign::Vec3(a[0], a[1], a[2]) : ign::Vec3(); }
+
+ign::VesselPart to_part(const Dictionary &d) {
+	ign::VesselPart p;
+	const auto number = [&](const char *name, double usual) { return static_cast<double>(d.get(name, usual)); };
+	const auto vector = [&](const char *name) { return to_core(d.get(name, Vector3())); };
+	p.name = String(d.get("name", "")).utf8().get_data();
+	p.parent = d.get("parent", -1);
+	p.stage = d.get("stage", -1);
+	p.center = vector("center");
+	p.dry_mass = number("dry_mass", 0.0);
+	p.radius = number("radius", 0.5);
+	p.height = number("height", 1.0);
+	p.fuel = number("fuel", 0.0);
+	p.capacity = number("capacity", 0.0);
+	p.splits = d.get("splits", false);
+	p.thrust = number("thrust", 0.0);
+	p.exhaust_space = number("exhaust_space", 0.0);
+	p.exhaust_ground = number("exhaust_ground", 0.0);
+	p.gimbal = number("gimbal", 0.0);
+	p.nozzle = vector("nozzle");
+	p.running = d.get("running", false);
+	p.wheel_torque = number("wheel_torque", 0.0);
+	const Array fins = d.get("fins", Array());
+	for (int i = 0; i < fins.size(); ++i) {
+		const Dictionary f = fins[i];
+		p.fins.push_back({ to_core(f.get("at", Vector3())), to_core(f.get("normal", Vector3(1, 0, 0))), static_cast<double>(f.get("area", 0.5)), static_cast<double>(f.get("steer", 0.0)) });
+	}
+	p.chute = number("chute", 0.0);
+	p.chute_at = vector("chute_at");
+	p.chute_armed = d.get("chute_armed", false);
+	p.chute_open = number("chute_open", 0.0);
+	return p;
+}
+
+Dictionary from_part(const ign::VesselPart &p) {
+	Dictionary d;
+	d["name"] = String::utf8(p.name.c_str());
+	d["parent"] = p.parent;
+	d["stage"] = p.stage;
+	d["fuel"] = p.fuel;
+	d["capacity"] = p.capacity;
+	d["running"] = p.running;
+	d["chute_armed"] = p.chute_armed;
+	d["chute_open"] = p.chute_open;
+	return d;
+}
+
+} // namespace
+
+void IgnVessel::set_parts(const Array &parts) {
+	vessel.parts.clear();
+	for (int i = 0; i < parts.size(); ++i) {
+		vessel.parts.push_back(to_part(parts[i]));
+	}
+	vessel.forget_held_attitude();
+}
+
+void IgnVessel::set_shape(const PackedVector3Array &faces) {
+	std::vector<ign::Vec3> corners;
+	corners.reserve(faces.size());
+	for (int64_t i = 0; i < faces.size(); ++i) {
+		corners.push_back(to_core(faces[i]));
+	}
+	new_wind = std::async(std::launch::async, [corners = std::move(corners)] { return ign::WindTable(corners); });
+}
+
+void IgnVessel::take_shape() {
+	if (new_wind.valid() && (vessel.wind.empty() || new_wind.wait_for(std::chrono::seconds(0)) == std::future_status::ready)) {
+		vessel.wind = new_wind.get();
+	}
+}
+
+void IgnVessel::aim(IgnWorldView *world, const Vector3 &direction) {
+	ERR_FAIL_NULL(world);
+	controls.direction = world->to_fixed() * to_core(direction);
+}
+
+bool IgnVessel::fly(IgnWorldView *world, double delta) {
+	ERR_FAIL_NULL_V(world, false);
+	take_shape();
+	const auto air = [&](const ign::Flight &f) { return world->air_at(f); };
+	const ign::System &system = world->system_core();
+	vessel.flight = ign::seen_from(system, vessel.flight, system.choose_reference(vessel.flight.motion.r, vessel.flight.reference, vessel.flight.time, vessel.flight.reference));
+	double left = delta;
+	while (left > 1e-9) {
+		const double step = std::min(left, 0.25);
+		vessel.advance(system, air, controls, step);
+		left -= step;
+		if (world->height_over_ground(vessel.flight) < 0.0) {
+			return false;
+		}
+	}
+	const ign::MassProperties m = vessel.mass();
+	last = vessel.forces(world->air_at(vessel.flight), controls, m, 0.02);
+	return true;
+}
+
+bool IgnVessel::coast(IgnWorldView *world, double delta) {
+	ERR_FAIL_NULL_V(world, false);
+	int hit = -1;
+	vessel.flight = ign::fly(world->system_core(), vessel.flight, vessel.flight.time + delta, {}, {}, &hit);
+	vessel.momentum = ign::Vec3();
+	last = ign::Vessel::Forces();
+	return hit < 0;
+}
+
+Transform3D IgnVessel::get_transform(IgnWorldView *world) const {
+	ERR_FAIL_NULL_V(world, Transform3D());
+	const ign::Quat turn = world->to_fixed().conjugate() * vessel.q;
+	const ign::Vec3 place = world->from_flight(vessel.flight) - turn * vessel.mass().center;
+	return Transform3D(Basis(to_godot(turn)), to_godot(place));
+}
+
+Vector3 IgnVessel::get_center_of_mass() const { return to_godot(vessel.mass().center); }
+double IgnVessel::get_mass() const { return vessel.mass().mass; }
+
+Vector3 IgnVessel::get_inertia() const {
+	const ign::Mat3 i = vessel.mass().inertia;
+	return Vector3(i.row[0].x, i.row[1].y, i.row[2].z);
+}
+
+Vector3 IgnVessel::get_ground_velocity(IgnWorldView *world) const {
+	ERR_FAIL_NULL_V(world, Vector3());
+	const ign::Vec3 v = vessel.flight.motion.v - world->system_core().spin(vessel.flight.reference).cross(vessel.flight.motion.r);
+	return to_godot(world->to_fixed().conjugate() * v);
+}
+
+Vector3 IgnVessel::get_ground_spin(IgnWorldView *world) const {
+	ERR_FAIL_NULL_V(world, Vector3());
+	return to_godot(world->to_fixed().conjugate() * (vessel.spin() - world->system_core().spin(vessel.flight.reference)));
+}
+
+void IgnVessel::from_body(IgnWorldView *world, const Transform3D &transform, const Vector3 &velocity, const Vector3 &spin) {
+	ERR_FAIL_NULL(world);
+	const ign::Quat fixed = world->to_fixed();
+	const Quaternion q = transform.basis.get_rotation_quaternion();
+	const ign::Quat turn(q.w, q.x, q.y, q.z);
+	const ign::Vec3 center = to_core(transform.origin) + turn * vessel.mass().center;
+	vessel.flight = world->flight_at(center);
+	const ign::Vec3 planet = world->system_core().spin(vessel.flight.reference);
+	vessel.flight.motion.v = fixed * to_core(velocity) + planet.cross(vessel.flight.motion.r);
+	vessel.q = (fixed * turn).normalized();
+	vessel.set_spin(fixed * to_core(spin) + planet);
+}
+
+PackedVector3Array IgnVessel::get_push(IgnWorldView *world, double delta) {
+	PackedVector3Array out;
+	ERR_FAIL_NULL_V(world, out);
+	take_shape();
+	const ign::AirState air = world->air_at(vessel.flight);
+	const ign::MassProperties m = vessel.mass();
+	last = vessel.forces(air, controls, m, delta);
+	vessel.consume(air, controls, delta);
+	const ign::Quat to_world = world->to_fixed().conjugate();
+	const ign::System &system = world->system_core();
+	const ign::Vec3 r = vessel.flight.motion.r, planet = system.spin(vessel.flight.reference);
+	// The ground turns, so a body at rest on it feels a little less than the full gravity.
+	const ign::Vec3 v = vessel.flight.motion.v - planet.cross(r);
+	ign::Vec3 a = system.gravity(system.snapshot(vessel.flight.time), vessel.flight.reference, r) + ign::turning_frame_acceleration(planet, r, v);
+	ign::Vec3 torque = to_world * (vessel.q * last.torque);
+	const double depth = 0.8 - world->height_over_sea(vessel.flight);
+	if (depth > 0.0) {
+		// Floats: empty tanks and capsules are light.
+		const double under = std::min(depth / 1.6, 1.0);
+		a += r.normalized() * (9.81 * 2.0 * under) - v * (1.6 * under);
+		torque -= to_world * (vessel.spin() - planet) * (m.inertia.row[0].x * 1.5 * under);
+	}
+	out.push_back(to_godot(to_world * (vessel.q * last.force + a * m.mass)));
+	out.push_back(to_godot(torque));
+	return out;
+}
+
+Array IgnVessel::activate_stage() {
+	Array out;
+	for (ign::Vessel &fallen : vessel.activate_stage()) {
+		Ref<IgnVessel> lower;
+		lower.instantiate();
+		lower->vessel = std::move(fallen);
+		lower->controls.hold = ign::Controls::Hold::Off;
+		out.push_back(lower);
+	}
+	return out;
+}
+
+PackedStringArray IgnVessel::get_part_names() const {
+	PackedStringArray out;
+	for (const ign::VesselPart &p : vessel.parts) {
+		out.push_back(String::utf8(p.name.c_str()));
+	}
+	return out;
+}
+
+Dictionary IgnVessel::get_part_state(const StringName &name) const {
+	const std::string wanted = String(name).utf8().get_data();
+	for (const ign::VesselPart &p : vessel.parts) {
+		if (p.name == wanted) {
+			Dictionary d = from_part(p);
+			d["burns"] = p.running && p.thrust > 0.0 && last.flow > 0.0;
+			return d;
+		}
+	}
+	return Dictionary();
+}
+
+Array IgnVessel::get_stages() const {
+	Array out;
+	for (const ign::Vessel::StageInfo &info : vessel.stages()) {
+		Dictionary d;
+		d["stage"] = info.stage;
+		d["speed_change"] = info.speed_change;
+		d["duration"] = info.duration;
+		out.push_back(d);
+	}
+	return out;
+}
+
+Dictionary IgnVessel::get_instruments(IgnWorldView *world) const {
+	Dictionary d;
+	ERR_FAIL_NULL_V(world, d);
+	const ign::System &system = world->system_core();
+	const ign::Flight &f = vessel.flight;
+	const ign::Body &body = system.body(f.reference);
+	const ign::Quat to_world = world->to_fixed().conjugate();
+	const ign::MassProperties m = vessel.mass();
+	const ign::Vec3 up = f.motion.r.normalized();
+	const ign::Vec3 axis = system.orientation(f.reference, f.time) * ign::Vec3(0, 1, 0);
+	ign::Vec3 east = axis.cross(up);
+	east = east.length() > 1e-6 ? east.normalized() : up.any_perpendicular();
+	const ign::Vec3 north = up.cross(east);
+	const ign::Vec3 surface = f.motion.v - system.spin(f.reference).cross(f.motion.r);
+	const ign::Elements orbit = ign::Elements::from_motion(f.motion, body.mu);
+	const ign::Vec3 normal = f.motion.r.cross(f.motion.v).normalized();
+	d["time"] = f.time;
+	d["body"] = String::utf8(body.id.c_str());
+	d["height"] = f.motion.r.length() - body.radius;
+	d["ground_height"] = world->height_over_ground(f);
+	d["surface_speed"] = surface.length();
+	d["vertical_speed"] = surface.dot(up);
+	d["orbit_speed"] = f.motion.v.length();
+	d["apoapsis"] = orbit.is_closed() ? orbit.apoapsis() - body.radius : HUGE_VAL;
+	d["periapsis"] = orbit.periapsis() - body.radius;
+	d["time_to_apoapsis"] = orbit.time_to_apoapsis(body.mu);
+	d["time_to_periapsis"] = orbit.time_to_periapsis(body.mu);
+	d["period"] = orbit.period(body.mu);
+	d["inclination"] = std::acos(std::clamp(normal.dot(axis), -1.0, 1.0)) * 180.0 / ign::pi;
+	d["up"] = to_godot(to_world * up);
+	d["north"] = to_godot(to_world * north);
+	d["east"] = to_godot(to_world * east);
+	d["surface_direction"] = surface.length() > 0.5 ? to_godot(to_world * surface.normalized()) : Vector3();
+	d["orbit_direction"] = to_godot(to_world * f.motion.v.normalized());
+	d["orbit_normal"] = to_godot(to_world * normal);
+	d["nose"] = to_godot(to_world * (vessel.q * ign::Vec3(0, 1, 0)));
+	d["turn"] = to_godot(to_world * vessel.q);
+	d["mass"] = m.mass;
+	d["thrust"] = last.thrust;
+	double strongest = 0.0;
+	for (const ign::VesselPart &p : vessel.parts) {
+		strongest += p.running ? p.thrust : 0.0;
+	}
+	const double gravity = body.mu / f.motion.r.length_squared();
+	d["thrust_to_weight"] = strongest / (m.mass * gravity);
+	d["load"] = last.force.length() / (m.mass * ign::standard_gravity);
+	d["air_pressure"] = last.pressure;
+	d["mach"] = last.mach;
+	d["air_density"] = world->air_at(f).density;
+	d["fuel"] = vessel.fuel_of_engines();
+	d["fuel_capacity"] = vessel.capacity_of_engines();
+	d["stage"] = vessel.current_stage();
+	return d;
+}
+
+ign::Vessel::Landing IgnVessel::find_landing(IgnWorldView *world, const ign::Flight &start, double brake_to) const {
+	const double radius = world->system_core().body(start.reference).radius;
+	ign::Vessel ship = vessel;
+	ship.flight = start;
+	if (new_wind.valid()) {
+		ship.wind = ign::WindTable(); // Still that of the shape before.
+	}
+	const auto air = [&](const ign::Flight &f) { return world->air_at(f); };
+	const auto ground = [&](const ign::Flight &f) {
+		const double height = f.motion.r.length() - radius;
+		return height > 8000.0 ? height : world->height_over_ground(f);
+	};
+	return ship.landing(world->system_core(), air, ground, radius + world->top_of_air(start.reference), brake_to < 0.0 ? 0.0 : radius + brake_to);
+}
+
+namespace {
+
+Dictionary describe_landing(IgnWorldView *world, const ign::Vessel::Landing &landing, double now) {
+	Dictionary d;
+	d["lands"] = landing.lands;
+	if (!landing.lands) {
+		return d;
+	}
+	const ign::System &system = world->system_core();
+	const ign::Flight &f = landing.flight;
+	const ign::Vec3 up = f.motion.r.normalized();
+	const ign::Vec3 on = system.orientation(f.reference, f.time).conjugate() * up;
+	const double degree = ign::pi / 180.0;
+	d["body"] = String::utf8(system.body(f.reference).id.c_str());
+	d["wait"] = f.time - now;
+	d["latitude"] = std::asin(std::clamp(on.y, -1.0, 1.0)) / degree;
+	d["longitude"] = std::atan2(-on.z, on.x) / degree;
+	const ign::Vec3 to_sun = system.relative(0, f.reference, f.time).r - f.motion.r;
+	d["sun"] = std::asin(std::clamp(to_sun.normalized().dot(up), -1.0, 1.0)) / degree;
+	d["brakes"] = landing.brakes;
+	return d;
+}
+
+} // namespace
+
+bool IgnVessel::is_shape_ready() {
+	take_shape();
+	return !new_wind.valid();
+}
+
+Dictionary IgnVessel::get_landing(IgnWorldView *world, double brake_to) const {
+	ERR_FAIL_NULL_V(world, Dictionary());
+	return describe_landing(world, find_landing(world, vessel.flight, brake_to), vessel.flight.time);
+}
+
+Dictionary IgnVessel::get_way_to(IgnWorldView *world, double latitude, double longitude, double brake_to) const {
+	ERR_FAIL_NULL_V(world, Dictionary());
+	const ign::System &system = world->system_core();
+	const int body = vessel.flight.reference;
+	const double degree = ign::pi / 180.0, lat = latitude * degree, lon = longitude * degree;
+	const ign::Vec3 wanted(std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon));
+	const ign::Vec3 normal = vessel.flight.motion.r.cross(vessel.flight.motion.v).normalized();
+	const double period = ign::Elements::from_motion(vessel.flight.motion, system.body(body).mu).period(system.body(body).mu);
+	if (!std::isfinite(period)) {
+		return get_landing(world, -1.0);
+	}
+	// Every second of waiting moves the landing by this angle along the path, over the turning ground.
+	const double rate = 2.0 * ign::pi / period - system.spin(body).dot(normal);
+	double wait = 0.0;
+	ign::Vessel::Landing landing;
+	for (int i = 0; i < 5; ++i) {
+		const ign::Flight start = wait > 0.0 ? ign::fly(system, vessel.flight, vessel.flight.time + wait) : vessel.flight;
+		landing = find_landing(world, start, brake_to);
+		if (!landing.lands || start.reference != body) {
+			break;
+		}
+		const ign::Vec3 there = landing.flight.motion.r.normalized();
+		const ign::Vec3 goal = system.orientation(body, landing.flight.time) * wanted;
+		double angle = std::atan2(normal.dot(there.cross(goal)), there.dot(goal) - normal.dot(there) * normal.dot(goal));
+		if (i == 0 && angle < -0.02) {
+			angle += 2.0 * ign::pi; // Just missed: next time.
+		}
+		const double more = angle / rate;
+		if (std::abs(more) < 0.5) {
+			break;
+		}
+		wait = std::max(wait + more, 0.0);
+	}
+	Dictionary d = describe_landing(world, landing, vessel.flight.time);
+	d["brake_in"] = wait;
+	return d;
+}
+
+Dictionary IgnVessel::write() const {
+	Dictionary d;
+	Array parts;
+	for (const ign::VesselPart &p : vessel.parts) {
+		parts.push_back(from_part(p));
+	}
+	d["parts"] = parts;
+	d["reference"] = vessel.flight.reference;
+	d["time"] = vessel.flight.time;
+	d["place"] = to_array(vessel.flight.motion.r);
+	d["velocity"] = to_array(vessel.flight.motion.v);
+	d["turn"] = Array::make(vessel.q.w, vessel.q.x, vessel.q.y, vessel.q.z);
+	d["momentum"] = to_array(vessel.momentum);
+	d["throttle"] = controls.throttle;
+	return d;
+}
+
+// The parts must already be there with their fixed values; those that are not in the data have
+// fallen off.
+void IgnVessel::read(const Dictionary &d) {
+	std::vector<ign::VesselPart> kept;
+	const Array parts = d.get("parts", Array());
+	for (int i = 0; i < parts.size(); ++i) {
+		const Dictionary saved = parts[i];
+		const std::string name = String(saved.get("name", "")).utf8().get_data();
+		for (const ign::VesselPart &p : vessel.parts) {
+			if (p.name == name) {
+				ign::VesselPart part = p;
+				part.parent = saved.get("parent", -1);
+				part.stage = saved.get("stage", -1);
+				part.fuel = saved.get("fuel", 0.0);
+				part.running = saved.get("running", false);
+				part.chute_armed = saved.get("chute_armed", false);
+				part.chute_open = saved.get("chute_open", 0.0);
+				kept.push_back(part);
+			}
+		}
+	}
+	vessel.parts = kept;
+	vessel.flight.reference = d.get("reference", 0);
+	vessel.flight.time = d.get("time", 0.0);
+	vessel.flight.motion.r = from_array(d.get("place", Array()));
+	vessel.flight.motion.v = from_array(d.get("velocity", Array()));
+	const Array q = d.get("turn", Array());
+	if (q.size() == 4) {
+		vessel.q = ign::Quat(q[0], q[1], q[2], q[3]).normalized();
+	}
+	vessel.momentum = from_array(d.get("momentum", Array()));
+	controls.throttle = d.get("throttle", 0.0);
+	vessel.forget_held_attitude();
+}
+
+void IgnVessel::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_parts", "parts"), &IgnVessel::set_parts);
+	ClassDB::bind_method(D_METHOD("set_shape", "faces"), &IgnVessel::set_shape);
+	ClassDB::bind_method(D_METHOD("is_shape_ready"), &IgnVessel::is_shape_ready);
+	ClassDB::bind_method(D_METHOD("set_throttle", "value"), &IgnVessel::set_throttle);
+	ClassDB::bind_method(D_METHOD("get_throttle"), &IgnVessel::get_throttle);
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "throttle", PROPERTY_HINT_RANGE, "0,1"), "set_throttle", "get_throttle");
+	ClassDB::bind_method(D_METHOD("set_turn", "value"), &IgnVessel::set_turn);
+	ClassDB::bind_method(D_METHOD("get_turn"), &IgnVessel::get_turn);
+	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3, "turn"), "set_turn", "get_turn");
+	ClassDB::bind_method(D_METHOD("set_hold", "value"), &IgnVessel::set_hold);
+	ClassDB::bind_method(D_METHOD("get_hold"), &IgnVessel::get_hold);
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "hold", PROPERTY_HINT_ENUM, "Off,Attitude,Direction"), "set_hold", "get_hold");
+	ClassDB::bind_method(D_METHOD("aim", "world", "direction"), &IgnVessel::aim);
+	ClassDB::bind_method(D_METHOD("fly", "world", "delta"), &IgnVessel::fly);
+	ClassDB::bind_method(D_METHOD("coast", "world", "delta"), &IgnVessel::coast);
+	ClassDB::bind_method(D_METHOD("get_transform", "world"), &IgnVessel::get_transform);
+	ClassDB::bind_method(D_METHOD("get_center_of_mass"), &IgnVessel::get_center_of_mass);
+	ClassDB::bind_method(D_METHOD("get_mass"), &IgnVessel::get_mass);
+	ClassDB::bind_method(D_METHOD("get_inertia"), &IgnVessel::get_inertia);
+	ClassDB::bind_method(D_METHOD("get_ground_velocity", "world"), &IgnVessel::get_ground_velocity);
+	ClassDB::bind_method(D_METHOD("get_ground_spin", "world"), &IgnVessel::get_ground_spin);
+	ClassDB::bind_method(D_METHOD("from_body", "world", "transform", "velocity", "spin"), &IgnVessel::from_body);
+	ClassDB::bind_method(D_METHOD("get_push", "world", "delta"), &IgnVessel::get_push);
+	ClassDB::bind_method(D_METHOD("get_stage"), &IgnVessel::get_stage);
+	ClassDB::bind_method(D_METHOD("activate_stage"), &IgnVessel::activate_stage);
+	ClassDB::bind_method(D_METHOD("get_part_names"), &IgnVessel::get_part_names);
+	ClassDB::bind_method(D_METHOD("get_part_state", "name"), &IgnVessel::get_part_state);
+	ClassDB::bind_method(D_METHOD("get_stages"), &IgnVessel::get_stages);
+	ClassDB::bind_method(D_METHOD("has_thrust"), &IgnVessel::has_thrust);
+	ClassDB::bind_method(D_METHOD("get_instruments", "world"), &IgnVessel::get_instruments);
+	ClassDB::bind_method(D_METHOD("get_landing", "world", "brake_to"), &IgnVessel::get_landing, DEFVAL(-1.0));
+	ClassDB::bind_method(D_METHOD("get_way_to", "world", "latitude", "longitude", "brake_to"), &IgnVessel::get_way_to);
+	ClassDB::bind_method(D_METHOD("get_time"), &IgnVessel::get_time);
+	ClassDB::bind_method(D_METHOD("write"), &IgnVessel::write);
+	ClassDB::bind_method(D_METHOD("read", "data"), &IgnVessel::read);
+	BIND_ENUM_CONSTANT(HOLD_OFF);
+	BIND_ENUM_CONSTANT(HOLD_ATTITUDE);
+	BIND_ENUM_CONSTANT(HOLD_DIRECTION);
+}

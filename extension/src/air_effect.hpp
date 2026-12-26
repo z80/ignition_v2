@@ -20,6 +20,24 @@ struct AirForDrawing {
 	godot::Color strength;
 };
 
+// Keeps the picture from before transparent things are drawn, so that IgnAirEffect does not lay
+// kilometres of air over a flame in front of the sky. Belongs into the same compositor.
+class IgnAirBefore : public godot::CompositorEffect {
+	GDCLASS(IgnAirBefore, godot::CompositorEffect)
+
+public:
+	IgnAirBefore();
+	~IgnAirBefore();
+	void _render_callback(int32_t type, godot::RenderData *data) override;
+
+protected:
+	static void _bind_methods() {}
+
+private:
+	godot::Ref<godot::RDShaderFile> shader_file;
+	godot::RID shader, pipeline, sampler;
+};
+
 // Adds the air of all planets to the finished picture. Belongs into the compositor of the
 // environment, so it also works in the editor. IgnWorldView supplies the planets.
 class IgnAirEffect : public godot::CompositorEffect {

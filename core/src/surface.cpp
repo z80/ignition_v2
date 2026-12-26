@@ -65,7 +65,7 @@ std::vector<SurfaceObject> fill_cell(const Terrain &terrain, const SurfaceRule &
 		const Vec3 up = p.normalized();
 		const double chance = random.next();
 		const double patch = patch_at(rule, up * terrain.radius);
-		if (chance >= patch) {
+		if (chance >= patch || terrain.is_kept_free(up)) {
 			continue;
 		}
 		double height;

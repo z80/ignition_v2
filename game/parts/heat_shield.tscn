@@ -1,0 +1,23 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/rocket_part.gd" id="1"]
+[ext_resource type="ArrayMesh" path="res://parts/models/heat_shield.res" id="2"]
+
+[sub_resource type="CylinderShape3D" id="s"]
+height = 0.25
+radius = 0.93
+
+[node name="HeatShield" type="Node3D"]
+script = ExtResource("1")
+title = "Heat shield"
+dry_mass = 130.0
+radius = 0.93
+height = 0.25
+
+[node name="Model" type="MeshInstance3D" parent="."]
+mesh = ExtResource("2")
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.125, 0)
+shape = SubResource("s")
+

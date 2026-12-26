@@ -136,6 +136,7 @@ void fragment() {
 				float mirror = 0.02 + 0.98 * pow(1.0 - up_eye, 5.0) / (1.0 + 20.0 * WAVES);
 				ambient = mix(ambient, from_sky * strength, mirror * 0.8);
 			}
+			under_lamps = vec3(0.0);
 			ALBEDO = vec3(1.0);
 			EMISSION = ambient;
 		}

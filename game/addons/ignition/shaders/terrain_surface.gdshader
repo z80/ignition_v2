@@ -158,6 +158,7 @@ void fragment() {
 		sunlit = mix(sunlit, water_sun, cover);
 		other = mix(other, water_other, cover);
 	}
+	under_lamps = surface;
 	ALBEDO = vec3(1.0);
 	EMISSION = other;
 }

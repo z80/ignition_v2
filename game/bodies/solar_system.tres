@@ -25,6 +25,7 @@ layer_height_km = 25.0
 layer_width_km = 15.0
 
 [sub_resource type="IgnAirDef" id="mars_air"]
+density = 0.02
 breathable = false
 thickness_km = 80.0
 gas = Vector3(0.2, 0.14, 0.06)

@@ -18,6 +18,7 @@ uniform sampler2D sunlight : filter_linear, repeat_disable;
 uniform sampler2D skylight : filter_linear, repeat_disable;
 
 varying vec3 sunlit;
+varying vec3 under_lamps; // Colour of the ground for lamps.
 
 void arriving_light(float sun_up, float height, out vec3 direct, out vec3 from_sky) {
 	if (air_thickness > 0.0) {
@@ -37,5 +38,7 @@ void light() {
 	// Only the shadows are taken from Godot; strength and colour differ from place to place.
 	if (LIGHT_IS_DIRECTIONAL) {
 		DIFFUSE_LIGHT += sunlit * ATTENUATION;
+	} else {
+		DIFFUSE_LIGHT += under_lamps * LIGHT_COLOR * (ATTENUATION * max(dot(NORMAL, LIGHT), 0.0) / PI);
 	}
 }

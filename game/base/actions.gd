@@ -44,6 +44,12 @@ const LIST := {
 	&"stage": [Set.FLIGHT, "Next stage", "key:Space", "joy:0"],
 	&"stabilise": [Set.FLIGHT, "Stabilisation", "key:T", "joy:3"],
 	&"leave_vessel": [Set.FLIGHT, "Leave the vessel", "key:F", "joy:2"],
+	&"aim_forward": [Set.FLIGHT, "Nose forward along the flight", "key:1", "joy:11"],
+	&"aim_backward": [Set.FLIGHT, "Nose backward, for braking", "key:2", "joy:12"],
+	&"aim_guide": [Set.FLIGHT, "Nose where the guide points", "key:3", "joy:9"],
+	&"autopilot": [Set.FLIGHT, "The guide flies for you", "key:G", "joy:10"],
+	&"zoom_in": [Set.FLIGHT, "Camera closer", "mouse:4", ""],
+	&"zoom_out": [Set.FLIGHT, "Camera farther away", "mouse:5", ""],
 
 	&"move_forward": [Set.SPACE_WALK, "Move forward", "key:W", "axis:1-"],
 	&"move_back": [Set.SPACE_WALK, "Move back", "key:S", "axis:1+"],
@@ -127,7 +133,9 @@ static func label(action: StringName) -> String:
 			continue
 		var event := text_to_event(binding)
 		if event is InputEventKey:
-			var layout_key := DisplayServer.keyboard_get_keycode_from_physical(event.physical_keycode)
+			var layout_key := KEY_NONE
+			if DisplayServer.get_name() != "headless":
+				layout_key = DisplayServer.keyboard_get_keycode_from_physical(event.physical_keycode)
 			return OS.get_keycode_string(layout_key if layout_key != KEY_NONE else event.physical_keycode)
 		return event.as_text()
 	return "-"

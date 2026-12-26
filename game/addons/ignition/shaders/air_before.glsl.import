@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://dlbf3bdumo7w0"
+path="res://.godot/imported/air_before.glsl-7ea0e5afc9fc4be70002d2312c18fa21.res"
+
+[deps]
+
+source_file="res://addons/ignition/shaders/air_before.glsl"
+dest_files=["res://.godot/imported/air_before.glsl-7ea0e5afc9fc4be70002d2312c18fa21.res"]
+
+[params]
+

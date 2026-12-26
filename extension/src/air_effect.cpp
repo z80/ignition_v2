@@ -15,6 +15,17 @@ using namespace godot;
 namespace {
 
 const char *shader_path = "res://addons/ignition/shaders/air_effect.glsl";
+const char *before_path = "res://addons/ignition/shaders/air_before.glsl";
+const char *context = "ignition";
+
+// A picture of the size of the screen that lives as long as the buffers of the scene.
+RID own_picture(RenderSceneBuffersRD *buffers, const char *name, RenderingDevice::DataFormat format, uint32_t view) {
+	if (!buffers->has_texture(context, name)) {
+		const uint32_t usage = RenderingDevice::TEXTURE_USAGE_STORAGE_BIT | RenderingDevice::TEXTURE_USAGE_SAMPLING_BIT;
+		buffers->create_texture(context, name, format, usage, RenderingDevice::TEXTURE_SAMPLES_1, buffers->get_internal_size(), buffers->get_view_count(), 1, true, false);
+	}
+	return buffers->get_texture_slice(context, name, view, 0, 1, 1);
+}
 
 Ref<RDUniform> uniform(RenderingDevice::UniformType type, int binding, std::initializer_list<RID> ids) {
 	Ref<RDUniform> u;
@@ -28,6 +39,61 @@ Ref<RDUniform> uniform(RenderingDevice::UniformType type, int binding, std::init
 }
 
 } // namespace
+
+IgnAirBefore::IgnAirBefore() {
+	set_effect_callback_type(EFFECT_CALLBACK_TYPE_PRE_TRANSPARENT);
+	set_access_resolved_color(true);
+	set_access_resolved_depth(true);
+}
+
+IgnAirBefore::~IgnAirBefore() {
+	RenderingServer *server = RenderingServer::get_singleton();
+	RenderingDevice *device = server ? server->get_rendering_device() : nullptr;
+	for (const RID &rid : { sampler, shader }) {
+		if (device && rid.is_valid()) {
+			device->free_rid(rid);
+		}
+	}
+}
+
+void IgnAirBefore::_render_callback(int32_t type, RenderData *data) {
+	RenderingDevice *device = RenderingServer::get_singleton()->get_rendering_device();
+	if (type != EFFECT_CALLBACK_TYPE_PRE_TRANSPARENT || !data || !device) {
+		return;
+	}
+	if (shader_file.is_null()) { // Not earlier: during the first import of the project it does not exist yet.
+		shader_file = ResourceLoader::get_singleton()->load(before_path);
+		ERR_FAIL_COND(shader_file.is_null());
+	}
+	const Ref<RenderSceneBuffers> any_buffers = data->get_render_scene_buffers();
+	RenderSceneBuffersRD *buffers = Object::cast_to<RenderSceneBuffersRD>(any_buffers.ptr());
+	if (!buffers || buffers->get_internal_size().x == 0 || buffers->get_internal_size().y == 0) {
+		return;
+	}
+	if (!pipeline.is_valid()) {
+		const Ref<RDShaderSPIRV> code = shader_file->get_spirv();
+		ERR_FAIL_COND(code.is_null());
+		shader = device->shader_create_from_spirv(code);
+		pipeline = device->compute_pipeline_create(shader);
+		Ref<RDSamplerState> state;
+		state.instantiate();
+		sampler = device->sampler_create(state);
+	}
+	const Vector2i size = buffers->get_internal_size();
+	for (uint32_t view = 0; view < buffers->get_view_count(); ++view) {
+		TypedArray<Ref<RDUniform>> set;
+		set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, { sampler, buffers->get_color_layer(view) }));
+		set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 1, { sampler, buffers->get_depth_layer(view) }));
+		set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_IMAGE, 2, { own_picture(buffers, "before", RenderingDevice::DATA_FORMAT_R16G16B16A16_SFLOAT, view) }));
+		set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_IMAGE, 3, { own_picture(buffers, "before_depth", RenderingDevice::DATA_FORMAT_R32_SFLOAT, view) }));
+		const RID uniform_set = UniformSetCacheRD::get_cache(shader, 0, set);
+		const int64_t list = device->compute_list_begin();
+		device->compute_list_bind_compute_pipeline(list, pipeline);
+		device->compute_list_bind_uniform_set(list, uniform_set, 0);
+		device->compute_list_dispatch(list, (size.x + 7) / 8, (size.y + 7) / 8, 1);
+		device->compute_list_end();
+	}
+}
 
 IgnAirEffect::IgnAirEffect() {
 	set_effect_callback_type(EFFECT_CALLBACK_TYPE_POST_TRANSPARENT);
@@ -110,6 +176,8 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 	const Transform3D camera = scene->get_cam_transform();
 	const Basis to_view = camera.basis.orthonormalized().transposed();
 
+	const bool has_before = scene_buffers->has_texture(context, "before");
+	const char *before_name = has_before ? "before" : "nothing", *before_depth_name = has_before ? "before_depth" : "nothing_depth";
 	size_t used = 0;
 	for (uint32_t view = 0; view < scene_buffers->get_view_count(); ++view) {
 		const Projection projection = scene->get_view_projection(view);
@@ -118,12 +186,17 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 		}
 		// Depth = B / distance - A, as in no_far_limit.gdshaderinc.
 		const double depth_a = projection.columns[2][2], depth_b = projection.columns[3][2];
+		std::vector<const AirForDrawing *> drawn;
 		for (const AirForDrawing &p : planets) {
+			if (server->texture_get_rd_texture(p.sunlight->get_rid()).is_valid() && server->texture_get_rd_texture(p.scattered->get_rid()).is_valid()) {
+				drawn.push_back(&p);
+			}
+		}
+		for (size_t number = 0; number < drawn.size(); ++number) {
+			const AirForDrawing &p = *drawn[number];
+			const int turn = (number == 0 ? 1 : 0) + (number + 1 == drawn.size() ? 2 : 0) + (has_before ? 4 : 0);
 			const RID sunlight = server->texture_get_rd_texture(p.sunlight->get_rid());
 			const RID scattered = server->texture_get_rd_texture(p.scattered->get_rid());
-			if (!sunlight.is_valid() || !scattered.is_valid()) {
-				continue;
-			}
 			// Place of the camera, without loss of digits.
 			const ign::Vec3 eye(camera.origin.x, camera.origin.y, camera.origin.z);
 			const double r0 = p.air.radius + p.height;
@@ -141,7 +214,7 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 			};
 			const auto color = [&](const ign::Vec3 &v, double last) { four(v.x * 1000.0, v.y * 1000.0, v.z * 1000.0, last); };
 			four(up_view.x, up_view.y, up_view.z, height * 0.001);
-			four(sun_view.x, sun_view.y, sun_view.z, 0.0);
+			four(sun_view.x, sun_view.y, sun_view.z, turn);
 			// Godot's lights leave out the factor pi, therefore it appears here.
 			four(p.strength.r * ign::pi, p.strength.g * ign::pi, p.strength.b * ign::pi, steps);
 			// Rows are counted from the top here, whichever way the projection points.
@@ -166,6 +239,8 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 			set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 2, { smooth_sampler, sunlight }));
 			set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 3, { smooth_sampler, scattered }));
 			set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_UNIFORM_BUFFER, 4, { buffer }));
+			set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_IMAGE, 5, { own_picture(scene_buffers, before_name, RenderingDevice::DATA_FORMAT_R16G16B16A16_SFLOAT, view) }));
+			set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 6, { exact_sampler, own_picture(scene_buffers, before_depth_name, RenderingDevice::DATA_FORMAT_R32_SFLOAT, view) }));
 			const RID uniform_set = UniformSetCacheRD::get_cache(shader, 0, set);
 
 			const int64_t list = device->compute_list_begin();

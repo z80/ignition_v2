@@ -1,0 +1,95 @@
+#pragma once
+
+#include <future>
+#include <godot_cpp/classes/ref_counted.hpp>
+#include <godot_cpp/variant/packed_vector3_array.hpp>
+#include <godot_cpp/variant/typed_array.hpp>
+
+#include "ign/vessel.hpp"
+
+class IgnWorldView;
+
+// Flight of one vessel. Knows two ways to move, and changes between them without a jump:
+//
+// - fly(): the core calculates everything, in space and in the air, in double precision.
+// - get_push(): near the ground a RigidBody3D of Godot moves and collides, and only asks for the
+//   forces. Tell it with from_body() where the body is.
+//
+// The scene around it is an IgnWorldView. All vectors that go in or out are in the axes of the world.
+class IgnVessel : public godot::RefCounted {
+	GDCLASS(IgnVessel, godot::RefCounted)
+
+public:
+	enum Hold { HOLD_OFF, HOLD_ATTITUDE, HOLD_DIRECTION };
+
+	// Each part is a Dictionary with the names of the members of ign::VesselPart.
+	void set_parts(const godot::Array &parts);
+	// Triangles of all visible parts, in the axes of the vessel. The air forces follow from them; the
+	// calculation takes a moment and happens in the background.
+	void set_shape(const godot::PackedVector3Array &faces);
+	bool is_shape_ready(); // Until then the air presses on the shape before.
+
+	void set_throttle(double value) { controls.throttle = value; }
+	double get_throttle() const { return controls.throttle; }
+	void set_turn(const godot::Vector3 &value) { controls.turn = { value.x, value.y, value.z }; }
+	godot::Vector3 get_turn() const { return godot::Vector3(controls.turn.x, controls.turn.y, controls.turn.z); }
+	void set_hold(int value) { controls.hold = static_cast<ign::Controls::Hold>(value); }
+	int get_hold() const { return static_cast<int>(controls.hold); }
+	void aim(IgnWorldView *world, const godot::Vector3 &direction);
+
+	// Flies for `delta` seconds of the game, in one go or in many small steps. False if it has hit
+	// the ground of a body.
+	bool fly(IgnWorldView *world, double delta);
+	// Long times without engines and air: exact and quick. Spin is stopped.
+	bool coast(IgnWorldView *world, double delta);
+
+	// Where the origin of the vessel is, and how it moves.
+	godot::Transform3D get_transform(IgnWorldView *world) const;
+	godot::Vector3 get_center_of_mass() const;
+	double get_mass() const;
+	godot::Vector3 get_inertia() const;
+	godot::Vector3 get_ground_velocity(IgnWorldView *world) const; // Of the centre of mass.
+	godot::Vector3 get_ground_spin(IgnWorldView *world) const;
+	void from_body(IgnWorldView *world, const godot::Transform3D &transform, const godot::Vector3 &velocity, const godot::Vector3 &spin);
+	// Force and torque for a RigidBody3D, with gravity, and burns the fuel for this step.
+	godot::PackedVector3Array get_push(IgnWorldView *world, double delta);
+
+	int get_stage() const { return vessel.current_stage(); }
+	// Returns what falls off, as vessels of their own.
+	godot::Array activate_stage();
+	godot::PackedStringArray get_part_names() const;
+	// For flames, nozzles and parachutes: a Dictionary for each part.
+	godot::Dictionary get_part_state(const godot::StringName &name) const;
+	godot::Array get_stages() const;
+	bool has_thrust() const { return vessel.has_thrust(); }
+
+	// Everything that instruments show.
+	godot::Dictionary get_instruments(IgnWorldView *world) const;
+
+	// Where the capsule will come down: "lands", "wait" (s until then), "latitude", "longitude",
+	// "sun" (degrees above the horizon at that moment). `brake_to`: height of the lowest point of
+	// the path after braking now; -1: without braking.
+	godot::Dictionary get_landing(IgnWorldView *world, double brake_to) const;
+	// The same with the best moment to brake, to land close to a place of the same body: "brake_in" (s).
+	godot::Dictionary get_way_to(IgnWorldView *world, double latitude, double longitude, double brake_to) const;
+
+	double get_time() const { return vessel.flight.time; }
+	godot::Dictionary write() const;
+	void read(const godot::Dictionary &data);
+
+	const ign::Vessel &core() const { return vessel; }
+
+protected:
+	static void _bind_methods();
+
+private:
+	void take_shape();
+	ign::Vessel::Landing find_landing(IgnWorldView *world, const ign::Flight &start, double brake_to) const;
+
+	ign::Vessel vessel;
+	ign::Controls controls;
+	ign::Vessel::Forces last;
+	std::future<ign::WindTable> new_wind;
+};
+
+VARIANT_ENUM_CAST(IgnVessel::Hold);

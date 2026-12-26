@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 11**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab: sky, far and near views, terrain with its editor tool, ground textures, rocks and plants, and a resident on foot (sections 6.4 to 6.8 and 6.11). Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 12**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. M2 has begun: a first rocket flies from the pad to orbit and back (sections 6.3, 6.9, 6.10 and 7.3; the list of what is missing is in section 10). Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -431,6 +431,21 @@ What follows from one body:
 - **Moving parts** such as landing legs and solar panels move their shapes inside the body. Wheels use rays with a calculated spring.
 - **Collisions** remain Jolt's task. Changes of spin caused by contacts are read back into the core.
 
+**As built (M2).** `ign::Vessel` in the core knows parts, fuel, engines, steering and stages; `IgnVessel` brings it into Godot; the scene is a `RigidBody3D` with `vessels/vessel.gd`. A vessel is always in one of these states:
+
+| State | Who moves it | When |
+|---|---|---|
+| Resting | Nobody | Stands on the ground. Wakes up when the engines start |
+| Touching | Jolt; the core supplies force and torque and burns the fuel | Below 90 m going up, below 60 m coming down |
+| Flying | The core, in double precision: gravity of all bodies, thrust, air, tumbling | Everywhere else |
+| Destroyed | Nobody | After a hit faster than 11 m/s |
+
+- The two ways to move use the same forces, so nothing jumps when they change (tested). The world follows the vessel, so it always stays close to the origin.
+- **Time:** up to 4 times faster with thrust or air, up to 10,000 times without. It slows down by itself before air begins and before the guide wants to do something.
+- **Steering** by swinging nozzles, fins and reaction wheels together. The controller knows how strong each of them is at this moment, and holds an attitude or a direction.
+- Separated stages fly on as vessels of their own. They do not collide with each other yet; that belongs to the bubbles below.
+- Tests: the change of speed agrees with the rocket equation within 0.2 %, separating keeps the momentum, and the supplied rocket flies to orbit and back, in the core alone and in the real scene.
+
 #### Simulation bubbles
 
 The old idea is right: vessels far apart need their own local origin, and vessels close together need a common one. Merging and splitting stays. What changes is **how much depends on it**.
@@ -527,6 +542,8 @@ The top row is the old formula, the others are the CPU prototype.
 Stars and distant planets disappear behind a bright sky, the sun does not.
 
 Still missing: clouds, shadows of mountains over long distances, and moonlight.
+
+**Flames and smoke** have no depth. The air effect would treat them as if they were as far away as the sky behind them, and hide them. A second small effect, `IgnAirBefore`, therefore keeps the picture from before they are drawn, and they are added again after the air. Both belong into the compositor of a scene.
 
 ### 6.6 Terrain: a sphere plus SDF objects
 
@@ -666,11 +683,19 @@ More rules:
 
 **Vapour, shock and plasma** are one effect per vessel, no longer six ribbons per part. Smooth rings and stripes are generated along the outline found by the wind view, and drawn by one shader: white vapour near the speed of sound in humid air, glowing plasma at high speed. Parts need no preparation for it.
 
+**As built (M2).** The wind view is calculated in the core from all visible meshes, for a table of directions, in about 0.07 s in the background whenever the vessel changes. Fins follow the wing curve, drag rises around the speed of sound, and parachutes open by themselves when it is safe, half at first. Vapour, plasma, heat and the display of the centre of air force are still missing.
+
 ### 6.10 Map, manoeuvres and transfers
 
 ![Transfer planner prototype](docs/images/transfer_prototype.png)
 
 This prototype calculates a real Earth-to-Mars flight. The four panels are the four questions a player has.
+
+**As built (M2).** The map (M) shows the bodies with their real continents, painted from the terrain; the path with its highest and lowest point; the launch pad; and **where the capsule will land**, with time and daylight. The landing is found by flying the rest of the way in advance, with air and parachute; in the test the real landing was within 2 km.
+
+![The map with the predicted landing](docs/images/flight_map.jpg)
+
+**The guide.** One sentence at the top says what a pilot would do next, and an orange ring on the attitude ball shows where to point. Key 3 lets the vessel follow the ring, and G lets the guide fly alone: to orbit, and back so that it lands near the launch pad. It flies with the same controls as the player.
 
 **Orbit lines.** Smooth ribbons of constant pixel width, brighter ahead of the vessel and fading behind it, with more points where the curve is tight. The vessel's own position is always a point of the line, so it never floats beside it.
 
@@ -882,6 +907,8 @@ Tank2m3m            RocketPart     name, price, technology, dry mass, strength
 ```
 
 **What a part can do comes from modules** that are added as child nodes: `TankModule`, `EngineModule`, `CommandModule`, `ReactionWheelModule`, `DecouplerModule`, `DockingModule`, `FinModule`, `LegModule`, `SeatModule`. They can be combined freely, for example a capsule with seats, reaction wheels and a small tank. New behaviour is a new module, not a new kind of part.
+
+**As built (M2).** Parts are scenes in `game/parts` with the script `rocket_part.gd`; the modules `TankModule`, `EngineModule`, `WheelModule`, `FinModule`, `ChuteModule` and `LampModule` are in `game/parts/modules`. A rocket is a scene too (`game/vessels/sparrow.tscn`): a part that is a child of another part is attached to it, and `stage` says when it is activated. Both can be opened, seen and changed in the editor now. Attachment points and the tools below are still missing.
 
 **New part from a model.** A command in the editor takes a glTF file and suggests the rest:
 
@@ -1107,6 +1134,12 @@ Learned so far:
 - Main menu, pause menu, settings for controls, sound and graphics, quick save.
 
 **Done when:** a person who has never seen the game reaches orbit with a supplied rocket, without help.
+
+![The first flight](docs/images/first_flight.jpg)
+
+*Finished:* one body per vessel with everything it needs, both ways to move, time warp, back to the pad, quick save in flight, air forces from the visible model, parts with modules, attitude ball, map with landing point, guide, pause menu, sound, movable rocks, getting in and out, lamps for the night. Scene: `world/first_flight.tscn`.
+
+*Missing:* manoeuvre nodes, two more rockets and one that can land on the Moon (landing legs, no parachute), several vessels in one bubble, leaving the vessel in space, *new part from a model*, main menu and settings.
 
 ### M3. Hangar
 

@@ -5,10 +5,12 @@
 #include <godot_cpp/classes/node3d.hpp>
 #include <godot_cpp/classes/shader_material.hpp>
 #include <godot_cpp/classes/sphere_mesh.hpp>
+#include <future>
 #include <vector>
 
 #include "ign/clock.hpp"
 #include "star_system.hpp"
+#include "vessel.hpp"
 
 // Draws a star system: bodies and their orbits. Works the same way in the editor and in the game.
 class IgnSpaceView : public godot::Node3D {
@@ -33,8 +35,14 @@ public:
 	void set_smallest_body(double value);
 	double get_smallest_body() const { return smallest_body; }
 
+	// Draws the path of a vessel too.
+	void set_vessel(const godot::Ref<IgnVessel> &value);
+	godot::Dictionary get_vessel_points() const;
+
 	// Position of a body in this node's own coordinates.
 	godot::Vector3 get_body_position(const godot::StringName &id) const;
+	// A place on its ground.
+	godot::Vector3 get_place_position(const godot::StringName &id, double latitude, double longitude) const;
 	// Vertices of the drawn orbit of a body; for tests.
 	godot::PackedVector3Array get_orbit_line(const godot::StringName &id) const;
 	godot::Ref<IgnStarSystem> get_star_system() const { return star_system; }
@@ -59,12 +67,15 @@ private:
 		float part; // 0 at the body, 1 after one revolution.
 	};
 	std::vector<LinePoint> orbit_line(int index) const;
+	std::vector<LinePoint> vessel_line() const;
 
 	godot::Ref<IgnSystemDef> definition;
 	godot::Ref<IgnStarSystem> star_system;
 	godot::StringName focus;
 	ign::Clock clock;
 	double time_warp = 0.0;
+	godot::Ref<IgnVessel> vessel;
+	godot::Color vessel_color = godot::Color(1.0f, 0.62f, 0.2f);
 	double km_per_unit = 1000.0;
 	double orbit_width = 2.0;
 	double smallest_body = 3.0;
@@ -78,4 +89,12 @@ private:
 	godot::Ref<godot::SphereMesh> sphere_mesh;
 	godot::Ref<godot::ShaderMaterial> orbit_material;
 	godot::Ref<godot::Shader> body_shader;
+
+	// Heights of the ground for the look of the bodies, calculated in the background.
+	void take_relief();
+	struct Relief {
+		int body;
+		std::future<std::vector<float>> heights;
+	};
+	std::vector<Relief> relief;
 };

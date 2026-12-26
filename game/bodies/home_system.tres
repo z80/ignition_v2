@@ -71,6 +71,7 @@ roughness = 0.5
 seed = 3
 
 [sub_resource type="IgnTerrainStamp" id="launch_site"]
+keeps_free = true
 kind = 3
 latitude = 7.215
 longitude = -177.36
@@ -148,6 +149,7 @@ argument_of_periapsis = 318.0
 mean_anomaly = 135.0
 
 [sub_resource type="IgnAirDef" id="rust_air"]
+density = 0.09
 breathable = false
 thickness_km = 28.0
 gas = Vector3(0.6, 0.4, 0.2)

@@ -38,6 +38,7 @@ var _facing := Vector3.BACK ## Where the body looks.
 var _in_the_air := 0.0 ## s
 var _jumped := false
 var _swims := false
+var _lamp: SpotLight3D ## Shines by itself in the dark.
 var _flies := false
 
 
@@ -57,6 +58,15 @@ func _init() -> void:
 	camera.far = 100000.0
 	camera.fov = 65.0
 	_arm.add_child(camera)
+	_lamp = SpotLight3D.new()
+	_lamp.top_level = true
+	_lamp.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_lamp.light_color = Color(1.0, 0.95, 0.85)
+	_lamp.spot_range = 45.0
+	_lamp.spot_angle = 42.0
+	_lamp.spot_attenuation = 0.7
+	_lamp.hide()
+	add_child(_lamp)
 	floor_max_angle = deg_to_rad(52.0)
 	floor_snap_length = 0.35
 	floor_constant_speed = true
@@ -289,6 +299,12 @@ func _process(delta: float) -> void:
 	_model.global_position = place
 	_model.visible = not through_the_eyes
 	_update_camera()
+	var dark := Night.darkness(world)
+	_lamp.visible = dark > 0.02
+	if _lamp.visible:
+		_lamp.light_energy = 0.4 * dark
+		var ahead := _forward.rotated(_forward.cross(up).normalized(), _pitch)
+		_lamp.global_transform = Transform3D(Basis.looking_at(ahead, up), place + up * (eye_height + 0.25))
 
 
 func _update_camera() -> void:

@@ -35,7 +35,7 @@ bool same(const ign::TerrainScatter &a, const ign::TerrainScatter &b) {
 }
 bool same(const ign::TerrainStamp &a, const ign::TerrainStamp &b) {
 	return a.kind == b.kind && (a.direction - b.direction).length_squared() == 0.0 && a.size == b.size && a.height == b.height &&
-			a.raise == b.raise && a.turn == b.turn && a.roughness == b.roughness && a.seed == b.seed;
+			a.raise == b.raise && a.turn == b.turn && a.roughness == b.roughness && a.seed == b.seed && a.keeps_free == b.keeps_free;
 }
 template <typename T>
 bool same(const std::vector<T> &a, const std::vector<T> &b) {

@@ -45,10 +45,12 @@ glow_hdr_threshold = 1.6
 adjustment_enabled = true
 adjustment_saturation = 1.15
 
+[sub_resource type="IgnAirBefore" id="air_before"]
+
 [sub_resource type="IgnAirEffect" id="air"]
 
 [sub_resource type="Compositor" id="compositor"]
-compositor_effects = Array[CompositorEffect]([SubResource("air")])
+compositor_effects = Array[CompositorEffect]([SubResource("air_before"), SubResource("air")])
 
 [node name="FirstPlanet" type="Node3D" unique_id=1319246705]
 physics_interpolation_mode = 2

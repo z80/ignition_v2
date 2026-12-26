@@ -2,7 +2,7 @@
 
 Build rockets, fly them, land somewhere else. The plan is in [design.md](design.md).
 
-![The first planet, from the beach to far away](docs/images/nature.jpg)
+![The first flight](docs/images/first_flight.jpg)
 
 ## Getting started
 
@@ -19,11 +19,12 @@ Write the path of the Godot console program into a file named `godot.local`, the
 uv run tools/check.py
 ```
 
-Open the folder `game` in Godot. Two scenes show something, in the editor as well as in the
-running game (F6 starts the open scene):
+Open the folder `game` in Godot. F5 starts the game, F6 the open scene:
 
 | Scene | Content |
 |---|---|
+| `world/first_flight.tscn` | The game: a rocket on its launch pad |
+| `vessels/sparrow.tscn` | The rocket, to look at and to change. Its parts are in `parts` |
 | `world/first_planet.tscn` | The home planet in real scale, from the beach to far away |
 | `world/system_map.tscn` | Map of the home system |
 
@@ -34,7 +35,34 @@ running game (F6 starts the open scene):
 | `uv run scons` | Builds the extension; an open editor takes it over |
 | `uv run scons target=template_release` | Extension for exported games |
 
+## Flying
+
+Walk to the rocket and press F to get in. The orange sentence at the top always says what comes next.
+**G lets the guide fly**, to orbit and also back; press it again at any time to take over.
+
+| Keys | Effect |
+|---|---|
+| Space | Next stage. The first press starts the engine |
+| W S, A D, Q E | Nose down and up, left and right, roll |
+| Shift, Ctrl | More and less thrust |
+| Z, X | Full thrust, engines off |
+| 1, 2, 3 | Nose along the flight, against it (for braking), to the orange ring of the guide |
+| G | The guide flies |
+| T | Holds the attitude, or lets go |
+| M | Map: path, launch pad and where you will land. Drag to turn, wheel to zoom |
+| Comma and period | Slower and faster time |
+| Right mouse button, wheel | Turn the camera, closer or farther away |
+| F | Get out, once the capsule stands still |
+| F5, F9 | Save, load, also in flight |
+| Escape | Pause menu, and back to the launch pad with a new rocket |
+
+By hand: straight up until 700 m, then keep the nose on the ring. Engines off (X) when the guide
+says so, wait for the highest point, and burn again until the orbit is round.
+
 ## On the first planet
+
+![From the beach to far away](docs/images/nature.jpg)
+
 
 | Keys | Effect |
 |---|---|

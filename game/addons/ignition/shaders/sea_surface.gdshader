@@ -70,6 +70,7 @@ void fragment() {
 	float cover;
 	shade_water(normal, wave_normal, direction, deep, rough, max(foam, 0.0), from_sun, other, cover);
 	sunlit = from_sun;
+	under_lamps = vec3(0.02, 0.03, 0.04);
 	ALBEDO = vec3(1.0);
 	ALPHA = max(cover, 0.001);
 	EMISSION = other;

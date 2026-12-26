@@ -10,6 +10,7 @@
 #include "surface_def.hpp"
 #include "system_def.hpp"
 #include "terrain_def.hpp"
+#include "vessel.hpp"
 #include "world_view.hpp"
 
 using namespace godot;
@@ -32,6 +33,8 @@ void initialize(ModuleInitializationLevel level) {
 	GDREGISTER_CLASS(IgnStarSystem);
 	GDREGISTER_CLASS(IgnSpaceView);
 	GDREGISTER_CLASS(IgnAirEffect);
+	GDREGISTER_CLASS(IgnAirBefore);
+	GDREGISTER_CLASS(IgnVessel);
 	GDREGISTER_CLASS(IgnWorldView);
 }
 
