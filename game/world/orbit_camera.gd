@@ -35,6 +35,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _place() -> void:
 	basis = Basis.from_euler(Vector3(deg_to_rad(pitch_degrees), deg_to_rad(yaw_degrees), 0.0))
 	position = basis.z * distance
-	# Godot draws reliably while far / near stays below about four million.
+	# Godot draws reliably while far / near stays below about four million. Bodies and orbits
+	# have no far limit; this is for everything else.
 	near = distance * 1.0e-3
 	far = near * 1.0e6

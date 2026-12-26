@@ -1051,6 +1051,9 @@ Learned, and to be kept in mind:
 - **Hot reload works**, but signals must be connected by method name (`Callable(this, "name")`). With `callable_mp` the editor crashes when it takes over a new build.
 - Godot crashes at the end of the *first* command-line import of a project with an extension ([#111645](https://github.com/godotengine/godot/issues/111645)). `tools/check.py` avoids it.
 - With Vulkan, the vertical axis of `PROJECTION_MATRIX` is flipped. Size calculations in shaders need `abs()`.
+- **A far limit can be avoided completely.** Bodies and orbit lines calculate their own depth (`no_far_limit.gdshaderinc`) and are never left out because of their distance. This works with any camera, also that of the editor, and nearer things still cover farther ones. The space layer of section 6.4 can use the same.
+- Soft edges of screen-wide lines must be interpolated without perspective; otherwise long pieces near the camera look thin and dotted.
+- Orbit lines get additional points where a viewer at the focus would see corners.
 
 ### M1. One planet, all scales (highest technical risk)
 

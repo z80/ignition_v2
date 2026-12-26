@@ -46,9 +46,17 @@ struct Elements {
 // Eccentric anomaly from mean anomaly, for ellipses.
 double eccentric_from_mean(double mean_anomaly, double eccentricity);
 
+struct OrbitPoint {
+	Vec3 r;
+	double part = 0.0; // 0 at the body, 1 after one revolution.
+};
+
 // Points for drawing a closed orbit. The first point is the current position, so the line always
 // passes exactly through the body. Points lie closer together where the orbit bends more.
 // The last point repeats the first one.
-std::vector<Vec3> orbit_points(const Elements &elements, int count);
+//
+// Between the `count` regular points, more are added where a viewer near `eye` would otherwise see
+// corners: nowhere does the line differ from the true orbit by more than `tolerance` radians.
+std::vector<OrbitPoint> orbit_points(const Elements &elements, int count, const Vec3 &eye = Vec3(), double tolerance = 5e-4);
 
 } // namespace ign

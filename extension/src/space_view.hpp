@@ -54,7 +54,11 @@ private:
 	void refresh(); // After a change of time or view.
 	void create_materials();
 	int focus_index() const;
-	std::vector<godot::Vector3> orbit_line(int index) const;
+	struct LinePoint {
+		godot::Vector3 position;
+		float part; // 0 at the body, 1 after one revolution.
+	};
+	std::vector<LinePoint> orbit_line(int index) const;
 
 	godot::Ref<IgnSystemDef> definition;
 	godot::Ref<IgnStarSystem> star_system;

@@ -60,7 +60,7 @@ func test_view_draws_orbits_through_the_bodies() -> void:
 				if body.parent_id == &"":
 					continue
 				var line := view.get_orbit_line(body.id)
-				check_equal(line.size(), view.orbit_points + 1, "points")
+				check(line.size() > view.orbit_points, "enough points")
 				check(line[0].distance_to(view.get_body_position(body.id)) < 1e-3 * line[0].length() + 1e-6, "starts at " + body.id)
 				check_equal(line[0], line[-1], "closed")
 				# Smooth: the direction never changes much from one point to the next.

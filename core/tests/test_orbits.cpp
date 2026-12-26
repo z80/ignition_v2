@@ -107,12 +107,33 @@ TEST_CASE("old defect 4: time since periapsis, also for parabolas") {
 
 TEST_CASE("points of an orbit line start at the body and close") {
 	const Motion m = start_with(0.6);
-	const std::vector<Vec3> points = orbit_points(Elements::from_motion(m, mu), 256);
-	REQUIRE(points.size() == 257);
-	CHECK(distance(points.front(), m.r) < 1e-4);
-	CHECK(distance(points.front(), points.back()) == 0.0);
-	const Vec3 ahead = points[1] - points[0];
+	const std::vector<OrbitPoint> points = orbit_points(Elements::from_motion(m, mu), 256);
+	REQUIRE(points.size() >= 257);
+	CHECK(distance(points.front().r, m.r) < 1e-4);
+	CHECK(distance(points.front().r, points.back().r) == 0.0);
+	CHECK(points.back().part == 1.0);
+	const Vec3 ahead = points[1].r - points[0].r;
 	CHECK(ahead.dot(m.v) > 0.0); // The line runs in the direction of flight.
+}
+
+TEST_CASE("an orbit line has no visible corners, even right beside the body") {
+	// The orbit of the Earth, seen from the Earth.
+	const Elements earth = Elements::from_semi_major_axis(au, 0.0167, 0.1, 0.4, 1.8, 0.7);
+	const Vec3 eye = earth.position_at(earth.true_anomaly);
+	const std::vector<OrbitPoint> points = orbit_points(earth, 512, eye);
+	CHECK(points.size() < 600); // Only a few more points are needed.
+	double sharpest = 0.0;
+	for (size_t i = 2; i + 1 < points.size(); ++i) {
+		const Vec3 a = (points[i].r - points[i - 1].r).normalized(), b = (points[i + 1].r - points[i].r).normalized();
+		const Vec3 look = (points[i].r - eye).normalized();
+		// Corner between two pieces as it appears from the Earth.
+		const double off = distance(points[i].r - points[i - 1].r, Vec3()) * a.cross(b).length() / (points[i].r - eye).length();
+		sharpest = std::max(sharpest, off * std::abs(look.cross(a).length()));
+	}
+	CHECK(sharpest < 0.005);
+	for (size_t i = 1; i < points.size(); ++i) {
+		CHECK(points[i].part > points[i - 1].part);
+	}
 }
 
 TEST_CASE("old defect 2: the clock does not depend on the frame rate") {

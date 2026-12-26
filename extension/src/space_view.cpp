@@ -1,6 +1,6 @@
 #include "space_view.hpp"
 
-#include <godot_cpp/classes/engine.hpp>
+#include <godot_cpp/classes/rendering_server.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
 
 using namespace godot;
@@ -11,6 +11,11 @@ const char *orbit_shader_path = "res://addons/ignition/shaders/orbit_line.gdshad
 const char *body_shader_path = "res://addons/ignition/shaders/map_body.gdshader";
 
 Vector3 to_godot(const ign::Vec3 &v) { return Vector3(v.x, v.y, v.z); }
+
+// Godot would leave out what lies beyond the far limit of the camera.
+void always_draw(MeshInstance3D *instance) {
+	RenderingServer::get_singleton()->instance_set_ignore_culling(instance->get_instance(), true);
+}
 
 } // namespace
 
@@ -135,6 +140,7 @@ void IgnSpaceView::rebuild() {
 		orbits->set_mesh(orbit_mesh);
 		orbits->set_material_override(orbit_material);
 		orbits->set_cast_shadows_setting(GeometryInstance3D::SHADOW_CASTING_SETTING_OFF);
+		always_draw(orbits);
 		add_child(orbits, false, INTERNAL_MODE_BACK); // Internal: not saved, not shown in the tree.
 	}
 	orbit_mesh->clear_surfaces();
@@ -164,7 +170,7 @@ void IgnSpaceView::rebuild() {
 		sphere->set_mesh(sphere_mesh);
 		sphere->set_material_override(material);
 		sphere->set_cast_shadows_setting(GeometryInstance3D::SHADOW_CASTING_SETTING_OFF);
-		sphere->set_ignore_occlusion_culling(true);
+		always_draw(sphere);
 		add_child(sphere, false, INTERNAL_MODE_BACK);
 		spheres.push_back(sphere);
 		colors.push_back(color);
@@ -172,8 +178,8 @@ void IgnSpaceView::rebuild() {
 	refresh();
 }
 
-std::vector<Vector3> IgnSpaceView::orbit_line(int index) const {
-	std::vector<Vector3> line;
+std::vector<IgnSpaceView::LinePoint> IgnSpaceView::orbit_line(int index) const {
+	std::vector<LinePoint> line;
 	const ign::System &core = star_system->core();
 	const int parent = core.body(index).parent;
 	if (parent < 0) {
@@ -184,11 +190,12 @@ std::vector<Vector3> IgnSpaceView::orbit_line(int index) const {
 	// The line belongs to the common centre of a planet and its moons. Shifted by the small
 	// difference, it runs exactly through the planet itself.
 	const ign::Elements orbit = core.orbit(index, clock.time());
-	const std::vector<ign::Vec3> points = ign::orbit_points(orbit, orbit_points);
-	const ign::Vec3 shift = core.relative(index, origin, clock.time()).r - points.front();
+	const ign::Vec3 shift = core.relative(index, origin, clock.time()).r - orbit.position_at(orbit.true_anomaly);
+	// The focus is at the origin, and the camera is usually close to it.
+	const std::vector<ign::OrbitPoint> points = ign::orbit_points(orbit, orbit_points, -shift);
 	line.reserve(points.size());
-	for (const ign::Vec3 &p : points) {
-		line.push_back(to_godot((p + shift) * unit));
+	for (const ign::OrbitPoint &p : points) {
+		line.push_back({ to_godot((p.r + shift) * unit), static_cast<float>(p.part) });
 	}
 	return line;
 }
@@ -217,25 +224,25 @@ void IgnSpaceView::refresh() {
 		spheres[i]->set_transform(Transform3D(basis, to_godot(core.relative(i, origin, clock.time()).r * unit)));
 		body_materials[i]->set_shader_parameter("light_position", light);
 
-		const std::vector<Vector3> line = orbit_line(i);
+		const std::vector<LinePoint> line = orbit_line(i);
 		const int count = static_cast<int>(line.size());
-		const int first = vertices.size();
-		for (int k = 0; k < count; ++k) {
-			// The line is closed: the last point is the first one.
-			const Vector3 direction = line[k + 1 < count ? k + 1 : 1] - line[k > 0 ? k - 1 : count - 2];
-			for (const float side : { -1.0f, 1.0f }) {
-				vertices.push_back(line[k]);
-				vertex_colors.push_back(colors[i]);
-				sides.push_back(Vector2(side, static_cast<float>(k) / (count - 1)));
-				directions.push_back(direction.x);
-				directions.push_back(direction.y);
-				directions.push_back(direction.z);
-			}
-			if (k > 0) {
-				const int a = first + 2 * (k - 1);
-				for (const int offset : { 0, 1, 2, 2, 1, 3 }) {
-					indices.push_back(a + offset);
+		for (int k = 0; k + 1 < count; ++k) {
+			// Every piece has its own four corners and its exact direction. With a direction
+			// averaged between two pieces, long pieces close to the camera get thin or thick.
+			const Vector3 direction = line[k + 1].position - line[k].position;
+			const int first = vertices.size();
+			for (const int end : { k, k + 1 }) {
+				for (const float side : { -1.0f, 1.0f }) {
+					vertices.push_back(line[end].position);
+					vertex_colors.push_back(colors[i]);
+					sides.push_back(Vector2(side, line[end].part));
+					directions.push_back(direction.x);
+					directions.push_back(direction.y);
+					directions.push_back(direction.z);
 				}
+			}
+			for (const int offset : { 0, 1, 2, 2, 1, 3 }) {
+				indices.push_back(first + offset);
 			}
 		}
 	}
@@ -266,8 +273,8 @@ PackedVector3Array IgnSpaceView::get_orbit_line(const StringName &id) const {
 	ERR_FAIL_COND_V(star_system.is_null(), out);
 	const int index = star_system->core().find(String(id).utf8().get_data());
 	ERR_FAIL_COND_V_MSG(index < 0, out, vformat("Unknown body '%s'.", String(id)));
-	for (const Vector3 &p : orbit_line(index)) {
-		out.push_back(p);
+	for (const LinePoint &p : orbit_line(index)) {
+		out.push_back(p.position);
 	}
 	return out;
 }

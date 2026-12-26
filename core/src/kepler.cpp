@@ -221,23 +221,37 @@ double Elements::time_to_apoapsis(double mu) const {
 	return is_closed() ? 0.5 * period(mu) - time_since_periapsis(mu) : infinity;
 }
 
-std::vector<Vec3> orbit_points(const Elements &elements, int count) {
-	std::vector<Vec3> points;
+std::vector<OrbitPoint> orbit_points(const Elements &elements, int count, const Vec3 &eye, double tolerance) {
+	std::vector<OrbitPoint> points;
 	if (!elements.is_closed() || count < 3) {
 		return points;
 	}
-	points.reserve(count + 1);
+	points.reserve(count + 64);
 	const double e = elements.eccentricity;
 	const double root = std::sqrt(1.0 - e * e);
 	const double a = elements.semi_major_axis();
 	const double start = 2.0 * std::atan2(std::sqrt(1.0 - e) * std::sin(0.5 * elements.true_anomaly), std::sqrt(1.0 + e) * std::cos(0.5 * elements.true_anomaly));
 	const Quat plane = orbit_plane(elements);
+	const auto at = [&](double part) {
+		const double anomaly = start + tau * part;
+		return OrbitPoint{ plane * Vec3(a * (std::cos(anomaly) - e), 0.0, -a * root * std::sin(anomaly)), part };
+	};
+	// Adds everything after `from`, up to and including `to`.
+	const auto refine = [&](const auto &self, const OrbitPoint &from, const OrbitPoint &to, int depth) -> void {
+		const OrbitPoint middle = at(0.5 * (from.part + to.part));
+		const double off = (middle.r - (from.r + to.r) * 0.5).length();
+		if (depth > 0 && off > tolerance * (middle.r - eye).length()) {
+			self(self, from, middle, depth - 1);
+			self(self, middle, to, depth - 1);
+		} else {
+			points.push_back(to);
+		}
+	};
+	const OrbitPoint body{ elements.position_at(elements.true_anomaly), 0.0 };
+	points.push_back(body);
 	for (int i = 0; i < count; ++i) {
-		const double anomaly = start + tau * i / count;
-		points.push_back(plane * Vec3(a * (std::cos(anomaly) - e), 0.0, -a * root * std::sin(anomaly)));
+		refine(refine, points.back(), i + 1 < count ? at(static_cast<double>(i + 1) / count) : OrbitPoint{ body.r, 1.0 }, 12);
 	}
-	points.front() = elements.position_at(elements.true_anomaly);
-	points.push_back(points.front());
 	return points;
 }
 
