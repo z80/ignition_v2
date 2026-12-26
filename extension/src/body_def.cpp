@@ -2,6 +2,18 @@
 
 using namespace godot;
 
+void IgnBodyDef::set_air(const Ref<IgnAirDef> &value) {
+	const Callable changed(this, "_air_changed");
+	if (air.is_valid() && air->is_connected("changed", changed)) {
+		air->disconnect("changed", changed);
+	}
+	air = value;
+	if (air.is_valid() && !air->is_connected("changed", changed)) {
+		air->connect("changed", changed);
+	}
+	emit_changed();
+}
+
 double IgnBodyDef::get_mu() const {
 	const double r = radius_km * 1000.0;
 	return surface_gravity * r * r;
@@ -37,6 +49,10 @@ void IgnBodyDef::_bind_methods() {
 	IGN_BIND(IgnBodyDef, Variant::FLOAT, surface_gravity, PROPERTY_HINT_RANGE, "0.001,300,0.001,exp,suffix:m/s\u00b2");
 	IGN_BIND(IgnBodyDef, Variant::FLOAT, rotation_period_hours, PROPERTY_HINT_RANGE, "-10000,10000,0.0001,suffix:h");
 	IGN_BIND(IgnBodyDef, Variant::FLOAT, axial_tilt, PROPERTY_HINT_RANGE, "0,180,0.01,degrees");
+	ClassDB::bind_method(D_METHOD("set_air", "air"), &IgnBodyDef::set_air);
+	ClassDB::bind_method(D_METHOD("get_air"), &IgnBodyDef::get_air);
+	ClassDB::bind_method(D_METHOD("_air_changed"), &IgnBodyDef::air_changed);
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "air", PROPERTY_HINT_RESOURCE_TYPE, "IgnAirDef"), "set_air", "get_air");
 	ADD_GROUP("Orbit", "");
 	IGN_BIND(IgnBodyDef, Variant::FLOAT, semi_major_axis_km, PROPERTY_HINT_RANGE, "0,10000000000,1,exp,suffix:km");
 	IGN_BIND(IgnBodyDef, Variant::FLOAT, eccentricity, PROPERTY_HINT_RANGE, "0,0.99,0.0001");
@@ -44,6 +60,10 @@ void IgnBodyDef::_bind_methods() {
 	IGN_BIND(IgnBodyDef, Variant::FLOAT, ascending_node, PROPERTY_HINT_RANGE, angle);
 	IGN_BIND(IgnBodyDef, Variant::FLOAT, argument_of_periapsis, PROPERTY_HINT_RANGE, angle);
 	IGN_BIND(IgnBodyDef, Variant::FLOAT, mean_anomaly, PROPERTY_HINT_RANGE, angle);
+
+	ADD_GROUP("Look (provisional)", "");
+	IGN_BIND(IgnBodyDef, Variant::FLOAT, sea_share, PROPERTY_HINT_RANGE, "0,1,0.01");
+	IGN_BIND(IgnBodyDef, Variant::COLOR, sea_color, PROPERTY_HINT_COLOR_NO_ALPHA, "");
 
 	ClassDB::bind_method(D_METHOD("get_mu"), &IgnBodyDef::get_mu);
 	ClassDB::bind_method(D_METHOD("get_orbital_speed"), &IgnBodyDef::get_orbital_speed);

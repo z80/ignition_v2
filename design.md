@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 7**. Milestone M0 is finished; what was learned is in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 8**. Milestone M0 is finished, M1 has begun: one planet with sky, seen from the ground to far away (sections 6.4 and 6.5). Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -307,7 +307,7 @@ D:\projects\ignition\ignition\
 ├─ game\           Godot project (open this in the editor)
 │  ├─ addons\ignition\   DLL, .gdextension, editor plugin
 │  ├─ base\              controls, settings, events, progress, saves
-│  ├─ bodies\            planet definitions
+│  ├─ bodies\            planet definitions, with their air
 │  ├─ parts\             one folder per part
 │  ├─ vessels\           ready-made rockets
 │  ├─ ui\  world\  missions\
@@ -328,7 +328,7 @@ The planet radius is a value in a resource. Nothing in the engine may assume a s
 | Position step of a `double` at Neptune's distance (4.5 billion km) | 1 mm | Yes, and frames relative to the parent body are finer still |
 | Clock step after 100 years | 0.5 µs | Yes, 1.4 cm at 30 km/s |
 | Levels of terrain detail from the whole body to 64 m chunks | 200 km radius: 13. Earth: 18. Jupiter: 21 | Yes: Earth needs about 40 % more levels, not 1,000 times more data |
-| Drawing distance | See 6.4 | To be proven in M1 |
+| Drawing distance | No limit, see 6.4 | Yes, tested with both systems |
 
 **Every milestone is tested on two systems:** the small game system and a real-size Sun, Earth, Moon and Mars. That keeps the promise honest.
 
@@ -491,43 +491,40 @@ Tested by calculation with a 30 t ship and a 120 t station, both turning: moment
 
 ### 6.4 Rendering at all scales
 
-Keep two scales, and combine the best parts of both old scaling methods.
+**Implemented: one scene in real metres, from the pebble at your feet to the farthest planet.** The first plan had two layers of different scale, like the old game, only better. It turned out not to be needed:
 
-| Layer | Unit | Range | Content |
-|---|---|---|---|
-| Near | 1 m | 0.1 m to about 20 km | Vessels, astronaut, terrain chunks nearby |
-| Space | 1 km | 10 km to the edge of the system | Distant terrain, planets, moons, orbits, stars |
+- **Depth.** Planets, moons and orbits write their own depth (`no_far_limit.gdshaderinc`). Up to half the far limit of the camera it equals Godot's own depth, so Godot materials (rocks, vessels, people) and ours can be mixed freely. Beyond that it falls with 1 / distance. Because Godot stores depth as a floating-point number with the far end at zero, the relative error stays near one ten-millionth at *every* distance.
+- **Position.** The origin of the scene is the place where the player is. The core calculates in `double` and hands over directions and heights, not large coordinates.
+- **Surface.** Until there is terrain, a planet is an exact sphere calculated for each pixel. A body smaller than a pixel stays visible as a dot.
 
-In the space layer, distance is **linear up to \(L_0\), then logarithmic**:
+| Two layers (old plan) | One scene (implemented) |
+|---|---|
+| Objects change layer, which can be visible | No change, nothing to see |
+| The air must fit across both | One calculation |
+| Moon and planet can appear in the wrong order | Real distances, always right |
+| Every effect must work in both scales | Everything is written once |
 
-$$f(d) = \begin{cases} d & d \le L_0 \\ L_0 + L \ln\!\left(1 + \dfrac{d - L_0}{L}\right) & d > L_0 \end{cases}$$
+Tested with both systems: beach, 30 m, 300 m, 3 km, 20 km, orbit, 100,000 km, the ground of the moon, and the real Earth and Moon. An automatic test flies from the ground of Home to the ground of its moon and checks that no step makes a jump.
 
-with \(L_0 = 5\) million km and \(L = 500{,}000\) km. Position and size are both multiplied by \(f(d)/d\), so angular size stays exact.
-
-| Real distance | Drawn at |
-|---:|---:|
-| 10,000 km | 10,000 |
-| 5 million km | 5.00 million |
-| 150 million km | 7.84 million |
-| 6 billion km | 9.70 million |
-
-**One factor per planetary system, not per object.** A planet and all its moons use the factor of the planet. The system you are in has factor 1. Tested with Io in front of Jupiter seen from 600 million km: with a factor per object Io ends up *behind* the planet's surface, with one factor per system the order is right.
-
-The ratio of 1,000,000 between nearest and farthest drawn distance is safe: measured in Godot 4.8, up to 4,000,000 worked, and above that objects disappeared in some cases.
+![Places in the home system](docs/images/first_planet.png)
 
 ### 6.5 Sky and atmosphere
 
 ![Old formula and scattering](docs/images/sky_prototype.png)
 
-The top row is the old formula. The other rows calculate how air scatters sunlight. This is a CPU prototype with one bounce of light; it shows the principle, not final quality.
+The top row is the old formula, the others are the CPU prototype.
 
-**Proposed: the method of Hillaire (2020)**, which many current games use. Air is described by a few physical numbers per planet; blue sky, white horizon, red sunset, the thin blue line from orbit and haze over distant mountains all follow from the same calculation.
+**Implemented: the method of Hillaire (2020)**, which many current games use. Air is described by a few physical numbers per planet (`IgnAirDef`); blue sky, white horizon, red sunset, the thin blue line from orbit and haze over distant land all follow from the same calculation.
 
-- [godot-precomputed-atmosphere](https://github.com/voithos/godot-precomputed-atmosphere) (MIT licence) already implements it for Godot 4 with compute shaders, including haze on the landscape. By its own description it **lacks proper views from space**, which we would add.
-- The effect runs once over the finished image and needs the depth of both layers, so ground and space cannot show a seam.
-- HDR, tone mapping and automatic exposure are part of this. The old scenes have none of them, and constant white ambient light, which flattens everything.
+- **Tables in the core** (`core/air`): how much sunlight arrives at each height, light scattered more than once, light of the whole sky on the ground. About 0.15 s per planet, once. They are covered by tests without a graphics card.
+- **One pass per pixel** (`IgnAirEffect`, a compute shader) adds the air to the finished picture. It costs about 1.5 ms at full HD on a GeForce RTX 4070, measured on the ground, and less from orbit.
+- **The same air lights the scene:** colour and strength of the sun and the light from the sky change with height and time of day, also for Godot's own materials.
+- **Exposure follows the light** like an eye, so dusk is dim but not black. Stars disappear behind a bright sky by themselves.
+- Stars: the *Deep Star Maps 2020* of NASA, a real sky.
 
-**Small planets need tuned air.** At sunset, light crosses about 35 times more air than at noon on Earth. On a 200 km planet with Earth's air it is only 6 times, with thinner air layers about 11 times, so sunsets become pale (middle row). `AtmosphereDef` gets a "sunset strength" setting for this. Real-size planets need no correction.
+**Small planets need tuned air.** At sunset, light crosses about 35 times more air than at noon on Earth. On a 200 km planet with Earth's air it is only 6 times, with thinner air layers about 11 times, so sunsets become pale. `IgnAirDef.sunset` strengthens the colours while the sun is low. The home planet also has a little more than half of Earth's amount of air, because colours of the ground were washed out from orbit. Real-size planets need no correction.
+
+Still missing: clouds, shadows of mountains in the haze, moonlight, and waves on the sea.
 
 ### 6.6 Terrain: a sphere plus SDF objects
 
@@ -843,7 +840,7 @@ Game modes are sets of rules: *Sandbox* (everything free), *Discovery* (technolo
 - the frame tree on the left; selecting a frame moves the view there;
 - a time slider with warp, so orbits and day/night can be checked without running the game;
 - orbits drawn with handles for periapsis, apoapsis and inclination;
-- switches for near layer, space layer and atmosphere;
+- switches for terrain, orbits and atmosphere;
 - *Play from here*, which starts the game with a chosen vessel at the current place and time.
 
 The tab uses the same `SpaceView` as the game. That is what guarantees that the preview matches the game.
@@ -890,7 +887,7 @@ Everything can be corrected by hand afterwards.
 | `CelestialMotion`, `CelestialRotation` | **Port**, fix defects 1, 2 and 4; add the Kepler + RK4 propagator | `core/orbit` |
 | `RefFrameNode` family | **Redesign**: keep the algorithm and the force equations (fix defect 5), drop the nodes | `core/frames` |
 | `RefFramePhysics`, split/merge, clustering | **Redesign**: same idea, but only the assignment changes, not the scene (section 6.3) | `core/bubbles` |
-| `ScaleDistanceRatio`, `DistanceScaler` | **Merge** into one function (section 6.4) | `core/view` |
+| `ScaleDistanceRatio`, `DistanceScaler` | **Drop**: real distances everywhere (section 6.4) | – |
 | Dual marching cubes, octree, bounding nodes | **Port**, change chunking and threading | `core/terrain` |
 | `VolumeSourceTree`, `CubeTree` | **Port the idea**: smooth borders, thread-safe queries | `core/terrain` |
 | Cube-sphere quadtree | **Drop** (height map) | – |
@@ -1051,16 +1048,25 @@ Learned, and to be kept in mind:
 - **Hot reload works**, but signals must be connected by method name (`Callable(this, "name")`). With `callable_mp` the editor crashes when it takes over a new build.
 - Godot crashes at the end of the *first* command-line import of a project with an extension ([#111645](https://github.com/godotengine/godot/issues/111645)). `tools/check.py` avoids it.
 - With Vulkan, the vertical axis of `PROJECTION_MATRIX` is flipped. Size calculations in shaders need `abs()`.
-- **A far limit can be avoided completely.** Bodies and orbit lines calculate their own depth (`no_far_limit.gdshaderinc`) and are never left out because of their distance. This works with any camera, also that of the editor, and nearer things still cover farther ones. The space layer of section 6.4 can use the same.
+- **A far limit can be avoided completely.** Bodies and orbit lines calculate their own depth (`no_far_limit.gdshaderinc`) and are never left out because of their distance. This works with any camera, also that of the editor, and nearer things still cover farther ones. Section 6.4 uses the same for whole planets.
 - Soft edges of screen-wide lines must be interpolated without perspective; otherwise long pieces near the camera look thin and dotted.
 - Orbit lines get additional points where a viewer at the focus would see corners.
 
 ### M1. One planet, all scales (highest technical risk)
 
-- Near and space layers; sky and atmosphere; terrain from layers and stamps; new ground texturing.
+- **Done:** one planet in real scale from the ground to far away, sky and atmosphere (`IgnWorldView`, scene `world/first_planet.tscn`). The surface is provisional: a smooth sphere with a pattern of land and sea.
+- Next: terrain from layers and stamps, then new ground texturing.
 - Static rocks and plants in cells.
 - The astronaut walks and jumps, which is also the best way to judge the terrain. He or she is a generated resident.
 - Editing planets in the editor; first version of the "Ignition" tab.
+
+![The same place in the editor](docs/images/first_planet_editor.png)
+
+Learned so far:
+
+- What the renderer needs only for drawing (tables, exposure, direction of the sun) is given to the `RenderingServer` directly. Set on the resources, it would be saved with the scene.
+- In shaders, a uniform and a local variable of an included file must not have the same name; Godot 4.8 mixes them up.
+- Noise from fractions of `float` shows seams between cells. Integer noise does not.
 
 **Done when:** the camera moves from the ground to orbit to the moon without jitter, holes or visible switching, the terrain budget is met, and **you like how it looks**.
 
@@ -1116,7 +1122,7 @@ Bases, resources, digging, more planets, extra bubbles (boosters that land by th
 
 | Risk | How we find out early | Alternative |
 |---|---|---|
-| Atmosphere does not match across the two layers | First task in M1 | A separate calculation per layer with the same tables |
+| Air is too slow on weak graphics cards | Measured in M1: 1.5 ms on an RTX 4070; weaker cards still to be tested | Fewer steps, or half resolution |
 | Terrain is too slow | Budget and gate in M1 | Coarser voxels with finer normals, or Voxel Tools |
 | Real-size system breaks something later | Every milestone is tested on it | Fix it at once, while the cause is fresh |
 | Prediction and flight differ, because Jolt flies one and RK4 the other | Automatic comparison after each test burn | Let RK4 move the frame and use Jolt only for contacts |

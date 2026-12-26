@@ -2,6 +2,7 @@
 
 #include <godot_cpp/classes/resource.hpp>
 
+#include "air_def.hpp"
 #include "ign/system.hpp"
 #include "property_macros.hpp"
 
@@ -26,7 +27,14 @@ class IgnBodyDef : public godot::Resource {
 	IGN_PROPERTY(double, argument_of_periapsis, 0.0)
 	IGN_PROPERTY(double, mean_anomaly, 0.0)
 
+	// Provisional look, until the planet has terrain.
+	IGN_PROPERTY(double, sea_share, 0.0)
+	IGN_PROPERTY(godot::Color, sea_color, godot::Color(0.13f, 0.27f, 0.42f))
+
 public:
+	void set_air(const godot::Ref<IgnAirDef> &value);
+	godot::Ref<IgnAirDef> get_air() const { return air; }
+
 	double get_mu() const; // m^3/s^2
 	double get_orbital_speed() const; // m/s, just above the ground
 	double get_escape_speed() const; // m/s
@@ -34,4 +42,9 @@ public:
 
 protected:
 	static void _bind_methods();
+
+private:
+	void air_changed() { emit_changed(); }
+
+	godot::Ref<IgnAirDef> air;
 };

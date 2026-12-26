@@ -1,0 +1,142 @@
+extends Camera3D
+## Free flight for looking around: from standing on the ground to the edge of the system.
+##
+## The camera stays at the origin of the world, and the world moves around it. The speed follows
+## the height, so the same keys work at every scale.
+
+@export var world: IgnWorldView
+@export var eye_height: float = 1.7
+@export var info: Label
+## Things that stand on the ground at the first place.
+@export var on_the_ground: Node3D
+
+## `sun`: wanted height of the sun in degrees, `morning` or evening. `look`: a body, or empty for
+## a direction relative to the sun, `beside` degrees to the left.
+const PLACES: Array[Dictionary] = [
+	{"name": "Beach", "body": "home", "latitude": 13.5, "longitude": 50.692, "height": 1.7,
+		"sun": 40.0, "morning": true, "look": "", "beside": 125.0, "pitch": 2.0},
+	{"name": "Sunset", "body": "home", "latitude": 13.5, "longitude": 50.692, "height": 1.7,
+		"sun": 2.0, "morning": false, "look": "", "beside": -12.0, "pitch": 7.0},
+	{"name": "Above the coast", "body": "home", "latitude": 14.5, "longitude": 49.0, "height": 9000.0,
+		"sun": 25.0, "morning": true, "look": "", "beside": 60.0, "pitch": -8.0},
+	{"name": "Orbit", "body": "home", "latitude": 5.0, "longitude": 45.0, "height": 6.0e4,
+		"sun": 45.0, "morning": true, "look": "", "beside": 70.0, "pitch": -36.0},
+	{"name": "Far away", "body": "home", "latitude": 12.0, "longitude": 75.0, "height": 8.0e5,
+		"sun": 40.0, "morning": true, "look": "home", "beside": 0.0, "pitch": 0.0},
+	{"name": "On the Moon", "body": "moon", "latitude": 8.0, "longitude": 107.0, "height": 1.7,
+		"sun": 25.0, "morning": true, "look": "home", "beside": 0.0, "pitch": 0.0},
+]
+
+var _last_up := Vector3.UP
+
+
+func _ready() -> void:
+	Actions.activate(Actions.Set.SPACE_WALK)
+	go_to(PLACES[0])
+
+
+func _process(delta: float) -> void:
+	var direction := Vector3(
+		Input.get_axis(&"move_left", &"move_right"),
+		Input.get_axis(&"move_down", &"move_up"),
+		Input.get_axis(&"move_forward", &"move_back"))
+	if direction != Vector3.ZERO:
+		var speed := clampf(world.get_height(), 3.0, 2.0e10) * (5.0 if Input.is_key_pressed(KEY_ALT) else 1.0)
+		travel((basis * Vector3(direction.x, 0.0, direction.z) + world.get_up() * direction.y) * speed * delta)
+	_keep_level()
+	if info:
+		info.text = _describe()
+
+
+func travel(offset: Vector3) -> void:
+	var height := world.get_height()
+	world.move(offset, eye_height)
+	if on_the_ground and on_the_ground.visible:
+		var up := world.get_up()
+		var along := offset - up * offset.dot(up)
+		on_the_ground.position -= along + up * (world.get_height() - height)
+		on_the_ground.visible = on_the_ground.position.length() < 3000.0
+
+
+## The horizon stays level while the vertical turns below us.
+func _keep_level() -> void:
+	var up := world.get_up()
+	if not up.is_equal_approx(_last_up):
+		var axis := _last_up.cross(up)
+		if axis.length() > 1.0e-9:
+			basis = (Basis(axis.normalized(), _last_up.angle_to(up)) * basis).orthonormalized()
+		_last_up = up
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+		var up := world.get_up()
+		basis = Basis(up, -event.relative.x * 0.003) * basis
+		var pitch := asin(clampf(-basis.z.dot(up), -1.0, 1.0))
+		var change := clampf(pitch - event.relative.y * 0.003, -1.55, 1.55) - pitch
+		basis = (Basis(basis.x, change) * basis).orthonormalized()
+	elif event.is_action_pressed(&"time_faster"):
+		world.time_warp = maxf(world.time_warp, 1.0) * 10.0
+	elif event.is_action_pressed(&"time_slower"):
+		world.time_warp = 0.0 if world.time_warp <= 1.0 else world.time_warp / 10.0
+	elif event is InputEventKey and event.pressed and not event.echo:
+		var number: int = event.physical_keycode - KEY_1
+		if number >= 0 and number < PLACES.size():
+			go_to(PLACES[number])
+
+
+func go_to(place: Dictionary) -> void:
+	var body: StringName = place["body"]
+	var def: IgnBodyDef = null
+	for candidate: IgnBodyDef in world.system.bodies:
+		if candidate.id == body:
+			def = candidate
+	if def == null: # Another system: the same place on its own planet.
+		body = world.body
+		for candidate: IgnBodyDef in world.system.bodies:
+			if candidate.id == body:
+				def = candidate
+	world.time_warp = 0.0
+	world.place(body, place["latitude"], place["longitude"], place["height"])
+	_wait_for_sun(place["sun"], place["morning"], def.rotation_period_hours / 24.0)
+	_last_up = world.get_up()
+	var ahead := -basis.z
+	if place["look"] != "":
+		ahead = world.get_direction(place["look"] if body == place["body"] else String(body))
+	else:
+		var sun := world.get_direction(world.system.bodies[0].id)
+		var level := Vector3(sun.x, 0.0, sun.z).normalized().rotated(Vector3.UP, deg_to_rad(place["beside"]))
+		ahead = level.rotated(level.cross(Vector3.UP), deg_to_rad(place["pitch"]))
+	basis = Basis.looking_at(ahead, Vector3.FORWARD if absf(ahead.y) > 0.999 else Vector3.UP)
+	if on_the_ground:
+		on_the_ground.visible = place == PLACES[0] or place == PLACES[1]
+		on_the_ground.position = Vector3(0.0, -world.get_height(), 0.0)
+
+
+## Goes to the time of this day when the sun has the wanted height.
+func _wait_for_sun(elevation: float, morning: bool, day: float) -> void:
+	var start := floorf(world.time_days / day) * day
+	var best := start
+	var smallest := INF
+	for step in 720:
+		world.time_days = start + day * step / 720.0
+		# The sun rises in the east, which is +X here.
+		var in_the_east := world.get_direction(world.system.bodies[0].id).x > 0.0
+		var off := absf(world.get_sun_elevation() - elevation) + (0.0 if in_the_east == morning else 90.0)
+		if off < smallest:
+			smallest = off
+			best = world.time_days
+	world.time_days = best
+
+
+func _describe() -> String:
+	return "%s   height %s   sun %.1f°   time x%s\n1-6 places   WASD, Shift, Ctrl move   Alt faster   right mouse button look   , . time" % [
+		String(world.get_reference()).capitalize(), _length(world.get_height()), world.get_sun_elevation(), String.num(world.time_warp, 0)]
+
+
+func _length(metres: float) -> String:
+	if metres < 2000.0:
+		return "%.1f m" % metres
+	if metres < 1.0e7:
+		return "%.1f km" % (metres / 1000.0)
+	return "%.2f million km" % (metres / 1.0e9)

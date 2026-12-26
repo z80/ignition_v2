@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://coi882mu85qsf"
+path="res://.godot/imported/air_effect.glsl-945a26bd88106f90fbf12e9c13a779a1.res"
+
+[deps]
+
+source_file="res://addons/ignition/shaders/air_effect.glsl"
+dest_files=["res://.godot/imported/air_effect.glsl-945a26bd88106f90fbf12e9c13a779a1.res"]
+
+[params]
+

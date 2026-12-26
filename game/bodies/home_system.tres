@@ -1,5 +1,21 @@
 [gd_resource type="IgnSystemDef" format=3 uid="uid://cqahp4y4p416e"]
 
+[sub_resource type="IgnAirDef" id="home_air"]
+sunset = 2.4
+gas = Vector3(9.5, 22, 54)
+haze = Vector3(7, 7, 7)
+haze_absorption = Vector3(5, 5, 5)
+
+[sub_resource type="IgnAirDef" id="rust_air"]
+thickness_km = 28.0
+gas = Vector3(0.6, 0.4, 0.2)
+gas_height_km = 3.9
+haze = Vector3(26, 19, 12)
+haze_absorption = Vector3(1.5, 5.5, 16)
+haze_height_km = 3.9
+haze_forward = 0.5
+layer = Vector3(0, 0, 0)
+
 [sub_resource type="IgnBodyDef" id="sun"]
 id = &"sun"
 display_name = "Sun"
@@ -19,6 +35,9 @@ axial_tilt = 20.0
 semi_major_axis_km = 4696213.175
 eccentricity = 0.0167
 argument_of_periapsis = 103.0
+air = SubResource("home_air")
+sea_share = 0.55
+sea_color = Color(0.05, 0.16, 0.3, 1)
 
 [sub_resource type="IgnBodyDef" id="moon"]
 id = &"moon"
@@ -51,6 +70,7 @@ inclination = 1.85
 ascending_node = 49.0
 argument_of_periapsis = 286.0
 mean_anomaly = 19.0
+air = SubResource("rust_air")
 
 [resource]
 display_name = "Home system"

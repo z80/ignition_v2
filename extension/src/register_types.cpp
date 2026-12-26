@@ -2,10 +2,13 @@
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/godot.hpp>
 
+#include "air_def.hpp"
+#include "air_effect.hpp"
 #include "body_def.hpp"
 #include "space_view.hpp"
 #include "star_system.hpp"
 #include "system_def.hpp"
+#include "world_view.hpp"
 
 using namespace godot;
 
@@ -16,10 +19,13 @@ void initialize(ModuleInitializationLevel level) {
 		return;
 	}
 	// Normal classes also run in the editor, so the editor shows what the game shows.
+	GDREGISTER_CLASS(IgnAirDef);
 	GDREGISTER_CLASS(IgnBodyDef);
 	GDREGISTER_CLASS(IgnSystemDef);
 	GDREGISTER_CLASS(IgnStarSystem);
 	GDREGISTER_CLASS(IgnSpaceView);
+	GDREGISTER_CLASS(IgnAirEffect);
+	GDREGISTER_CLASS(IgnWorldView);
 }
 
 void terminate(ModuleInitializationLevel) {}

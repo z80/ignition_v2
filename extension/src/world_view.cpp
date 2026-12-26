@@ -1,0 +1,534 @@
+#include "world_view.hpp"
+
+#include <algorithm>
+#include <cstring>
+#include <godot_cpp/classes/engine.hpp>
+#include <godot_cpp/classes/image.hpp>
+#include <godot_cpp/classes/rendering_server.hpp>
+#include <godot_cpp/classes/resource_loader.hpp>
+#include <godot_cpp/classes/sphere_mesh.hpp>
+
+using namespace godot;
+
+namespace {
+
+const char *surface_shader_path = "res://addons/ignition/shaders/planet_surface.gdshader";
+constexpr double degree = ign::pi / 180.0;
+
+Vector3 to_godot(const ign::Vec3 &v) { return Vector3(v.x, v.y, v.z); }
+ign::Vec3 to_core(const Vector3 &v) { return { v.x, v.y, v.z }; }
+Basis to_basis(const ign::Quat &q) { return Basis(Quaternion(q.x, q.y, q.z, q.w)); }
+
+Ref<ImageTexture> to_texture(const ign::AirTable &table) {
+	PackedFloat32Array values;
+	values.resize(table.width * table.height * 4);
+	float *w = values.ptrw();
+	for (const ign::Vec3 &v : table.data) {
+		*w++ = v.x;
+		*w++ = v.y;
+		*w++ = v.z;
+		*w++ = 1.0f;
+	}
+	const Ref<Image> image = Image::create_from_data(table.width, table.height, false, Image::FORMAT_RGBAF, values.to_byte_array());
+	image->convert(Image::FORMAT_RGBAH);
+	return ImageTexture::create_from_image(image);
+}
+
+Vector4 per_km(const ign::Vec3 &v, double last) { return Vector4(v.x * 1000.0, v.y * 1000.0, v.z * 1000.0, last); }
+
+} // namespace
+
+// --- Definition and appearance
+
+void IgnWorldView::set_system(const Ref<IgnSystemDef> &value) {
+	const Callable changed(this, "_definition_changed");
+	if (definition.is_valid() && definition->is_connected("changed", changed)) {
+		definition->disconnect("changed", changed);
+	}
+	definition = value;
+	if (definition.is_valid() && !definition->is_connected("changed", changed)) {
+		definition->connect("changed", changed);
+	}
+	definition_changed();
+}
+
+void IgnWorldView::definition_changed() {
+	if (is_node_ready()) {
+		rebuild();
+	}
+	notify_property_list_changed();
+	update_configuration_warnings();
+}
+
+void IgnWorldView::set_air_effect(const Ref<IgnAirEffect> &value) {
+	air_effect = value;
+	refresh();
+	update_configuration_warnings();
+}
+
+void IgnWorldView::set_sky(const Ref<ShaderMaterial> &value) {
+	sky = value;
+	refresh();
+}
+
+void IgnWorldView::set_environment(const Ref<Environment> &value) {
+	environment = value;
+	refresh();
+}
+
+void IgnWorldView::set_exposure(double value) {
+	exposure = value;
+	refresh();
+}
+
+void IgnWorldView::_ready() {
+	set_process(time_warp != 0.0);
+	rebuild();
+}
+
+int IgnWorldView::index_of(const StringName &id) const {
+	return star_system.is_null() ? -1 : star_system->core().find(String(id).utf8().get_data());
+}
+
+void IgnWorldView::rebuild() {
+	if (!sun) {
+		// After a hot reload the drawing nodes of the previous build are still there.
+		const TypedArray<Node> visible_children = get_children(false);
+		const TypedArray<Node> all_children = get_children(true);
+		for (int i = 0; i < all_children.size(); ++i) {
+			if (!visible_children.has(all_children[i])) {
+				Object::cast_to<Node>(all_children[i])->queue_free();
+			}
+		}
+		sun = memnew(DirectionalLight3D);
+		sun->set_shadow(true);
+		sun->set_param(Light3D::PARAM_SHADOW_MAX_DISTANCE, 200.0);
+		sun->set_shadow_mode(DirectionalLight3D::SHADOW_PARALLEL_4_SPLITS);
+		sun->set_param(Light3D::PARAM_SHADOW_BLUR, 0.8);
+		sun->set_param(Light3D::PARAM_SHADOW_BIAS, 0.03);
+		sun->set_param(Light3D::PARAM_SHADOW_NORMAL_BIAS, 0.6);
+		add_child(sun, false, INTERNAL_MODE_BACK);
+	}
+	const std::vector<Drawn> before = std::move(bodies);
+	bodies.clear();
+	const bool first = star_system.is_null();
+	const StringName old_reference = first ? body : get_reference();
+	star_system.unref();
+	if (definition.is_valid()) {
+		star_system = IgnStarSystem::create(definition);
+	}
+	if (star_system.is_valid() && star_system->core().size() > 0) {
+		const ign::System &core = star_system->core();
+		const Ref<Shader> shader = ResourceLoader::get_singleton()->load(surface_shader_path);
+		Ref<SphereMesh> mesh;
+		mesh.instantiate();
+		mesh->set_radius(1.0);
+		mesh->set_height(2.0);
+		const TypedArray<IgnBodyDef> defs = definition->get_bodies();
+		for (int i = 0; i < core.size(); ++i) {
+			const ign::Body &b = core.body(i);
+			Ref<IgnBodyDef> def;
+			for (int k = 0; k < defs.size(); ++k) {
+				const Ref<IgnBodyDef> candidate = defs[k];
+				if (candidate.is_valid() && String(candidate->get_id()) == String::utf8(b.id.c_str())) {
+					def = candidate;
+				}
+			}
+			Drawn d;
+			d.material.instantiate();
+			d.material->set_shader(shader);
+			d.material->set_shader_parameter("radius", b.radius);
+			d.material->set_shader_parameter("shines", b.parent < 0);
+			d.material->set_shader_parameter("color", def->get_color());
+			d.material->set_shader_parameter("sea_color", def->get_sea_color());
+			d.material->set_shader_parameter("sea_share", def->get_sea_share());
+			d.material->set_shader_parameter("seed", i * 13.7);
+			if (def->get_air().is_valid()) {
+				d.has_air = true;
+				d.air.air = def->get_air()->to_core(b.radius);
+				// The tables take a moment; keep them if this air did not change.
+				const auto same = std::find_if(before.begin(), before.end(), [&](const Drawn &old) {
+					return old.has_air && std::memcmp(&old.air.air, &d.air.air, sizeof(ign::Air)) == 0;
+				});
+				if (same != before.end()) {
+					d.air = same->air;
+					d.tables = same->tables;
+				} else {
+					d.tables = ign::calculate(d.air.air);
+					d.air.sunlight = to_texture(d.tables.sunlight);
+					d.air.scattered = to_texture(d.tables.scattered);
+					d.air.skylight = to_texture(d.tables.skylight);
+				}
+				d.material->set_shader_parameter("air_thickness", d.air.air.thickness * 0.001);
+				d.material->set_shader_parameter("sunlight", d.air.sunlight);
+				d.material->set_shader_parameter("skylight", d.air.skylight);
+			}
+			d.node = memnew(MeshInstance3D);
+			d.node->set_mesh(mesh);
+			d.node->set_material_override(d.material);
+			d.node->set_cast_shadows_setting(GeometryInstance3D::SHADOW_CASTING_SETTING_OFF);
+			RenderingServer::get_singleton()->instance_set_ignore_culling(d.node->get_instance(), true);
+			add_child(d.node, false, INTERNAL_MODE_BACK);
+			bodies.push_back(d);
+		}
+	}
+	for (const Drawn &old : before) {
+		old.node->queue_free();
+	}
+	if (first || Engine::get_singleton()->is_editor_hint() || index_of(old_reference) < 0) {
+		place_again();
+	} else {
+		reference = index_of(old_reference);
+		refresh();
+	}
+}
+
+// --- Place and time
+
+void IgnWorldView::set_time_days(double value) {
+	clock.set(value * 86400.0);
+	refresh();
+}
+
+void IgnWorldView::set_time_warp(double value) {
+	time_warp = value;
+	set_process(time_warp != 0.0);
+}
+
+void IgnWorldView::_process(double delta) {
+	clock.advance(delta * time_warp);
+	refresh();
+}
+
+void IgnWorldView::set_body(const StringName &value) {
+	body = value;
+	place_again();
+}
+
+void IgnWorldView::set_latitude(double value) {
+	latitude = CLAMP(value, -90.0, 90.0);
+	place_again();
+}
+
+void IgnWorldView::set_longitude(double value) {
+	longitude = value;
+	place_again();
+}
+
+void IgnWorldView::set_altitude(double value) {
+	altitude = MAX(value, 0.0);
+	place_again();
+}
+
+void IgnWorldView::place_again() {
+	if (star_system.is_valid() && index_of(body) >= 0) {
+		place(body, latitude, longitude, altitude);
+	} else {
+		refresh();
+	}
+}
+
+void IgnWorldView::place(const StringName &body_id, double latitude_deg, double longitude_deg, double altitude_m) {
+	const int index = index_of(body_id);
+	ERR_FAIL_COND_MSG(index < 0, vformat("Unknown body '%s'.", String(body_id)));
+	reference = index;
+	turning = true;
+	// Longitude 0 is +X of the body, east is counted positively.
+	axes = ign::Quat::from_axis_angle({ 0, 1, 0 }, longitude_deg * degree) * ign::Quat::from_axis_angle({ 0, 0, 1 }, (latitude_deg - 90.0) * degree) *
+			ign::Quat::from_axis_angle({ 0, 1, 0 }, 0.5 * ign::pi);
+	position = axes * ign::Vec3(0, star_system->core().body(index).radius + altitude_m, 0);
+	refresh();
+}
+
+ign::Quat IgnWorldView::to_fixed() const {
+	return turning ? star_system->core().orientation(reference, clock.time()) * axes : axes;
+}
+
+ign::Vec3 IgnWorldView::fixed_position() const {
+	return turning ? star_system->core().orientation(reference, clock.time()) * position : position;
+}
+
+void IgnWorldView::set_turning_with_ground(bool value) {
+	if (value == turning || star_system.is_null()) {
+		return;
+	}
+	const ign::Quat body_axes = star_system->core().orientation(reference, clock.time());
+	const ign::Quat change = value ? body_axes.conjugate() : body_axes;
+	position = change * position;
+	axes = (change * axes).normalized();
+	turning = value;
+}
+
+void IgnWorldView::use_reference(int index) {
+	if (index == reference) {
+		return;
+	}
+	const bool was_turning = turning;
+	set_turning_with_ground(false);
+	position += star_system->core().relative(reference, index, clock.time()).r;
+	reference = index;
+	set_turning_with_ground(was_turning);
+}
+
+void IgnWorldView::move(const Vector3 &offset, double lowest) {
+	if (bodies.empty()) {
+		return;
+	}
+	const ign::System &core = star_system->core();
+	position += axes * to_core(offset);
+	use_reference(core.choose_reference(fixed_position(), reference, clock.time(), reference));
+	const double floor = core.body(reference).radius + lowest;
+	if (position.length() < floor) {
+		position = position.normalized() * floor;
+	}
+	// Close to a body it makes sense to stand still with its ground.
+	const double height = position.length() - core.body(reference).radius, radius = core.body(reference).radius;
+	if (height < 0.3 * radius) {
+		set_turning_with_ground(true);
+	} else if (height > 0.4 * radius) {
+		set_turning_with_ground(false);
+	}
+	refresh();
+}
+
+// --- Drawing
+
+void IgnWorldView::refresh() {
+	if (bodies.empty()) {
+		if (air_effect.is_valid()) {
+			air_effect->set_planets({});
+		}
+		return;
+	}
+	const ign::System &core = star_system->core();
+	const double time = clock.time();
+	const ign::Quat from_fixed = to_fixed().conjugate();
+	const ign::Vec3 here = fixed_position();
+	const ign::Vec3 sun_here = from_fixed * (core.relative(0, reference, time).r - here);
+
+	// Strength 1 at the distance of the start body. Weaker outside, but not as much as in
+	// reality, where the outer planets would be almost dark.
+	const int start = index_of(body);
+	double usual = start > 0 ? core.relative(start, 0, time).r.length() : 1.5e11;
+	const auto strength_at = [&](double distance) { return std::min(usual / std::max(distance, 1.0), 4.0); };
+
+	std::vector<std::pair<double, AirForDrawing>> airs;
+	for (int i = 0; i < core.size(); ++i) {
+		Drawn &d = bodies[i];
+		const ign::Vec3 center = from_fixed * (core.relative(i, reference, time).r - here);
+		const double distance = center.length(), radius = core.body(i).radius;
+		// For the reference body the height is calculated from its own coordinates: exact.
+		const double height = (i == reference ? position.length() : distance) - radius;
+		const ign::Vec3 up = distance > 0.0 ? center * (-1.0 / distance) : ign::Vec3(0, 1, 0);
+		const ign::Vec3 to_sun_far = sun_here - center;
+		const ign::Vec3 to_sun = i == 0 ? ign::Vec3(0, 1, 0) : to_sun_far.normalized();
+		const double strength = strength_at(to_sun_far.length());
+		d.node->set_transform(Transform3D(Basis().scaled(Vector3(1, 1, 1) * radius * 1.01), to_godot(center)));
+		d.material->set_shader_parameter("origin_up", to_godot(up));
+		d.material->set_shader_parameter("origin_height", height);
+		d.material->set_shader_parameter("to_body", to_basis((from_fixed * core.orientation(i, time)).conjugate()));
+		d.material->set_shader_parameter("to_sun", to_godot(to_sun));
+		d.material->set_shader_parameter("strength", Vector3(1, 1, 1) * strength);
+		if (d.has_air) {
+			d.air.up = up;
+			d.air.height = height;
+			d.air.to_sun = to_sun;
+			d.air.strength = Color(strength, strength, strength);
+			if (radius > 5e-4 * height) { // Otherwise smaller than a pixel.
+				airs.push_back({ height, d.air });
+			}
+		}
+	}
+	std::sort(airs.begin(), airs.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+	if (air_effect.is_valid()) {
+		std::vector<AirForDrawing> planets;
+		for (auto &entry : airs) {
+			planets.push_back(std::move(entry.second));
+		}
+		air_effect->set_planets(std::move(planets));
+	}
+
+	// Light for everything that uses Godot's own materials.
+	const Drawn &near = bodies[reference];
+	const ign::Vec3 up = from_fixed * here.normalized();
+	const ign::Vec3 to_sun = sun_here.normalized();
+	const double height = position.length() - core.body(reference).radius;
+	const double sun_up = up.dot(to_sun);
+	ign::Vec3 direct(1, 1, 1), from_sky;
+	if (near.has_air) {
+		direct = height < near.air.air.thickness || sun_up < 0.0 ? ign::sunlight(near.air.air, near.tables, height, sun_up) : direct;
+		from_sky = near.tables.skylight.sample(sun_up * 0.5 + 0.5, 0.5);
+	} else if (reference != 0) {
+		const double r = position.length(), dip = -std::sqrt(std::max(1.0 - std::pow(core.body(reference).radius / r, 2.0), 0.0));
+		direct = sun_up > dip ? direct : ign::Vec3();
+	}
+	const double strength = strength_at(sun_here.length());
+	sunlight_here = Color(direct.x, direct.y, direct.z) * strength;
+	skylight_here = Color(from_sky.x, from_sky.y, from_sky.z) * strength;
+	const float brightest = MAX(MAX(sunlight_here.r, sunlight_here.g), sunlight_here.b);
+	sun->set_visible(reference != 0 && brightest > 1e-4f);
+	if (sun->is_visible()) {
+		sun->set_param(Light3D::PARAM_ENERGY, brightest);
+		sun->set_color((sunlight_here / brightest).linear_to_srgb());
+		const Vector3 direction = to_godot(-to_sun);
+		sun->set_basis(Basis::looking_at(direction, Math::abs(direction.y) > 0.99f ? Vector3(1, 0, 0) : Vector3(0, 1, 0)));
+	}
+
+	adapt_eye(height, sun_up);
+
+	if (sky.is_valid()) {
+		// Directly to the renderer, so that nothing of it is saved with the scene.
+		const RID material = sky->get_rid();
+		const auto set_sky = [&](const char *name, const Variant &value) {
+			RenderingServer::get_singleton()->material_set_param(material, name, value);
+		};
+		set_sky("to_fixed", to_basis(from_fixed.conjugate()));
+		const bool in_air = near.has_air && height < 3.0 * near.air.air.thickness;
+		set_sky("has_air", in_air);
+		if (in_air) {
+			const ign::Air &a = near.air.air;
+			set_sky("sunlight", near.air.sunlight->get_rid());
+			set_sky("scattered", near.air.scattered->get_rid());
+			set_sky("up", to_godot(up));
+			set_sky("to_sun", to_godot(to_sun));
+			set_sky("strength", Vector3(1, 1, 1) * strength * ign::pi);
+			set_sky("height", height * 0.001);
+			set_sky("air_lengths", Vector4(a.radius, a.thickness, a.gas_height, a.haze_height) * 0.001);
+			set_sky("air_gas_forward", per_km(a.gas, a.haze_forward));
+			set_sky("air_haze_layer_height", per_km(a.haze, a.layer_height * 0.001));
+			set_sky("air_absorption_layer_width", per_km(a.haze_absorption, a.layer_width * 0.001));
+			set_sky("air_layer", to_godot(a.layer * 1000.0));
+			const Color lit = sunlight_here * MAX(sun_up, 0.0) + skylight_here;
+			set_sky("ground_light", Vector3(lit.r, lit.g, lit.b) * 0.15f);
+		}
+	}
+}
+
+void IgnWorldView::adapt_eye(double height, double sun_up) {
+	// Brightness of sunlit things around. From far away we see whole planets, and one side of
+	// them is always bright.
+	const double far = std::clamp(height / (0.3 * star_system->core().body(reference).radius), 0.0, 1.0);
+	// A low sun lights little ground, but dazzles.
+	const double facing = std::max(sun_up, 0.15) * (1.0 - far) + far;
+	const auto brightness = [](const Color &c) { return 0.3 * c.r + 0.6 * c.g + 0.1 * c.b; };
+	const double light = brightness(sunlight_here) * facing + brightness(skylight_here) + (sun_up < 0.0 ? far : 0.0);
+	exposure_here = exposure * std::clamp(std::pow(std::max(light, 1e-6), -0.3), 0.8, 9.0);
+	if (environment.is_valid()) {
+		RenderingServer::get_singleton()->environment_set_tonemap(environment->get_rid(),
+				static_cast<RenderingServer::EnvironmentToneMapper>(environment->get_tonemapper()), exposure_here, environment->get_tonemap_white());
+	}
+}
+
+// --- Questions
+
+StringName IgnWorldView::get_reference() const {
+	return bodies.empty() ? StringName() : StringName(String::utf8(star_system->core().body(reference).id.c_str()));
+}
+
+double IgnWorldView::get_height() const {
+	return bodies.empty() ? 0.0 : position.length() - star_system->core().body(reference).radius;
+}
+
+Vector3 IgnWorldView::get_up() const { return to_godot(axes.conjugate() * position.normalized()); }
+
+double IgnWorldView::get_current_latitude() const {
+	if (bodies.empty()) {
+		return 0.0;
+	}
+	const ign::Vec3 p = star_system->core().orientation(reference, clock.time()).conjugate() * fixed_position();
+	return std::asin(std::clamp(p.normalized().y, -1.0, 1.0)) / degree;
+}
+
+double IgnWorldView::get_current_longitude() const {
+	if (bodies.empty()) {
+		return 0.0;
+	}
+	const ign::Vec3 p = star_system->core().orientation(reference, clock.time()).conjugate() * fixed_position();
+	return std::atan2(-p.z, p.x) / degree;
+}
+
+Vector3 IgnWorldView::get_direction(const StringName &id) const {
+	const int index = index_of(id);
+	ERR_FAIL_COND_V_MSG(index < 0, Vector3(), vformat("Unknown body '%s'.", String(id)));
+	return to_godot((to_fixed().conjugate() * (star_system->core().relative(index, reference, clock.time()).r - fixed_position())).normalized());
+}
+
+double IgnWorldView::get_distance(const StringName &id) const {
+	const int index = index_of(id);
+	ERR_FAIL_COND_V_MSG(index < 0, 0.0, vformat("Unknown body '%s'.", String(id)));
+	return (star_system->core().relative(index, reference, clock.time()).r - fixed_position()).length();
+}
+
+double IgnWorldView::get_sun_elevation() const {
+	if (bodies.empty() || reference == 0) {
+		return 90.0;
+	}
+	const ign::Vec3 here = fixed_position();
+	const ign::Vec3 to_sun = (star_system->core().relative(0, reference, clock.time()).r - here).normalized();
+	return std::asin(std::clamp(to_sun.dot(here.normalized()), -1.0, 1.0)) / degree;
+}
+
+Color IgnWorldView::get_sunlight() const { return sunlight_here; }
+Color IgnWorldView::get_skylight() const { return skylight_here; }
+
+PackedStringArray IgnWorldView::_get_configuration_warnings() const {
+	PackedStringArray out;
+	if (definition.is_null()) {
+		out.push_back("Choose a system (IgnSystemDef) to show.");
+	} else {
+		out = definition->check();
+	}
+	if (air_effect.is_null()) {
+		out.push_back("Without an air effect there is no sky. Use the IgnAirEffect of the compositor in the WorldEnvironment.");
+	}
+	return out;
+}
+
+void IgnWorldView::_validate_property(PropertyInfo &property) const {
+	if (property.name == StringName("body") && definition.is_valid()) {
+		PackedStringArray ids;
+		const TypedArray<IgnBodyDef> defs = definition->get_bodies();
+		for (int i = 0; i < defs.size(); ++i) {
+			const Ref<IgnBodyDef> def = defs[i];
+			if (def.is_valid()) {
+				ids.push_back(def->get_id());
+			}
+		}
+		property.hint = PROPERTY_HINT_ENUM_SUGGESTION;
+		property.hint_string = String(",").join(ids);
+	}
+}
+
+void IgnWorldView::_bind_methods() {
+	IGN_BIND(IgnWorldView, Variant::OBJECT, system, PROPERTY_HINT_RESOURCE_TYPE, "IgnSystemDef");
+	ADD_GROUP("Place", "");
+	IGN_BIND(IgnWorldView, Variant::STRING_NAME, body, PROPERTY_HINT_NONE, "");
+	IGN_BIND(IgnWorldView, Variant::FLOAT, latitude, PROPERTY_HINT_RANGE, "-90,90,0.0001,degrees");
+	IGN_BIND(IgnWorldView, Variant::FLOAT, longitude, PROPERTY_HINT_RANGE, "-180,180,0.0001,degrees");
+	IGN_BIND(IgnWorldView, Variant::FLOAT, altitude, PROPERTY_HINT_RANGE, "0,1000000000,0.1,exp,suffix:m");
+	ADD_GROUP("Time", "time_");
+	IGN_BIND(IgnWorldView, Variant::FLOAT, time_days, PROPERTY_HINT_RANGE, "-100000,100000,0.0001,suffix:days");
+	IGN_BIND(IgnWorldView, Variant::FLOAT, time_warp, PROPERTY_HINT_RANGE, "0,10000000,1,exp,or_greater,suffix:x");
+	ADD_GROUP("Drawing", "");
+	IGN_BIND(IgnWorldView, Variant::OBJECT, air_effect, PROPERTY_HINT_RESOURCE_TYPE, "IgnAirEffect");
+	IGN_BIND(IgnWorldView, Variant::OBJECT, sky, PROPERTY_HINT_RESOURCE_TYPE, "ShaderMaterial");
+	IGN_BIND(IgnWorldView, Variant::OBJECT, environment, PROPERTY_HINT_RESOURCE_TYPE, "Environment");
+	IGN_BIND(IgnWorldView, Variant::FLOAT, exposure, PROPERTY_HINT_RANGE, "0.1,16,0.01,exp");
+
+	ClassDB::bind_method(D_METHOD("place", "body", "latitude", "longitude", "altitude"), &IgnWorldView::place);
+	ClassDB::bind_method(D_METHOD("move", "offset", "lowest"), &IgnWorldView::move, DEFVAL(0.0));
+	ClassDB::bind_method(D_METHOD("set_turning_with_ground", "value"), &IgnWorldView::set_turning_with_ground);
+	ClassDB::bind_method(D_METHOD("is_turning_with_ground"), &IgnWorldView::is_turning_with_ground);
+	ClassDB::bind_method(D_METHOD("get_reference"), &IgnWorldView::get_reference);
+	ClassDB::bind_method(D_METHOD("get_height"), &IgnWorldView::get_height);
+	ClassDB::bind_method(D_METHOD("get_up"), &IgnWorldView::get_up);
+	ClassDB::bind_method(D_METHOD("get_current_latitude"), &IgnWorldView::get_current_latitude);
+	ClassDB::bind_method(D_METHOD("get_current_longitude"), &IgnWorldView::get_current_longitude);
+	ClassDB::bind_method(D_METHOD("get_direction", "body"), &IgnWorldView::get_direction);
+	ClassDB::bind_method(D_METHOD("get_distance", "body"), &IgnWorldView::get_distance);
+	ClassDB::bind_method(D_METHOD("get_sun_elevation"), &IgnWorldView::get_sun_elevation);
+	ClassDB::bind_method(D_METHOD("get_sunlight"), &IgnWorldView::get_sunlight);
+	ClassDB::bind_method(D_METHOD("get_skylight"), &IgnWorldView::get_skylight);
+	ClassDB::bind_method(D_METHOD("get_current_exposure"), &IgnWorldView::get_current_exposure);
+	ClassDB::bind_method(D_METHOD("_definition_changed"), &IgnWorldView::definition_changed);
+}

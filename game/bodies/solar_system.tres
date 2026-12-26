@@ -1,5 +1,26 @@
 [gd_resource type="IgnSystemDef" format=3]
 
+[sub_resource type="IgnAirDef" id="earth_air"]
+thickness_km = 100.0
+gas = Vector3(5.802, 13.558, 33.1)
+gas_height_km = 8.0
+haze = Vector3(3.996, 3.996, 3.996)
+haze_absorption = Vector3(4.4, 4.4, 4.4)
+haze_height_km = 1.2
+layer = Vector3(0.65, 1.881, 0.085)
+layer_height_km = 25.0
+layer_width_km = 15.0
+
+[sub_resource type="IgnAirDef" id="mars_air"]
+thickness_km = 80.0
+gas = Vector3(0.2, 0.14, 0.06)
+gas_height_km = 11.0
+haze = Vector3(18.0, 13.0, 8.0)
+haze_absorption = Vector3(1.0, 4.0, 11.0)
+haze_height_km = 11.0
+haze_forward = 0.63
+layer = Vector3(0, 0, 0)
+
 [sub_resource type="IgnBodyDef" id="sun"]
 id = &"sun"
 display_name = "Sun"
@@ -62,6 +83,8 @@ inclination = 5e-05
 ascending_node = 348.739
 argument_of_periapsis = 114.208
 mean_anomaly = 358.617
+air = SubResource("earth_air")
+sea_share = 0.6
 
 [sub_resource type="IgnBodyDef" id="moon"]
 id = &"moon"
@@ -94,6 +117,7 @@ inclination = 1.85
 ascending_node = 49.558
 argument_of_periapsis = 286.502
 mean_anomaly = 19.412
+air = SubResource("mars_air")
 
 [sub_resource type="IgnBodyDef" id="jupiter"]
 id = &"jupiter"
