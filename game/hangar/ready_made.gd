@@ -4,6 +4,7 @@ class_name ReadyMade
 const SCENES := {
 	&"Sparrow": "res://vessels/sparrow.tscn",
 	&"Heron": "res://vessels/heron.tscn",
+	&"Swift": "res://vessels/swift.tscn",
 }
 
 

@@ -1,0 +1,46 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/rocket_part.gd" id="1"]
+[ext_resource type="ArrayMesh" path="res://parts/models/thruster.res" id="2"]
+[ext_resource type="Script" path="res://parts/modules/jet_module.gd" id="3"]
+[ext_resource type="Script" path="res://parts/modules/gas_module.gd" id="4"]
+
+[sub_resource type="BoxShape3D" id="s"]
+size = Vector3(0.16, 0.24, 0.24)
+
+[node name="Thruster" type="Node3D"]
+script = ExtResource("1")
+title = "Thruster block"
+description = "Four small nozzles for cold gas, with 25 kg of it. They push sideways and turn. Put four around the middle of a ship, anywhere on its walls."
+category = 3
+price = 90.0
+goes_on_walls = true
+dry_mass = 14.0
+radius = 0.15
+height = 0.3
+
+[node name="Model" type="MeshInstance3D" parent="."]
+mesh = ExtResource("2")
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.08, 0, 0)
+shape = SubResource("s")
+
+[node name="Gas" type="Node3D" parent="."]
+script = ExtResource("4")
+capacity = 25.0
+
+[node name="Jets" type="Node3D" parent="."]
+script = ExtResource("3")
+
+[node name="Up" type="Marker3D" parent="Jets"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.09, -0.215, -0.0)
+
+[node name="Down" type="Marker3D" parent="Jets"]
+transform = Transform3D(1, 0, 0, 0, -1, 0, 0, 0, -1, 0.09, 0.215, -0.0)
+
+[node name="Left" type="Marker3D" parent="Jets"]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0.09, -0.0, -0.215)
+
+[node name="Right" type="Marker3D" parent="Jets"]
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0.09, -0.0, 0.215)

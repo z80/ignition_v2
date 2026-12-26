@@ -48,6 +48,18 @@ def boom() -> np.ndarray:
     return (out / np.abs(out).max() * np.exp(-2.1 * t) + 0.8 * thump) * np.minimum(t * 700.0, 1.0) * np.minimum((2.6 - t) * 4.0, 1.0)
 
 
+def hiss() -> np.ndarray:
+    """Cold gas: high noise, two seconds that can be repeated without a seam."""
+    count = RATE * 2
+    noise = np.random.default_rng(12).normal(size=count)
+    spectrum = np.fft.rfft(noise)
+    frequency = np.fft.rfftfreq(count, 1.0 / RATE)
+    # Strongest around 4 kHz, with a little body below.
+    spectrum *= np.exp(-(np.log((frequency + 1.0) / 4200.0) / 0.75) ** 2) + 0.12 * np.exp(-(np.log((frequency + 1.0) / 700.0) / 0.5) ** 2)
+    out = np.fft.irfft(spectrum, count)
+    return out / np.abs(out).max()
+
+
 def main() -> None:
     store("hangar/put.wav", hit([(180, 1.0, 22), (410, 0.6, 26), (1130, 0.25, 34), (1790, 0.12, 45)], 1.3, 0.28, 1))
     store("hangar/take.wav", hit([(520, 0.7, 40), (880, 0.5, 48)], 0.5, 0.14, 2))
@@ -56,6 +68,8 @@ def main() -> None:
     store("menu/back.wav", hit([(440, 0.6, 60), (880, 0.2, 90)], 0.15, 0.08, 5) * 0.5)
     store("vessels/separate.wav", hit([(95, 1.0, 16), (240, 0.5, 24), (610, 0.3, 30)], 3.0, 0.45, 6))
     store("vessels/boom.wav", boom())
+    store("vessels/gas.wav", hiss())
+    store("vessels/dock.wav", hit([(62, 1.0, 9), (148, 0.7, 13), (371, 0.35, 20), (905, 0.12, 30)], 2.0, 0.8, 8))
 
 
 if __name__ == "__main__":

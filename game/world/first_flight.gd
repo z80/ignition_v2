@@ -60,6 +60,7 @@ func _ready() -> void:
 	add_child(agency)
 	fleet.news.connect(func(words: String) -> void: _say(words, 6.0))
 	fleet.needs_player.connect(_ask_for_player)
+	fleet.docking.joined.connect(_on_joined)
 	_smoke.world = world
 	add_child(_smoke)
 	add_child(_camera)
@@ -353,7 +354,7 @@ func _get_mission_lines() -> Array:
 		var here := pilot.active and ship == vessel
 		var place := fleet.describe(ship)
 		out.append({
-			"title": ship.vessel_name if ship.crew.is_empty() else "%s, with %s" % [ship.vessel_name, " and ".join(ship.crew)],
+			"title": fleet.get_title(ship) if ship.crew.is_empty() else "%s, with %s" % [fleet.get_title(ship), " and ".join(ship.crew)],
 			"place": place[0].to_upper() + place.substr(1),
 			"next": "" if here else fleet.describe_next(ship),
 			"problem": stays if stays != "" else ("Nobody is on board." if ship.crew.is_empty() else ""),
@@ -443,7 +444,70 @@ func _on_chosen_on_map(other: Vessel) -> void:
 	var about := "%s\n%s" % [other.vessel_name, fleet.describe(other)]
 	if fleet.describe_next(other) != "":
 		about += "\n" + fleet.describe_next(other)
-	_question.ask(about, [["Go there", _go_to_mission.bind({"vessel": other.id}), problem], ["Stay here", func() -> void: pass, ""]])
+	var answers := [["Go there", _go_to_mission.bind({"vessel": other.id}), problem]]
+	if pilot.active:
+		answers.append(["Set as target", pilot.set_target.bind(other), ""])
+	answers.append(["Stay here", func() -> void: pass, ""])
+	_question.ask(about, answers)
+
+
+# --- Docked ships
+
+func _on_joined(which: Vessel, other_name: String) -> void:
+	if which != vessel or not pilot.active:
+		return
+	pilot.finish_docking(other_name)
+	_sound.dock()
+	_saves.save_soon(1.0)
+
+
+## What to do with the ships that are one now.
+func _ask_docked() -> void:
+	var ports := vessel.core.get_docked_ports()
+	if ports.is_empty():
+		_say("Nothing is docked here.")
+		return
+	var answers := []
+	for port in ports:
+		answers.append(["Undock " + _get_name_behind(port, ports.size()), _undock.bind(StringName(port)), ""])
+	for number in vessel.ships:
+		if number != vessel.id:
+			answers.append(["Steer " + vessel.ships[number]["name"], _steer.bind(number), ""])
+	answers.append(["Leave it as it is", func() -> void: pass, ""])
+	_question.ask("%s.\nAll of it is one ship now. Only the engines of the one that you steer work." % fleet.get_title(vessel), answers)
+
+
+## Which ship begins behind this port, seen from the one that is steered?
+func _get_name_behind(port: String, count: int) -> String:
+	var number := vessel.core.get_member_of(StringName(port))
+	if vessel.ships.has(number) and number != vessel.id:
+		return vessel.ships[number]["name"]
+	for other in vessel.ships:
+		if other != vessel.id and count == 1:
+			return vessel.ships[other]["name"]
+	return "at port %s" % port
+
+
+func _undock(port: StringName) -> void:
+	var rest := vessel.undock(port)
+	if rest == null:
+		return
+	pilot.autopilot = false
+	pilot.guide.set_goal(FlightGuide.Goal.STAY)
+	pilot.message = ""
+	_sound.separate()
+	_say("Undocked. %s flies by itself now." % rest.vessel_name, 3.0)
+
+
+func _steer(number: int) -> void:
+	vessel.control(number)
+	var there: Array = vessel.ships[number]["crew"]
+	if not there.is_empty():
+		_person = there[0]
+	pilot.autopilot = false
+	pilot.guide.set_goal(FlightGuide.Goal.STAY)
+	pilot.message = ""
+	_say("You steer %s now." % vessel.vessel_name, 3.0)
 
 
 ## As if the last launch had never happened.
@@ -478,6 +542,8 @@ func _update_clock() -> void:
 			world.time_warp = 1.0
 			return
 		index = vessel.warp_index
+		if index > 0 and is_finite(pilot.guide.waits):
+			fastest = minf(fastest, maxf((pilot.guide.waits - 4.0) / 2.0, 1.0)) # Until the moment of the launch.
 	elif player.is_active() and Input.get_vector(&"walk_left", &"walk_right", &"walk_forward", &"walk_back") != Vector2.ZERO:
 		_warp_index = 0
 		_waits_for_morning = false
@@ -616,6 +682,8 @@ func board(which: Vessel = null) -> void:
 	if which.crew.is_empty():
 		which.crew = [_person]
 	_person = which.crew[0]
+	if which.ships.has(which.id) and not which.ships[which.id]["crew"].is_empty():
+		_person = which.ships[which.id]["crew"][0]
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	pilot.take(which)
 	_set_vessel(which)
@@ -633,6 +701,8 @@ func get_out() -> void:
 	pilot.let_go()
 	vessel.stop_warp()
 	vessel.crew.erase(_person)
+	for ship in vessel.ships.values():
+		ship["crew"].erase(_person)
 	_map.hide()
 	var up := world.get_vertical(vessel.global_position)
 	var side := vessel.global_basis.z
@@ -665,6 +735,7 @@ func _process(delta: float) -> void:
 	_said_left -= delta
 	_update_words()
 	_update_music()
+	_hud.hides_target = _map.visible
 	var dark := Night.darkness(world) if world.get_reference() == &"home" else 0.0
 	world.lamplight = 0.35 if hangar.is_open() else 0.0
 	hangar.dim(0.0 if hangar.is_open() else dark)
@@ -742,6 +813,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_saves.save_soon()
 	elif event.is_action_pressed(&"leave_vessel") and pilot.active:
 		get_out()
+	elif event.is_action_pressed(&"undock") and pilot.active:
+		_ask_docked()
 
 
 func _toggle_map() -> void:

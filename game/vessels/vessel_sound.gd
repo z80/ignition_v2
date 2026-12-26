@@ -7,6 +7,8 @@ var vessel: Vessel
 var _engine: AudioStreamPlayer
 var _wind: AudioStreamPlayer
 var _separate: AudioStreamPlayer
+var _dock: AudioStreamPlayer
+var _gas: AudioStreamPlayer
 
 
 func _ready() -> void:
@@ -16,12 +18,24 @@ func _ready() -> void:
 	_separate.stream = preload("res://vessels/sounds/separate.wav")
 	_separate.bus = Sound.EFFECTS
 	add_child(_separate)
+	_dock = AudioStreamPlayer.new()
+	_dock.stream = preload("res://vessels/sounds/dock.wav")
+	_dock.bus = Sound.EFFECTS
+	add_child(_dock)
+	_gas = _player(1.0, Sound.EFFECTS, preload("res://vessels/sounds/gas.wav"))
 
 
 func _exit_tree() -> void:
 	_engine.stop()
 	_wind.stop()
 	_separate.stop()
+	_dock.stop()
+	_gas.stop()
+
+
+## Two ships have become one.
+func dock() -> void:
+	_dock.play()
 
 
 ## A part of the vessel falls off.
@@ -29,9 +43,8 @@ func separate() -> void:
 	_separate.play()
 
 
-func _player(pitch: float, bus: StringName) -> AudioStreamPlayer:
+func _player(pitch: float, bus: StringName, stream: AudioStreamWAV = preload("res://vessels/rumble.wav")) -> AudioStreamPlayer:
 	var out := AudioStreamPlayer.new()
-	var stream: AudioStreamWAV = preload("res://vessels/rumble.wav")
 	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	stream.loop_end = int(stream.get_length() * stream.mix_rate)
 	out.stream = stream
@@ -49,6 +62,13 @@ func _process(delta: float) -> void:
 		var strong: float = vessel.instruments["thrust"]
 		engine = clampf(strong / 60000.0, 0.0, 1.0) * 0.6 + (0.25 if strong > 0.0 else 0.0)
 		wind = clampf(vessel.instruments["air_pressure"] / 9000.0, 0.0, 1.0) * 0.5 + clampf(vessel.air_show.heat, 0.0, 1.2) * 0.35
+	var gas := 0.0
+	if vessel and is_instance_valid(vessel) and vessel.core.uses_gas and vessel.state != Vessel.State.DESTROYED:
+		for part in vessel.get_children():
+			if part is RocketPart:
+				for open: float in vessel.core.get_part_state(part.name).get("jets", PackedFloat32Array()):
+					gas += open
+	_adjust(_gas, clampf(gas * 0.12, 0.0, 0.45), delta * 2.0)
 	_adjust(_engine, engine, delta)
 	_adjust(_wind, wind, delta)
 

@@ -20,6 +20,7 @@ var fleet: Fleet
 
 var _apart: Dictionary[Vector2i, bool] = {} ## By the numbers of both vessels.
 var _rails: Dictionary[Vector2i, Vector3] = {} ## From the second to the first vessel, axes of the second one.
+var _starts: Dictionary[Vector2i, float] = {} ## Distance of the origins along the rail at the separation.
 var _before: Dictionary[int, Vector3] = {} ## Places in the last picture.
 
 
@@ -31,12 +32,15 @@ func _init() -> void:
 func separated(from: Vessel, rest: Vessel, away: Vector3) -> void:
 	var key := Vector2i(from.id, rest.id)
 	_apart[key] = false
-	_rails[key] = -away.normalized()
+	var axis := from.global_basis * -away.normalized()
+	_rails[key] = (rest.global_basis.inverse() * axis).normalized()
+	_starts[key] = (from.global_position - rest.global_position).dot(axis)
 
 
 func clear() -> void:
 	_apart.clear()
 	_rails.clear()
+	_starts.clear()
 	_before.clear()
 
 
@@ -99,7 +103,7 @@ func _treat(a: Vessel, b: Vessel, near: Array[Vessel], delta: float) -> void:
 			b.remove_collision_exception_with(a)
 		else:
 			_apart[key] = false
-			_slide(a, b, _rails.get(key, Vector3.ZERO))
+			_slide(a, b, _rails.get(key, Vector3.ZERO), _starts.get(key, 0.0))
 	elif touch:
 		_collide(a, b, touch, motion, delta)
 
@@ -133,11 +137,11 @@ func _ask(a: Vessel, b: Vessel, near: Array[Vessel], motion: Vector3, excepted :
 
 
 ## Still inside each other: they do not come closer again along the axis on which they were pushed apart.
-func _slide(a: Vessel, b: Vessel, rail: Vector3) -> void:
+func _slide(a: Vessel, b: Vessel, rail: Vector3, start: float) -> void:
 	if rail == Vector3.ZERO:
 		return
 	var axis := (b.global_basis * rail).normalized()
-	var way := (a.global_position - b.global_position).dot(axis) # At the separation both had the same origin.
+	var way := (a.global_position - b.global_position).dot(axis) - start
 	if way > 0.0:
 		return
 	var closing := -(a.ground_velocity - b.ground_velocity).dot(axis)

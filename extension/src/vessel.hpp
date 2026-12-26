@@ -40,6 +40,46 @@ public:
 	int get_hold() const { return static_cast<int>(controls.hold); }
 	void aim(IgnWorldView *world, const godot::Vector3 &direction);
 
+	// Cold gas: the switch, and the wanted push besides turning, m/s^2 in the axes of the world.
+	void set_uses_gas(bool value) { controls.jets = value; }
+	bool get_uses_gas() const { return controls.jets; }
+	void push(IgnWorldView *world, const godot::Vector3 &acceleration);
+	double get_push_limit(IgnWorldView *world, const godot::Vector3 &direction) const; // m/s^2
+	bool has_jets() const { return vessel.has_jets(); }
+	double get_gas() const { return vessel.gas(); }
+	double get_gas_capacity() const { return vessel.gas_capacity(); }
+	double get_gas_speed() const { return vessel.gas_speed(); }
+
+	// Docking. Both become one vessel, this one is steered. The names of the parts must differ. Returns the
+	// axes of the other one in those of this one.
+	godot::Transform3D join(const godot::Ref<IgnVessel> &other, const godot::StringName &port, const godot::StringName &other_port, int id, int other_id);
+	// The numbers of the ships that are joined here; empty if it is alone.
+	godot::PackedInt32Array get_members() const;
+	int get_active() const { return vessel.active; }
+	int get_member_of(const godot::StringName &part) const;
+	// Separates at this port. "vessel", "moved" (old axes in the new ones of what leaves). Empty: not docked.
+	godot::Dictionary undock(const godot::StringName &port);
+	// Steers another one of the ships. Returns the old axes in the new ones.
+	godot::Transform3D control(int id);
+	void rename(const godot::StringName &part, const godot::StringName &name);
+	bool is_port_free(const godot::StringName &part) const;
+	bool is_alone() const { return vessel.members.size() < 2; }
+	// Places and directions of all ports that are free: "name", "at", "axis" (world), "own_at", "own_axis" (vessel).
+	godot::Array get_free_ports(IgnWorldView *world) const;
+	godot::PackedStringArray get_docked_ports() const; // One name for each connection.
+	// Another vessel seen from this one, at the time of this one: "place", "velocity" (world axes, exact also
+	// far away), "distance", "speed", "same_body".
+	godot::Dictionary get_relative(IgnWorldView *world, const godot::Ref<IgnVessel> &other) const;
+	// Turns it: N m s, world axes.
+	void twist(IgnWorldView *world, const godot::Vector3 &impulse);
+
+	// To another vessel. Burns as in predict(): eight numbers, or nothing. `arrives`: 0, or a fixed time.
+	godot::PackedFloat64Array plan_meeting(IgnWorldView *world, const godot::Ref<IgnVessel> &other, double behind, double arrives) const;
+	// "found", "time", "distance", "speed", "place", "other": along the path of predict().
+	godot::Dictionary get_closest(IgnWorldView *world, const godot::Ref<IgnVessel> &other, double horizon) const;
+	// From the ground into the plane of another one: "wait" (s), "off" (degrees then), "direction" (world).
+	godot::Dictionary get_launch_window(IgnWorldView *world, const godot::Ref<IgnVessel> &other) const;
+
 	// Flies for `delta` seconds of the game, in one go or in many small steps. False if it has hit
 	// the ground of a body.
 	bool fly(IgnWorldView *world, double delta);
@@ -62,6 +102,8 @@ public:
 	godot::Vector3 get_velocity_at(IgnWorldView *world, const godot::Vector3 &at) const; // Over the ground.
 	void hit(IgnWorldView *world, const godot::Vector3 &at, const godot::Vector3 &impulse); // N s
 	void shift(IgnWorldView *world, const godot::Vector3 &offset);
+	// The same as hit(), exact also far from the origin of the world. `lever`: from the centre of mass, world axes.
+	void kick(IgnWorldView *world, const godot::Vector3 &impulse, const godot::Vector3 &lever);
 	// What the path of predict() runs into: "kind" (air, ground), "body", "time". Empty: nothing.
 	godot::Dictionary get_danger(IgnWorldView *world) const;
 	// For the last metres of a landing: the flattest place close below, and the way to a place.
@@ -139,6 +181,8 @@ public:
 	void read(const godot::Dictionary &data);
 
 	const ign::Vessel &core() const { return vessel; }
+	// Waits for calculations in the background and forgets their results. At the end of the program.
+	static void forget_wind_tables();
 
 protected:
 	static void _bind_methods();

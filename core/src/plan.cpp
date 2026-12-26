@@ -120,7 +120,7 @@ Plan plan_round(const System &system, const Flight &flight, bool at_highest) {
 }
 
 // Universal variables after Bate, Mueller and White; the unknown is found by halving, which always works.
-bool lambert(const Vec3 &from, const Vec3 &to, double duration, double mu, const Vec3 &normal, Vec3 &v_from, Vec3 &v_to) {
+bool lambert(const Vec3 &from, const Vec3 &to, double duration, double mu, const Vec3 &normal, Vec3 &v_from, Vec3 &v_to, int turns, bool higher) {
 	const double r1 = from.length(), r2 = to.length();
 	const Vec3 cross = from.cross(to);
 	double angle = std::acos(std::clamp(from.dot(to) / (r1 * r2), -1.0, 1.0));
@@ -146,17 +146,44 @@ bool lambert(const Vec3 &from, const Vec3 &to, double duration, double mu, const
 		}
 	};
 	double low = -4.0 * pi * pi, high = 4.0 * pi * pi - 1e-6, y = 0.0;
-	for (int i = 0; i < 60; ++i) {
+	bool falls = false; // The time gets shorter with a growing z.
+	if (turns > 0) {
+		// The time has a minimum between two whole revolutions.
+		low = 4.0 * pi * pi * turns * turns * (1.0 + 1e-9);
+		high = 4.0 * pi * pi * (turns + 1) * (turns + 1) * (1.0 - 1e-9);
+		const auto lasts = [&](double z) {
+			double c, s;
+			stumpff(z, c, s);
+			const double h = r1 + r2 + a * (z * s - 1.0) / std::sqrt(c);
+			if (h < 0.0) {
+				return 1e30;
+			}
+			const double x = std::sqrt(h / c);
+			return (x * x * x * s + a * std::sqrt(h)) / std::sqrt(mu);
+		};
+		double left = low, right = high;
+		for (int i = 0; i < 40; ++i) {
+			const double p = left + 0.382 * (right - left), q = left + 0.618 * (right - left);
+			(lasts(p) < lasts(q) ? right : left) = lasts(p) < lasts(q) ? q : p;
+		}
+		const double middle = 0.5 * (left + right);
+		if (lasts(middle) > duration) {
+			return false;
+		}
+		falls = higher;
+		(higher ? high : low) = middle;
+	}
+	for (int i = 0; i < (turns > 0 ? 44 : 60); ++i) {
 		const double z = 0.5 * (low + high);
 		double c, s;
 		stumpff(z, c, s);
 		y = r1 + r2 + a * (z * s - 1.0) / std::sqrt(c);
 		if (y < 0.0) {
-			low = z;
+			(falls ? high : low) = z;
 			continue;
 		}
 		const double x = std::sqrt(y / c);
-		(((x * x * x * s + a * std::sqrt(y)) / std::sqrt(mu)) < duration ? low : high) = z;
+		((((x * x * x * s + a * std::sqrt(y)) / std::sqrt(mu)) < duration) != falls ? low : high) = z;
 	}
 	if (y <= 0.0) {
 		return false;
@@ -392,6 +419,213 @@ Plan plan_home(const System &system, const Flight &flight, double lowest) {
 			}
 		}
 	}
+	return out;
+}
+
+// --- To another vessel
+
+namespace {
+
+// From one flight to another in a given time, calculated with the pull of all bodies.
+bool shoot(const System &system, const Flight &from, const Flight &to, double behind, Vec3 &leave, Vec3 &arrive, int turns = 0, bool higher = false) {
+	const double mu = system.body(from.reference).mu, lasts = to.time - from.time;
+	const Vec3 goal = to.motion.r - to.motion.v.normalized() * behind, normal = from.motion.r.cross(from.motion.v);
+	Vec3 aim = goal;
+	for (int i = 0; i < 6; ++i) {
+		Vec3 v, end;
+		if (!lambert(from.motion.r, aim, lasts, mu, normal, v, end, turns, higher)) {
+			return false;
+		}
+		leave = v - from.motion.v;
+		Flight f = from;
+		f.motion.v = v;
+		int hit = -1;
+		f = fly(system, f, to.time, {}, {}, &hit);
+		if (hit >= 0 || f.reference != to.reference) {
+			return false;
+		}
+		arrive = to.motion.v - f.motion.v;
+		const Vec3 miss = f.motion.r - goal;
+		if (miss.length() < 1.0) {
+			return true;
+		}
+		aim -= miss;
+	}
+	return true;
+}
+
+Meeting make_meeting(const Flight &from, const Vec3 &leave, const Flight &to, const Vec3 &arrive) {
+	Meeting out;
+	out.found = true;
+	out.arrives = to.time;
+	out.speed_change = leave.length() + arrive.length();
+	Flight then = to; // The axes of the second burn are those just before it.
+	then.motion.v = to.motion.v - arrive;
+	out.burns = { { from.time, to_burn(from, leave) }, { to.time, to_burn(then, arrive) } };
+	return out;
+}
+
+} // namespace
+
+Meeting plan_meeting(const System &system, const Flight &flight, const Flight &other_, double first, double horizon, double behind, double lowest) {
+	Meeting out;
+	const Flight other = other_.time < flight.time ? fly(system, other_, flight.time) : other_;
+	if (other.reference != flight.reference) {
+		return out;
+	}
+	const double mu = system.body(flight.reference).mu;
+	const double period = Elements::from_motion(flight.motion, mu).period(mu), theirs = Elements::from_motion(other.motion, mu).period(mu);
+	if (!std::isfinite(period) || !std::isfinite(theirs)) {
+		return out;
+	}
+	const double usual = 0.5 * (period + theirs), begin = std::max(first, flight.time);
+	const Vec3 normal = flight.motion.r.cross(flight.motion.v);
+	// Two bodies only: quick enough to look at thousands of ways.
+	const auto cost = [&](double wait, double lasts, int turns, bool higher) {
+		if (wait < 0.0 || wait > horizon || lasts < 0.12 * usual || lasts > 7.0 * usual) {
+			return 1e30;
+		}
+		const Motion a = kepler_advance(flight.motion, begin + wait - flight.time, mu), b = kepler_advance(other.motion, begin + wait + lasts - other.time, mu);
+		Vec3 leave, arrive;
+		if (!lambert(a.r, b.r, lasts, mu, normal, leave, arrive, turns, higher)) {
+			return 1e30;
+		}
+		const Elements e = Elements::from_motion({ a.r, leave }, mu);
+		if (e.periapsis() < lowest) {
+			return 1e30;
+		}
+		// One revolution of waiting is worth 4 m/s.
+		return (leave - a.v).length() + (b.v - arrive).length() + 4.0 * (wait + lasts) / usual;
+	};
+	double best = 1e30, wait = 0.0, lasts = 0.5 * usual;
+	int turns = 0;
+	bool higher = false;
+	for (double w = 0.0; w <= horizon; w += usual / 14.0) {
+		for (double l = 0.14; l < 6.5; l += l < 1.6 ? 0.07 : 0.11) {
+			for (int n = std::max(static_cast<int>(l) - 1, 0); n <= static_cast<int>(l); ++n) {
+				for (const bool up : { false, true }) {
+					if (n == 0 && up) {
+						continue;
+					}
+					// Nothing that takes longer can be better any more.
+					const double now = 4.0 * (w / usual + l) < best ? cost(w, l * usual, n, up) : 1e30;
+					if (now < best) {
+						best = now;
+						wait = w;
+						lasts = l * usual;
+						turns = n;
+						higher = up;
+					}
+				}
+			}
+		}
+	}
+	if (best > 1e29) {
+		return out;
+	}
+	for (double step = usual / 40.0; step > 0.5; step *= 0.6) {
+		for (bool better = true; better;) {
+			better = false;
+			for (const auto &way : { std::pair<double, double>(step, 0.0), { -step, 0.0 }, { 0.0, step }, { 0.0, -step }, { step, -step }, { -step, step } }) {
+				const double now = cost(wait + way.first, lasts + way.second, turns, higher);
+				if (now < best - 1e-9) {
+					best = now;
+					wait += way.first;
+					lasts += way.second;
+					better = true;
+				}
+			}
+		}
+	}
+	int hit = -1;
+	const Flight from = fly(system, flight, begin + wait, {}, {}, &hit), to = fly(system, other, begin + wait + lasts);
+	Vec3 leave, arrive;
+	if (hit >= 0 || from.reference != flight.reference || !shoot(system, from, to, behind, leave, arrive, turns, higher)) {
+		return out;
+	}
+	return make_meeting(from, leave, to, arrive);
+}
+
+Meeting correct_meeting(const System &system, const Flight &flight, const Flight &other, double time, double arrives, double behind) {
+	const Flight from = fly(system, flight, std::max(time, flight.time)), to = fly(system, other, std::max(arrives, other.time));
+	Meeting best;
+	if (from.reference != to.reference || to.time < from.time + 20.0) {
+		return best;
+	}
+	const double period = Elements::from_motion(from.motion, system.body(from.reference).mu).period(system.body(from.reference).mu);
+	const int most = std::isfinite(period) ? static_cast<int>((to.time - from.time) / period) : 0;
+	for (int turns = std::max(most - 1, 0); turns <= most; ++turns) {
+		for (const bool higher : { false, true }) {
+			Vec3 leave, arrive;
+			if (!(turns == 0 && higher) && shoot(system, from, to, behind, leave, arrive, turns, higher)) {
+				const Meeting m = make_meeting(from, leave, to, arrive);
+				if (!best.found || m.speed_change < best.speed_change) {
+					best = m;
+				}
+			}
+		}
+	}
+	return best;
+}
+
+Closest find_closest(const System &system, const Flight &flight, const std::vector<Burn> &burns, const Flight &other_, double horizon) {
+	Closest out;
+	Flight a = flight, b = other_.time < flight.time ? fly(system, other_, flight.time) : other_;
+	const double end = flight.time + horizon;
+	size_t next = 0;
+	double best = 1e30;
+	Flight near_a, near_b;
+	double step_there = 0.0;
+	const auto apart = [&](const Flight &x, const Flight &y) { return seen_from(system, y, x.reference).motion.r - x.motion.r; };
+	while (a.time < end) {
+		const double away = apart(a, b).length();
+		const double mu = system.body(a.reference).mu, r = a.motion.r.length();
+		double dt = std::min(0.06 * std::sqrt(r * r * r / mu), end - a.time);
+		if (away < best) {
+			best = away;
+			near_a = a;
+			near_b = b;
+			step_there = dt;
+		}
+		const bool burns_now = next < burns.size() && burns[next].time <= a.time + dt;
+		const double until = burns_now ? std::max(burns[next].time, a.time) : a.time + std::max(dt, 0.01);
+		int hit = -1;
+		a = fly(system, a, until, {}, {}, &hit);
+		b = fly(system, b, until);
+		if (hit >= 0) {
+			break;
+		}
+		if (burns_now) {
+			a.motion.v += burn_direction(a, burns[next].change);
+			++next;
+		}
+	}
+	if (best > 1e29) {
+		return out;
+	}
+	// Exactly, around the closest of these moments. Straight lines are good enough for the rest.
+	for (int i = 0; i < 4; ++i) {
+		const Flight y = seen_from(system, near_b, near_a.reference);
+		const Vec3 r = y.motion.r - near_a.motion.r, v = y.motion.v - near_a.motion.v;
+		const double shift = std::clamp(-r.dot(v) / std::max(v.length_squared(), 1e-9), 0.0, step_there);
+		if (shift < 0.01) {
+			break;
+		}
+		const Flight a2 = fly(system, near_a, near_a.time + shift), b2 = fly(system, near_b, near_a.time + shift);
+		const bool burnt = std::any_of(burns.begin(), burns.end(), [&](const Burn &x) { return x.time > near_a.time && x.time <= a2.time; });
+		if (burnt || apart(a2, b2).length() >= apart(near_a, near_b).length()) {
+			break;
+		}
+		near_a = a2;
+		near_b = b2;
+	}
+	const Flight y = seen_from(system, near_b, near_a.reference);
+	out.found = true;
+	out.time = near_a.time;
+	out.distance = (y.motion.r - near_a.motion.r).length();
+	out.speed = (y.motion.v - near_a.motion.v).length();
+	out.place = near_a.motion.r;
+	out.other = y.motion.r;
 	return out;
 }
 

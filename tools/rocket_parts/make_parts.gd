@@ -11,8 +11,18 @@ const SIDES := 40
 var paints := {}
 
 
+## Only some of them: names after "--", for example "-- thruster docking_port". Everything else stays.
 func _init() -> void:
 	DirAccess.make_dir_recursive_absolute(FOLDER)
+	var wanted := OS.get_cmdline_user_args()
+	if not wanted.is_empty():
+		for file in DirAccess.get_files_at(FOLDER):
+			if file.begins_with("paint_"):
+				paints[file.get_basename().trim_prefix("paint_")] = load(FOLDER + file)
+		for name in wanted:
+			call("_" + name)
+		quit()
+		return
 	_paint("white", Color(0.90, 0.90, 0.87), 0.0, 0.45)
 	_paint("orange", Color(0.93, 0.40, 0.10), 0.0, 0.45)
 	_paint("dark", Color(0.10, 0.105, 0.115), 0.2, 0.55)
@@ -40,6 +50,10 @@ func _init() -> void:
 	_nose_cone()
 	_booster()
 	_side_ring()
+	_thruster()
+	_gas_bottle()
+	_docking_port()
+	_side_chute()
 	_ring("ring_wide", 0.22, 1.25)
 	_interstage()
 	_adapter()
@@ -278,6 +292,67 @@ func _side_ring() -> void:
 			_box(_of(by_paint, "metal"), Transform3D(Basis(), Vector3(0.08, y, 0.0)), Vector3(0.18, 0.10, 0.34))
 		_box(_of(by_paint, "dark"), Transform3D(Basis(), Vector3(0.13, 0.60, 0.0)), Vector3(0.07, 1.20, 0.24))
 		_box(_of(by_paint, "orange"), Transform3D(Basis(), Vector3(0.172, 0.60, 0.0)), Vector3(0.02, 0.50, 0.16)))
+
+
+## The same as _turn(), but somewhere else and in any direction.
+func _turn_at(tool: SurfaceTool, at: Transform3D, outline: Array, sides := 20) -> void:
+	var own := _tool()
+	_turn(own, outline, sides)
+	tool.append_from(own.commit(), 0, at)
+
+
+## Four nozzles for cold gas on a small box. The wall is at x = 0.
+func _thruster() -> void:
+	_store("thruster", [], func(by_paint: Dictionary) -> void:
+		_box(_of(by_paint, "dark"), Transform3D(Basis(), Vector3(0.015, 0.0, 0.0)), Vector3(0.05, 0.30, 0.30))
+		_box(_of(by_paint, "white"), Transform3D(Basis(), Vector3(0.09, 0.0, 0.0)), Vector3(0.12, 0.21, 0.21))
+		_box(_of(by_paint, "orange"), Transform3D(Basis(), Vector3(0.152, 0.0, 0.0)), Vector3(0.012, 0.09, 0.09))
+		for turn: float in [0.0, 0.5, 1.0, 1.5]:
+			var basis := Basis(Vector3.RIGHT, turn * PI)
+			_turn_at(_of(by_paint, "bell"), Transform3D(basis, Vector3(0.09, 0.0, 0.0)), [[0.10, 0.028], [0.13, 0.034], [0.17, 0.050], [0.215, 0.060]])
+			_turn_at(_of(by_paint, "dark"), Transform3D(basis, Vector3(0.09, 0.0, 0.0)), [[0.215, 0.060], [0.214, 0.052], [0.17, 0.042], [0.12, 0.0]]))
+
+
+## Pressure bottle beside a tank. The wall is at x = 0.
+func _gas_bottle() -> void:
+	_store("gas_bottle", [], func(by_paint: Dictionary) -> void:
+		var at := Transform3D(Basis(), Vector3(0.23, 0.0, 0.0))
+		var low := []
+		var high := []
+		for i in 9:
+			var a := PI / 2.0 * i / 8.0
+			low.append([0.20 - 0.20 * cos(a), 0.20 * sin(a)])
+			high.append([0.62 + 0.20 * sin(a), 0.20 * cos(a)])
+		_turn_at(_of(by_paint, "metal"), at, low + [[0.29, 0.20]], 28)
+		_turn_at(_of(by_paint, "orange"), at, [[0.29, 0.202], [0.36, 0.202]], 28)
+		_turn_at(_of(by_paint, "metal"), at, [[0.36, 0.20], [0.62, 0.20]] + high.slice(1), 28)
+		for y: float in [0.22, 0.58]:
+			_box(_of(by_paint, "dark"), Transform3D(Basis(), Vector3(0.05, y, 0.0)), Vector3(0.14, 0.06, 0.26)))
+
+
+## A ring with a funnel that finds the other one, and three claws.
+func _docking_port() -> void:
+	_store("docking_port", [
+		["dark", [[0.0, 0.0], [0.0, 0.36], [0.03, 0.39]]],
+		["white", [[0.03, 0.39], [0.20, 0.44]]],
+		["orange", [[0.20, 0.442], [0.245, 0.452]]],
+		["metal", [[0.245, 0.45], [0.33, 0.45], [0.35, 0.43], [0.35, 0.33], [0.30, 0.27]]],
+		["dark", [[0.30, 0.27], [0.22, 0.24], [0.22, 0.0]]],
+	], func(by_paint: Dictionary) -> void:
+		for i in 3:
+			var a := TAU * i / 3.0
+			var out := Vector3(cos(a), 0.0, sin(a))
+			_box(_of(by_paint, "metal"), Transform3D(Basis(Vector3.UP, -a) * Basis(Vector3.BACK, 0.35), out * 0.285 + Vector3(0.0, 0.325, 0.0)), Vector3(0.025, 0.10, 0.16))
+			_box(_of(by_paint, "lamp"), Transform3D(Basis(Vector3.UP, -a - 1.05), Vector3(cos(a + 1.05), 0.0, sin(a + 1.05)) * 0.452 + Vector3(0.0, 0.29, 0.0)), Vector3(0.015, 0.03, 0.05)))
+
+
+## A small parachute for the side of a capsule. The wall is at x = 0.
+func _side_chute() -> void:
+	_store("side_chute", [], func(by_paint: Dictionary) -> void:
+		_box(_of(by_paint, "dark"), Transform3D(Basis(), Vector3(0.02, 0.26, 0.0)), Vector3(0.08, 0.54, 0.40))
+		var at := Transform3D(Basis(), Vector3(0.05, 0.03, 0.0))
+		_turn_at(_of(by_paint, "orange"), at, [[0.0, 0.0], [0.0, 0.14], [0.03, 0.165], [0.36, 0.165], [0.43, 0.13], [0.46, 0.07], [0.465, 0.0]], 24)
+		_turn_at(_of(by_paint, "white"), at, [[0.16, 0.167], [0.21, 0.167]], 24))
 
 
 func _tank(name: String, height: float, r := 0.90) -> void:

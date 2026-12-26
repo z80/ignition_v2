@@ -1,5 +1,6 @@
 #include "doctest.h"
 
+#include <algorithm>
 #include <cstdio>
 
 #include "ign/vessel.hpp"
@@ -407,4 +408,217 @@ TEST_CASE("the ready-made rocket reaches orbit, comes back and lands softly") {
 	CHECK(landing < 7.5);
 	CHECK(landing > 3.0);
 	CHECK(hardest < 14.0);
+}
+
+// --- Cold gas and docking
+
+namespace {
+
+// Capsule and tank with an engine, a port in front, and four blocks with four jets each.
+Vessel ship(double blocks_at = 3.0) {
+	Vessel v;
+	VesselPart capsule = part("capsule", -1, 5.0, 1.6, 0.9, 850.0);
+	capsule.wheel_torque = 3500.0;
+	capsule.seats = 1;
+	v.parts.push_back(capsule);
+	VesselPart port = part("port", 0, 6.0, 0.4, 0.4, 60.0);
+	port.port = true;
+	port.port_at = Vec3(0, 6.2, 0);
+	v.parts.push_back(port);
+	VesselPart ring = part("ring", 0, 4.1, 0.2, 0.9, 50.0);
+	ring.splits = true;
+	ring.stage = 1;
+	v.parts.push_back(ring);
+	VesselPart tank = part("tank", 2, 3.0, 2.0, 0.9, 200.0);
+	tank.fuel = tank.capacity = 1500.0;
+	v.parts.push_back(tank);
+	VesselPart engine = part("engine", 3, 1.5, 0.9, 0.5, 170.0);
+	engine.thrust = 32000.0;
+	engine.exhaust_space = 3150.0;
+	engine.exhaust_ground = 2000.0;
+	engine.nozzle = Vec3(0, 1.0, 0);
+	engine.running = true;
+	v.parts.push_back(engine);
+	for (int k = 0; k < 4; ++k) {
+		const double a = 0.5 * pi * k;
+		const Vec3 out(std::cos(a), 0, std::sin(a)), along(-std::sin(a), 0, std::cos(a));
+		VesselPart block = part("block", 3, blocks_at, 0.2, 0.1, 15.0);
+		block.center = out * 0.95 + Vec3(0, blocks_at, 0);
+		block.gas = block.gas_capacity = 25.0;
+		for (const Vec3 &way : { Vec3(0, 1, 0), Vec3(0, -1, 0), along, along * -1.0 }) {
+			block.jets.push_back({ out * 1.0 + Vec3(0, blocks_at, 0), way * 300.0 });
+		}
+		v.parts.push_back(block);
+	}
+	v.flight = { 1, 0.0, { Vec3(2.6e5, 0, 0), Vec3(0, 0, -1228.0) } };
+	return v;
+}
+
+Vessel::Air no_air() {
+	return [](const Flight &) { return AirState(); };
+}
+
+struct Sums {
+	double mass;
+	Vec3 middle, speed, spin;
+};
+
+Sums sums(const std::vector<const Vessel *> &all) {
+	Sums s{};
+	for (const Vessel *v : all) {
+		const double m = v->mass().mass;
+		s.mass += m;
+		s.middle += v->flight.motion.r * m;
+		s.speed += v->flight.motion.v * m;
+	}
+	s.middle *= 1.0 / s.mass;
+	s.speed *= 1.0 / s.mass;
+	for (const Vessel *v : all) {
+		s.spin += v->momentum + (v->flight.motion.r - s.middle).cross(v->flight.motion.v - s.speed) * v->mass().mass;
+	}
+	return s;
+}
+
+} // namespace
+
+TEST_CASE("cold gas pushes without turning, and turns without pushing") {
+	for (const double at : { 3.0, 1.6, 4.4 }) { // Also far from the centre of mass.
+		Vessel v = ship(at);
+		Controls c;
+		c.hold = Controls::Hold::Off;
+		c.jets = true;
+		const MassProperties m = v.mass();
+		for (const Vec3 &way : { Vec3(1, 0, 0), Vec3(0, 1, 0), Vec3(0, -1, 0), Vec3(0, 0, -1), Vec3(0.6, 0.5, -0.6) }) {
+			c.push = way.normalized() * 0.1;
+			const Vessel::Forces f = v.forces({}, c, m, 0.02);
+			CHECK((f.force / m.mass - c.push).length() < 0.012);
+			CHECK(f.torque.length() < 40.0); // The wheels hold that easily.
+			CHECK(f.push.length() == doctest::Approx(f.force.length()));
+		}
+	}
+	// It helps where the wheels are too weak, and only there.
+	Vessel v = ship();
+	Controls c;
+	c.jets = true;
+	c.hold = Controls::Hold::Off;
+	c.turn = Vec3(1, 0, 0);
+	const Vessel::Forces strong = v.forces({}, c, v.mass(), 0.02);
+	CHECK(strong.torque.x > 3700.0);
+	CHECK(strong.force.length() < 60.0);
+	c.turn = Vec3(0.3, 0, 0);
+	v.forces({}, c, v.mass(), 0.02);
+	CHECK((v.jets_open.empty() || *std::max_element(v.jets_open.begin(), v.jets_open.end()) < 0.05));
+}
+
+TEST_CASE("the gas is good for the speed that is shown") {
+	const System system = home();
+	Vessel v = ship();
+	Controls c;
+	c.jets = true;
+	c.push = Vec3(1, 0, 0) * v.push_limit(Vec3(1, 0, 0));
+	const double shown = v.gas_speed();
+	CHECK(shown > 15.0);
+	CHECK(shown < 40.0);
+	const Vec3 side = v.q * Vec3(1, 0, 0);
+	double time = 0.0;
+	while (v.gas() > 0.0 && time < 600.0) {
+		v.advance(system, no_air(), c, 0.5);
+		time += 0.5;
+	}
+	CHECK(v.gas() == 0.0);
+	CHECK(v.pushed.dot(side) == doctest::Approx(shown).epsilon(0.08));
+	CHECK(v.spin().length() < 0.02);
+}
+
+TEST_CASE("two ships dock, fly as one, and part unchanged") {
+	const System system = home();
+	Vessel a = ship(), b = ship(1.7);
+	b.parts[3].fuel = 400.0;
+	// Nose to nose, a little crooked and turning.
+	b.q = Quat::from_axis_angle(Vec3(0, 0, 1), pi) * Quat::from_axis_angle(Vec3(0, 1, 0), 0.7) * Quat::from_axis_angle(Vec3(1, 0, 0), 0.03);
+	const auto front = [](const Vessel &v) { return v.flight.motion.r + v.q * (v.parts[1].port_at - v.mass().center); };
+	b.flight.motion.r += front(a) - front(b) + Vec3(0.02, 0.05, -0.01);
+	b.flight.motion.v += Vec3(0.05, -0.3, 0.1);
+	a.set_spin(Vec3(0.01, 0.0, 0.02));
+	b.set_spin(Vec3(0.0, 0.03, -0.01));
+	const Vessel a_before = a, b_before = b;
+	const Sums before = sums({ &a, &b });
+	const double fuel = b.fuel_of_engines();
+	const Vessel::Member lies = a.join(b, 1, 1, 7, 9);
+	CHECK(a.parts.size() == 2 * a_before.parts.size());
+	Sums after = sums({ &a });
+	CHECK(after.mass == doctest::Approx(before.mass));
+	CHECK((after.speed - before.speed).length() < 1e-9);
+	CHECK((after.spin - before.spin).length() < 1e-6 * std::max(before.spin.length(), 1.0));
+	CHECK((after.middle - before.middle).length() < 1e-9);
+	CHECK((lies.turn * Vec3(0, 1, 0) - Vec3(0, -1, 0)).length() < 1e-9); // Exactly nose to nose.
+	// Only the engine of the first one works, with its own fuel only.
+	int running = 0;
+	for (const VesselPart &p : a.parts) {
+		running += p.running;
+	}
+	CHECK(running == 1);
+	CHECK(a.current_stage() == 1);
+	CHECK(a.fuel_of_engines() == doctest::Approx(1500.0));
+	CHECK(!a.port_is_free(1));
+	Controls c;
+	c.throttle = 1.0;
+	a.advance(system, no_air(), c, 1.0);
+	CHECK(a.pushed.length() > 3.0);
+
+	// The other one takes over: its nose is up now, its engine runs.
+	Vessel turned = a;
+	turned.control(9);
+	CHECK(turned.active == 9);
+	CHECK(turned.fuel_of_engines() == doctest::Approx(fuel));
+	CHECK((turned.q * Vec3(0, 1, 0) - a.q * Vec3(0, -1, 0)).length() < 1e-9);
+	CHECK((turned.mass().center - b_before.parts[1].port_at).length() < 5.0);
+	CHECK((turned.parts[a_before.parts.size()].center - b_before.parts[0].center).length() < 1e-9); // Like alone.
+	CHECK(turned.parts[a_before.parts.size()].parent == -1);
+	turned.control(7);
+	for (size_t k = 0; k < a.parts.size(); ++k) {
+		CHECK((turned.parts[k].center - a.parts[k].center).length() < 1e-9);
+		CHECK(turned.parts[k].stage == a.parts[k].stage);
+		CHECK(turned.parts[k].splits == a.parts[k].splits);
+	}
+
+	// And apart again.
+	const Sums together = sums({ &a });
+	Vessel::Member moved;
+	Vessel left = a.undock(1, moved);
+	REQUIRE(left.parts.size() == b_before.parts.size());
+	const Sums apart = sums({ &a, &left });
+	CHECK((apart.speed - together.speed).length() < 1e-9);
+	CHECK((apart.spin - together.spin).length() < 1e-5 * std::max(together.spin.length(), 1.0));
+	CHECK(left.active == 9);
+	CHECK(left.current_stage() == 1);
+	CHECK(left.has_thrust());
+	CHECK(a.current_stage() == 1);
+	CHECK(a.port_is_free(1));
+	for (const VesselPart &p : left.parts) {
+		const auto same = std::find_if(b_before.parts.begin(), b_before.parts.end(), [&](const VesselPart &x) { return x.name == p.name && (x.center - p.center).length() < 1e-9; });
+		REQUIRE(same != b_before.parts.end());
+		CHECK(same->splits == p.splits);
+		CHECK(same->stage == p.stage);
+		CHECK(same->running == p.running);
+	}
+	CHECK((left.flight.motion.v - a.flight.motion.v).dot(a.q * Vec3(0, 1, 0)) > 0.1); // Slowly away.
+	// Its stage works as if nothing had happened.
+	const std::vector<Vessel> fallen = left.activate_stage();
+	REQUIRE(fallen.size() == 1);
+	CHECK(left.parts.size() == 2); // Capsule and port.
+}
+
+TEST_CASE("the one that is steered may leave") {
+	Vessel a = ship(), b = ship();
+	b.q = Quat::from_axis_angle(Vec3(0, 0, 1), pi);
+	a.join(b, 1, 1, 7, 9);
+	a.control(9);
+	Vessel::Member moved;
+	const Vessel left = a.undock(1, moved);
+	CHECK(a.active == 9);
+	CHECK(left.active == 7);
+	CHECK(left.has_thrust());
+	CHECK(a.has_thrust());
+	CHECK((left.mass().center - ship().mass().center).length() < 1e-9);
 }

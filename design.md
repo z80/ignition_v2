@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 16**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 17**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot (section 6.17). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -946,7 +946,7 @@ Game modes are sets of rules: *Sandbox* (everything free), *Discovery* (technolo
 | Loading them | 0.4 s, because vessels with the same shape share their wind table |
 | Heron by itself from Home orbit to a landing on the Moon | lands upright |
 
-### 6.17 Assembly in orbit (next)
+### 6.17 Assembly in orbit
 
 **Decided: stations and large ships are there for interplanetary missions with a crew.** The ship is put together in a low orbit from several launches. At the other planet the heavy part stays in orbit, and only a small lander goes down. The way back works the same way.
 
@@ -965,7 +965,7 @@ So the game gives two reasons, both agreed:
 
 What it needs:
 
-- **Cold gas thrusters**: small parts for any place on the hull, with their own gas. They push sideways as well as turn; the core finds out which of them to use for a wanted push and turn. Today vessels only turn, with nozzles, fins and reaction wheels.
+- **Cold gas thrusters**: small parts for any place on the hull, with their own gas. They push sideways as well as turn; the core finds out which of them to use for a wanted push and turn. Without them, vessels only turn, with nozzles, fins and reaction wheels.
 - **Docking ports that carry thrust.** What is docked is one rigid body (section 6.3), so nothing wobbles.
 - **Undocking gives two complete ships**, each with its name, fuel, stages, controls and crew.
 - **Fuel transfer** between docked parts.
@@ -973,7 +973,24 @@ What it needs:
 - **Payloads in the hangar:** a ship is designed as a whole, cut at its docking ports, and each section goes onto a launcher.
 - **Parts:** docking port, thrusters with a gas tank, crew quarters, capsule for three, space engine, lander cabin.
 
-Order: thrusters, docking and fuel transfer over Home; then the same at the Moon as a dress rehearsal, with the ship in orbit and the lander on the ground; then the planner for other planets, and Rust.
+**As built: thrusters, docking, meeting.**
+
+![Docking](docs/images/docking.jpg)
+
+| Piece | How it works |
+|---|---|
+| Cold gas (`JetModule`, `GasModule`, `Vessel::choose_jets`) | Every nozzle can only push, between zero and full. The core looks for the openings that come closest to the wanted push and turn. The reaction wheels hold the attitude against small errors, so little gas is wasted. All blocks share all gas |
+| Ports (`PortModule`, `Docking`) | From 1.3 m on, magnets pull both ports together and turn them front on front. Below 10 cm and 5° both vessels become one |
+| One vessel, several ships (`Vessel::join`, `control`, `undock`) | Each ship keeps its axes, stages and engines inside the joined vessel; only the steered one is awake. Changing the seat turns the axes, undocking wakes the other one. Momentum and spin are kept, and an undocked ship is exactly what it was before (tested) |
+| The way there (`plan_meeting`) | Two burns, found among some ten thousand paths, also with several revolutions in between. Waiting is weighed against fuel. On the way, `correct_meeting` repairs the path |
+| The last kilometres (`Meeting`) | Around the other ship if necessary, to a point 12 m before its port, then slowly in |
+| From the ground | The guide waits until the pad lies in the plane of the target, and launches into it |
+
+Tested without pictures: from the launch pad into the port of a ship in orbit, and the same while the player is in the hangar. The ready-made *Swift* has everything that is needed.
+
+*Limits:* all thruster blocks of a joined vessel work together, also those of the ships that sleep. Ports sit on top of a stack only; ports that look down or to the side, and payloads that are docked from the start, come with the payloads in the hangar. The fuel of docked ships stays apart until fuel transfer is there.
+
+Order: thrusters and docking over Home (done), fuel transfer; then the same at the Moon as a dress rehearsal, with the ship in orbit and the lander on the ground; then the planner for other planets, and Rust.
 
 ---
 
@@ -1277,7 +1294,7 @@ Learned so far:
 
 ![To the Moon](docs/images/moon_flight.jpg)
 
-*Missing:* a third rocket, contacts between vessels far from the ground, docking and thrusters, leaving the vessel in space, damage by heat, *new part from a model*; for flights to other planets the transfer planner with its chart.
+*Missing:* a third rocket, leaving the vessel in space, damage by heat, *new part from a model*; for flights to other planets the transfer planner with its chart.
 
 ### M3. Hangar
 

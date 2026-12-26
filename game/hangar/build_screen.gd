@@ -183,6 +183,8 @@ func _describe(info: PartInfo) -> void:
 	var mass := "%d kg" % roundi(info.dry_mass)
 	if info.fuel > 0.0:
 		mass += " + %d kg fuel" % roundi(info.fuel)
+	if info.gas > 0.0:
+		mass += " + %d kg cold gas" % roundi(info.gas)
 	lines.append("Mass: " + mass)
 	if info.thrust > 0.0:
 		lines.append("Thrust: %d kN, on the ground %d" % [roundi(info.thrust / 1000.0), roundi(info.thrust_ground / 1000.0)])
@@ -246,6 +248,8 @@ func refresh() -> void:
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_refresh_stages()
 	_totals.text = "%d parts    %.1f t    price %d" % [desk.design.parts.size(), facts.mass / 1000.0, roundi(facts.price)]
+	if facts.core.has_jets():
+		_totals.text += "\nCold gas for %.0f m/s" % facts.core.get_gas_speed()
 	if _said <= 0.0:
 		_advice.text = facts.get_advice()
 	_refresh_bar()

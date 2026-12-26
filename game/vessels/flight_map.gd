@@ -272,7 +272,8 @@ func _draw_marks() -> void:
 	for other in _get_others():
 		var place := _view.get_place_of(other.core)
 		if other.is_ship():
-			_mark(place, other.vessel_name, Color(0.75, 0.82, 0.9), 3)
+			var is_target := _has_vessel() and other == vessel.get_target()
+			_mark(place, other.vessel_name, FlightHud.PINK if is_target else Color(0.75, 0.82, 0.9), 3)
 		else:
 			_mark(place, "", Color(0.6, 0.6, 0.6, 0.8), 6)
 	var pad: Vector2 = vessel.home if vessel and is_instance_valid(vessel) else Vector2(7.215, -177.36)

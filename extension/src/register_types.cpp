@@ -40,6 +40,8 @@ void initialize(ModuleInitializationLevel level) {
 
 void terminate(ModuleInitializationLevel level) {
 	if (level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		// While threads still run: afterwards the end of the program would wait for them for ever.
+		IgnVessel::forget_wind_tables();
 		// Godot keeps helper objects of this library for its own singletons. godot-cpp releases them
 		// only at the core level, which a library that starts at the scene level never reaches.
 		// Without this, Godot calls code that is already gone, at the end or after a hot reload.

@@ -39,6 +39,20 @@ ign::VesselPart to_part(const Dictionary &d) {
 	p.nozzle = vector("nozzle");
 	p.running = d.get("running", false);
 	p.wheel_torque = number("wheel_torque", 0.0);
+	const Quaternion turn = d.get("turn", Quaternion());
+	p.turn = ign::Quat(turn.w, turn.x, turn.y, turn.z).normalized();
+	const Array jets = d.get("jets", Array());
+	for (int i = 0; i < jets.size(); ++i) {
+		const Dictionary j = jets[i];
+		p.jets.push_back({ to_core(j.get("at", Vector3())), to_core(j.get("push", Vector3())) });
+	}
+	p.jet_exhaust = number("jet_exhaust", 700.0);
+	p.gas = number("gas", 0.0);
+	p.gas_capacity = number("gas_capacity", 0.0);
+	p.port = d.get("port", false);
+	p.port_at = vector("port_at");
+	p.port_axis = to_core(d.get("port_axis", Vector3(0, 1, 0)));
+	p.seats = d.get("seats", 0);
 	const Array fins = d.get("fins", Array());
 	for (int i = 0; i < fins.size(); ++i) {
 		const Dictionary f = fins[i];
@@ -61,13 +75,21 @@ Dictionary from_part(const ign::VesselPart &p) {
 	d["running"] = p.running;
 	d["chute_armed"] = p.chute_armed;
 	d["chute_open"] = p.chute_open;
+	d["gas"] = p.gas;
+	d["member"] = p.member;
+	d["kept_stage"] = p.kept_stage;
+	d["kept_running"] = p.kept_running;
+	d["splits"] = p.splits;
+	d["eject"] = to_array(p.eject);
+	d["eject_speed"] = p.eject_speed;
 	return d;
 }
 
 // Calculated in the background, and only once for all vessels with the same shape: old stages come in
 // large numbers.
+std::map<size_t, std::shared_future<ign::WindTable>> known;
+
 std::shared_future<ign::WindTable> wind_table_of(std::vector<ign::Vec3> corners) {
-	static std::map<size_t, std::shared_future<ign::WindTable>> known;
 	size_t key = corners.size();
 	for (const ign::Vec3 &c : corners) {
 		for (const double x : { c.x, c.y, c.z }) {
@@ -89,6 +111,8 @@ std::shared_future<ign::WindTable> wind_table_of(std::vector<ign::Vec3> corners)
 }
 
 } // namespace
+
+void IgnVessel::forget_wind_tables() { known.clear(); }
 
 void IgnVessel::set_parts(const Array &parts) {
 	vessel.parts.clear();
@@ -122,6 +146,208 @@ void IgnVessel::take_shape() {
 void IgnVessel::aim(IgnWorldView *world, const Vector3 &direction) {
 	ERR_FAIL_NULL(world);
 	controls.direction = world->to_fixed() * to_core(direction);
+}
+
+void IgnVessel::push(IgnWorldView *world, const Vector3 &acceleration) {
+	ERR_FAIL_NULL(world);
+	controls.push = vessel.q.conjugate() * (world->to_fixed() * to_core(acceleration));
+}
+
+double IgnVessel::get_push_limit(IgnWorldView *world, const Vector3 &direction) const {
+	ERR_FAIL_NULL_V(world, 0.0);
+	return vessel.push_limit(vessel.q.conjugate() * (world->to_fixed() * to_core(direction)));
+}
+
+namespace {
+
+int find_part(const ign::Vessel &vessel, const StringName &name) {
+	const std::string wanted = String(name).utf8().get_data();
+	for (size_t k = 0; k < vessel.parts.size(); ++k) {
+		if (vessel.parts[k].name == wanted) {
+			return static_cast<int>(k);
+		}
+	}
+	return -1;
+}
+
+Transform3D to_transform(const ign::Vessel::Member &m) { return Transform3D(Basis(to_godot(m.turn)), to_godot(m.at)); }
+
+} // namespace
+
+Transform3D IgnVessel::join(const Ref<IgnVessel> &other, const StringName &port, const StringName &other_port, int id, int other_id) {
+	ERR_FAIL_COND_V(other.is_null() || other.ptr() == this, Transform3D());
+	const int own = find_part(vessel, port), theirs = find_part(other->vessel, other_port);
+	ERR_FAIL_COND_V(own < 0 || theirs < 0, Transform3D());
+	burning = false;
+	return to_transform(vessel.join(other->vessel, own, theirs, id, other_id));
+}
+
+PackedInt32Array IgnVessel::get_members() const {
+	PackedInt32Array out;
+	for (const ign::Vessel::Member &m : vessel.members) {
+		out.push_back(m.id);
+	}
+	return out;
+}
+
+int IgnVessel::get_member_of(const StringName &part) const {
+	const int k = find_part(vessel, part);
+	return k < 0 ? 0 : vessel.parts[k].member;
+}
+
+Dictionary IgnVessel::undock(const StringName &port) {
+	Dictionary out;
+	const int k = find_part(vessel, port);
+	ERR_FAIL_COND_V(k < 0, out);
+	ign::Vessel::Member moved;
+	ign::Vessel left = vessel.undock(k, moved);
+	if (left.parts.empty()) {
+		return out;
+	}
+	Ref<IgnVessel> lower;
+	lower.instantiate();
+	lower->vessel = std::move(left);
+	burning = false;
+	out["vessel"] = lower;
+	out["moved"] = to_transform(moved);
+	return out;
+}
+
+Transform3D IgnVessel::control(int id) {
+	burning = false;
+	return to_transform(vessel.control(id));
+}
+
+void IgnVessel::rename(const StringName &part, const StringName &name) {
+	const int k = find_part(vessel, part);
+	ERR_FAIL_COND(k < 0);
+	vessel.parts[k].name = String(name).utf8().get_data();
+}
+
+bool IgnVessel::is_port_free(const StringName &part) const {
+	const int k = find_part(vessel, part);
+	return k >= 0 && vessel.port_is_free(k);
+}
+
+Array IgnVessel::get_free_ports(IgnWorldView *world) const {
+	Array out;
+	ERR_FAIL_NULL_V(world, out);
+	const Transform3D here = get_transform(world);
+	for (size_t k = 0; k < vessel.parts.size(); ++k) {
+		if (vessel.port_is_free(static_cast<int>(k))) {
+			const ign::VesselPart &p = vessel.parts[k];
+			Dictionary d;
+			d["name"] = StringName(String::utf8(p.name.c_str()));
+			d["own_at"] = to_godot(p.port_at);
+			d["own_axis"] = to_godot(p.port_axis.normalized());
+			d["at"] = here.xform(to_godot(p.port_at));
+			d["axis"] = here.basis.xform(to_godot(p.port_axis.normalized()));
+			out.push_back(d);
+		}
+	}
+	return out;
+}
+
+PackedStringArray IgnVessel::get_docked_ports() const {
+	PackedStringArray out;
+	for (const ign::VesselPart &p : vessel.parts) {
+		if (p.port && p.parent >= 0 && vessel.parts[p.parent].port) {
+			out.push_back(String::utf8(p.name.c_str()));
+		}
+	}
+	return out;
+}
+
+Dictionary IgnVessel::get_relative(IgnWorldView *world, const Ref<IgnVessel> &other) const {
+	Dictionary d;
+	ERR_FAIL_COND_V(!world || other.is_null(), d);
+	const ign::System &system = world->system_core();
+	ign::Flight f = other->vessel.flight;
+	// Both at the same moment. It is never more than one picture.
+	f.motion = ign::kepler_advance(f.motion, vessel.flight.time - f.time, system.body(f.reference).mu);
+	f.time = vessel.flight.time;
+	const ign::Flight seen = ign::seen_from(system, f, vessel.flight.reference);
+	const ign::Vec3 r = seen.motion.r - vessel.flight.motion.r, v = seen.motion.v - vessel.flight.motion.v;
+	const ign::Quat to_world = world->to_fixed().conjugate();
+	d["place"] = to_godot(to_world * r);
+	d["velocity"] = to_godot(to_world * v);
+	d["distance"] = r.length();
+	d["speed"] = v.length();
+	d["same_body"] = f.reference == vessel.flight.reference;
+	return d;
+}
+
+void IgnVessel::twist(IgnWorldView *world, const Vector3 &impulse) {
+	ERR_FAIL_NULL(world);
+	vessel.momentum += world->to_fixed() * to_core(impulse);
+}
+
+PackedFloat64Array IgnVessel::plan_meeting(IgnWorldView *world, const Ref<IgnVessel> &other, double behind, double arrives) const {
+	PackedFloat64Array out;
+	ERR_FAIL_COND_V(!world || other.is_null(), out);
+	const ign::System &system = world->system_core();
+	const ign::Flight &f = vessel.flight;
+	const double lowest = system.body(f.reference).radius + world->top_of_air(f.reference) + 1000.0, r = f.motion.r.length();
+	const double period = 2.0 * ign::pi * std::sqrt(r * r * r / system.body(f.reference).mu);
+	const ign::Meeting m = arrives > 0.0 ? ign::correct_meeting(system, f, other->vessel.flight, f.time + 50.0, arrives, behind) :
+											 ign::plan_meeting(system, f, other->vessel.flight, f.time + 60.0, 3.0 * period, behind, lowest);
+	if (m.found) {
+		for (const ign::Burn &b : m.burns) {
+			for (const double x : { b.time, b.change.x, b.change.y, b.change.z }) {
+				out.push_back(x);
+			}
+		}
+	}
+	return out;
+}
+
+Dictionary IgnVessel::get_closest(IgnWorldView *world, const Ref<IgnVessel> &other, double horizon) const {
+	Dictionary d;
+	ERR_FAIL_COND_V(!world || other.is_null(), d);
+	std::vector<ign::Burn> ahead;
+	if (burning) {
+		ahead.push_back({ vessel.flight.time, ign::to_burn(vessel.flight, burn_total - (vessel.pushed - pushed_before)) });
+	}
+	for (size_t k = burning ? 1 : 0; k < planned.size(); ++k) {
+		if (planned[k].time > vessel.flight.time) {
+			ahead.push_back(planned[k]);
+		}
+	}
+	const ign::Closest c = ign::find_closest(world->system_core(), vessel.flight, ahead, other->vessel.flight, horizon);
+	d["found"] = c.found;
+	d["time"] = c.time;
+	d["distance"] = c.distance;
+	d["speed"] = c.speed;
+	d["place"] = to_array(c.place);
+	d["other"] = to_array(c.other);
+	return d;
+}
+
+Dictionary IgnVessel::get_launch_window(IgnWorldView *world, const Ref<IgnVessel> &other) const {
+	Dictionary d;
+	ERR_FAIL_COND_V(!world || other.is_null(), d);
+	const ign::System &system = world->system_core();
+	const ign::Flight &f = vessel.flight, &o = other->vessel.flight;
+	if (f.reference != o.reference) {
+		return d;
+	}
+	const ign::Vec3 normal = o.motion.r.cross(o.motion.v).normalized();
+	const ign::Vec3 place = system.orientation(f.reference, f.time).conjugate() * f.motion.r.normalized();
+	const auto off = [&](double wait) { return std::asin(std::clamp((system.orientation(f.reference, f.time + wait) * place).dot(normal), -1.0, 1.0)); };
+	// The first moment that is as good as it gets within the next hours.
+	double wait = 0.0, best = std::abs(off(0.0));
+	for (double t = 0.0; t < 18000.0; t += 20.0) {
+		const double now = std::abs(off(t));
+		if (now < best - 0.004) {
+			best = now;
+			wait = t;
+		}
+	}
+	const ign::Vec3 up = f.motion.r.normalized();
+	d["wait"] = wait;
+	d["off"] = best * 180.0 / ign::pi;
+	d["direction"] = to_godot(world->to_fixed().conjugate() * normal.cross(up).normalized());
+	return d;
 }
 
 bool IgnVessel::fly(IgnWorldView *world, double delta) {
@@ -172,6 +398,7 @@ int IgnVessel::drift(IgnWorldView *world, double until, bool burns_up) {
 	ign::Controls nobody = controls;
 	nobody.throttle = 0.0;
 	nobody.turn = ign::Vec3();
+	nobody.jets = false;
 	while (until - vessel.flight.time > 1e-9) {
 		const double left = until - vessel.flight.time;
 		vessel.flight = ign::seen_from(system, vessel.flight, system.choose_reference(vessel.flight.motion.r, vessel.flight.reference, vessel.flight.time, vessel.flight.reference));
@@ -297,6 +524,14 @@ void IgnVessel::hit(IgnWorldView *world, const Vector3 &at, const Vector3 &impul
 	const ign::Vec3 push = fixed * to_core(impulse);
 	vessel.flight.motion.v += push * (1.0 / vessel.mass().mass);
 	vessel.momentum += (fixed * (to_core(at) - world->from_flight(vessel.flight))).cross(push);
+}
+
+void IgnVessel::kick(IgnWorldView *world, const Vector3 &impulse, const Vector3 &lever) {
+	ERR_FAIL_NULL(world);
+	const ign::Quat fixed = world->to_fixed();
+	const ign::Vec3 push = fixed * to_core(impulse);
+	vessel.flight.motion.v += push * (1.0 / vessel.mass().mass);
+	vessel.momentum += (fixed * to_core(lever)).cross(push);
 }
 
 void IgnVessel::shift(IgnWorldView *world, const Vector3 &offset) {
@@ -477,12 +712,21 @@ PackedStringArray IgnVessel::get_part_names() const {
 
 Dictionary IgnVessel::get_part_state(const StringName &name) const {
 	const std::string wanted = String(name).utf8().get_data();
+	size_t jet = 0;
 	for (const ign::VesselPart &p : vessel.parts) {
 		if (p.name == wanted) {
 			Dictionary d = from_part(p);
 			d["burns"] = p.running && p.thrust > 0.0 && last.flow > 0.0;
+			if (!p.jets.empty()) {
+				PackedFloat32Array open;
+				for (size_t k = 0; k < p.jets.size(); ++k) {
+					open.push_back(jet + k < vessel.jets_open.size() ? static_cast<float>(vessel.jets_open[jet + k]) : 0.0f);
+				}
+				d["jets"] = open;
+			}
 			return d;
 		}
+		jet += p.jets.size();
 	}
 	return Dictionary();
 }
@@ -813,6 +1057,17 @@ Dictionary IgnVessel::write() const {
 	d["turn"] = Array::make(vessel.q.w, vessel.q.x, vessel.q.y, vessel.q.z);
 	d["momentum"] = to_array(vessel.momentum);
 	d["throttle"] = controls.throttle;
+	d["uses_gas"] = controls.jets;
+	Array members;
+	for (const ign::Vessel::Member &m : vessel.members) {
+		Dictionary one;
+		one["id"] = m.id;
+		one["turn"] = Array::make(m.turn.w, m.turn.x, m.turn.y, m.turn.z);
+		one["at"] = to_array(m.at);
+		members.push_back(one);
+	}
+	d["members"] = members;
+	d["active"] = vessel.active;
 	return d;
 }
 
@@ -833,6 +1088,15 @@ void IgnVessel::read(const Dictionary &d) {
 				part.running = saved.get("running", false);
 				part.chute_armed = saved.get("chute_armed", false);
 				part.chute_open = saved.get("chute_open", 0.0);
+				part.gas = saved.get("gas", p.gas);
+				part.member = saved.get("member", 0);
+				part.kept_stage = saved.get("kept_stage", -1);
+				part.kept_running = saved.get("kept_running", false);
+				part.splits = saved.get("splits", p.splits);
+				if (saved.has("eject")) {
+					part.eject = from_array(saved["eject"]);
+					part.eject_speed = saved.get("eject_speed", p.eject_speed);
+				}
 				kept.push_back(part);
 			}
 		}
@@ -848,6 +1112,21 @@ void IgnVessel::read(const Dictionary &d) {
 	}
 	vessel.momentum = from_array(d.get("momentum", Array()));
 	controls.throttle = d.get("throttle", 0.0);
+	controls.jets = d.get("uses_gas", false);
+	vessel.members.clear();
+	const Array members = d.get("members", Array());
+	for (int i = 0; i < members.size(); ++i) {
+		const Dictionary one = members[i];
+		const Array turn = one.get("turn", Array());
+		ign::Vessel::Member m;
+		m.id = one.get("id", 0);
+		if (turn.size() == 4) {
+			m.turn = ign::Quat(turn[0], turn[1], turn[2], turn[3]).normalized();
+		}
+		m.at = from_array(one.get("at", Array()));
+		vessel.members.push_back(m);
+	}
+	vessel.active = d.get("active", 0);
 	vessel.forget_held_attitude();
 }
 
@@ -917,8 +1196,34 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_velocity_at", "world", "at"), &IgnVessel::get_velocity_at);
 	ClassDB::bind_method(D_METHOD("hit", "world", "at", "impulse"), &IgnVessel::hit);
 	ClassDB::bind_method(D_METHOD("shift", "world", "offset"), &IgnVessel::shift);
+	ClassDB::bind_method(D_METHOD("kick", "world", "impulse", "lever"), &IgnVessel::kick);
 	ClassDB::bind_method(D_METHOD("get_flat_place", "world", "wide"), &IgnVessel::get_flat_place);
 	ClassDB::bind_method(D_METHOD("get_way_over_ground", "world", "latitude", "longitude"), &IgnVessel::get_way_over_ground);
+	ClassDB::bind_method(D_METHOD("set_uses_gas", "value"), &IgnVessel::set_uses_gas);
+	ClassDB::bind_method(D_METHOD("get_uses_gas"), &IgnVessel::get_uses_gas);
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "uses_gas"), "set_uses_gas", "get_uses_gas");
+	ClassDB::bind_method(D_METHOD("push", "world", "acceleration"), &IgnVessel::push);
+	ClassDB::bind_method(D_METHOD("get_push_limit", "world", "direction"), &IgnVessel::get_push_limit);
+	ClassDB::bind_method(D_METHOD("has_jets"), &IgnVessel::has_jets);
+	ClassDB::bind_method(D_METHOD("get_gas"), &IgnVessel::get_gas);
+	ClassDB::bind_method(D_METHOD("get_gas_capacity"), &IgnVessel::get_gas_capacity);
+	ClassDB::bind_method(D_METHOD("get_gas_speed"), &IgnVessel::get_gas_speed);
+	ClassDB::bind_method(D_METHOD("join", "other", "port", "other_port", "id", "other_id"), &IgnVessel::join);
+	ClassDB::bind_method(D_METHOD("get_members"), &IgnVessel::get_members);
+	ClassDB::bind_method(D_METHOD("get_active"), &IgnVessel::get_active);
+	ClassDB::bind_method(D_METHOD("get_member_of", "part"), &IgnVessel::get_member_of);
+	ClassDB::bind_method(D_METHOD("undock", "port"), &IgnVessel::undock);
+	ClassDB::bind_method(D_METHOD("control", "id"), &IgnVessel::control);
+	ClassDB::bind_method(D_METHOD("rename", "part", "name"), &IgnVessel::rename);
+	ClassDB::bind_method(D_METHOD("is_port_free", "part"), &IgnVessel::is_port_free);
+	ClassDB::bind_method(D_METHOD("is_alone"), &IgnVessel::is_alone);
+	ClassDB::bind_method(D_METHOD("get_free_ports", "world"), &IgnVessel::get_free_ports);
+	ClassDB::bind_method(D_METHOD("get_docked_ports"), &IgnVessel::get_docked_ports);
+	ClassDB::bind_method(D_METHOD("get_relative", "world", "other"), &IgnVessel::get_relative);
+	ClassDB::bind_method(D_METHOD("twist", "world", "impulse"), &IgnVessel::twist);
+	ClassDB::bind_method(D_METHOD("plan_meeting", "world", "other", "behind", "arrives"), &IgnVessel::plan_meeting);
+	ClassDB::bind_method(D_METHOD("get_closest", "world", "other", "horizon"), &IgnVessel::get_closest);
+	ClassDB::bind_method(D_METHOD("get_launch_window", "world", "other"), &IgnVessel::get_launch_window);
 	BIND_ENUM_CONSTANT(FLIES);
 	BIND_ENUM_CONSTANT(HITS);
 	BIND_ENUM_CONSTANT(BURNT);

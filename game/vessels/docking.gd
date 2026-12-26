@@ -1,0 +1,122 @@
+class_name Docking
+extends Node
+## The last metre between two docking ports: magnets pull them together and turn them front on front.
+## Then two vessels become one.
+##
+## Works by the cores alone, so also far away from the player.
+
+signal joined(vessel: Vessel, other_name: String)
+
+const REACH := 1.3 ## m
+const LEAN := 0.6 ## rad
+const FASTEST := 1.5 ## m/s
+const PULL := 0.5 ## m/s², at most.
+const AGAIN := 2.5 ## m. After undocking, the magnets work again from this distance on.
+
+var fleet: Fleet
+
+var _released: Dictionary[Vector2i, bool] = {}
+var _before := 0.0 ## Time of the world, s.
+
+
+func _init() -> void:
+	process_priority = 48
+
+
+func clear() -> void:
+	_released.clear()
+
+
+## Both were together until now.
+func released(a: Vessel, b: Vessel) -> void:
+	_released[Vector2i(mini(a.id, b.id), maxi(a.id, b.id))] = true
+
+
+func _process(_delta: float) -> void:
+	var now := fleet.world.get_time_seconds()
+	var delta := clampf(now - _before, 0.0, 0.1)
+	_before = now
+	var ready := fleet.vessels.filter(func(vessel: Vessel) -> bool:
+		return vessel.has_ports and vessel.state == Vessel.State.FLYING and not vessel.is_queued_for_deletion())
+	for vessel: Vessel in ready:
+		vessel.is_captured = false
+	for i in ready.size():
+		for k in range(i + 1, ready.size()):
+			if _treat(ready[i], ready[k], delta):
+				return # The list has changed.
+
+
+## The nearest pair of free ports. Places relative to the centre of mass of `a`, world axes.
+static func measure(a: Vessel, b: Vessel) -> Dictionary:
+	var world := a.world
+	var seen := a.core.get_relative(world, b.core)
+	var turn_a := a.core.get_transform(world).basis
+	var turn_b := b.core.get_transform(world).basis
+	var spin := b.core.get_ground_spin(world) - a.core.get_ground_spin(world)
+	var out := {"distance": INF, "seen": seen}
+	for mine: Dictionary in a.core.get_free_ports(world):
+		var lever_a := turn_a * (Vector3(mine["own_at"]) - a.core.get_center_of_mass())
+		for theirs: Dictionary in b.core.get_free_ports(world):
+			var lever_b := turn_b * (Vector3(theirs["own_at"]) - b.core.get_center_of_mass())
+			var way := Vector3(seen["place"]) + lever_b - lever_a
+			if way.length() < out["distance"]:
+				var axis_a := turn_a * Vector3(mine["own_axis"])
+				var axis_b := turn_b * Vector3(theirs["own_axis"])
+				out.merge({
+					"distance": way.length(), "way": way, "port": mine["name"], "other_port": theirs["name"],
+					"axis": axis_a, "other_axis": axis_b, "lever": lever_a, "other_lever": lever_b,
+					"lean": axis_a.angle_to(-axis_b), "spin": spin,
+					"velocity": Vector3(seen["velocity"]) + b.core.get_ground_spin(world).cross(lever_b) - a.core.get_ground_spin(world).cross(lever_a),
+				}, true)
+	return out
+
+
+## True if both have become one.
+func _treat(a: Vessel, b: Vessel, delta: float) -> bool:
+	var rough := a.to_global(a.center_of_mass).distance_to(b.to_global(b.center_of_mass))
+	# Far from the origin, single precision is only good to some metres.
+	if rough > a.radius + b.radius + 10.0 + rough * 1.0e-3 + a.global_position.length() * 1.0e-5:
+		_released.erase(Vector2i(mini(a.id, b.id), maxi(a.id, b.id)))
+		return false
+	var now := measure(a, b)
+	var key := Vector2i(mini(a.id, b.id), maxi(a.id, b.id))
+	if _released.has(key):
+		if now["distance"] > AGAIN:
+			_released.erase(key)
+		return false
+	if now["distance"] > REACH or now["lean"] > LEAN or Vector3(now["velocity"]).length() > FASTEST or a.warp > 4.0 or b.warp > 4.0:
+		return false
+	a.is_captured = true
+	b.is_captured = true
+	var velocity: Vector3 = now["velocity"]
+	if now["distance"] < 0.10 and now["lean"] < 0.09 and velocity.length() < 0.4:
+		_join(a, b, now)
+		return true
+	for one: Vessel in [a, b]:
+		one.core.hold = IgnVessel.HOLD_OFF
+		one.core.push(one.world, Vector3.ZERO)
+	# As a soft spring with much friction, equally strong on both.
+	var mass := a.mass * b.mass / (a.mass + b.mass)
+	var pull := (Vector3(now["way"]) * -1.3 - velocity * 1.9).limit_length(PULL) * mass * delta
+	b.core.kick(b.world, pull, now["other_lever"])
+	a.core.kick(a.world, -pull, now["lever"])
+	var heavy := minf(a.core.get_inertia().x, b.core.get_inertia().x)
+	var turn := Vector3(now["other_axis"]).cross(-Vector3(now["axis"])) * 1.2 - Vector3(now["spin"]) * 1.8
+	var twist := turn * heavy * minf(delta, 0.1)
+	b.core.twist(b.world, twist)
+	a.core.twist(a.world, -twist)
+	return false
+
+
+func _join(a: Vessel, b: Vessel, now: Dictionary) -> void:
+	# The one of the player stays. Otherwise the one that has looked for the other.
+	var swap := b.is_followed or not a.is_followed and b.target_id == a.id
+	var stays := b if swap else a
+	var goes := a if swap else b
+	var other_name := goes.vessel_name
+	stays.dock(goes, now["other_port"] if swap else now["port"], now["port"] if swap else now["other_port"])
+	fleet.vessels.erase(goes)
+	goes.queue_free()
+	for one in [stays]:
+		one.core.hold = IgnVessel.HOLD_ATTITUDE
+	joined.emit(stays, other_name)

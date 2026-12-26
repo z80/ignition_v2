@@ -25,7 +25,7 @@ Open the folder `game` in Godot. F5 starts the game with its main menu, F6 the o
 |---|---|
 | `ignition.tscn` | The game, beginning with the main menu |
 | `world/first_flight.tscn` | The same without the menu: at once on foot beside the rocket |
-| `vessels/sparrow.tscn`, `vessels/heron.tscn` | The ready-made rockets, to look at and to change. Their parts are in `parts` |
+| `vessels/sparrow.tscn`, `vessels/heron.tscn`, `vessels/swift.tscn` | The ready-made rockets, to look at and to change. Their parts are in `parts` |
 | `hangar/hangar.tscn` | The hall in which rockets are built |
 | `world/first_planet.tscn` | The home planet in real scale, from the beach to far away |
 | `world/system_map.tscn` | Map of the home system |
@@ -92,7 +92,7 @@ Walk to the rocket and press F to get in. The orange sentence at the top always 
 
 ![The switches](docs/images/switches.jpg)
 
-The three lamps beside the attitude ball show these switches and can be clicked. Green: on. Amber: on,
+The four lamps beside the attitude ball show these switches and can be clicked. Green: on. Amber: on,
 because the autopilot uses it. Grey: off. Steering by hand ends AP and AIM; the vessel then holds the
 attitude in which you leave it. The AP lamp blinks when the autopilot switches itself off.
 
@@ -126,6 +126,28 @@ Stages are arranged automatically; the small arrows change the order. *Balance* 
 
 Escape, *Another rocket*, *Heron*. G flies all the way and hands over after the landing: F to get out and
 walk, F to get in again, G to fly home. By hand, press N in every orbit for the next step.
+
+### Meeting another ship, and docking
+
+![Docking](docs/images/docking.jpg)
+
+*Swift* is made for it: a docking port, four thruster blocks and gas. Launch one, leave it in orbit, and launch another.
+
+1. Choose the first one as the target: **Y**, or click it on the map.
+2. **G** does everything: waits for the right moment, launches, finds the way, and docks. Once it is above 90 m, you may go to the hangar meanwhile.
+3. By hand: launch when the orange sentence says so. In orbit, N plans the way. Close to the ship, switch the cold gas on with R.
+
+| Keys | Effect |
+|---|---|
+| Y | Next target ship. Everything pink belongs to it: the marks in the picture and on the ball, and the numbers on the left |
+| 4 | **AIM**: turns the nose to the target; close to it, port to port |
+| R | **RCS**: cold gas thrusters. The blue bar shows the gas that is left |
+| Arrow keys | Push left, right, up and down, as you see it on the screen |
+| Page up, page down | Push away from you, towards you |
+| U | Docked ships: undock, or steer the other one |
+
+Approach slower than 1 m/s. From about one metre on, magnets do the rest. Two docked ships are one: only the engines and stages
+of the one that you steer work, until you undock.
 
 ### Planning burns
 

@@ -136,3 +136,52 @@ TEST_CASE("to the moon and back again") {
 		CHECK(std::abs(back.legs[1].lowest[0].motion.r.length() - 2e5 - 9000.0) < 1000.0);
 	}
 }
+
+TEST_CASE("the way to another vessel") {
+	const System s = home_system();
+	const auto orbit = [&](double height, double inclination, double node, double place) {
+		Elements e;
+		e.semi_latus_rectum = 2e5 + height;
+		e.eccentricity = 0.003;
+		e.inclination = inclination;
+		e.ascending_node = node;
+		e.true_anomaly = place;
+		return Flight{ 1, 5000.0, e.to_motion(s.body(1).mu) };
+	};
+	struct Try {
+		Flight from, to;
+		double most; // m/s
+	};
+	for (const Try &t : {
+				 Try{ orbit(4.2e4, 0.13, 1.0, 0.0), orbit(6.0e4, 0.13, 1.0, 1.5), 90.0 }, // Behind, lower: natural.
+				 Try{ orbit(6.0e4, 0.13, 1.0, 2.0), orbit(6.0e4, 0.13, 1.0, 0.5), 60.0 }, // The same orbit, in front.
+				 Try{ orbit(4.2e4, 0.13, 1.0, 0.0), orbit(9.0e4, 0.13, 1.06, 4.0), 160.0 }, // Slightly turned.
+		 }) {
+		const auto start = std::chrono::steady_clock::now();
+		const Meeting m = plan_meeting(s, t.from, t.to, t.from.time + 60.0, 7000.0, 200.0, 2.36e5);
+		const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+		REQUIRE(m.found);
+		CHECK(m.speed_change < t.most);
+		CHECK(took < 0.5);
+		const Flight before = apply(s, t.from, m.burns[0]);
+		const Flight there = apply(s, before, m.burns[1]), other = fly(s, t.to, m.arrives);
+		CHECK((there.motion.r - other.motion.r).length() == doctest::Approx(200.0).epsilon(0.05));
+		CHECK((there.motion.v - other.motion.v).length() < 0.05);
+		// The same as the search for the closest place finds.
+		const Closest c = find_closest(s, t.from, m.burns, t.to, m.arrives - t.from.time + 600.0);
+		REQUIRE(c.found);
+		CHECK(c.distance < 215.0);
+		if (print_plans) {
+			std::printf("meeting: %.0f m/s, %.1f h, %.0f ms\n", m.speed_change, (m.arrives - t.from.time) / 3600.0, took * 1000.0);
+		}
+		// A bad burn is corrected on the way.
+		Burn bad = m.burns[0];
+		bad.change = bad.change * 1.02 + Vec3(0.2, 0.3, 0.1);
+		const Flight wrong = apply(s, t.from, bad);
+		const Meeting again = correct_meeting(s, wrong, t.to, wrong.time + 60.0, m.arrives, 200.0);
+		REQUIRE(again.found);
+		CHECK(again.burns[0].change.length() < 12.0);
+		const Flight right = apply(s, wrong, again.burns[0]);
+		CHECK((fly(s, right, m.arrives).motion.r - other.motion.r).length() < 230.0);
+	}
+}

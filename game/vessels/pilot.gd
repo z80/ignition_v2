@@ -6,7 +6,7 @@ extends Node
 ## Three switches build on each other, and each has a lamp on the screen:
 ## ATT holds the attitude, AIM turns the nose to a target, AP flies by itself.
 
-enum Aim { NONE, FORWARD, BACKWARD, RING }
+enum Aim { NONE, FORWARD, BACKWARD, RING, TARGET }
 
 const BLINKS := 3.0 ## s
 
@@ -103,7 +103,7 @@ func fly_alone(until: float) -> void:
 		if not autopilot:
 			return
 		_steer()
-		var quiet := core.throttle == 0.0 and not guide.wants_stage and (guide.may_hurry or guide.is_idle)
+		var quiet := core.throttle == 0.0 and guide.push == Vector3.ZERO and not guide.wants_stage and (guide.may_hurry or guide.is_idle)
 		if quiet:
 			step = minf(left, maxf(guide.waits, 0.25))
 		else:
@@ -114,6 +114,22 @@ func fly_alone(until: float) -> void:
 ## Does the crew work at this moment, so that time must not run too fast?
 func is_busy() -> bool:
 	return autopilot and not (guide.may_hurry or guide.is_idle)
+
+
+## So close to another ship that every second matters?
+func is_docking() -> bool:
+	return autopilot and not guide.close.is_empty() and guide.close["ahead"] < 60.0
+
+
+## Both ships are one now. The rest is up to the player.
+func finish_docking(other_name: String) -> void:
+	guide.set_goal(FlightGuide.Goal.STAY)
+	if autopilot:
+		_switch_itself_off()
+	if vessel:
+		vessel.core.uses_gas = false
+	message = "Docked with %s. %s: undock, or steer the other ship." % [other_name, Actions.label(&"undock")]
+	_message_left = 7.0
 
 
 func _process(delta: float) -> void:
@@ -149,6 +165,11 @@ func _process(delta: float) -> void:
 ## Gives the attitude control its target.
 func _steer() -> void:
 	var core := vessel.core
+	if vessel.is_captured:
+		core.hold = IgnVessel.HOLD_OFF
+		core.push(vessel.world, Vector3.ZERO)
+		return
+	core.push(vessel.world, guide.push if autopilot else (_get_hand_push() if active else Vector3.ZERO))
 	var direction := Vector3.ZERO
 	match get_aim():
 		Aim.FORWARD:
@@ -157,11 +178,56 @@ func _steer() -> void:
 			direction = -_flight_direction()
 		Aim.RING:
 			direction = guide.direction
+		Aim.TARGET:
+			if vessel.get_target():
+				direction = guide.meeting.get_direction(vessel, vessel.get_target())
 	if direction != Vector3.ZERO and core.turn == Vector3.ZERO:
 		core.hold = IgnVessel.HOLD_DIRECTION
 		core.aim(vessel.world, direction)
 	else:
 		core.hold = IgnVessel.HOLD_ATTITUDE if holds else IgnVessel.HOLD_OFF
+
+
+## With the keys, as the player sees it: right is right on the screen, and forward is away from him.
+func _get_hand_push() -> Vector3:
+	if not vessel.core.uses_gas:
+		return Vector3.ZERO
+	var wish := Vector3(
+		Input.get_axis(&"push_left", &"push_right"),
+		Input.get_axis(&"push_down", &"push_up"),
+		Input.get_axis(&"push_away", &"push_closer"))
+	var camera := get_viewport().get_camera_3d()
+	if wish == Vector3.ZERO or camera == null:
+		return Vector3.ZERO
+	var way := (camera.global_basis * wish).normalized()
+	return way * vessel.core.get_push_limit(vessel.world, way)
+
+
+func toggle_gas() -> void:
+	vessel.core.uses_gas = not vessel.core.uses_gas and vessel.core.has_jets()
+	if not vessel.core.has_jets():
+		message = "This ship has no thruster blocks."
+		_message_left = 3.0
+
+
+## The next nearest ship, and after the last one none.
+func choose_target() -> void:
+	var others := vessel.fleet.get_ships().filter(func(other: Vessel) -> bool: return other != vessel) if vessel.fleet else []
+	others.sort_custom(func(a: Vessel, b: Vessel) -> bool:
+		return vessel.core.get_relative(vessel.world, a.core)["distance"] < vessel.core.get_relative(vessel.world, b.core)["distance"])
+	var next := others.find(vessel.get_target()) + 1
+	set_target(others[next] if next < others.size() else null)
+
+
+func set_target(other: Vessel) -> void:
+	vessel.target_id = other.id if other else 0
+	guide._window = {}
+	guide.meeting.reset()
+	if guide.goal == FlightGuide.Goal.MEET:
+		vessel.set_plan(PackedFloat64Array())
+		guide.set_goal(FlightGuide.Goal.STAY)
+	message = "Target: %s." % other.vessel_name if other else "No target."
+	_message_left = 3.0
 
 
 # --- The three switches
@@ -224,10 +290,12 @@ func _fly_by_itself(delta: float) -> void:
 	vessel.core.throttle = wanted
 	if guide.wants_legs:
 		vessel.legs_out = true
+	if guide.wants_gas:
+		vessel.core.uses_gas = true
 	if guide.wants_stage and _wait <= 0.0:
 		_wait = 1.0
 		vessel.activate_stage()
-	if guide.is_idle and vessel.destination != &"" and vessel.core.throttle == 0.0:
+	if guide.is_idle and (vessel.destination != &"" or vessel.get_target()) and vessel.core.throttle == 0.0:
 		_go_on()
 	if guide.may_hurry and not _hurried and active:
 		vessel.warp_index = Vessel.WARPS.size() - 1 # Only once, so that the player can still choose.
@@ -266,6 +334,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		toggle_aim(Aim.BACKWARD)
 	elif event.is_action_pressed(&"aim_guide"):
 		toggle_aim(Aim.RING)
+	elif event.is_action_pressed(&"aim_target"):
+		if vessel.get_target() == null:
+			choose_target()
+		if vessel.get_target():
+			toggle_aim(Aim.TARGET)
+	elif event.is_action_pressed(&"gas"):
+		toggle_gas()
+	elif event.is_action_pressed(&"target"):
+		choose_target()
 	elif event.is_action_pressed(&"autopilot"):
 		toggle_autopilot()
 	elif event.is_action_pressed(&"next_step"):

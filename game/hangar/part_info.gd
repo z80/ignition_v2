@@ -17,6 +17,9 @@ var thrust := 0.0
 var thrust_ground := 0.0
 var exhaust_speed := 0.0
 var is_solid := false
+var gas := 0.0 ## Cold gas, kg.
+var has_jets := false
+var is_port := false
 var chute := false
 var legs := false
 var fins := false
@@ -48,6 +51,9 @@ func read(new_id: StringName, new_scene: PackedScene) -> bool:
 	thrust_ground = thrust * about.get("exhaust_ground", 0.0) / maxf(exhaust_speed, 1.0)
 	is_solid = about.get("solid", false)
 	chute = about.get("chute", 0.0) > 0.0
+	gas = about.get("gas", 0.0)
+	has_jets = about.has("jets")
+	is_port = about.get("port", false)
 	fins = not about["fins"].is_empty()
 	for module in part.get_modules():
 		legs = legs or module is LegModule

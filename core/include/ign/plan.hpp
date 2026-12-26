@@ -62,8 +62,30 @@ Plan plan_home(const System &system, const Flight &flight, double lowest);
 // a body that the path will reach.
 Plan plan_correction(const System &system, const Flight &flight, int target, double lowest, double time);
 
+// Two burns to another vessel around the same body: one to leave, one to have the same speed when it
+// arrives. Looks for the cheapest way that begins within `horizon` seconds, but does not wait long for
+// little. Arrives `behind` metres behind the other one. Never comes below the radius `lowest`.
+struct Meeting {
+	bool found = false;
+	std::vector<Burn> burns;
+	double arrives = 0.0; // s
+	double speed_change = 0.0; // m/s
+};
+Meeting plan_meeting(const System &system, const Flight &flight, const Flight &other, double first, double horizon, double behind, double lowest);
+// The same with a fixed time of arrival: corrects a flight that is already on its way.
+Meeting correct_meeting(const System &system, const Flight &flight, const Flight &other, double time, double arrives, double behind);
+
+// Where two vessels come closest within `horizon` seconds, if the first one makes these burns.
+struct Closest {
+	bool found = false;
+	double time = 0.0, distance = 0.0, speed = 0.0; // s, m, m/s
+	Vec3 place, other; // Relative to the reference of the first one.
+};
+Closest find_closest(const System &system, const Flight &flight, const std::vector<Burn> &burns, const Flight &other, double horizon);
+
 // Speeds for a flight from one place to another in a given time (Lambert's problem). The path turns
 // in the same sense as `normal`. False if there is no solution.
-bool lambert(const Vec3 &from, const Vec3 &to, double duration, double mu, const Vec3 &normal, Vec3 &v_from, Vec3 &v_to);
+// `turns`: whole revolutions in between; then there are two ways, a higher and a lower one.
+bool lambert(const Vec3 &from, const Vec3 &to, double duration, double mu, const Vec3 &normal, Vec3 &v_from, Vec3 &v_to, int turns = 0, bool higher = false);
 
 } // namespace ign

@@ -22,8 +22,15 @@ struct Fin {
 	double steer = 0.0; // Largest deflection, radians.
 };
 
+// Nozzle for cold gas.
+struct Jet {
+	Vec3 at;
+	Vec3 push; // On the vessel, N.
+};
+
 struct VesselPart {
 	std::string name;
+	Quat turn; // Its own axes to those of the vessel.
 	int parent = -1; // The part it is attached to. The first part of a vessel has none.
 	int stage = -1; // Is activated with this stage. -1: never.
 	Vec3 center; // Of its mass.
@@ -41,6 +48,20 @@ struct VesselPart {
 	Vec3 nozzle;
 	bool running = false;
 	bool solid = false; // Burns at full thrust until it is empty, whatever the throttle says.
+
+	std::vector<Jet> jets;
+	double jet_exhaust = 700.0; // m/s
+	double gas = 0.0, gas_capacity = 0.0; // kg, for all jets of the vessel.
+
+	bool port = false; // Docks with another port, front on front.
+	Vec3 port_at, port_axis = Vec3(0, 1, 0); // Middle of its front, and outwards.
+	int seats = 0; // Room for somebody who can steer.
+
+	// Several ships that are docked are one vessel. Only one of them is steered; the stages and engines
+	// of the others sleep until they are alone again.
+	int member = 0;
+	int kept_stage = -1;
+	bool kept_running = false;
 
 	double wheel_torque = 0.0; // Reaction wheels, N m around each axis.
 	std::vector<Fin> fins;
@@ -64,6 +85,8 @@ struct Controls {
 	Vec3 turn; // Wanted turning around the axes of the vessel, -1 to 1.
 	enum class Hold { Off, Attitude, Direction } hold = Hold::Attitude;
 	Vec3 direction = Vec3(0, 1, 0); // For Hold::Direction, in the axes of the flight.
+	bool jets = false; // The cold gas thrusters are switched on.
+	Vec3 push; // What they should do besides turning: m/s^2, axes of the vessel.
 };
 
 class Vessel {
@@ -95,6 +118,32 @@ public:
 	// Flies through space or air for a short time. The caller takes care of the ground.
 	using Air = std::function<AirState(const Flight &)>;
 	void advance(const System &system, const Air &air, const Controls &controls, double dt);
+
+	// --- Cold gas
+	bool has_jets() const;
+	double gas() const; // kg
+	double gas_capacity() const;
+	double gas_speed() const; // Change of speed that the gas is good for, m/s.
+	double push_limit(const Vec3 &direction) const; // m/s^2 in this direction, axes of the vessel.
+	std::vector<double> jets_open; // 0 to 1 for every jet, in the order of the parts. For the picture.
+
+	// --- Docking
+	struct Member {
+		int id = 0;
+		Quat turn; // Its axes to those of the vessel.
+		Vec3 at;
+	};
+	std::vector<Member> members; // Empty: alone.
+	int active = 0; // The member that is steered.
+	bool port_is_free(int part) const;
+	// Both become one: this one is steered. Returns how the axes of the other one lie in those of this one.
+	// The numbers are those of the ships, if they have none yet.
+	Member join(const Vessel &other, int own_port, int other_port, int own_id, int other_id);
+	// Separates at this port, or at the one that is docked to it. What stays here is steered as before.
+	// `moved`: old axes to the new ones of the part that leaves.
+	Vessel undock(int port, Member &moved);
+	// Steers another member. Returns the old axes in the new ones.
+	Member control(int id);
 
 	int current_stage() const; // The one that comes next, or -1.
 	// Activates the next stage. What falls off becomes vessels of their own.
@@ -149,6 +198,12 @@ public:
 
 private:
 	std::vector<int> reachable_tanks(int engine) const;
+	bool is_docked(int child) const; // To the part on which it hangs.
+	// `slack`: so much wrong torque the wheels take care of, N m.
+	void choose_jets(const MassProperties &m, const Vec3 &force, const Vec3 &torque, const Vec3 &slack);
+	void move_axes(const Quat &turn, const Vec3 &at);
+	void hang_on(int root); // Turns the tree of the parts around.
+	void sleep(int id, bool asleep);
 	Vessel split_at(int part);
 	Vec3 wanted_torque(const Controls &controls, const MassProperties &m, const Vec3 &w, const Vec3 &strength);
 

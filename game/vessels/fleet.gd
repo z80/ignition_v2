@@ -18,6 +18,7 @@ var world: IgnWorldView
 var vessels: Array[Vessel] = []
 
 var contacts := Contacts.new()
+var docking := Docking.new()
 
 var _world_moves := false
 var _next_id := 1
@@ -30,6 +31,13 @@ func _init() -> void:
 	process_priority = 46
 	contacts.fleet = self
 	add_child(contacts)
+	docking.fleet = self
+	docking.joined.connect(func(vessel: Vessel, other_name: String) -> void:
+		if not vessel.is_followed:
+			news.emit("%s has docked with %s." % [vessel.vessel_name, other_name])
+			if vessel.own_pilot:
+				vessel.own_pilot.finish_docking(other_name))
+	add_child(docking)
 
 
 ## The world goes along with a flying vessel, or stands still on the ground.
@@ -45,8 +53,15 @@ func add(vessel: Vessel) -> void:
 	if vessel.id == 0:
 		vessel.id = _next_id
 	_next_id = maxi(_next_id, vessel.id + 1)
+	for number in vessel.ships:
+		_next_id = maxi(_next_id, number + 1)
 	vessels.append(vessel)
 	vessel.world_moves = _world_moves
+	vessel.fleet = self
+	vessel.undocked.connect(func(rest: Vessel, away: Vector3) -> void:
+		add(rest)
+		contacts.separated(vessel, rest, away)
+		docking.released(vessel, rest))
 	vessel.dropped.connect(func(rest: Vessel, away: Vector3) -> void:
 		add(rest)
 		contacts.separated(vessel, rest, away))
@@ -68,12 +83,13 @@ func clear() -> void:
 	for vessel in vessels.duplicate():
 		remove(vessel)
 	contacts.clear()
+	docking.clear()
 	_next_id = 1
 
 
 func find(id: int) -> Vessel:
 	for vessel in vessels:
-		if vessel.id == id:
+		if vessel.id == id or vessel.ships.has(id):
 			return vessel
 	return null
 
@@ -96,6 +112,8 @@ func get_stages() -> Array[Vessel]:
 ## "Sparrow", then "Sparrow 2" and so on.
 func get_free_name(title: String) -> String:
 	var used := vessels.map(func(vessel: Vessel) -> String: return vessel.vessel_name)
+	for vessel in vessels:
+		used.append_array(vessel.ships.values().map(func(ship: Dictionary) -> String: return ship["name"]))
 	var out := title
 	var number := 2
 	while out in used:
@@ -193,7 +211,7 @@ func get_fastest() -> float:
 		if vessel.is_followed or vessel.state != Vessel.State.FLYING:
 			continue
 		if vessel.own_pilot and vessel.own_pilot.is_busy():
-			out = minf(out, BUSY_WARP)
+			out = minf(out, 4.0 if vessel.own_pilot.is_docking() else BUSY_WARP)
 		if _dangers.has(vessel.id) and _accepted.get(vessel.id, -INF) < now:
 			out = minf(out, maxf((_dangers[vessel.id]["time"] - WARNING - now) / 2.0, 1.0))
 	return out
@@ -221,6 +239,15 @@ func describe(vessel: Vessel) -> String:
 	var def := vessel.get_body_def()
 	var top := def.air.thickness_km * 1000.0 if def and def.air else 0.0
 	return "%s %s, %s high" % ["in orbit around" if i["periapsis"] > top else "above", body, FlightHud.length(i["height"])]
+
+
+## "Swift", or "Swift, docked with Swift 2".
+func get_title(vessel: Vessel) -> String:
+	var others := PackedStringArray()
+	for number in vessel.ships:
+		if number != vessel.id:
+			others.append(vessel.ships[number]["name"])
+	return vessel.vessel_name if others.is_empty() else "%s, docked with %s" % [vessel.vessel_name, " and ".join(others)]
 
 
 func describe_next(vessel: Vessel) -> String:

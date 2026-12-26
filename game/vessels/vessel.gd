@@ -10,6 +10,7 @@ signal stage_activated(stage: int)
 signal separated ## Something has fallen off.
 signal crashed(speed: float)
 signal dropped(rest: Vessel, away: Vector3) ## The same, as a vessel of its own. `away`: where to, axes of the vessel.
+signal undocked(rest: Vessel, away: Vector3) ## `away`: where to, axes of this vessel.
 signal wakes ## Is about to start its engines after a rest.
 signal landed ## Came to rest without the eyes of the player.
 
@@ -59,6 +60,12 @@ var is_resting: bool:
 var id := 0
 var design: VesselDesign ## From which it was built, with parts that may be gone by now.
 var crew: Array[String] = []
+## The ships that are docked here, by their numbers: "name", "crew", "destination", "pilot". Empty: only one.
+var ships: Dictionary[int, Dictionary] = {}
+var fleet: Fleet
+var target_id := 0 ## Number of another ship to meet, or 0.
+var is_captured := false ## The magnets of a docking port hold it. Nothing else should steer now.
+var has_ports := false
 var own_pilot: Pilot ## Stays on board while the player is elsewhere.
 var most_warp := INF ## Other vessels need the time to run no faster than this.
 
@@ -129,6 +136,17 @@ func _place_of(part: RocketPart) -> Transform3D:
 	return out
 
 
+## Every part hangs directly on the vessel. Docking and separating change who holds whom.
+func _flatten() -> void:
+	var places := {}
+	for part in _parts.values():
+		places[part] = _place_of(part)
+	for part: RocketPart in places:
+		if part.get_parent() != self:
+			part.reparent(self, false)
+		part.transform = places[part]
+
+
 func _describe() -> Array:
 	var list := []
 	var numbers := {}
@@ -170,6 +188,10 @@ func _update_shape() -> void:
 	if faces.is_empty():
 		lowest.y = 0.0
 	_update_mass()
+	has_ports = false
+	for part in _parts.values():
+		for module in part.get_modules():
+			has_ports = has_ports or module is PortModule
 	radius = 0.5
 	for corner in faces:
 		radius = maxf(radius, corner.distance_to(center_of_mass))
@@ -579,9 +601,8 @@ func activate_stage() -> void:
 		return
 	wake()
 	var fallen := core.activate_stage()
-	var before := _parts.duplicate()
 	for lower: IgnVessel in fallen:
-		var root: RocketPart = before[StringName(lower.get_part_names()[0])]
+		var root := _parts[StringName(lower.get_part_names()[0])]
 		var away: Vector3 = root.describe(_place_of(root)).get("eject", Vector3.DOWN)
 		dropped.emit(_drop(lower), away)
 	if not fallen.is_empty():
@@ -596,25 +617,10 @@ func activate_stage() -> void:
 
 ## What falls off flies on as a vessel without command.
 func _drop(lower: IgnVessel) -> Vessel:
-	var names := lower.get_part_names()
-	var rest := Vessel.new()
-	rest.name = vessel_name.validate_node_name() + "Stage"
+	var rest := _split_off(lower, Transform3D.IDENTITY)
 	rest.vessel_name = "Stage of " + vessel_name
-	rest.design = design
-	rest.world = world
-	rest.is_followed = false
-	rest.core = lower
-	rest.crash_speed = 1.3 * BREAKS_AT
-	for part_name in names:
-		rest._parts[StringName(part_name)] = _parts[StringName(part_name)]
-	var top: RocketPart = null
-	for part_name in names:
-		if not String(_parts[StringName(part_name)].get_parent().name) in names:
-			top = _parts[StringName(part_name)]
-	get_parent().add_child(rest)
 	rest.global_transform = global_transform
-	top.reparent(rest)
-	rest._update_shape()
+	rest.crash_speed = 1.3 * BREAKS_AT
 	rest.add_to_group(&"debris")
 	rest._change_state(state)
 	rest.add_collision_exception_with(self)
@@ -622,6 +628,163 @@ func _drop(lower: IgnVessel) -> Vessel:
 		if other != rest:
 			rest.add_collision_exception_with(other)
 	return rest
+
+
+## A new vessel for these parts. `moved`: the axes of this one in those of the new one.
+func _split_off(lower: IgnVessel, moved: Transform3D) -> Vessel:
+	_flatten()
+	var names := lower.get_part_names()
+	var rest := Vessel.new()
+	rest.name = vessel_name.validate_node_name() + "Part"
+	rest.world = world
+	rest.core = lower
+	rest.is_followed = false
+	rest.home = home
+	rest.world_moves = world_moves
+	if design:
+		rest.design = design.only(names)
+		rest.design.move(moved)
+		design = design.only(core.get_part_names())
+	for part_name in names:
+		rest._parts[StringName(part_name)] = _parts[StringName(part_name)]
+		_parts.erase(StringName(part_name))
+	get_parent().add_child(rest)
+	for part: RocketPart in rest._parts.values():
+		var place := moved * part.transform
+		part.reparent(rest, false)
+		part.transform = place
+	rest._update_shape()
+	return rest
+
+
+# --- Docking
+
+func get_target() -> Vessel:
+	var out := fleet.find(target_id) if fleet and target_id > 0 else null
+	return out if out != self else null
+
+
+## The number of the ship on which this part was launched; 0 if it is alone.
+func _remember_ship() -> void:
+	if not ships.is_empty():
+		if own_pilot:
+			ships[id]["pilot"] = own_pilot.write()
+		return
+	ships[id] = {"name": vessel_name, "crew": crew.duplicate(), "destination": String(destination), "pilot": own_pilot.write() if own_pilot else {}}
+
+
+## Becomes one with another vessel, which disappears. This one is steered.
+func dock(other: Vessel, port: StringName, other_port: StringName) -> void:
+	_remember_ship()
+	other._remember_ship()
+	_flatten()
+	other._flatten()
+	for part_name: StringName in other._parts.keys():
+		var free := part_name
+		var number := 2
+		while _parts.has(free) or free != part_name and other._parts.has(free):
+			free = StringName("%s_%d" % [part_name, number])
+			number += 1
+		if free != part_name:
+			other._rename(part_name, free)
+			if part_name == other_port:
+				other_port = free
+	var their_design := other.design.only(other.core.get_part_names())
+	var lies := core.join(other.core, port, other_port, id, other.id)
+	design = design.only(core.get_part_names())
+	design.join(their_design, lies, port)
+	for part_name: StringName in other._parts:
+		var part := other._parts[part_name]
+		var place := lies * part.transform
+		part.reparent(self, false)
+		part.transform = place
+		_parts[part_name] = part
+	other._parts.clear()
+	ships.merge(other.ships)
+	crew.append_array(other.crew)
+	target_id = 0
+	_refresh_after_docking()
+
+
+func _rename(part_name: StringName, new_name: StringName) -> void:
+	var part := _parts[part_name]
+	_parts.erase(part_name)
+	_parts[new_name] = part
+	part.name = new_name
+	core.rename(part_name, new_name)
+	for one in design.parts:
+		if one.name == part_name:
+			one.name = new_name
+
+
+func _refresh_after_docking() -> void:
+	is_captured = false
+	_update_shape()
+	set_plan(PackedFloat64Array())
+	if state == State.FLYING:
+		global_transform = core.get_transform(world)
+		ground_velocity = core.get_ground_velocity(world)
+	reset_physics_interpolation()
+	_update_instruments()
+
+
+## Separates at a port. Returns the part that leaves; this one is steered as before.
+func undock(port: StringName) -> Vessel:
+	var names := _parts.keys()
+	var away := Vector3.UP
+	for module in _parts[port].get_modules():
+		if module is PortModule:
+			away = (_place_of(_parts[port]) * _parts[port]._relative(module)).basis.y
+	var left := core.undock(port)
+	if left.is_empty():
+		return null
+	var rest := _split_off(left["vessel"], left["moved"])
+	if rest._parts.has(port):
+		away = -away
+	# Everybody goes along with his ship.
+	var gone := rest.core.get_members()
+	for ship_id in gone:
+		rest.ships[ship_id] = ships.get(ship_id, {})
+		ships.erase(ship_id)
+	crew.clear()
+	for ship in ships.values():
+		crew.append_array(ship["crew"])
+	for ship in rest.ships.values():
+		rest.crew.append_array(ship.get("crew", []))
+	id = core.get_active() if not ships.is_empty() else id
+	rest.id = rest.core.get_active() if not gone.is_empty() else 0
+	rest.vessel_name = rest.ships.get(rest.id, {}).get("name", "Part of " + vessel_name)
+	rest.destination = StringName(rest.ships.get(rest.id, {}).get("destination", ""))
+	if rest.ships.get(rest.id, {}).get("pilot", {}):
+		rest.get_pilot().read(rest.ships[rest.id]["pilot"])
+		rest.own_pilot.autopilot = false
+	for one: Vessel in [self, rest]:
+		if one.ships.size() == 1:
+			one.ships.clear()
+	rest.legs_out = legs_out
+	rest.global_transform = global_transform * (left["moved"] as Transform3D).affine_inverse()
+	rest._change_state(state)
+	rest._refresh_after_docking()
+	_refresh_after_docking()
+	assert(names.size() == _parts.size() + rest._parts.size())
+	undocked.emit(rest, away)
+	return rest
+
+
+## Steers another one of the ships that are docked here.
+func control(ship_id: int) -> void:
+	if ship_id == id or not ships.has(ship_id):
+		return
+	_flatten()
+	var moved := core.control(ship_id)
+	for part in _parts.values():
+		part.transform = moved * part.transform
+	design = design.only(core.get_part_names())
+	design.move(moved)
+	id = ship_id
+	vessel_name = ships[id]["name"]
+	destination = StringName(ships[id]["destination"])
+	_refresh_after_docking()
 
 
 func change_warp(step: int) -> void:
@@ -695,6 +858,11 @@ func write() -> Dictionary:
 	out["name"] = vessel_name
 	out["id"] = id
 	out["crew"] = crew
+	out["target"] = target_id
+	if not ships.is_empty():
+		out["ships"] = {}
+		for number in ships:
+			out["ships"][str(number)] = ships[number]
 	if design:
 		out["design"] = design.to_dictionary()
 	if own_pilot:
@@ -709,15 +877,11 @@ func write() -> Dictionary:
 func read(data: Dictionary) -> void:
 	core.read(data)
 	var names := core.get_part_names()
+	_flatten()
 	for part_name: StringName in _parts.keys():
 		if not String(part_name) in names:
-			var part := _parts[part_name]
+			_parts[part_name].free()
 			_parts.erase(part_name)
-			# Parts below it that are still there stay where they are.
-			for child in part.get_children():
-				if child is RocketPart and String(child.name) in names:
-					child.reparent(self)
-			part.queue_free()
 	legs_out = data.get("legs_out", false)
 	for part in _parts.values():
 		for module in part.get_modules():
@@ -729,6 +893,10 @@ func read(data: Dictionary) -> void:
 	crew.assign(data.get("crew", []))
 	if data.has("pilot"):
 		get_pilot().read(data["pilot"])
+	target_id = int(data.get("target", 0))
+	ships.clear()
+	for number: String in data.get("ships", {}):
+		ships[number.to_int()] = data["ships"][number]
 	if is_followed:
 		world.follow(core)
 	global_transform = core.get_transform(world)

@@ -206,6 +206,41 @@ func _keep(stays: Callable) -> void:
 	parts = kept
 
 
+# --- Of a vessel that flies
+
+## Only the parts with these names, wherever they hang now.
+func only(names: PackedStringArray) -> VesselDesign:
+	var out := duplicate()
+	var kept: Array[Part] = []
+	var numbers := {}
+	for k in out.parts.size():
+		if out.parts[k].name in names:
+			numbers[k] = kept.size()
+			kept.append(out.parts[k])
+	for k in kept.size():
+		kept[k].parent = -1 if k == 0 else numbers.get(kept[k].parent, 0)
+	out.parts = kept
+	return out
+
+
+## The same in other axes. `change`: the old ones in the new ones.
+func move(change: Transform3D) -> void:
+	for part in parts:
+		part.at = change * part.at
+
+
+## Adds another one that hangs on the part with this name. `lies`: its axes in those of this one.
+func join(other: VesselDesign, lies: Transform3D, port: String) -> void:
+	var first := parts.size()
+	var on := maxi(parts.find_custom(func(part: Part) -> bool: return part.name == port), 0)
+	for part in other.parts:
+		var copy := part.copy()
+		copy.at = lies * part.at
+		copy.parent = on if part.parent < 0 else part.parent + first
+		copy.twins = 0
+		parts.append(copy)
+
+
 ## Adds a branch that take() or copy_branch() has made. `at`: place of its first part.
 func put_in(branch: VesselDesign, parent: int, at: Transform3D, point: StringName, parent_point: StringName, twins: int, stretch := 1.0) -> int:
 	var first := parts.size()

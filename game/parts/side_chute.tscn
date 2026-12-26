@@ -1,0 +1,34 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/rocket_part.gd" id="1"]
+[ext_resource type="ArrayMesh" path="res://parts/models/side_chute.res" id="2"]
+[ext_resource type="Script" path="res://parts/modules/chute_module.gd" id="3"]
+[ext_resource type="ArrayMesh" path="res://parts/models/canopy.res" id="c"]
+
+[sub_resource type="BoxShape3D" id="s"]
+size = Vector3(0.22, 0.52, 0.36)
+
+[node name="SideChute" type="Node3D"]
+script = ExtResource("1")
+title = "Side parachute"
+description = "For the side of a capsule whose top is taken, for example by a docking port. Two are enough. They open by themselves."
+category = 5
+price = 80.0
+goes_on_walls = true
+dry_mass = 40.0
+radius = 0.17
+height = 0.52
+
+[node name="Model" type="MeshInstance3D" parent="."]
+mesh = ExtResource("2")
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.11, 0.26, 0)
+shape = SubResource("s")
+
+[node name="Chute" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.08, 0.5, 0)
+script = ExtResource("3")
+canopy = ExtResource("c")
+drag_area = 230.0
+canopy_radius = 4.0

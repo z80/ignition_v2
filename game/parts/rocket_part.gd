@@ -92,6 +92,7 @@ func describe(place: Transform3D) -> Dictionary:
 	var out := {
 		"name": String(name), "stage": stage, "center": place * Vector3(0.0, height * 0.5, 0.0),
 		"dry_mass": dry_mass, "radius": radius, "height": height, "splits": is_decoupler, "fins": [],
+		"turn": place.basis.get_rotation_quaternion(), "seats": 1 if category == Category.COMMAND else 0,
 	}
 	if goes_on_walls:
 		out["eject"] = place.basis.x

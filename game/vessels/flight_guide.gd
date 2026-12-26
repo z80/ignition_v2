@@ -12,6 +12,7 @@ enum Goal {
 	LAND, ## Without air, with the engine.
 	GO_HOME, ## From a moon back to its planet.
 	RETURN, ## From an orbit through the air to the ground.
+	MEET, ## Another ship, and dock.
 }
 enum Climb { UP, COAST, ROUND }
 enum Landing { DROP, WAIT, LOWER, FALL, BRAKE, TOUCH }
@@ -25,6 +26,10 @@ var direction := Vector3.ZERO ## In the world; zero if there is nothing to aim a
 var throttle := 0.0 ## What the guide would set.
 var wants_stage := false
 var wants_legs := false
+var wants_gas := false ## The cold gas thrusters should be on.
+var push := Vector3.ZERO ## With cold gas, m/s², in the world.
+var close := {} ## Close to a docking port: "ahead", "beside", "lean", "closing", "drift".
+var meeting := Meeting.new()
 var waits := INF ## Seconds until something has to be done.
 var may_hurry := false ## Nothing to do for a while.
 var is_idle := false ## Waits for a decision: next_step() goes on.
@@ -44,6 +49,8 @@ var _needed_at := -1.0 ## s
 var _spot := Vector3.INF ## Zero as soon as a flat place to land on is chosen.
 var _spot_place := Vector2.ZERO
 var _last_direction := Vector3.ZERO
+var _window := {} ## See IgnVessel.get_launch_window().
+var _window_from := 0.0
 
 
 func write() -> Dictionary:
@@ -70,6 +77,7 @@ func set_goal(new_goal: Goal) -> void:
 	_corrections = 0
 	_next_correction = 0.0
 	_spot = Vector3.INF
+	meeting.reset()
 
 
 func travel_to(body: StringName) -> void:
@@ -88,6 +96,11 @@ func next_step(vessel: Vessel) -> String:
 	var at_home: bool = i["body"] == "home"
 	if vessel.state != Vessel.State.FLYING or i["periapsis"] < vessel._top_of_air() - 500.0 or not is_finite(i["apoapsis"]):
 		return "First reach an orbit."
+	if vessel.get_target():
+		var problem := meeting.plan(vessel)
+		if problem == "":
+			set_goal(Goal.MEET)
+		return problem
 	if vessel.destination != &"" and at_home and not visited:
 		var burn := vessel.core.plan_to_moon(vessel.world, vessel.destination, MOON_ORBIT, 60.0)
 		if burn.is_empty():
@@ -113,6 +126,9 @@ func update(vessel: Vessel) -> void:
 	throttle = 0.0
 	wants_stage = false
 	wants_legs = false
+	wants_gas = false
+	push = Vector3.ZERO
+	close = {}
 	waits = INF
 	may_hurry = false
 	is_idle = false
@@ -124,6 +140,8 @@ func update(vessel: Vessel) -> void:
 		return
 	if not vessel.core.has_engines():
 		return_home()
+	if goal == Goal.MEET and vessel.get_target() and vessel.get_burn_count() > 0:
+		meeting.correct(vessel, vessel.get_target())
 	if vessel.get_burn_count() > 0 and i["height"] > top - 3000.0 and (goal != Goal.LAND or _landing < Landing.LOWER):
 		_follow_plan(vessel, i)
 		return
@@ -140,6 +158,8 @@ func update(vessel: Vessel) -> void:
 			_travel(vessel, i, &"home")
 		Goal.RETURN:
 			_return(vessel, i, top)
+		Goal.MEET:
+			_meet(vessel)
 
 
 func _on_the_ground(vessel: Vessel, i: Dictionary) -> void:
@@ -151,6 +171,14 @@ func _on_the_ground(vessel: Vessel, i: Dictionary) -> void:
 	wants_stage = not vessel.core.has_thrust()
 	if goal != Goal.ORBIT:
 		set_goal(Goal.ORBIT)
+	var window := _get_window(vessel)
+	if window.get("wait", 0.0) > 20.0:
+		waits = window["wait"]
+		may_hurry = waits > 25.0
+		throttle = 0.0
+		wants_stage = false
+		text = "Launch in %s, then the pad lies in the plane of %s. Pass the time with %s." % [FlightHud.time(waits), vessel.get_target().vessel_name, Actions.label(&"time_faster")]
+		return
 	if i["body"] == "home":
 		text = "Press %s to launch." % Actions.label(&"stage")
 	else:
@@ -163,6 +191,9 @@ func _on_the_ground(vessel: Vessel, i: Dictionary) -> void:
 func _to_orbit(vessel: Vessel, i: Dictionary, top: float) -> void:
 	var up: Vector3 = i["up"]
 	var east: Vector3 = i["east"]
+	var window := _get_window(vessel)
+	if window.get("off", 90.0) < 25.0:
+		east = window["direction"] # Into the plane of the other ship.
 	var height: float = i["height"]
 	var has_air := vessel.get_body_def().air != null
 	var goal_height := maxf(top + 9500.0, 15000.0) if has_air else MOON_ORBIT
@@ -245,7 +276,10 @@ func _stay(vessel: Vessel, i: Dictionary, top: float) -> void:
 	var next := Actions.label(&"next_step")
 	var map := Actions.label(&"map")
 	var body := _name_of(vessel, i["body"])
-	if i["body"] == "home" and vessel.destination != &"" and not visited:
+	var target_ship := vessel.get_target()
+	if target_ship:
+		text = "In orbit. To plan the way to %s, press %s." % [target_ship.vessel_name, next]
+	elif i["body"] == "home" and vessel.destination != &"" and not visited:
 		text = "You are in orbit! To plan the way to the %s, press %s. The map is on %s." % [_name_of(vessel, vessel.destination), next, map]
 	elif i["body"] == "home":
 		text = "You are in orbit! Look around, or open the map with %s. To return, press %s." % [map, next]
@@ -253,6 +287,37 @@ func _stay(vessel: Vessel, i: Dictionary, top: float) -> void:
 		text = "In orbit around the %s. To plan the way home, press %s." % [body, next]
 	else:
 		text = "In orbit around the %s! To land, press %s." % [body, next]
+
+
+## When and where to launch, to come into the plane of the ship that we want to meet. Empty: no matter.
+func _get_window(vessel: Vessel) -> Dictionary:
+	var target := vessel.get_target()
+	if target == null or target.state != Vessel.State.FLYING:
+		return {}
+	var now := vessel.core.get_time()
+	if _window.is_empty() or absf(now - _window_from) > 5.0:
+		_window = vessel.core.get_launch_window(vessel.world, target.core)
+		_window_from = now
+	if _window.is_empty():
+		return {}
+	return {"wait": maxf(_window["wait"] - (now - _window_from), 0.0), "direction": _window["direction"], "off": _window["off"]}
+
+
+func _meet(vessel: Vessel) -> void:
+	var target := vessel.get_target()
+	if target == null or target.state != Vessel.State.FLYING:
+		set_goal(Goal.STAY)
+		return
+	var seen := vessel.core.get_relative(vessel.world, target.core)
+	if not seen["same_body"]:
+		set_goal(Goal.STAY)
+	elif seen["distance"] > Meeting.FAR:
+		# Missed it, or the player has flown away.
+		is_idle = true
+		direction = vessel.instruments["orbit_direction"]
+		text = "%s is %s away. To plan the way there, press %s." % [target.vessel_name, FlightHud.length(seen["distance"]), Actions.label(&"next_step")]
+	else:
+		meeting.approach(vessel, target, self)
 
 
 func _climb_direction(i: Dictionary, up: Vector3, east: Vector3, top: float, goal_height: float, has_air: bool) -> Vector3:

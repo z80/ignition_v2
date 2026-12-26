@@ -9,8 +9,9 @@ MassProperties Vessel::mass() const {
 	std::vector<MassPart> list;
 	list.reserve(parts.size());
 	for (const VesselPart &p : parts) {
-		const double m = p.dry_mass + p.fuel;
-		list.push_back({ m, p.center, cylinder_inertia(m, p.radius, p.height) });
+		const double m = p.dry_mass + p.fuel + p.gas;
+		const Mat3 turn = p.turn.matrix();
+		list.push_back({ m, p.center, turn * cylinder_inertia(m, p.radius, p.height) * turn.transposed() });
 	}
 	return combine(list);
 }
@@ -38,7 +39,7 @@ std::vector<int> Vessel::reachable_tanks(int engine) const {
 			tanks.push_back(i);
 		}
 		for (int k = 0; k < static_cast<int>(parts.size()); ++k) {
-			const bool child = parts[k].parent == i && !parts[k].splits, parent = parts[i].parent == k && !parts[i].splits;
+			const bool child = parts[k].parent == i && !parts[k].splits && !is_docked(k), parent = parts[i].parent == k && !parts[i].splits && !is_docked(i);
 			if (!seen[k] && (child || parent)) {
 				seen[k] = true;
 				open.push_back(k);
@@ -184,15 +185,52 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 			strength += Vec3(std::abs(lever.x), std::abs(lever.y), std::abs(lever.z)) * push;
 		}
 	}
-	const Vec3 torque = wanted_torque(controls, m, w, strength);
-	const Vec3 part_of(strength.x > 0.0 ? torque.x / strength.x : 0.0, strength.y > 0.0 ? torque.y / strength.y : 0.0, strength.z > 0.0 ? torque.z / strength.z : 0.0);
+	// The gas only helps where the rest is too weak.
+	Vec3 by_gas;
+	const bool uses_gas = controls.jets && gas() > 0.0;
+	if (uses_gas) {
+		for (const VesselPart &p : parts) {
+			for (const Jet &jet : p.jets) {
+				const Vec3 lever = (jet.at - m.center).cross(jet.push);
+				by_gas += Vec3(std::abs(lever.x), std::abs(lever.y), std::abs(lever.z)) * 0.4;
+			}
+		}
+	}
+	const Vec3 torque = wanted_torque(controls, m, w, strength + by_gas);
+	const auto share = [](double wanted, double strong) { return strong > 0.0 ? std::clamp(wanted / strong, -1.0, 1.0) : 0.0; };
+	const Vec3 part_of(share(torque.x, strength.x), share(torque.y, strength.y), share(torque.z, strength.z));
 
 	const auto add = [&](const Vec3 &force, const Vec3 &at) {
 		out.force += force;
 		out.torque += (at - m.center).cross(force);
 	};
+	double wheels = 0.0;
 	for (const VesselPart &p : parts) {
 		out.torque += part_of * p.wheel_torque;
+		wheels += p.wheel_torque;
+	}
+	jets_open.clear();
+	if (uses_gas) {
+		const Vec3 missing(torque.x - part_of.x * strength.x, torque.y - part_of.y * strength.y, torque.z - part_of.z * strength.z);
+		const bool turns = std::abs(missing.x) > 0.03 * by_gas.x || std::abs(missing.y) > 0.03 * by_gas.y || std::abs(missing.z) > 0.03 * by_gas.z;
+		if (turns || controls.push.length_squared() > 1e-10) {
+			// Wheels hold the attitude against a push that does not go through the centre of mass.
+			const bool holds = controls.hold != Controls::Hold::Off;
+			const Vec3 slack = holds ? Vec3(wheels * 0.6, wheels * 0.6, wheels * 0.6) : Vec3();
+			choose_jets(m, controls.push * m.mass, turns ? missing : Vec3(), slack);
+			Vec3 turned;
+			size_t k = 0;
+			for (const VesselPart &p : parts) {
+				for (const Jet &jet : p.jets) {
+					const Vec3 push = jet.push * jets_open[k++];
+					add(push, jet.at);
+					turned += (jet.at - m.center).cross(push);
+					out.push += push;
+				}
+			}
+			const Vec3 wrong = turned - (turns ? missing : Vec3());
+			out.torque -= Vec3(std::clamp(wrong.x, -slack.x, slack.x), std::clamp(wrong.y, -slack.y, slack.y), std::clamp(wrong.z, -slack.z, slack.z));
+		}
 	}
 	for (const Burning &b : burning) {
 		// The nozzle swings: a push to the side below the centre of mass turns the nose the other way.
@@ -250,6 +288,20 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 }
 
 void Vessel::consume(const AirState &air, const Controls &controls, double dt) {
+	double flow = 0.0;
+	size_t jet = 0;
+	for (const VesselPart &p : parts) {
+		for (const Jet &j : p.jets) {
+			flow += jet < jets_open.size() ? jets_open[jet] * j.push.length() / p.jet_exhaust : 0.0;
+			++jet;
+		}
+	}
+	if (flow > 0.0) {
+		const double all = gas(), rest = std::max(1.0 - flow * dt / std::max(all, 1e-9), 0.0);
+		for (VesselPart &p : parts) {
+			p.gas = p.gas * rest < 1e-6 ? 0.0 : p.gas * rest;
+		}
+	}
 	for (int i = 0; i < static_cast<int>(parts.size()); ++i) {
 		VesselPart &p = parts[i];
 		const double throttle = p.solid ? 1.0 : std::clamp(controls.throttle, 0.0, 1.0);
@@ -449,6 +501,311 @@ int Vessel::current_stage() const {
 		next = std::max(next, p.stage);
 	}
 	return next;
+}
+
+// --- Cold gas
+
+bool Vessel::has_jets() const {
+	return std::any_of(parts.begin(), parts.end(), [](const VesselPart &p) { return !p.jets.empty(); });
+}
+
+double Vessel::gas() const {
+	double sum = 0.0;
+	for (const VesselPart &p : parts) {
+		sum += p.gas;
+	}
+	return sum;
+}
+
+double Vessel::gas_capacity() const {
+	double sum = 0.0;
+	for (const VesselPart &p : parts) {
+		sum += p.gas_capacity;
+	}
+	return sum;
+}
+
+double Vessel::gas_speed() const {
+	for (const VesselPart &p : parts) {
+		if (!p.jets.empty()) {
+			const double heavy = mass().mass;
+			return p.jet_exhaust * std::log(heavy / std::max(heavy - gas(), 1e-9));
+		}
+	}
+	return 0.0;
+}
+
+double Vessel::push_limit(const Vec3 &direction) const {
+	const Vec3 way = direction.normalized();
+	double sum = 0.0;
+	for (const VesselPart &p : parts) {
+		for (const Jet &jet : p.jets) {
+			sum += std::max(jet.push.dot(way), 0.0);
+		}
+	}
+	return sum / std::max(mass().mass, 1e-9);
+}
+
+// Every jet can only push, and only up to its full strength. Looks for the openings that come closest to
+// the wanted force and torque, one jet after the other, several times around.
+void Vessel::choose_jets(const MassProperties &m, const Vec3 &force, const Vec3 &torque, const Vec3 &slack) {
+	constexpr double arm = 1.4; // m: how much a wrong torque counts against a wrong force.
+	struct Row {
+		Vec3 push, turn;
+		double size;
+	};
+	std::vector<Row> rows;
+	for (const VesselPart &p : parts) {
+		for (const Jet &jet : p.jets) {
+			const Vec3 turn = (jet.at - m.center).cross(jet.push) * (1.0 / arm);
+			rows.push_back({ jet.push, turn, jet.push.length_squared() * 1.002 + turn.length_squared() });
+		}
+	}
+	jets_open.assign(rows.size(), 0.0);
+	Vec3 f = force, t = torque * (1.0 / arm); // Still missing.
+	const Vec3 free = slack * (1.0 / arm);
+	const auto beyond = [](double x, double most) { return x > most ? x - most : (x < -most ? x + most : 0.0); };
+	for (int round = 0; round < 30; ++round) {
+		double changed = 0.0;
+		for (size_t k = 0; k < rows.size(); ++k) {
+			const Row &row = rows[k];
+			if (row.size <= 0.0) {
+				continue;
+			}
+			// A little less than perfect, to save gas.
+			const Vec3 matters(beyond(t.x, free.x), beyond(t.y, free.y), beyond(t.z, free.z));
+			const double gradient = f.dot(row.push) + matters.dot(row.turn) - 0.002 * jets_open[k] * row.push.length_squared();
+			const double now = std::clamp(jets_open[k] + gradient / row.size, 0.0, 1.0), change = now - jets_open[k];
+			if (change != 0.0) {
+				f -= row.push * change;
+				t -= row.turn * change;
+				jets_open[k] = now;
+				changed = std::max(changed, std::abs(change));
+			}
+		}
+		if (changed < 1e-3) {
+			break;
+		}
+	}
+	for (double &open : jets_open) {
+		open = open < 0.01 ? 0.0 : open;
+	}
+}
+
+// --- Docking
+
+bool Vessel::is_docked(int child) const {
+	const int parent = parts[child].parent;
+	return parent >= 0 && parts[child].port && parts[parent].port;
+}
+
+bool Vessel::port_is_free(int part) const {
+	if (!parts[part].port || is_docked(part)) {
+		return false;
+	}
+	for (int k = 0; k < static_cast<int>(parts.size()); ++k) {
+		if (parts[k].parent == part && parts[k].port) {
+			return false;
+		}
+	}
+	return true;
+}
+
+void Vessel::move_axes(const Quat &turn, const Vec3 &at) {
+	const auto place = [&](Vec3 &v) { v = turn * v + at; };
+	const auto way = [&](Vec3 &v) { v = turn * v; };
+	for (VesselPart &p : parts) {
+		p.turn = (turn * p.turn).normalized();
+		place(p.center);
+		way(p.eject);
+		place(p.nozzle);
+		for (Fin &fin : p.fins) {
+			place(fin.at);
+			way(fin.normal);
+		}
+		for (Jet &jet : p.jets) {
+			place(jet.at);
+			way(jet.push);
+		}
+		place(p.chute_at);
+		place(p.port_at);
+		way(p.port_axis);
+	}
+	for (Member &m : members) {
+		m.turn = (turn * m.turn).normalized();
+		place(m.at);
+	}
+	q = (q * turn.conjugate()).normalized();
+	wind = WindTable();
+	holding = false;
+}
+
+void Vessel::hang_on(int root) {
+	std::vector<int> chain = { root };
+	while (parts[chain.back()].parent >= 0) {
+		chain.push_back(parts[chain.back()].parent);
+	}
+	// A decoupler belongs to the connection with its parent. It goes over to the part that is now below.
+	struct Joint {
+		bool splits;
+		int stage;
+		Vec3 eject;
+		double speed;
+	};
+	std::vector<Joint> joints;
+	for (const int k : chain) {
+		joints.push_back({ parts[k].splits, parts[k].splits ? parts[k].stage : -1, parts[k].eject, parts[k].eject_speed });
+	}
+	for (size_t i = 1; i < chain.size(); ++i) {
+		VesselPart &p = parts[chain[i]];
+		const Joint &joint = joints[i - 1];
+		const bool had_only_joint = p.splits && p.thrust <= 0.0 && p.chute <= 0.0;
+		p.parent = chain[i - 1];
+		p.splits = joint.splits;
+		p.eject = joint.eject * -1.0;
+		p.eject_speed = joint.speed;
+		p.stage = joint.splits ? std::max(joint.stage, had_only_joint ? -1 : p.stage) : (had_only_joint ? -1 : p.stage);
+	}
+	VesselPart &first = parts[root];
+	if (first.splits && first.thrust <= 0.0 && first.chute <= 0.0) {
+		first.stage = -1;
+	}
+	first.splits = false;
+	first.parent = -1;
+}
+
+void Vessel::sleep(int id, bool asleep) {
+	for (VesselPart &p : parts) {
+		if (p.member != id) {
+			continue;
+		}
+		if (asleep) {
+			p.kept_stage = p.stage;
+			p.kept_running = p.running;
+			p.stage = -1;
+			p.running = false;
+		} else {
+			p.stage = p.kept_stage;
+			p.running = p.kept_running;
+			p.kept_stage = -1;
+			p.kept_running = false;
+		}
+	}
+}
+
+Vessel::Member Vessel::join(const Vessel &other_, int own_port, int other_port, int own_id, int other_id) {
+	Vessel other = other_;
+	const auto name = [](Vessel &v, int id) {
+		if (v.members.empty()) {
+			v.members.push_back({ id, Quat(), Vec3() });
+			v.active = id;
+			for (VesselPart &p : v.parts) {
+				p.member = id;
+			}
+		}
+	};
+	name(*this, own_id);
+	name(other, other_id);
+	other.sleep(other.active, true);
+	other.hang_on(other_port);
+	// How the other one lies here: as it does now, but exactly front on front.
+	Quat turn = q.conjugate() * other.q;
+	const Vec3 has = (turn * other.parts[other_port].port_axis).normalized(), wants = parts[own_port].port_axis.normalized() * -1.0;
+	const Vec3 axis = has.cross(wants);
+	const double sine = axis.length(), cosine = has.dot(wants);
+	if (sine > 1e-12) {
+		turn = Quat::from_axis_angle(axis, std::atan2(sine, cosine)) * turn;
+	} else if (cosine < 0.0) {
+		turn = Quat::from_axis_angle(has.any_perpendicular(), pi) * turn;
+	}
+	turn = turn.normalized();
+	const Vec3 at = parts[own_port].port_at - turn * other.parts[other_port].port_at;
+
+	// Momentum and spin of both together.
+	const MassProperties a = mass(), b = other.mass();
+	const double all = a.mass + b.mass;
+	const Vec3 middle = (flight.motion.r * a.mass + other.flight.motion.r * b.mass) * (1.0 / all);
+	const Vec3 speed = (flight.motion.v * a.mass + other.flight.motion.v * b.mass) * (1.0 / all);
+	const Vec3 whole = momentum + other.momentum + (flight.motion.r - middle).cross(flight.motion.v - speed) * a.mass + (other.flight.motion.r - middle).cross(other.flight.motion.v - speed) * b.mass;
+
+	other.move_axes(turn, at);
+	const int offset = static_cast<int>(parts.size());
+	for (VesselPart p : other.parts) {
+		p.parent = p.parent < 0 ? own_port : p.parent + offset;
+		parts.push_back(p);
+	}
+	for (const Member &m : other.members) {
+		members.push_back(m);
+	}
+	flight.motion = { middle, speed };
+	momentum = whole;
+	wind = WindTable();
+	holding = false;
+	return { other_id, turn, at };
+}
+
+Vessel::Member Vessel::control(int id) {
+	const auto found = std::find_if(members.begin(), members.end(), [&](const Member &m) { return m.id == id; });
+	if (found == members.end() || id == active) {
+		return {};
+	}
+	const Quat back = found->turn.conjugate();
+	const Vec3 at = back * found->at * -1.0;
+	sleep(active, true);
+	move_axes(back, at);
+	active = id;
+	for (size_t k = 0; k < parts.size(); ++k) {
+		if (parts[k].member == id && parts[k].seats > 0) {
+			hang_on(static_cast<int>(k));
+			break;
+		}
+	}
+	sleep(active, false);
+	return { id, back, at };
+}
+
+Vessel Vessel::undock(int port, Member &moved) {
+	moved = {};
+	int child = -1;
+	for (int k = 0; k < static_cast<int>(parts.size()); ++k) {
+		if (is_docked(k) && (k == port || parts[k].parent == port)) {
+			child = k;
+		}
+	}
+	if (child < 0) {
+		return Vessel();
+	}
+	const Vec3 out = q * parts[parts[child].parent].port_axis.normalized();
+	Vessel lower = split_at(child);
+	// Everybody goes along with his seat.
+	const auto sort = [](Vessel &v, const std::vector<Member> &all) {
+		v.members.clear();
+		for (const Member &m : all) {
+			if (std::any_of(v.parts.begin(), v.parts.end(), [&](const VesselPart &p) { return p.member == m.id && p.seats > 0; })) {
+				v.members.push_back(m);
+			}
+		}
+	};
+	const std::vector<Member> all = members;
+	const int steered = active;
+	sort(lower, all);
+	sort(*this, all);
+	lower.active = active;
+	const auto has = [](const Vessel &v, int id) { return std::any_of(v.members.begin(), v.members.end(), [&](const Member &m) { return m.id == id; }); };
+	double side = 1.0;
+	if (!all.empty() && !has(*this, steered) && has(lower, steered)) {
+		std::swap(*this, lower);
+		side = -1.0;
+	}
+	if (!lower.members.empty() && !has(lower, lower.active)) {
+		// `active` is not there any more, so nothing has to go to sleep.
+		moved = lower.control(lower.members[0].id);
+	}
+	// Two weak springs.
+	const double spring = 0.25 * std::min(mass().mass, lower.mass().mass);
+	flight.motion.v -= out * (side * spring / mass().mass);
+	lower.flight.motion.v += out * (side * spring / lower.mass().mass);
+	return lower;
 }
 
 Vessel Vessel::split_at(int root) {

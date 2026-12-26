@@ -1,0 +1,297 @@
+extends TestCase
+## Cold gas, meeting another ship, docking, and flying as one.
+
+var scene: Node
+var world: IgnWorldView
+var player: Walker
+var fleet: Fleet
+var vessel: Vessel:
+	get:
+		return scene.vessel
+
+
+func before() -> void:
+	scene = preload("res://world/first_flight.tscn").instantiate()
+	world = scene.get_node("World")
+	world.pixels_per_cell = 30.0
+	player = scene.get_node("Player")
+	fleet = scene.fleet
+	tree.root.add_child(scene)
+
+
+func after() -> void:
+	tree.paused = false
+	if player.is_active():
+		player.leave()
+	scene.free()
+	Actions.activate(Actions.Set.MAP)
+
+
+## A new Swift, already without its first stage, on an orbit around Home. `angle`: how far along, rad.
+func _swift(low: float, high: float, angle := 0.0, tilt := 0.0) -> Vessel:
+	scene.design = ReadyMade.get_design(&"Swift")
+	scene.start_again()
+	var out := vessel
+	var mu := 9.81 * 200000.0 * 200000.0
+	var near := 200000.0 + low
+	var far := 200000.0 + high
+	var speed := sqrt(mu * (2.0 / far - 2.0 / (near + far)))
+	var data := out.write()
+	data["state"] = "flying"
+	data["time"] = world.get_time_seconds()
+	data["reference"] = 1
+	data["place"] = [far * cos(angle), 0.0, -far * sin(angle)]
+	data["velocity"] = [-speed * sin(angle) * cos(tilt), speed * sin(tilt), -speed * cos(angle) * cos(tilt)]
+	data["momentum"] = [0.0, 0.0, 0.0]
+	out.read(data)
+	out._process(0.0)
+	for k in 2:
+		out.activate_stage()
+	out.core.throttle = 0.0
+	scene.pilot.guide.set_goal(FlightGuide.Goal.STAY)
+	for stage in fleet.get_stages():
+		fleet.remove(stage)
+	return out
+
+
+## Two ships close together: `b` is the one of the player, `a` waits `apart` metres in front of its nose.
+func _pair(apart: float) -> Array[Vessel]:
+	var a := _swift(60000.0, 60000.0)
+	var b := _swift(60000.0, 60000.0)
+	var data := a.write()
+	data["time"] = b.core.get_time()
+	var mine := b.write()
+	data["velocity"] = mine["velocity"]
+	var nose := Quaternion(mine["turn"][1], mine["turn"][2], mine["turn"][3], mine["turn"][0]) * Vector3.UP
+	for k in 3:
+		data["place"][k] = mine["place"][k] + nose[k] * apart
+	# Turned around, so that its nose looks here.
+	var own := Quaternion(mine["turn"][1], mine["turn"][2], mine["turn"][3], mine["turn"][0]) * Quaternion(Vector3.RIGHT, PI)
+	data["turn"] = [own.w, own.x, own.y, own.z]
+	a.read(data)
+	for one: Node in [a, b, scene.pilot, fleet, fleet.contacts, fleet.docking]:
+		one.set_process(false)
+	return [a, b]
+
+
+func _fly(two: Array[Vessel], time: float, stop := func() -> bool: return false, delta := 0.05) -> void:
+	var left := time
+	while left > 0.0 and not stop.call():
+		left -= delta
+		scene.pilot._process(delta)
+		var speed := vessel.warp
+		vessel._process(delta)
+		left -= delta * maxf(speed - 1.0, 0.0)
+		for one in two:
+			if is_instance_valid(one) and one != vessel and not one.is_queued_for_deletion():
+				one._process(delta)
+		fleet.contacts._process(delta)
+		fleet.docking._process(delta)
+		if int(left / delta) % 10 == 0:
+			await tree.process_frame
+
+
+func test_cold_gas_moves_a_ship_sideways() -> void:
+	var two := _pair(100.0)
+	var ship := two[1]
+	scene.pilot.toggle_gas()
+	check(ship.core.uses_gas, "switched on")
+	var gas := ship.core.get_gas()
+	var seen := ship.core.get_relative(world, two[0].core)
+	var side := ship.global_basis.x
+	for i in 40:
+		scene.pilot._process(0.05)
+		ship.core.push(world, side * ship.core.get_push_limit(world, side))
+		ship._process(0.05)
+		two[0]._process(0.05)
+	var now := ship.core.get_relative(world, two[0].core)
+	var speed := (Vector3(seen["velocity"]) - Vector3(now["velocity"]))
+	check(speed.dot(side) > 0.3, "%.2f m/s sideways" % speed.dot(side))
+	check((speed - side * speed.dot(side)).length() < 0.05, "and nothing else")
+	check(ship.core.get_ground_spin(world).length() < 0.01, "without turning")
+	check(ship.core.get_gas() < gas - 1.0, "it costs gas")
+
+
+func test_the_arrow_keys_push_as_seen_on_the_screen() -> void:
+	var two := _pair(100.0)
+	var ship := two[1]
+	scene._camera._process(0.05)
+	var right: Vector3 = scene._camera.global_basis.x
+	Input.action_press(&"push_right")
+	scene.pilot._process(0.05)
+	ship._process(0.05)
+	var before_: Vector3 = ship.core.get_relative(world, two[0].core)["velocity"]
+	scene.pilot.toggle_gas() # Only now the keys work.
+	for i in 20:
+		scene.pilot._process(0.05)
+		ship._process(0.05)
+		two[0]._process(0.05)
+	Input.action_release(&"push_right")
+	var change_ := before_ - Vector3(ship.core.get_relative(world, two[0].core)["velocity"])
+	check(change_.normalized().dot(right) > 0.95 and change_.length() > 0.1, "to the right: %s, %s" % [change_, right])
+
+
+func test_the_autopilot_docks_and_both_are_one() -> void:
+	var two := _pair(60.0)
+	var a := two[0]
+	var b := two[1]
+	var parts := a.core.get_part_names().size() + b.core.get_part_names().size()
+	var mass := a.core.get_mass() + b.core.get_mass()
+	scene.pilot.set_target(a)
+	scene.pilot.autopilot = true
+	await _fly(two, 400.0, func() -> bool: return b.ships.size() == 2)
+	check_equal(b.ships.size(), 2, "docked: %s %s" % [scene.pilot.guide.text, scene.pilot.guide.close])
+	if b.ships.size() != 2:
+		return
+	check(not is_instance_valid(a) or a.is_queued_for_deletion(), "one vessel is left")
+	check_equal(fleet.get_ships().size(), 1, "the fleet knows it")
+	check_equal(b.core.get_part_names().size(), parts, "all parts are there")
+	check_equal(b.find_children("*", "RocketPart", true, false).size(), parts, "and are shown")
+	check(absf(b.core.get_mass() - mass) < 40.0, "with all their mass, but some gas")
+	check(not scene.pilot.autopilot, "the autopilot has finished")
+	check_equal(b.crew.size(), 2, "two on board")
+	check(b.core.get_gas_speed() > 5.0, "gas is left: %.0f m/s" % b.core.get_gas_speed())
+	var long := b.radius
+	check(long > 5.0, "longer than one: %.1f m" % long)
+
+	# Flies as one: only the own engine burns.
+	b.core.throttle = 1.0
+	var speed: float = b.core.get_ground_velocity(world).length()
+	for i in 40:
+		b._process(0.05)
+	check(absf(b.core.get_ground_velocity(world).length() - speed) > 1.0 or b.instruments["thrust"] > 10000.0, "it pushes")
+	check(b.instruments["thrust"] < 40000.0, "with one engine")
+	b.core.throttle = 0.0
+
+	# Saved and loaded as one.
+	var saved: Dictionary = bytes_to_var(var_to_bytes(scene._write()))
+	var places := {}
+	for part_name in b.core.get_part_names():
+		places[part_name] = b._place_of(b.get_part(StringName(part_name)))
+	scene._read(JSON.parse_string(JSON.stringify(saved, "", false, true)))
+	var c := vessel
+	check(c != b, "a new one")
+	check_equal(c.ships.size(), 2, "still docked after loading")
+	check_equal(c.core.get_part_names().size(), parts, "with all parts")
+	var worst := 0.0
+	for part_name in c.core.get_part_names():
+		worst = maxf(worst, places[part_name].origin.distance_to(c._place_of(c.get_part(StringName(part_name))).origin))
+	check(worst < 0.001, "everything at its place: %.4f m" % worst)
+
+	# The other one steers, then both part.
+	var first := c.id
+	var other: int = c.ships.keys().filter(func(number: int) -> bool: return number != first)[0]
+	var nose := c.global_basis.y
+	scene._steer(other)
+	check(c.global_basis.y.dot(nose) < -0.99, "now the other nose is in front")
+	check_equal(c.id, other, "under its number")
+	check(c.core.has_engines() and c.core.get_stage() >= 1, "with its own stages")
+	var port := StringName(c.core.get_docked_ports()[0])
+	scene._undock(port)
+	check_equal(fleet.get_ships().size(), 2, "two ships again")
+	var rest: Vessel = fleet.get_ships().filter(func(one: Vessel) -> bool: return one != c)[0]
+	check_equal(rest.id, first, "the first one")
+	check(rest.core.is_alone() and c.core.is_alone(), "both alone")
+	check_equal(rest.crew.size() + c.crew.size(), 2, "everybody in his ship")
+	check_equal(rest.core.get_part_names().size() + c.core.get_part_names().size(), parts, "nothing is lost")
+	check(rest.core.get_stage() >= 1, "its stages are awake again")
+	for one: Node in [c, rest, scene.pilot, fleet, fleet.contacts, fleet.docking]:
+		one.set_process(false)
+	await _fly([rest], 20.0)
+	var away: float = c.core.get_relative(world, rest.core)["distance"]
+	check_equal(fleet.get_ships().size(), 2, "the magnets let them go")
+	check(away > 11.0, "they drift apart: %.1f m" % away)
+	rest.activate_stage()
+	check(rest.core.get_part_names().size() < 10, "its decoupler works")
+
+
+func test_the_autopilot_finds_a_ship_in_another_orbit() -> void:
+	var a := _swift(75000.0, 78000.0, 2.0, 0.02)
+	var b := _swift(42000.0, 44000.0)
+	for one: Node in [a, b, scene.pilot, fleet, fleet.contacts, fleet.docking]:
+		one.set_process(false)
+	var fuel: float = b.core.get_mass()
+	scene.pilot.set_target(a)
+	scene.pilot.autopilot = true
+	var closest := [INF]
+	await _fly([a], 30000.0, func() -> bool:
+		if is_instance_valid(a) and not a.is_queued_for_deletion():
+			closest[0] = minf(closest[0], b.core.get_relative(world, a.core)["distance"])
+		return b.ships.size() == 2 or not scene.pilot.autopilot, 0.05)
+	check_equal(b.ships.size(), 2, "found and docked: %s, closest %.0f m, gas %.1f m/s" % [scene.pilot.guide.text, closest[0], b.core.get_gas_speed()])
+	check(fuel - b.core.get_mass() < 700.0, "cheaply")
+
+
+func test_nobody_has_to_watch() -> void:
+	var a := _swift(60000.0, 61000.0, 0.3)
+	var b := _swift(45000.0, 46000.0)
+	scene.pilot.set_target(a)
+	scene.pilot.autopilot = true
+	scene.enter_hangar()
+	check(scene.hangar.is_open(), "may be left")
+	var news := []
+	fleet.news.connect(func(words: String) -> void: news.append(words))
+	for one: Node in [a, b, fleet, fleet.contacts, fleet.docking]:
+		one.set_process(false)
+	var left := 40000.0
+	while left > 0.0 and fleet.get_ships().filter(func(one: Vessel) -> bool: return one.ships.size() == 2).is_empty() and b.own_pilot.autopilot:
+		var step := clampf(fleet.get_fastest() / 60.0, 1.0 / 60.0, 20.0)
+		left -= step
+		world.time_days += step / 86400.0
+		for one: Vessel in fleet.vessels.duplicate():
+			one._process(step)
+		fleet._process(step)
+		fleet.docking._process(step)
+		if randf() < 0.1:
+			await tree.process_frame
+	check_equal(b.ships.size(), 2, "docked alone: %s, gas %.1f m/s, %s" % [b.own_pilot.guide.text, b.core.get_gas_speed(), news])
+
+
+func test_from_the_launch_pad_to_the_other_ship() -> void:
+	var a := _swift(75000.0, 76000.0, 1.0)
+	scene.design = ReadyMade.get_design(&"Swift")
+	scene.start_again()
+	var b := vessel
+	scene.pilot.set_target(a)
+	scene.pilot._process(0.0)
+	var window := scene.pilot.guide._get_window(b) as Dictionary
+	check(window["off"] < 8.0, "a plane that can be reached: %.1f degrees" % window["off"])
+	# The time until then passes quickly.
+	world.time_days += window["wait"] / 86400.0
+	b._process(0.0)
+	scene.pilot.guide._window = {}
+	scene.pilot.autopilot = true
+	Engine.time_scale = 4.0
+	for i in 2500:
+		if b.state == Vessel.State.FLYING:
+			break
+		await tree.physics_frame
+	Engine.time_scale = 1.0
+	check_equal(b.state, Vessel.State.FLYING, "lifts off")
+	for one: Node in [a, b, scene.pilot, fleet, fleet.contacts, fleet.docking]:
+		one.set_process(false)
+	var orbit := [0.0]
+	await _fly([a], 60000.0, func() -> bool:
+		if orbit[0] == 0.0 and scene.pilot.guide.goal == FlightGuide.Goal.MEET:
+			orbit[0] = b.core.get_mass()
+		return b.ships.size() == 2 or b.state != Vessel.State.FLYING or (not scene.pilot.autopilot and scene.pilot.message != ""), 0.05)
+	check_equal(b.ships.size(), 2, "docked: %s, %s, gas %.1f m/s, orbit with %.0f kg" % [scene.pilot.guide.text, scene.pilot.message, b.core.get_gas_speed(), orbit[0]])
+	var fuel := 0.0
+	for stage: Dictionary in b.core.get_stages():
+		fuel += stage["speed_change"]
+	check(fuel > 150.0, "enough is left to come home: %.0f m/s" % fuel)
+
+
+func test_ship_without_gas_or_port_says_so() -> void:
+	var two := _pair(200.0)
+	scene.pilot.set_target(two[0])
+	scene.pilot._go_on()
+	check_equal(scene.pilot.guide.goal, FlightGuide.Goal.MEET, "close enough")
+	scene.pilot._process(0.05)
+	check(scene.pilot.guide.wants_gas and "port" in scene.pilot.guide.text, scene.pilot.guide.text)
+	for part in two[1]._parts.values():
+		if part.name.begins_with("Thruster"):
+			check(true, "a thruster is there")
+	check(scene._hud._lamps.get_light(3) == ControlLamps.Light.OFF, "the lamp is off")
+	scene.pilot.toggle_gas()
+	check(scene._hud._lamps.get_light(3) == ControlLamps.Light.ON, "the lamp is on")

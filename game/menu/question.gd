@@ -5,7 +5,7 @@ extends Control
 signal answered
 
 var _words: Label
-var _answers: HBoxContainer
+var _answers: HFlowContainer
 
 
 func _init() -> void:
@@ -30,8 +30,9 @@ func _ready() -> void:
 	panel.add_child(box)
 	_words = MenuLook.label(box, "", 20)
 	_words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_answers = HBoxContainer.new()
-	_answers.add_theme_constant_override("separation", 10)
+	_answers = HFlowContainer.new()
+	_answers.add_theme_constant_override("h_separation", 10)
+	_answers.add_theme_constant_override("v_separation", 10)
 	box.add_child(_answers)
 
 

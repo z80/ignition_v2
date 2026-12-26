@@ -5,6 +5,7 @@ extends Control
 const ORANGE := Color(1.0, 0.62, 0.2)
 const PALE := Color(0.92, 0.94, 0.97)
 const DIM := Color(0.72, 0.77, 0.84)
+const PINK := Color(1.0, 0.5, 0.85) ## Everything about the target.
 const PANEL := Color(0.04, 0.06, 0.09, 0.62)
 
 var pilot: Pilot
@@ -15,6 +16,9 @@ var _lamps := ControlLamps.new()
 var _font: Font
 var _stages := []
 var _stages_age := 1.0
+var hides_target := false ## While the map lies on the picture.
+var _closest := {} ## See IgnVessel.get_closest().
+var _closest_at := -10000 ## ms
 
 
 func _init() -> void:
@@ -46,7 +50,7 @@ func _process(delta: float) -> void:
 		_stages_age = 0.0
 		_stages = pilot.vessel.core.get_stages()
 	var s := MenuLook.get_scale(get_viewport())
-	_lamps.place(Vector2(size.x * 0.5 - 338.0 * s, size.y - 196.0 * s), s)
+	_lamps.place(Vector2(size.x * 0.5 - 338.0 * s, size.y - 212.0 * s), s)
 	queue_redraw()
 
 
@@ -113,6 +117,64 @@ func _draw() -> void:
 	_text(Vector2(22 * s, 57 * s), "%s slower   %s faster" % [Actions.label(&"time_slower"), Actions.label(&"time_faster")], 13 * s, DIM)
 
 	_draw_stages(s, core)
+	_draw_target(s)
+
+
+## Where the other ship is, and how both move. In the picture, on the ball, and in numbers.
+func _draw_target(s: float) -> void:
+	var vessel := pilot.vessel
+	var target := vessel.get_target()
+	if target == null:
+		return
+	var seen := vessel.core.get_relative(vessel.world, target.core)
+	var place: Vector3 = seen["place"]
+	var away: float = seen["distance"]
+	var velocity: Vector3 = seen["velocity"]
+	var closing := -velocity.dot(place.normalized())
+	var lines := [[target.vessel_name, length(away)], ["Closing", "%.1f m/s" % (closing if absf(closing) >= 0.05 else 0.0) if absf(closing) < 100.0 else speed(closing)]]
+	var close := pilot.guide.close
+	if not close.is_empty() and away < 400.0:
+		lines.append(["Before the port", "%.1f m" % close["ahead"]])
+		lines.append(["Beside it", "%.2f m" % close["beside"]])
+		lines.append(["Crooked", "%d°" % roundi(rad_to_deg(close["lean"]))])
+	elif away > 3000.0 and seen["same_body"]:
+		if Time.get_ticks_msec() - _closest_at > 1500:
+			_closest_at = Time.get_ticks_msec()
+			var lasts := minf(vessel.instruments["period"], 40000.0) * 1.2 if is_finite(vessel.instruments["period"]) else 20000.0
+			if vessel.get_burn_count() > 0:
+				lasts = maxf(vessel.plan[-4] - vessel.core.get_time() + 200.0, lasts)
+			_closest = vessel.core.get_closest(vessel.world, target.core, lasts) if vessel.state == Vessel.State.FLYING else {}
+		if _closest.get("found", false):
+			lines.append(["Closest", length(_closest["distance"])])
+			lines.append(["in", time(maxf(_closest["time"] - vessel.core.get_time(), 0.0))])
+	_panel(Rect2(10 * s, 76 * s, 210 * s, (lines.size() * 23 + 12) * s))
+	var row := 98 * s
+	for line: Array in lines:
+		_text(Vector2(22 * s, row), line[0], 14 * s, PINK if line == lines[0] else DIM)
+		_text(Vector2(90 * s, row), line[1], 16 * s, PALE, HORIZONTAL_ALIGNMENT_RIGHT, 120 * s)
+		row += 23 * s
+
+	var camera := get_viewport().get_camera_3d()
+	if camera and not hides_target:
+		var from := vessel.global_transform * vessel.center_of_mass
+		var at := camera.unproject_position(from + place)
+		var behind := camera.is_position_behind(from + place)
+		var inside := Rect2(Vector2.ZERO, size).grow(-60.0 * s)
+		if behind or not inside.has_point(at):
+			# Shows the way at the edge.
+			var way := (at - size * 0.5) * (-1.0 if behind else 1.0)
+			at = size * 0.5 + way.normalized() * minf(size.y * 0.42, way.length() if not behind else INF)
+			var tip := way.normalized() * 13.0 * s
+			var side := tip.orthogonal() * 0.6
+			draw_colored_polygon(PackedVector2Array([at + tip, at + side - tip * 0.4, at - side - tip * 0.4]), PINK)
+		else:
+			var wide := clampf(size.y * target.radius / maxf(away, 1.0) * 1.1, 14.0 * s, size.y * 0.4)
+			if away > 60.0:
+				for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+					var c := at + corner * wide
+					draw_line(c, c - Vector2(corner.x * 8.0 * s, 0.0), PINK, 2.0 * s, true)
+					draw_line(c, c - Vector2(0.0, corner.y * 8.0 * s), PINK, 2.0 * s, true)
+				_text(at + Vector2(-100.0 * s, wide + 18.0 * s), "%s  %s" % [target.vessel_name, length(away)], 14 * s, PINK, HORIZONTAL_ALIGNMENT_CENTER, 200.0 * s)
 
 
 ## The next burn, and the next body on the way.
@@ -164,6 +226,9 @@ func _draw_ball(s: float, i: Dictionary) -> void:
 	var in_air: bool = i["height"] < pilot.vessel._top_of_air()
 	var motion: Vector3 = i["surface_direction"] if in_air else i["orbit_direction"]
 	var marks := [[motion, Color(0.65, 1.0, 0.35), 0], [-motion, Color(0.65, 1.0, 0.35), 1], [pilot.guide.direction, ORANGE, 2]]
+	var target := pilot.vessel.get_target()
+	if target:
+		marks.append([Vector3(pilot.vessel.core.get_relative(pilot.vessel.world, target.core)["place"]).normalized(), PINK, 3])
 	for mark: Array in marks:
 		var v: Vector3 = mark[0]
 		if v == Vector3.ZERO:
@@ -183,6 +248,10 @@ func _draw_ball(s: float, i: Dictionary) -> void:
 				draw_arc(at, r, 0.0, TAU, 28, mark[1], 2.5 * s, true)
 				for a: float in [PI / 4.0, 3.0 * PI / 4.0, 5.0 * PI / 4.0, 7.0 * PI / 4.0]:
 					draw_line(at, at + Vector2.from_angle(a) * (r + 5 * s), mark[1], 2.5 * s, true)
+			3:
+				draw_arc(at, r * 0.55, 0.0, TAU, 20, mark[1], 2.5 * s, true)
+				for a: float in [0.0, PI / 2.0, PI, 3.0 * PI / 2.0]:
+					draw_line(at + Vector2.from_angle(a) * r * 0.55, at + Vector2.from_angle(a) * r * 1.2, mark[1], 2.5 * s, true)
 			2:
 				draw_arc(at, r * 1.7, 0.0, TAU, 32, Color(0, 0, 0, 0.5), 6.5 * s, true)
 				draw_arc(at, r * 1.7, 0.0, TAU, 32, mark[1], 4.0 * s, true)
