@@ -1,5 +1,8 @@
 #include "helpers.hpp"
 
+#include <chrono>
+#include <tuple>
+
 #include "ign/clock.hpp"
 #include "ign/propagator.hpp"
 
@@ -221,6 +224,42 @@ TEST_CASE("old defect 1 and design table 6.2: Kepler frame plus RK4") {
 		// Steps chosen automatically.
 		CHECK(distance(fly(s, start, end).motion.r, truth.motion.r) < 5.0);
 	}
+}
+
+TEST_CASE("design 6.2: parked vessels in the small home system stay where they are") {
+	const System s = home_system();
+	const int home = s.find("home");
+	const double home_mu = s.body(home).mu, radius = s.body(home).radius;
+	// Height, time in days, allowed change of the height as a part of the orbit radius.
+	for (const auto &[height, days, limit] : { std::tuple(60e3, 60.0, 0.001), std::tuple(200e3, 100.0, 0.001), std::tuple(1.1e6, 365.0, 0.01), std::tuple(3e6, 365.0, 0.06) }) {
+		CAPTURE(height);
+		const double r = radius + height;
+		Flight f = parked(home, home_mu, r, r);
+		double lowest = r, highest = r;
+		for (int i = 1; i <= 100; ++i) {
+			f = fly(s, f, days * day * i / 100, {}, { 0.3, 1e-3, false });
+			const Elements e = Elements::from_motion(f.motion, home_mu);
+			lowest = std::min(lowest, e.periapsis());
+			highest = std::max(highest, e.apoapsis());
+		}
+		MESSAGE("parked at ", height / 1000, " km, ", days, " days: ", (lowest - radius) / 1000, " to ", (highest - radius) / 1000, " km");
+		CHECK((highest - lowest) / r < limit);
+	}
+}
+
+TEST_CASE("many vessels at high time warp") {
+	const System s = home_system();
+	const int home = s.find("home");
+	const double r = 260e3;
+	const auto begin = std::chrono::steady_clock::now();
+	const int vessels = 100;
+	const double seconds = 100000.0 / 60.0; // One frame at 60 per second and 100,000 x.
+	for (int i = 0; i < vessels; ++i) {
+		const Flight f = fly(s, parked(home, s.body(home).mu, r + i * 1000.0, r + i * 1500.0), seconds);
+		CHECK(f.time == seconds);
+	}
+	const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+	MESSAGE("", vessels, " vessels, one frame at 100,000 x time warp: ", ms, " ms");
 }
 
 TEST_CASE("changing the reference body does not change the flight") {

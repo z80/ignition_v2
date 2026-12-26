@@ -1,0 +1,25 @@
+[gd_scene format=3]
+
+[ext_resource type="IgnSystemDef" path="res://bodies/home_system.tres" id="1"]
+[ext_resource type="Script" path="res://world/orbit_camera.gd" id="2"]
+
+[sub_resource type="Environment" id="space"]
+background_mode = 1
+background_color = Color(0.012, 0.015, 0.03, 1)
+
+[node name="SystemMap" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("space")
+
+[node name="SpaceView" type="IgnSpaceView" parent="."]
+system = ExtResource("1")
+focus = &"home"
+km_per_unit = 4000.0
+
+[node name="OrbitCamera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.7660444, 0.6427876, 0, -0.6427876, 0.7660444, 0, 4.8209, 5.7453)
+near = 0.0075
+far = 7500.0
+script = ExtResource("2")
+view = NodePath("../SpaceView")

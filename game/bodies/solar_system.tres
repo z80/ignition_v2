@@ -1,0 +1,244 @@
+[gd_resource type="IgnSystemDef" format=3]
+
+[sub_resource type="IgnBodyDef" id="sun"]
+id = &"sun"
+display_name = "Sun"
+color = Color(1.0000, 0.9137, 0.6902, 1)
+radius_km = 695700.0
+surface_gravity = 274.0
+rotation_period_hours = 609.12
+axial_tilt = 7.25
+semi_major_axis_km = 0.0
+eccentricity = 0.0
+inclination = 0.0
+ascending_node = 0.0
+argument_of_periapsis = 0.0
+mean_anomaly = 0.0
+
+[sub_resource type="IgnBodyDef" id="mercury"]
+id = &"mercury"
+display_name = "Mercury"
+parent_id = &"sun"
+color = Color(0.6588, 0.6078, 0.5490, 1)
+radius_km = 2439.7
+surface_gravity = 3.703
+rotation_period_hours = 1407.6
+axial_tilt = 0.03
+semi_major_axis_km = 57909036.55
+eccentricity = 0.20563
+inclination = 7.005
+ascending_node = 48.331
+argument_of_periapsis = 29.124
+mean_anomaly = 174.796
+
+[sub_resource type="IgnBodyDef" id="venus"]
+id = &"venus"
+display_name = "Venus"
+parent_id = &"sun"
+color = Color(0.9020, 0.8118, 0.6118, 1)
+radius_km = 6051.8
+surface_gravity = 8.87
+rotation_period_hours = -5832.5
+axial_tilt = 2.64
+semi_major_axis_km = 108208927.0
+eccentricity = 0.006772
+inclination = 3.395
+ascending_node = 76.68
+argument_of_periapsis = 54.884
+mean_anomaly = 50.115
+
+[sub_resource type="IgnBodyDef" id="earth"]
+id = &"earth"
+display_name = "Earth"
+parent_id = &"sun"
+color = Color(0.3098, 0.6157, 0.8784, 1)
+radius_km = 6371.0
+surface_gravity = 9.8202
+rotation_period_hours = 23.9345
+axial_tilt = 23.44
+semi_major_axis_km = 149597870.7
+eccentricity = 0.0167086
+inclination = 5e-05
+ascending_node = 348.739
+argument_of_periapsis = 114.208
+mean_anomaly = 358.617
+
+[sub_resource type="IgnBodyDef" id="moon"]
+id = &"moon"
+display_name = "Moon"
+parent_id = &"earth"
+color = Color(0.7882, 0.7765, 0.7412, 1)
+radius_km = 1737.4
+surface_gravity = 1.6249
+rotation_period_hours = 655.72
+axial_tilt = 6.68
+semi_major_axis_km = 384399.0
+eccentricity = 0.0549
+inclination = 5.145
+ascending_node = 125.08
+argument_of_periapsis = 318.15
+mean_anomaly = 135.27
+
+[sub_resource type="IgnBodyDef" id="mars"]
+id = &"mars"
+display_name = "Mars"
+parent_id = &"sun"
+color = Color(0.8510, 0.3922, 0.2275, 1)
+radius_km = 3389.5
+surface_gravity = 3.7278
+rotation_period_hours = 24.6229
+axial_tilt = 25.19
+semi_major_axis_km = 227939283.6
+eccentricity = 0.0934
+inclination = 1.85
+ascending_node = 49.558
+argument_of_periapsis = 286.502
+mean_anomaly = 19.412
+
+[sub_resource type="IgnBodyDef" id="jupiter"]
+id = &"jupiter"
+display_name = "Jupiter"
+parent_id = &"sun"
+color = Color(0.8471, 0.7059, 0.5412, 1)
+radius_km = 69911.0
+surface_gravity = 25.92
+rotation_period_hours = 9.925
+axial_tilt = 3.13
+semi_major_axis_km = 778567158.3
+eccentricity = 0.0489
+inclination = 1.303
+ascending_node = 100.464
+argument_of_periapsis = 273.867
+mean_anomaly = 20.02
+
+[sub_resource type="IgnBodyDef" id="io"]
+id = &"io"
+display_name = "Io"
+parent_id = &"jupiter"
+color = Color(0.9098, 0.8510, 0.4078, 1)
+radius_km = 1821.6
+surface_gravity = 1.796
+rotation_period_hours = 42.459
+axial_tilt = 0.0
+semi_major_axis_km = 421700.0
+eccentricity = 0.0041
+inclination = 0.05
+ascending_node = 0.0
+argument_of_periapsis = 0.0
+mean_anomaly = 0.0
+
+[sub_resource type="IgnBodyDef" id="europa"]
+id = &"europa"
+display_name = "Europa"
+parent_id = &"jupiter"
+color = Color(0.8118, 0.7686, 0.6824, 1)
+radius_km = 1560.8
+surface_gravity = 1.314
+rotation_period_hours = 85.23
+axial_tilt = 0.1
+semi_major_axis_km = 670900.0
+eccentricity = 0.009
+inclination = 0.47
+ascending_node = 0.0
+argument_of_periapsis = 0.0
+mean_anomaly = 90.0
+
+[sub_resource type="IgnBodyDef" id="ganymede"]
+id = &"ganymede"
+display_name = "Ganymede"
+parent_id = &"jupiter"
+color = Color(0.6588, 0.5961, 0.5412, 1)
+radius_km = 2634.1
+surface_gravity = 1.428
+rotation_period_hours = 171.7
+axial_tilt = 0.3
+semi_major_axis_km = 1070400.0
+eccentricity = 0.0013
+inclination = 0.2
+ascending_node = 0.0
+argument_of_periapsis = 0.0
+mean_anomaly = 180.0
+
+[sub_resource type="IgnBodyDef" id="callisto"]
+id = &"callisto"
+display_name = "Callisto"
+parent_id = &"jupiter"
+color = Color(0.4902, 0.4471, 0.4078, 1)
+radius_km = 2410.3
+surface_gravity = 1.235
+rotation_period_hours = 400.5
+axial_tilt = 0.0
+semi_major_axis_km = 1882700.0
+eccentricity = 0.0074
+inclination = 0.19
+ascending_node = 0.0
+argument_of_periapsis = 0.0
+mean_anomaly = 270.0
+
+[sub_resource type="IgnBodyDef" id="saturn"]
+id = &"saturn"
+display_name = "Saturn"
+parent_id = &"sun"
+color = Color(0.8902, 0.8118, 0.6196, 1)
+radius_km = 58232.0
+surface_gravity = 11.186
+rotation_period_hours = 10.656
+axial_tilt = 26.73
+semi_major_axis_km = 1433536556.0
+eccentricity = 0.0565
+inclination = 2.485
+ascending_node = 113.665
+argument_of_periapsis = 339.392
+mean_anomaly = 317.02
+
+[sub_resource type="IgnBodyDef" id="titan"]
+id = &"titan"
+display_name = "Titan"
+parent_id = &"saturn"
+color = Color(0.8784, 0.6627, 0.3098, 1)
+radius_km = 2574.7
+surface_gravity = 1.352
+rotation_period_hours = 382.7
+axial_tilt = 0.0
+semi_major_axis_km = 1221870.0
+eccentricity = 0.0288
+inclination = 0.35
+ascending_node = 0.0
+argument_of_periapsis = 0.0
+mean_anomaly = 0.0
+
+[sub_resource type="IgnBodyDef" id="uranus"]
+id = &"uranus"
+display_name = "Uranus"
+parent_id = &"sun"
+color = Color(0.6235, 0.8588, 0.8784, 1)
+radius_km = 25362.0
+surface_gravity = 9.0085
+rotation_period_hours = -17.24
+axial_tilt = 82.23
+semi_major_axis_km = 2870971632.0
+eccentricity = 0.04717
+inclination = 0.773
+ascending_node = 74.006
+argument_of_periapsis = 96.999
+mean_anomaly = 142.239
+
+[sub_resource type="IgnBodyDef" id="neptune"]
+id = &"neptune"
+display_name = "Neptune"
+parent_id = &"sun"
+color = Color(0.2902, 0.4353, 0.8902, 1)
+radius_km = 24622.0
+surface_gravity = 11.278
+rotation_period_hours = 16.11
+axial_tilt = 28.32
+semi_major_axis_km = 4498407972.0
+eccentricity = 0.008678
+inclination = 1.77
+ascending_node = 131.783
+argument_of_periapsis = 273.187
+mean_anomaly = 259.883
+
+[resource]
+display_name = "Solar System"
+bodies = Array[IgnBodyDef]([SubResource("sun"), SubResource("mercury"), SubResource("venus"), SubResource("earth"), SubResource("moon"), SubResource("mars"), SubResource("jupiter"), SubResource("io"), SubResource("europa"), SubResource("ganymede"), SubResource("callisto"), SubResource("saturn"), SubResource("titan"), SubResource("uranus"), SubResource("neptune")])

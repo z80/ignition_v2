@@ -1,0 +1,68 @@
+[gd_resource type="IgnSystemDef" format=3]
+
+[sub_resource type="IgnBodyDef" id="sun"]
+id = &"sun"
+display_name = "Sun"
+color = Color(1.0000, 0.9137, 0.6902, 1)
+radius_km = 21839.58562
+surface_gravity = 274.0
+rotation_period_hours = 0.0
+axial_tilt = 7.0
+semi_major_axis_km = 0.0
+eccentricity = 0.0
+inclination = 0.0
+ascending_node = 0.0
+argument_of_periapsis = 0.0
+mean_anomaly = 0.0
+
+[sub_resource type="IgnBodyDef" id="home"]
+id = &"home"
+display_name = "Home"
+parent_id = &"sun"
+color = Color(0.3098, 0.6157, 0.8784, 1)
+radius_km = 200.0
+surface_gravity = 9.81
+rotation_period_hours = 4.25228571
+axial_tilt = 20.0
+semi_major_axis_km = 4696213.175
+eccentricity = 0.0167
+inclination = 0.0
+ascending_node = 0.0
+argument_of_periapsis = 103.0
+mean_anomaly = 0.0
+
+[sub_resource type="IgnBodyDef" id="moon"]
+id = &"moon"
+display_name = "Moon"
+parent_id = &"home"
+color = Color(0.7882, 0.7765, 0.7412, 1)
+radius_km = 54.5408884
+surface_gravity = 1.62
+rotation_period_hours = 116.1724456
+axial_tilt = 5.0
+semi_major_axis_km = 12067.17941
+eccentricity = 0.045
+inclination = 5.0
+ascending_node = 125.0
+argument_of_periapsis = 318.0
+mean_anomaly = 135.0
+
+[sub_resource type="IgnBodyDef" id="rust"]
+id = &"rust"
+display_name = "Rust"
+parent_id = &"sun"
+color = Color(0.8510, 0.3922, 0.2275, 1)
+radius_km = 106.4040182
+surface_gravity = 3.72
+rotation_period_hours = 4.362136425
+axial_tilt = 25.0
+semi_major_axis_km = 7155620.015
+eccentricity = 0.0934
+inclination = 1.85
+ascending_node = 49.0
+argument_of_periapsis = 286.0
+mean_anomaly = 19.0
+
+[resource]
+display_name = "Home system"
+bodies = Array[IgnBodyDef]([SubResource("sun"), SubResource("home"), SubResource("moon"), SubResource("rust")])

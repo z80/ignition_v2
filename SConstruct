@@ -39,7 +39,11 @@ Alias("tests", tests)
 
 # --- Extension for Godot
 if not only_core:
-    env = SConscript("thirdparty/godot-cpp/SConstruct", {"api_version": "4.8", "use_hot_reload": True})
+    # Hot reload: the editor takes over a new build without a restart. godot-cpp reads this
+    # option only from an environment that is handed over.
+    release = ARGUMENTS.get("target", "template_debug") == "template_release"
+    base = Environment(tools=["default"], PLATFORM="", use_hot_reload=not release)
+    env = SConscript("thirdparty/godot-cpp/SConstruct", {"env": base, "api_version": "4.8"})
     env = env.Clone()
     env.Append(CPPPATH=["#core/include", "#extension/src"])
     if env.get("is_msvc", False):

@@ -38,4 +38,15 @@ inline System real_system() {
 	return s;
 }
 
+// The home system of the game: the real one divided by 31.855, with the same gravity on the ground.
+inline System home_system() {
+	constexpr double k = 6371.0 / 200.0;
+	System s;
+	const double radius_sun = 6.957e8 / k, radius_moon = 1.7374e6 / k;
+	s.add({ "sun", -1, 274.0 * radius_sun * radius_sun, radius_sun });
+	s.add({ "home", 0, 9.81 * 200e3 * 200e3, 200e3, Elements::from_semi_major_axis(au / k, 0.0167, 0, 0, 1.8, 0) });
+	s.add({ "moon", 1, 1.62 * radius_moon * radius_moon, radius_moon, Elements::from_semi_major_axis(3.844e8 / k, 0.045, 5 * degree, 2.18, 5.55, 2.36) });
+	return s;
+}
+
 } // namespace ign

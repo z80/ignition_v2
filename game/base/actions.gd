@@ -1,0 +1,170 @@
+class_name Actions
+extends RefCounted
+## All controls of the game. Actions are named after what they do, never after a key.
+##
+## Each situation has its own set. Only the active set and [constant Set.ALWAYS] react, so the same
+## key may do different things on foot and in flight. Every action has two slots for keys.
+
+enum Set { ALWAYS, ON_FOOT, FLIGHT, SPACE_WALK, HANGAR, MAP }
+
+const SLOTS := 2
+const SECTION := "controls"
+
+## action: [set, text, first slot, second slot]
+const LIST := {
+	&"menu": [Set.ALWAYS, "Menu", "key:Escape", "joy:6"],
+	&"map": [Set.ALWAYS, "Map", "key:M", "joy:4"],
+	&"quick_save": [Set.ALWAYS, "Quick save", "key:F5", ""],
+	&"quick_load": [Set.ALWAYS, "Quick load", "key:F9", ""],
+	&"screenshot": [Set.ALWAYS, "Screenshot", "key:F12", ""],
+	&"time_faster": [Set.ALWAYS, "Faster time", "key:Period", "joy:14"],
+	&"time_slower": [Set.ALWAYS, "Slower time", "key:Comma", "joy:13"],
+
+	&"walk_forward": [Set.ON_FOOT, "Walk forward", "key:W", "axis:1-"],
+	&"walk_back": [Set.ON_FOOT, "Walk back", "key:S", "axis:1+"],
+	&"walk_left": [Set.ON_FOOT, "Walk left", "key:A", "axis:0-"],
+	&"walk_right": [Set.ON_FOOT, "Walk right", "key:D", "axis:0+"],
+	&"jump": [Set.ON_FOOT, "Jump, jetpack", "key:Space", "joy:0"],
+	&"sprint": [Set.ON_FOOT, "Run", "key:Shift", "joy:7"],
+	&"use": [Set.ON_FOOT, "Use, enter", "key:F", "joy:2"],
+
+	&"pitch_down": [Set.FLIGHT, "Nose down", "key:W", "axis:1-"],
+	&"pitch_up": [Set.FLIGHT, "Nose up", "key:S", "axis:1+"],
+	&"yaw_left": [Set.FLIGHT, "Turn left", "key:A", "axis:0-"],
+	&"yaw_right": [Set.FLIGHT, "Turn right", "key:D", "axis:0+"],
+	&"roll_left": [Set.FLIGHT, "Roll left", "key:Q", "axis:2-"],
+	&"roll_right": [Set.FLIGHT, "Roll right", "key:E", "axis:2+"],
+	&"throttle_up": [Set.FLIGHT, "More thrust", "key:Shift", "axis:5+"],
+	&"throttle_down": [Set.FLIGHT, "Less thrust", "key:Ctrl", "axis:4+"],
+	&"throttle_full": [Set.FLIGHT, "Full thrust", "key:Z", ""],
+	&"throttle_cut": [Set.FLIGHT, "Engines off", "key:X", "joy:1"],
+	&"stage": [Set.FLIGHT, "Next stage", "key:Space", "joy:0"],
+	&"stabilise": [Set.FLIGHT, "Stabilisation", "key:T", "joy:3"],
+	&"leave_vessel": [Set.FLIGHT, "Leave the vessel", "key:F", "joy:2"],
+
+	&"move_forward": [Set.SPACE_WALK, "Move forward", "key:W", "axis:1-"],
+	&"move_back": [Set.SPACE_WALK, "Move back", "key:S", "axis:1+"],
+	&"move_left": [Set.SPACE_WALK, "Move left", "key:A", "axis:0-"],
+	&"move_right": [Set.SPACE_WALK, "Move right", "key:D", "axis:0+"],
+	&"move_up": [Set.SPACE_WALK, "Move up", "key:Shift", "axis:5+"],
+	&"move_down": [Set.SPACE_WALK, "Move down", "key:Ctrl", "axis:4+"],
+	&"board": [Set.SPACE_WALK, "Enter", "key:F", "joy:2"],
+
+	&"place_part": [Set.HANGAR, "Place part", "mouse:1", "joy:0"],
+	&"copy_part": [Set.HANGAR, "Copy part", "mouse:3", "joy:3"],
+	&"delete_part": [Set.HANGAR, "Remove part", "key:Delete", "joy:1"],
+	&"rotate_part_left": [Set.HANGAR, "Rotate part left", "key:Q", "joy:9"],
+	&"rotate_part_right": [Set.HANGAR, "Rotate part right", "key:E", "joy:10"],
+	&"symmetry": [Set.HANGAR, "Symmetry", "key:X", "joy:2"],
+
+	&"map_zoom_in": [Set.MAP, "Zoom in", "mouse:4", "key:PageUp"],
+	&"map_zoom_out": [Set.MAP, "Zoom out", "mouse:5", "key:PageDown"],
+	&"map_focus_next": [Set.MAP, "Next body", "key:Tab", "joy:10"],
+	&"map_add_node": [Set.MAP, "Add manoeuvre", "mouse:1", "joy:0"],
+}
+
+static var active_set := Set.MAP
+
+
+## Creates the actions with the keys chosen by the player.
+static func install() -> void:
+	for action: StringName in LIST:
+		if not InputMap.has_action(action):
+			InputMap.add_action(action, 0.2)
+	activate(active_set)
+
+
+## Switches to the controls of another situation.
+static func activate(new_set: Set) -> void:
+	active_set = new_set
+	for action: StringName in LIST:
+		InputMap.action_erase_events(action)
+		if LIST[action][0] in [Set.ALWAYS, new_set]:
+			for slot in SLOTS:
+				var event := text_to_event(get_binding(action, slot))
+				if event:
+					InputMap.action_add_event(action, event)
+
+
+static func get_binding(action: StringName, slot: int) -> String:
+	return Settings.get_value(SECTION, "%s.%d" % [action, slot], LIST[action][2 + slot])
+
+
+## An empty text removes the key.
+static func bind(action: StringName, slot: int, binding: String) -> void:
+	Settings.set_value(SECTION, "%s.%d" % [action, slot], binding)
+	activate(active_set)
+
+
+static func reset() -> void:
+	Settings.clear_section(SECTION)
+	activate(active_set)
+
+
+## Other actions that would react to the same key in the same situation.
+static func conflicts(action: StringName, binding: String) -> Array[StringName]:
+	var found: Array[StringName] = []
+	var own_set: Set = LIST[action][0]
+	for other: StringName in LIST:
+		var other_set: Set = LIST[other][0]
+		if other == action or not (own_set == other_set or own_set == Set.ALWAYS or other_set == Set.ALWAYS):
+			continue
+		for slot in SLOTS:
+			if binding != "" and get_binding(other, slot) == binding:
+				found.append(other)
+				break
+	return found
+
+
+## What hints in the game show, for example "Space".
+static func label(action: StringName) -> String:
+	for slot in SLOTS:
+		var binding := get_binding(action, slot)
+		if binding == "":
+			continue
+		var event := text_to_event(binding)
+		if event is InputEventKey:
+			var layout_key := DisplayServer.keyboard_get_keycode_from_physical(event.physical_keycode)
+			return OS.get_keycode_string(layout_key if layout_key != KEY_NONE else event.physical_keycode)
+		return event.as_text()
+	return "-"
+
+
+## Keys are stored by their place on the keyboard, so WASD also works on other keyboard layouts.
+static func event_to_text(event: InputEvent) -> String:
+	if event is InputEventKey:
+		var code: Key = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
+		return "key:" + OS.get_keycode_string(code)
+	if event is InputEventMouseButton:
+		return "mouse:%d" % event.button_index
+	if event is InputEventJoypadButton:
+		return "joy:%d" % event.button_index
+	if event is InputEventJoypadMotion:
+		return "axis:%d%s" % [event.axis, "+" if event.axis_value >= 0.0 else "-"]
+	return ""
+
+
+static func text_to_event(text: String) -> InputEvent:
+	var kind := text.get_slice(":", 0)
+	var value := text.substr(kind.length() + 1)
+	match kind:
+		"key":
+			var code := OS.find_keycode_from_string(value)
+			if code != KEY_NONE:
+				var event := InputEventKey.new()
+				event.physical_keycode = code
+				return event
+		"mouse":
+			var event := InputEventMouseButton.new()
+			event.button_index = value.to_int() as MouseButton
+			return event
+		"joy":
+			var event := InputEventJoypadButton.new()
+			event.button_index = value.to_int() as JoyButton
+			return event
+		"axis":
+			var event := InputEventJoypadMotion.new()
+			event.axis = value.to_int() as JoyAxis
+			event.axis_value = -1.0 if value.ends_with("-") else 1.0
+			return event
+	return null

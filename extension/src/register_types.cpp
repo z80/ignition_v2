@@ -1,0 +1,38 @@
+#include <gdextension_interface.h>
+#include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/godot.hpp>
+
+#include "body_def.hpp"
+#include "space_view.hpp"
+#include "star_system.hpp"
+#include "system_def.hpp"
+
+using namespace godot;
+
+namespace {
+
+void initialize(ModuleInitializationLevel level) {
+	if (level != MODULE_INITIALIZATION_LEVEL_SCENE) {
+		return;
+	}
+	// Normal classes also run in the editor, so the editor shows what the game shows.
+	GDREGISTER_CLASS(IgnBodyDef);
+	GDREGISTER_CLASS(IgnSystemDef);
+	GDREGISTER_CLASS(IgnStarSystem);
+	GDREGISTER_CLASS(IgnSpaceView);
+}
+
+void terminate(ModuleInitializationLevel) {}
+
+} // namespace
+
+extern "C" {
+
+GDExtensionBool GDE_EXPORT ignition_library_init(GDExtensionInterfaceGetProcAddress get_proc_address, GDExtensionClassLibraryPtr library, GDExtensionInitialization *initialization) {
+	const GDExtensionBinding::InitObject init(get_proc_address, library, initialization);
+	init.register_initializer(initialize);
+	init.register_terminator(terminate);
+	init.set_minimum_library_initialization_level(MODULE_INITIALIZATION_LEVEL_SCENE);
+	return init.init();
+}
+}

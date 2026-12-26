@@ -1,0 +1,77 @@
+#pragma once
+
+#include <godot_cpp/classes/array_mesh.hpp>
+#include <godot_cpp/classes/mesh_instance3d.hpp>
+#include <godot_cpp/classes/node3d.hpp>
+#include <godot_cpp/classes/shader_material.hpp>
+#include <godot_cpp/classes/sphere_mesh.hpp>
+#include <vector>
+
+#include "ign/clock.hpp"
+#include "star_system.hpp"
+
+// Draws a star system: bodies and their orbits. Works the same way in the editor and in the game.
+class IgnSpaceView : public godot::Node3D {
+	GDCLASS(IgnSpaceView, godot::Node3D)
+
+public:
+	void set_system(const godot::Ref<IgnSystemDef> &value);
+	godot::Ref<IgnSystemDef> get_system() const { return definition; }
+	// The body in the middle of the view. Everything is calculated relative to it.
+	void set_focus(const godot::StringName &value);
+	godot::StringName get_focus() const { return focus; }
+	void set_time_days(double value);
+	double get_time_days() const { return clock.time() / 86400.0; }
+	void set_time_warp(double value);
+	double get_time_warp() const { return time_warp; }
+	void set_km_per_unit(double value);
+	double get_km_per_unit() const { return km_per_unit; }
+	void set_orbit_width(double value);
+	double get_orbit_width() const { return orbit_width; }
+	void set_orbit_points(int value);
+	int get_orbit_points() const { return orbit_points; }
+	void set_smallest_body(double value);
+	double get_smallest_body() const { return smallest_body; }
+
+	// Position of a body in this node's own coordinates.
+	godot::Vector3 get_body_position(const godot::StringName &id) const;
+	// Vertices of the drawn orbit of a body; for tests.
+	godot::PackedVector3Array get_orbit_line(const godot::StringName &id) const;
+	godot::Ref<IgnStarSystem> get_star_system() const { return star_system; }
+
+	void _ready() override;
+	void _process(double delta) override;
+	godot::PackedStringArray _get_configuration_warnings() const override;
+
+protected:
+	static void _bind_methods();
+	void _notification(int what);
+	void _validate_property(godot::PropertyInfo &property) const;
+
+private:
+	void definition_changed();
+	void rebuild(); // After a change of the system.
+	void refresh(); // After a change of time or view.
+	void create_materials();
+	int focus_index() const;
+	std::vector<godot::Vector3> orbit_line(int index) const;
+
+	godot::Ref<IgnSystemDef> definition;
+	godot::Ref<IgnStarSystem> star_system;
+	godot::StringName focus;
+	ign::Clock clock;
+	double time_warp = 0.0;
+	double km_per_unit = 1000.0;
+	double orbit_width = 2.0;
+	double smallest_body = 3.0;
+	int orbit_points = 512;
+
+	std::vector<godot::MeshInstance3D *> spheres;
+	std::vector<godot::Ref<godot::ShaderMaterial>> body_materials;
+	std::vector<godot::Color> colors;
+	godot::MeshInstance3D *orbits = nullptr;
+	godot::Ref<godot::ArrayMesh> orbit_mesh;
+	godot::Ref<godot::SphereMesh> sphere_mesh;
+	godot::Ref<godot::ShaderMaterial> orbit_material;
+	godot::Ref<godot::Shader> body_shader;
+};

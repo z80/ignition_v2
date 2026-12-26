@@ -6,7 +6,7 @@ namespace ign {
 
 int FrameTree::add(int parent, const State &state) {
 	if (parent != none) {
-		frames_.at(parent); // Throws if it does not exist.
+		static_cast<void>(frames_.at(parent)); // Throws if it does not exist.
 	}
 	frames_.push_back({ parent, state });
 	return size() - 1;
