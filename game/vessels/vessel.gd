@@ -38,6 +38,7 @@ const WARPS: PackedFloat64Array = [1.0, 2.0, 4.0, 10.0, 50.0, 100.0, 1000.0, 100
 const FASTEST_WITH_FORCES := 4.0
 const VISIBLE_TO := 40000.0 ## m. Farther away nothing of it is shown, and nothing can touch it.
 const PHYSICS_TO := 2500.0 ## m. Farther away the core lands it, without Godot's physics.
+const PUMP := 40.0 ## kg/s
 const BREAKS_AT := 11.0 ## m/s, for whatever comes down without the eyes of the player.
 
 var core := IgnVessel.new()
@@ -62,6 +63,8 @@ var design: VesselDesign ## From which it was built, with parts that may be gone
 var crew: Array[String] = []
 ## The ships that are docked here, by their numbers: "name", "crew", "destination", "pilot". Empty: only one.
 var ships: Dictionary[int, Dictionary] = {}
+var mother_id := 0 ## Number of the ship that waits for this lander.
+var pump_into := &"" ## Group of tanks that is being filled, see IgnVessel.get_tanks(); empty: none.
 var fleet: Fleet
 var target_id := 0 ## Number of another ship to meet, or 0.
 var is_captured := false ## The magnets of a docking port hold it. Nothing else should steer now.
@@ -86,6 +89,7 @@ var radius := 5.0 ## Around its centre of mass, m.
 
 var _is_near := true
 var _has_neighbour := false
+var _pumped_at := 0.0 ## s
 var _age := 0.0 ## Since the last look at the instruments, s.
 var _body_def: IgnBodyDef
 var _below: Node3D ## On the ground under the vessel, so that it is solid before we arrive.
@@ -353,6 +357,7 @@ func _process(delta: float) -> void:
 		_fly_unwatched()
 		if state == State.DESTROYED:
 			return
+	_run_pump()
 	_see_whether_near()
 	_age += delta
 	if not _is_near and _age < 1.0:
@@ -382,7 +387,11 @@ func is_ship() -> bool:
 
 
 func get_seats() -> int:
-	return _parts.values().filter(func(part: RocketPart) -> bool: return part.category == RocketPart.Category.COMMAND).size()
+	var out := 0
+	for part in _parts.values():
+		if part.category == RocketPart.Category.COMMAND:
+			out += maxi(part.seats, 1)
+	return out
 
 
 ## The pilot who stays on board, or at least his notes.
@@ -617,11 +626,14 @@ func activate_stage() -> void:
 
 ## What falls off flies on as a vessel without command.
 func _drop(lower: IgnVessel) -> Vessel:
-	var rest := _split_off(lower, Transform3D.IDENTITY)
+	var rest := _split_off(lower, lower.get_moved())
 	rest.vessel_name = "Stage of " + vessel_name
-	rest.global_transform = global_transform
+	rest.global_transform = global_transform * lower.get_moved().affine_inverse()
 	rest.crash_speed = 1.3 * BREAKS_AT
-	rest.add_to_group(&"debris")
+	if lower.get_members().is_empty():
+		rest.add_to_group(&"debris")
+	else:
+		_share_ships(rest) # It carries somebody's seat.
 	rest._change_state(state)
 	rest.add_collision_exception_with(self)
 	for other: Vessel in get_tree().get_nodes_in_group(&"debris"):
@@ -662,6 +674,15 @@ func _split_off(lower: IgnVessel, moved: Transform3D) -> Vessel:
 func get_target() -> Vessel:
 	var out := fleet.find(target_id) if fleet and target_id > 0 else null
 	return out if out != self else null
+
+
+## Fuel through the docking ports, as long as there is some and room for it.
+func _run_pump() -> void:
+	var now := core.get_time()
+	var time := clampf(now - _pumped_at, 0.0, 30.0)
+	_pumped_at = now
+	if pump_into != &"" and time > 0.0 and core.pump(pump_into, PUMP * time) <= 0.0:
+		pump_into = &""
 
 
 ## The number of the ship on which this part was launched; 0 if it is alone.
@@ -719,6 +740,7 @@ func _rename(part_name: StringName, new_name: StringName) -> void:
 
 func _refresh_after_docking() -> void:
 	is_captured = false
+	pump_into = &""
 	_update_shape()
 	set_plan(PackedFloat64Array())
 	if state == State.FLYING:
@@ -741,26 +763,8 @@ func undock(port: StringName) -> Vessel:
 	var rest := _split_off(left["vessel"], left["moved"])
 	if rest._parts.has(port):
 		away = -away
-	# Everybody goes along with his ship.
-	var gone := rest.core.get_members()
-	for ship_id in gone:
-		rest.ships[ship_id] = ships.get(ship_id, {})
-		ships.erase(ship_id)
-	crew.clear()
-	for ship in ships.values():
-		crew.append_array(ship["crew"])
-	for ship in rest.ships.values():
-		rest.crew.append_array(ship.get("crew", []))
-	id = core.get_active() if not ships.is_empty() else id
-	rest.id = rest.core.get_active() if not gone.is_empty() else 0
-	rest.vessel_name = rest.ships.get(rest.id, {}).get("name", "Part of " + vessel_name)
-	rest.destination = StringName(rest.ships.get(rest.id, {}).get("destination", ""))
-	if rest.ships.get(rest.id, {}).get("pilot", {}):
-		rest.get_pilot().read(rest.ships[rest.id]["pilot"])
-		rest.own_pilot.autopilot = false
-	for one: Vessel in [self, rest]:
-		if one.ships.size() == 1:
-			one.ships.clear()
+	rest.vessel_name = "Part of " + vessel_name
+	_share_ships(rest)
 	rest.legs_out = legs_out
 	rest.global_transform = global_transform * (left["moved"] as Transform3D).affine_inverse()
 	rest._change_state(state)
@@ -771,10 +775,140 @@ func undock(port: StringName) -> Vessel:
 	return rest
 
 
-## Steers another one of the ships that are docked here.
+## Everybody goes along with his ship.
+func _share_ships(rest: Vessel) -> void:
+	var gone := rest.core.get_members()
+	for ship_id in gone:
+		rest.ships[ship_id] = ships.get(ship_id, {"name": rest.vessel_name, "crew": [], "destination": "", "pilot": {}})
+		ships.erase(ship_id)
+	_count_crew()
+	rest._count_crew()
+	id = core.get_active() if not ships.is_empty() else id
+	rest.id = rest.core.get_active() if not gone.is_empty() else 0
+	if rest.id > 0:
+		var about := rest.ships[rest.id]
+		rest.vessel_name = about["name"]
+		rest.destination = StringName(about["destination"])
+		if about["pilot"]:
+			rest.get_pilot().read(about["pilot"])
+			rest.own_pilot.autopilot = false
+	for one: Vessel in [self, rest]:
+		if one.ships.size() == 1:
+			one.ships.clear()
+
+
+## All together.
+func _count_crew() -> void:
+	if ships.is_empty():
+		return
+	crew.clear()
+	for ship in ships.values():
+		crew.append_array(ship["crew"])
+
+
+## Ships that were docked to this one in the hangar get names and numbers.
+func name_ships() -> void:
+	if not ships.is_empty() or fleet == null:
+		return
+	var found := core.name_ships(id, fleet.get_next_id())
+	if found.is_empty():
+		return
+	_remember_ship()
+	for one: Dictionary in found:
+		var wish := _parts[StringName(one["seat"])].ship_name
+		ships[one["id"]] = {"name": fleet.get_free_name(wish if wish != "" else "Lander of " + vessel_name), "crew": [], "destination": "", "pilot": {}}
+	fleet.note_numbers(self)
+
+
+## Who sits in the ship that is steered.
+func set_crew(people: Array[String]) -> void:
+	if ships.is_empty():
+		crew = people
+	else:
+		ships[id]["crew"] = people.duplicate()
+		_count_crew()
+
+
+func get_seats_of(ship_id: int) -> int:
+	var out := 0
+	for part_name in _parts:
+		if core.get_member_of(part_name) == ship_id and _parts[part_name].category == RocketPart.Category.COMMAND:
+			out += maxi(_parts[part_name].seats, 1)
+	return out
+
+
+## A docked ship that can land and take off again; 0: none.
+func get_lander() -> int:
+	for ship_id in ships:
+		if ship_id == id:
+			continue
+		var has_legs := false
+		var has_engine := false
+		for part_name in _parts:
+			if core.get_member_of(part_name) == ship_id:
+				for module in _parts[part_name].get_modules():
+					has_legs = has_legs or module is LegModule
+					has_engine = has_engine or module is EngineModule
+		if has_legs and has_engine:
+			return ship_id
+	return 0
+
+
+## People go from one docked ship to another, as many as there are seats. `count`: at most.
+func change_seats(from: int, to: int, count := 99) -> void:
+	var here: Array = ships[from]["crew"]
+	var there: Array = ships[to]["crew"]
+	while count > 0 and not here.is_empty() and there.size() < get_seats_of(to):
+		there.append(here.pop_back())
+		count -= 1
+	_count_crew()
+
+
+## The port behind which this docked ship begins. Empty: it cannot leave alone.
+func get_port_of(ship_id: int) -> StringName:
+	for port in core.get_docked_ports():
+		var alone := core.copy()
+		var left := alone.undock(StringName(port))
+		for one: IgnVessel in [alone, left["vessel"]]:
+			var members := one.get_members()
+			if members.size() == 1 and members[0] == ship_id:
+				return StringName(port)
+	return &""
+
+
+## From the ship that waits into its lander, and off. This vessel is the lander afterwards.
+func start_lander(lander: int) -> bool:
+	var port := get_port_of(lander)
+	if port == &"":
+		return false
+	var before := id
+	control(lander)
+	if ships[lander]["crew"].is_empty():
+		change_seats(before, lander, 1)
+	var rest := undock(port)
+	mother_id = rest.id
+	target_id = rest.id
+	return true
+
+
+## Everybody back into the ship that has waited, which goes on without the lander.
+func leave_lander() -> void:
+	var lander := id
+	var mother := mother_id
+	control(mother)
+	change_seats(lander, mother)
+	mother_id = 0
+	target_id = 0
+	if ships[lander]["crew"].is_empty():
+		undock(get_port_of(lander))
+
+
+## Steers another one of the ships that are docked here. If nobody sits there, somebody goes over.
 func control(ship_id: int) -> void:
 	if ship_id == id or not ships.has(ship_id):
 		return
+	if ships[ship_id]["crew"].is_empty():
+		change_seats(id, ship_id, 1)
 	_flatten()
 	var moved := core.control(ship_id)
 	for part in _parts.values():
@@ -859,6 +993,7 @@ func write() -> Dictionary:
 	out["id"] = id
 	out["crew"] = crew
 	out["target"] = target_id
+	out["mother"] = mother_id
 	if not ships.is_empty():
 		out["ships"] = {}
 		for number in ships:
@@ -894,6 +1029,7 @@ func read(data: Dictionary) -> void:
 	if data.has("pilot"):
 		get_pilot().read(data["pilot"])
 	target_id = int(data.get("target", 0))
+	mother_id = int(data.get("mother", 0))
 	ships.clear()
 	for number: String in data.get("ships", {}):
 		ships[number.to_int()] = data["ships"][number]

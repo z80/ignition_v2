@@ -8,9 +8,10 @@ enum Kind {
 	STACK, ## Above or below, middle on middle.
 	SKIRT, ## Around an engine: from the plate above the engine down past its nozzle.
 	SIDE, ## Beside each other. +Z is up.
+	PORT, ## The front of a docking port. Another ship is docked from the start.
 }
 
-const COLORS := [Color(0.3, 0.9, 0.4), Color(1.0, 0.7, 0.2), Color(0.35, 0.7, 1.0)]
+const COLORS := [Color(0.3, 0.9, 0.4), Color(1.0, 0.7, 0.2), Color(0.35, 0.7, 1.0), Color(1.0, 0.5, 0.85)]
 
 @export var kind := Kind.STACK:
 	set(value):

@@ -40,6 +40,17 @@ func get_free(wish := "") -> String:
 	return "Recruit %d" % number
 
 
+## Somebody else who is at home.
+func get_free_besides(those: Array[String]) -> String:
+	for who in PEOPLE:
+		if is_at_home(who) and not who in those:
+			return who
+	var number := 1
+	while not is_at_home("Recruit %d" % number) or "Recruit %d" % number in those:
+		number += 1
+	return "Recruit %d" % number
+
+
 func leave_standing(who: String, place: Dictionary) -> void:
 	_standing[who] = place
 	_show(who)

@@ -764,8 +764,104 @@ Vessel::Member Vessel::control(int id) {
 	return { id, back, at };
 }
 
-Vessel Vessel::undock(int port, Member &moved) {
-	moved = {};
+std::vector<int> Vessel::groups() const {
+	std::vector<int> out(parts.size(), -1);
+	for (int k = 0; k < static_cast<int>(parts.size()); ++k) {
+		int up = k;
+		while (parts[up].parent >= 0 && !is_docked(up)) {
+			up = parts[up].parent;
+		}
+		out[k] = up;
+	}
+	return out;
+}
+
+void Vessel::name_members(int own_id, int next_id) {
+	if (!members.empty()) {
+		return;
+	}
+	const std::vector<int> group = groups();
+	int first = 0;
+	while (first < static_cast<int>(parts.size()) && parts[first].parent >= 0) {
+		++first;
+	}
+	std::vector<std::pair<int, int>> seats; // Group and the part with its seat.
+	for (int k = 0; k < static_cast<int>(parts.size()); ++k) {
+		const bool known = std::any_of(seats.begin(), seats.end(), [&](const auto &s) { return s.first == group[k]; });
+		if (parts[k].seats > 0 && group[k] != first && !known) {
+			seats.push_back({ group[k], k });
+		}
+	}
+	if (seats.empty()) {
+		return;
+	}
+	members.push_back({ own_id, Quat(), Vec3() });
+	active = own_id;
+	for (VesselPart &p : parts) {
+		p.member = own_id;
+	}
+	for (const auto &seat : seats) {
+		// Its nose is where its capsule looks.
+		members.push_back({ next_id, parts[seat.second].turn, Vec3() });
+		for (size_t k = 0; k < parts.size(); ++k) {
+			parts[k].member = group[k] == seat.first ? next_id : parts[k].member;
+		}
+		sleep(next_id, true);
+		++next_id;
+	}
+}
+
+std::vector<Vessel::Tanks> Vessel::tanks() const {
+	const std::vector<int> group = groups();
+	std::vector<Tanks> out;
+	for (size_t k = 0; k < parts.size(); ++k) {
+		if (parts[k].capacity <= 0.0 || parts[k].solid) {
+			continue;
+		}
+		auto found = std::find_if(out.begin(), out.end(), [&](const Tanks &t) { return t.root == group[k]; });
+		if (found == out.end()) {
+			out.push_back({ group[k], parts[k].member, 0.0, 0.0 });
+			found = out.end() - 1;
+		}
+		found->fuel += parts[k].fuel;
+		found->capacity += parts[k].capacity;
+	}
+	return out;
+}
+
+double Vessel::pump(int into_root, double amount) {
+	const std::vector<int> group = groups();
+	double room = 0.0, there = 0.0;
+	const auto is_tank = [&](size_t k) { return parts[k].capacity > 0.0 && !parts[k].solid; };
+	for (size_t k = 0; k < parts.size(); ++k) {
+		if (is_tank(k)) {
+			(group[k] == into_root ? room : there) += group[k] == into_root ? parts[k].capacity - parts[k].fuel : parts[k].fuel;
+		}
+	}
+	const double moves = std::min({ amount, room, there });
+	if (moves <= 0.0) {
+		return 0.0;
+	}
+	for (size_t k = 0; k < parts.size(); ++k) {
+		if (is_tank(k)) {
+			parts[k].fuel += group[k] == into_root ? moves * (parts[k].capacity - parts[k].fuel) / room : -moves * parts[k].fuel / there;
+			parts[k].fuel = std::clamp(parts[k].fuel, 0.0, parts[k].capacity);
+		}
+	}
+	return moves;
+}
+
+void Vessel::sort_members(const std::vector<Member> &all) {
+	members.clear();
+	for (const Member &m : all) {
+		if (std::any_of(parts.begin(), parts.end(), [&](const VesselPart &p) { return p.member == m.id && p.seats > 0; })) {
+			members.push_back(m);
+		}
+	}
+}
+
+Vessel Vessel::undock(int port, Member &moved_) {
+	moved_ = {};
 	int child = -1;
 	for (int k = 0; k < static_cast<int>(parts.size()); ++k) {
 		if (is_docked(k) && (k == port || parts[k].parent == port)) {
@@ -776,21 +872,9 @@ Vessel Vessel::undock(int port, Member &moved) {
 		return Vessel();
 	}
 	const Vec3 out = q * parts[parts[child].parent].port_axis.normalized();
-	Vessel lower = split_at(child);
-	// Everybody goes along with his seat.
-	const auto sort = [](Vessel &v, const std::vector<Member> &all) {
-		v.members.clear();
-		for (const Member &m : all) {
-			if (std::any_of(v.parts.begin(), v.parts.end(), [&](const VesselPart &p) { return p.member == m.id && p.seats > 0; })) {
-				v.members.push_back(m);
-			}
-		}
-	};
 	const std::vector<Member> all = members;
 	const int steered = active;
-	sort(lower, all);
-	sort(*this, all);
-	lower.active = active;
+	Vessel lower = split_at(child); // Everybody goes along with his seat.
 	const auto has = [](const Vessel &v, int id) { return std::any_of(v.members.begin(), v.members.end(), [&](const Member &m) { return m.id == id; }); };
 	double side = 1.0;
 	if (!all.empty() && !has(*this, steered) && has(lower, steered)) {
@@ -799,7 +883,7 @@ Vessel Vessel::undock(int port, Member &moved) {
 	}
 	if (!lower.members.empty() && !has(lower, lower.active)) {
 		// `active` is not there any more, so nothing has to go to sleep.
-		moved = lower.control(lower.members[0].id);
+		moved_ = lower.control(lower.members[0].id);
 	}
 	// Two weak springs.
 	const double spring = 0.25 * std::min(mass().mass, lower.mass().mass);
@@ -851,6 +935,10 @@ Vessel Vessel::split_at(int root) {
 	flight.motion.v += w.cross(beside);
 	set_spin(w);
 	holding = false;
+	const std::vector<Member> all = members;
+	lower.sort_members(all);
+	sort_members(all);
+	lower.active = active;
 	return lower;
 }
 
@@ -878,9 +966,15 @@ std::vector<Vessel> Vessel::activate_stage() {
 				const Vec3 push = q * splitter.eject.normalized() * (-splitter.eject_speed * std::min(mass().mass, lower.mass().mass));
 				flight.motion.v += push * (1.0 / mass().mass);
 				lower.flight.motion.v -= push * (1.0 / lower.mass().mass);
+				const std::vector<Member> &stays = lower.members;
 				for (VesselPart &off : lower.parts) {
-					off.running = false;
-					off.stage = -1;
+					if (std::none_of(stays.begin(), stays.end(), [&](const Member &m) { return m.id == off.member; })) {
+						off.running = false;
+						off.stage = -1;
+					}
+				}
+				if (!stays.empty()) {
+					lower.moved = lower.control(stays[0].id); // A ship with somebody's seat: it wakes up.
 				}
 				fallen.push_back(std::move(lower));
 				break; // The list has changed.

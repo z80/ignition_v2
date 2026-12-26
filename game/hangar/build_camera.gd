@@ -6,6 +6,7 @@ extends Camera3D
 const HALF := 12.0 ## Of the hall, m.
 const DOOR := 7.5
 const HIGH := 26.5
+const FOV := 62.0 ## Degrees, as long as there is room behind the camera.
 
 var center := Vector3.ZERO ## Middle of the floor.
 var is_active := false
@@ -22,7 +23,7 @@ var _moved := 0.0
 func _init() -> void:
 	near = 0.05
 	far = 100000.0
-	fov = 62.0
+	fov = FOV
 
 
 ## Puts everything into the picture.
@@ -49,7 +50,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_wanted_height = clampf(_wanted_height + event.relative.y * 0.02, 0.5, HIGH)
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_wanted_distance = maxf(minf(_wanted_distance, _get_room() * 1.05) * 0.88, 2.5)
+			_wanted_distance = maxf(minf(_wanted_distance, _get_room() * 1.45) * 0.88, 2.5)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			_wanted_distance = minf(_wanted_distance / 0.88, 40.0)
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
@@ -71,6 +72,9 @@ func _process(delta: float) -> void:
 	var soft := 1.0 - exp(-delta * 8.0)
 	height = lerpf(height, _wanted_height, soft)
 	distance = lerpf(distance, minf(_wanted_distance, _get_room()), soft)
+	# With the back to the wall, a wider view shows what is left of a tall rocket.
+	var wide := clampf(_wanted_distance / _get_room(), 1.0, 1.45)
+	fov = lerpf(fov, rad_to_deg(2.0 * atan(tan(deg_to_rad(FOV * 0.5)) * wide)), soft)
 	var look := Vector3(-sin(yaw), 0.0, -cos(yaw)).rotated(Vector3(cos(yaw), 0.0, -sin(yaw)), pitch)
 	var place := center + Vector3.UP * height - look * distance
 	place.y = clampf(place.y, center.y + 0.4, center.y + HIGH)

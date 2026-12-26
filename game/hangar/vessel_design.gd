@@ -15,13 +15,14 @@ class Part:
 	var point := &"" ## Own point with which it is attached; empty: on a wall.
 	var parent_point := &""
 	var stretch := 1.0
+	var ship := "" ## Only for the seat of a ship that is docked here from the start: its name.
 
 	func get_info() -> PartInfo:
 		return PartCatalogue.get_info(id)
 
 	func copy() -> Part:
 		var out := Part.new()
-		for key: String in ["id", "name", "parent", "at", "stage", "twins", "point", "parent_point", "stretch"]:
+		for key: String in ["id", "name", "parent", "at", "stage", "twins", "point", "parent_point", "stretch", "ship"]:
 			out.set(key, get(key))
 		return out
 
@@ -29,6 +30,7 @@ const FORMAT := 1
 const FOLDER := "user://rockets"
 const ORBIT := 2350.0 ## m/s that a rocket needs to reach an orbit around Home, with some reserve.
 const MOON := 4350.0 ## To land on the Moon and come back.
+const MOON_WITH_LANDER := 3300.0 ## The same for a ship that stays in orbit there, with its lander on board.
 
 ## Turns a point around, so that it looks at the point to which it belongs.
 const FACE_TO_FACE := Transform3D(Basis(Vector3(-1, 0, 0), Vector3(0, -1, 0), Vector3(0, 0, 1)), Vector3.ZERO)
@@ -268,12 +270,15 @@ func put_in(branch: VesselDesign, parent: int, at: Transform3D, point: StringNam
 
 ## With the crew as the first part. Somebody may have begun with an engine and built upwards.
 func rooted() -> VesselDesign:
+	for k in parts.size():
+		if parts[k].get_info().is_command:
+			return rooted_at(k)
+	return duplicate()
+
+
+## With another part as the first one, on which all others hang.
+func rooted_at(root: int) -> VesselDesign:
 	var out := duplicate()
-	var root := -1
-	for k in out.parts.size():
-		if out.parts[k].get_info().is_command:
-			root = k
-			break
 	if root <= 0:
 		return out
 	# Turns around the connections between the old and the new root.
@@ -324,6 +329,7 @@ func build_parts(root: Node3D) -> Array[RocketPart]:
 		node.name = part.name
 		node.stage = part.stage
 		node.stretch = part.stretch
+		node.ship_name = part.ship
 		var above: Node3D = out[part.parent] if part.parent >= 0 else root
 		node.transform = parts[part.parent].at.affine_inverse() * part.at if part.parent >= 0 else part.at
 		above.add_child(node)
@@ -347,6 +353,7 @@ static func from_vessel(vessel: Vessel) -> VesselDesign:
 		part.parent = numbers.get(node.get_parent(), -1)
 		part.at = node.transform
 		part.stretch = node.stretch
+		part.ship = node.ship_name
 		if part.parent >= 0:
 			part.at = out.parts[part.parent].at * node.transform
 			out._recognise(part)
@@ -389,17 +396,88 @@ func _recognise_twins() -> void:
 
 # --- Stages
 
-## Everything between two decouplers is one section: [parts, number of the section above, decoupler,
-## is it at the side].
+## Does it hang on a docking port with its own port?
+func is_docked(k: int) -> bool:
+	var above := parts[k].parent
+	return above >= 0 and parts[k].get_info().is_port and parts[above].get_info().is_port
+
+
+## For each part the number of its ship: 0 for the one of the first part, more for ships with a seat that are
+## docked to it from the start.
+func get_ships() -> PackedInt32Array:
+	var out := PackedInt32Array()
+	out.resize(parts.size())
+	var count := 0
+	for k in parts.size():
+		out[k] = out[parts[k].parent] if parts[k].parent >= 0 else 0
+		if is_docked(k) and _has_seat(k):
+			count += 1
+			out[k] = count
+	return out
+
+
+## Between this port and the next docked one.
+func _has_seat(from: int) -> bool:
+	var open := [from]
+	while not open.is_empty():
+		var here: int = open.pop_back()
+		if parts[here].get_info().is_command:
+			return true
+		for k in parts.size():
+			if parts[k].parent == here and not is_docked(k):
+				open.append(k)
+	return false
+
+
+## Names of the ships, in the order of get_ships().
+func get_ship_names() -> PackedStringArray:
+	var out := PackedStringArray([title])
+	var ships := get_ships()
+	for number in range(1, _count(ships)):
+		var name := ""
+		for k in parts.size():
+			if ships[k] == number and parts[k].get_info().is_command:
+				name = parts[k].ship
+		out.append(name if name != "" else "Lander of " + title)
+	return out
+
+
+static func _count(ships: PackedInt32Array) -> int:
+	var highest := 0
+	for number in ships:
+		highest = maxi(highest, number)
+	return highest + 1
+
+
+## The same rocket as something to be docked: in the hand it hangs on its free port. Null: it has none.
+func as_payload() -> VesselDesign:
+	for k in parts.size():
+		if parts[k].get_info().is_port:
+			var free := get_free_points(k).any(func(point: Dictionary) -> bool: return point["kind"] == AttachPoint.Kind.PORT)
+			if free:
+				var out := rooted_at(k)
+				var back := out.parts[0].at.affine_inverse()
+				for part in out.parts:
+					part.at = back * part.at
+					if part.get_info().is_command and part.ship == "":
+						part.ship = title
+				return out
+	return null
+
+
+## Everything between two decouplers is one section: its parts, the number of the section above, the decoupler,
+## is it at the side, and to which ship it belongs.
 func _get_sections() -> Array:
 	var sections := []
 	var of_part := {}
+	var ships := get_ships()
 	for k in parts.size():
 		var part := parts[k]
-		if part.parent < 0 or part.get_info().is_decoupler:
+		var is_new_ship := part.parent >= 0 and ships[k] != ships[part.parent]
+		if part.parent < 0 or part.get_info().is_decoupler or is_new_ship:
 			of_part[k] = sections.size()
-			sections.append({"parts": [k], "above": of_part.get(part.parent, -1), "decoupler": k if part.parent >= 0 else -1,
-				"beside": part.get_info().goes_on_walls})
+			sections.append({"parts": [k], "above": of_part.get(part.parent, -1), "decoupler": k if part.get_info().is_decoupler and part.parent >= 0 else -1,
+				"beside": part.get_info().goes_on_walls and not is_new_ship, "ship": ships[k]})
 		else:
 			of_part[k] = of_part[part.parent]
 			sections[of_part[k]]["parts"].append(k)
@@ -415,18 +493,23 @@ func order_stages() -> void:
 		part.stage = -1
 	if parts.is_empty():
 		return
-	var steps := [] # The first one comes first. Each is a list of parts.
-	_order_section(0, _get_sections(), steps)
-	var chutes := []
-	for k in parts.size():
-		if parts[k].get_info().chute:
-			chutes.append(k)
-	if not chutes.is_empty():
-		steps.append(chutes)
-	steps = steps.filter(func(step: Array) -> bool: return not step.is_empty())
-	for number in steps.size():
-		for k: int in steps[number]:
-			parts[k].stage = steps.size() - 1 - number
+	# Every ship has its own order. Those that are docked sleep until they are alone.
+	var sections := _get_sections()
+	var ships := get_ships()
+	for ship in _count(ships):
+		var steps := [] # The first one comes first. Each is a list of parts.
+		var first := sections.find_custom(func(section: Dictionary) -> bool: return section["ship"] == ship)
+		_order_section(first, sections, steps)
+		var chutes := []
+		for k in parts.size():
+			if ships[k] == ship and parts[k].get_info().chute:
+				chutes.append(k)
+		if not chutes.is_empty():
+			steps.append(chutes)
+		steps = steps.filter(func(step: Array) -> bool: return not step.is_empty())
+		for number in steps.size():
+			for k: int in steps[number]:
+				parts[k].stage = steps.size() - 1 - number
 
 
 func _order_section(index: int, sections: Array, steps: Array) -> void:
@@ -435,7 +518,7 @@ func _order_section(index: int, sections: Array, steps: Array) -> void:
 	var sides := []
 	var below := []
 	for k in sections.size():
-		if sections[k]["above"] == index:
+		if sections[k]["above"] == index and sections[k]["ship"] == sections[index]["ship"]:
 			(sides if sections[k]["beside"] else below).append(k)
 	for k: int in sides:
 		lift.append_array(sections[k]["parts"].filter(func(n: int) -> bool: return parts[n].get_info().thrust > 0.0))
@@ -457,14 +540,17 @@ func move_stage(index: int, step: int) -> void:
 
 
 func close_gaps() -> void:
-	var used := {}
-	for part in parts:
-		if part.stage >= -1 and _acts(part):
-			used[part.stage] = true
-	var order := used.keys()
-	order.sort()
-	for part in parts:
-		part.stage = order.find(part.stage) if _acts(part) else -1
+	var ships := get_ships()
+	for ship in _count(ships):
+		var used := {}
+		for k in parts.size():
+			if ships[k] == ship and parts[k].stage >= -1 and _acts(parts[k]):
+				used[parts[k].stage] = true
+		var order := used.keys()
+		order.sort()
+		for k in parts.size():
+			if ships[k] == ship:
+				parts[k].stage = order.find(parts[k].stage) if _acts(parts[k]) else -1
 
 
 func _acts(part: Part) -> bool:
@@ -500,25 +586,43 @@ func get_price() -> float:
 func get_reach() -> Vector2:
 	var out := Vector2(INF, -INF)
 	for part in parts:
-		out.x = minf(out.x, part.at.origin.y)
-		out.y = maxf(out.y, part.at.origin.y + part.get_info().height * part.stretch)
+		var info := part.get_info()
+		var end := part.at.origin.y + part.at.basis.y.y * info.height * part.stretch
+		var wide := info.radius * sqrt(maxf(1.0 - part.at.basis.y.y * part.at.basis.y.y, 0.0)) # Lies on its side.
+		out.x = minf(out.x, minf(part.at.origin.y, end) - wide)
+		out.y = maxf(out.y, maxf(part.at.origin.y, end) + wide)
 	return out if not parts.is_empty() else Vector2.ZERO
 
 
-## Do two parts of this place and size run into each other? All parts stand upright, so cylinders are enough.
+## Do two parts of this place and size run into each other? Exact for upright and flipped ones, about right for others.
 static func overlap(a: PartInfo, a_at: Transform3D, a_stretch: float, b: PartInfo, b_at: Transform3D, b_stretch: float) -> bool:
 	const TOUCH := 0.07 # m that do not count.
-	var low := maxf(a_at.origin.y, b_at.origin.y)
-	var high := minf(a_at.origin.y + a.height * a_stretch, b_at.origin.y + b.height * b_stretch)
-	if high - low < TOUCH:
-		return false
-	var from := _middle(a, a_at)
-	var to := _middle(b, b_at)
-	return Vector2(from.x - to.x, from.z - to.z).length() < a.radius + b.radius - TOUCH
+	var a_line := _line(a, a_at, a_stretch)
+	var b_line := _line(b, b_at, b_stretch)
+	var way := a_at.basis.y.normalized()
+	if absf(way.dot(b_at.basis.y.normalized())) > 0.95:
+		# Beside each other or one behind the other: two upright cylinders in the axes of `a`.
+		var from := (b_line[0] - a_line[0]).dot(way)
+		var to := (b_line[1] - a_line[0]).dot(way)
+		if minf(a.height * a_stretch, maxf(from, to)) - maxf(0.0, minf(from, to)) < TOUCH:
+			return false
+		var beside: Vector3 = b_line[0] - a_line[0]
+		return (beside - way * beside.dot(way)).length() < a.radius + b.radius - TOUCH
+	# Crooked: distance between both axes, without the round ends.
+	var near := Geometry3D.get_closest_points_between_segments(_shorter(a_line, a.radius)[0], _shorter(a_line, a.radius)[1], _shorter(b_line, b.radius)[0], _shorter(b_line, b.radius)[1])
+	return near[0].distance_to(near[1]) < (a.radius + b.radius) * 0.9 - TOUCH
 
 
-static func _middle(info: PartInfo, at: Transform3D) -> Vector3:
-	return at.origin + at.basis.x * info.radius if info.goes_on_walls else at.origin
+## The axis of a part, from its lower to its upper end.
+static func _line(info: PartInfo, at: Transform3D, stretch: float) -> Array[Vector3]:
+	var low := at.origin + at.basis.x * info.radius if info.goes_on_walls else at.origin
+	return [low, low + at.basis.y.normalized() * info.height * stretch]
+
+
+static func _shorter(line: Array[Vector3], by: float) -> Array[Vector3]:
+	var way := line[1] - line[0]
+	var cut := minf(by, way.length() * 0.45)
+	return [line[0] + way.normalized() * cut, line[1] - way.normalized() * cut]
 
 
 # --- Files
@@ -531,7 +635,7 @@ func to_dictionary() -> Dictionary:
 		var numbers := [basis.x.x, basis.x.y, basis.x.z, basis.y.x, basis.y.y, basis.y.z, basis.z.x, basis.z.y, basis.z.z, origin.x, origin.y, origin.z]
 		list.append({
 			"id": String(part.id), "name": part.name, "parent": part.parent, "stage": part.stage, "twins": part.twins,
-			"point": String(part.point), "parent_point": String(part.parent_point), "stretch": part.stretch,
+			"point": String(part.point), "parent_point": String(part.parent_point), "stretch": part.stretch, "ship": part.ship,
 			"at": numbers.map(func(x: float) -> float: return snappedf(x, 1.0e-6)),
 		})
 	return {"format": FORMAT, "title": title, "destination": String(destination), "own_stages": own_stages, "parts": list}
@@ -557,6 +661,7 @@ static func from_dictionary(data: Dictionary) -> VesselDesign:
 		part.point = StringName(about["point"])
 		part.parent_point = StringName(about["parent_point"])
 		part.stretch = about["stretch"]
+		part.ship = about.get("ship", "")
 		var n: Array = about["at"]
 		part.at = Transform3D(Basis(Vector3(n[0], n[1], n[2]), Vector3(n[3], n[4], n[5]), Vector3(n[6], n[7], n[8])).orthonormalized(), Vector3(n[9], n[10], n[11]))
 		out.parts.append(part)

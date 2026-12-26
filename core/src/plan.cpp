@@ -28,10 +28,28 @@ Vec3 to_burn(const Flight &flight, const Vec3 &fixed) {
 	return { fixed.dot(a.forward), fixed.dot(a.sideways), fixed.dot(a.outward) };
 }
 
+namespace {
+
+constexpr double sudden = 1.0; // Shorter burns are treated as if they took no time, s.
+
+double begin_of(const Burn &burn) {
+	return burn.time - (burn.lasts > sudden ? 0.5 * burn.lasts : 0.0);
+}
+
+} // namespace
+
 Flight apply(const System &system, const Flight &flight, const Burn &burn) {
 	Flight f = burn.time > flight.time ? fly(system, flight, burn.time) : flight;
-	f.motion.v += burn_direction(f, burn.change);
-	return f;
+	const Vec3 push = burn_direction(f, burn.change);
+	if (burn.lasts <= sudden) {
+		f.motion.v += push;
+		return f;
+	}
+	const double begin = std::max(begin_of(burn), flight.time);
+	const Vec3 a = push / burn.lasts;
+	PropagatorOptions short_steps;
+	short_steps.step = 0.08; // The engines are stronger than anything else that disturbs the orbit.
+	return fly(system, fly(system, flight, begin), begin + burn.lasts, [&](const Flight &) { return a; }, short_steps);
 }
 
 Prediction predict(const System &system, const Flight &start, const std::vector<Burn> &burns, int most_legs) {
@@ -42,12 +60,38 @@ Prediction predict(const System &system, const Flight &start, const std::vector<
 	out.legs.push_back({ now.reference, { { now.time, now.motion.r } }, -1, {}, {}, {} });
 	for (int count = 0; count < 4000; ++count) {
 		Leg &leg = out.legs.back();
-		if (next < burns.size() && now.time >= burns[next].time - 1e-6) {
-			out.at_burns.push_back(now);
-			now.motion.v += burn_direction(now, burns[next].change);
+		if (next < burns.size() && now.time >= begin_of(burns[next]) - 1e-6) {
+			const Burn &burn = burns[next];
+			const Flight there = burn.time > now.time ? fly(system, now, burn.time) : now;
+			const Vec3 push = burn_direction(there, burn.change);
+			out.at_burns.push_back(there);
 			leg.burns.push_back(static_cast<int>(next));
 			++next;
 			angle = 0.0;
+			if (burn.lasts <= sudden) {
+				now.motion.v += push;
+				continue;
+			}
+			const Vec3 a = push / burn.lasts;
+			const int pieces = std::clamp(static_cast<int>(burn.lasts / 8.0), 4, 60);
+			const double begin = now.time;
+			int hit = -1;
+			for (int i = 1; i <= pieces && hit < 0; ++i) {
+				Flight then = fly(system, now, begin + burn.lasts * i / pieces, [&](const Flight &) { return a; }, {}, &hit);
+				if (hit >= 0) {
+					then = seen_from(system, then, hit);
+				}
+				const Flight same = seen_from(system, then, out.legs.back().reference);
+				out.legs.back().points.push_back({ same.time, same.motion.r });
+				if (hit < 0 && then.reference != now.reference) {
+					out.legs.push_back({ then.reference, { { then.time, then.motion.r } }, -1, {}, {}, {} });
+				}
+				now = then;
+			}
+			if (hit >= 0) {
+				out.legs.back().hit = hit;
+				break;
+			}
 			continue;
 		}
 		const double mu = system.body(now.reference).mu, r = now.motion.r.length();
@@ -55,9 +99,9 @@ Prediction predict(const System &system, const Flight &start, const std::vector<
 		double dt = 0.07 * std::min(std::sqrt(r * r * r / mu), 2.0 * r / std::max(now.motion.v.length(), 1e-3));
 		dt = std::max(dt, 0.05);
 		if (next < burns.size()) {
-			dt = std::min(dt, burns[next].time - now.time);
+			dt = std::min(dt, begin_of(burns[next]) - now.time);
 			// Many equal revolutions before the burn: one is enough to draw.
-			const double period = Elements::from_motion(now.motion, mu).period(mu), left = burns[next].time - now.time;
+			const double period = Elements::from_motion(now.motion, mu).period(mu), left = begin_of(burns[next]) - now.time;
 			if (angle >= tau && std::isfinite(period) && left > 1.5 * period) {
 				now = fly(system, now, now.time + std::floor(left / period - 0.5) * period);
 				angle = 0.0;
@@ -265,12 +309,11 @@ int miss(const System &system, const Flight &after, int target, double lowest, d
 	return 2;
 }
 
-// Improves a burn until nothing is missed, with the smallest possible changes.
-bool refine(const System &system, const Flight &before, Vec3 &change, int target, double lowest, double side, double tolerance, double most_step) {
+// Improves a burn until nothing is missed, with the smallest possible changes. `before`: any moment
+// before the burn begins.
+bool refine(const System &system, const Flight &before, double time, Vec3 &change, int target, double lowest, double side, double tolerance, double most_step, const Pace &pace = {}) {
 	const auto fly_with = [&](const Vec3 &c, double out[2]) {
-		Flight f = before;
-		f.motion.v += burn_direction(before, c);
-		return miss(system, f, target, lowest, side, out);
+		return miss(system, apply(system, before, { time, c, pace ? pace(c.length()) : 0.0 }), target, lowest, side, out);
 	};
 	for (int round = 0; round < 25; ++round) {
 		double now[2] = {};
@@ -311,9 +354,31 @@ bool refine(const System &system, const Flight &before, Vec3 &change, int target
 	return false;
 }
 
+// From a sudden burn to one that takes as long as the engines need, little by little: weak engines turn
+// far around the planet while they push.
+bool stretch(const System &system, const Flight &flight, Burn &burn, int target, double lowest, double side, double tolerance, double most_step, const Pace &pace) {
+	if (!pace) {
+		return true;
+	}
+	const double lasts = pace(burn.change.length());
+	if (lasts <= sudden) {
+		return true;
+	}
+	const Flight before = fly(system, flight, std::max(burn.time - 0.7 * lasts, flight.time));
+	const int steps = std::clamp(static_cast<int>(lasts / 12.0), 1, 40);
+	for (int i = 1; i <= steps; ++i) {
+		const auto part = [&](double speed) { return pace(speed) * i / steps; };
+		if (!refine(system, before, burn.time, burn.change, target, lowest, side, tolerance, most_step, part)) {
+			return false;
+		}
+	}
+	burn.lasts = pace(burn.change.length());
+	return true;
+}
+
 } // namespace
 
-Plan plan_to_moon(const System &system, const Flight &flight, int moon, double lowest, double horizon) {
+Plan plan_to_moon(const System &system, const Flight &flight, int moon, double lowest, double horizon, const Pace &pace) {
 	Plan out;
 	if (moon < 0 || system.body(moon).parent != flight.reference) {
 		return out;
@@ -323,7 +388,7 @@ Plan plan_to_moon(const System &system, const Flight &flight, int moon, double l
 	if (!orbit.is_closed()) {
 		return out;
 	}
-	const double period = orbit.period(mu), first = flight.time + 90.0;
+	const double period = orbit.period(mu), first = flight.time + 90.0 + (pace ? 0.6 * pace(500.0) : 0.0);
 	const Vec3 normal = flight.motion.r.cross(flight.motion.v).normalized();
 	const double r1 = orbit.semi_major_axis(), r2 = system.relative(moon, flight.reference, flight.time).r.length();
 	const double usual = pi * std::sqrt(std::pow(0.5 * (r1 + r2), 3.0) / mu);
@@ -362,11 +427,12 @@ Plan plan_to_moon(const System &system, const Flight &flight, int moon, double l
 	const Vec3 rough = to_burn(before, best_change);
 	double least = HUGE_VAL;
 	for (const double side : { 1.0, -1.0 }) {
-		Vec3 change = rough;
-		if (refine(system, before, change, moon, lowest, side, 200.0, 12.0) && change.length() < least) {
-			least = change.length();
+		Burn burn{ best_time, rough };
+		if (refine(system, before, best_time, burn.change, moon, lowest, side, 200.0, 12.0) && burn.change.length() < least &&
+				stretch(system, flight, burn, moon, lowest, side, 200.0, 12.0, pace) && burn.change.length() < least) {
+			least = burn.change.length();
 			out.found = true;
-			out.burn = { best_time, change };
+			out.burn = burn;
 		}
 	}
 	return out;
@@ -378,7 +444,7 @@ Plan plan_correction(const System &system, const Flight &flight, int target, dou
 	double least = HUGE_VAL;
 	for (const double side : { 1.0, -1.0 }) {
 		Vec3 change;
-		if (refine(system, before, change, target, lowest, side, 200.0, 20.0) && change.length() < least) {
+		if (refine(system, before, before.time, change, target, lowest, side, 200.0, 20.0) && change.length() < least) {
 			least = change.length();
 			out.found = true;
 			out.burn = { before.time, change };
@@ -387,7 +453,7 @@ Plan plan_correction(const System &system, const Flight &flight, int target, dou
 	return out;
 }
 
-Plan plan_home(const System &system, const Flight &flight, double lowest) {
+Plan plan_home(const System &system, const Flight &flight, double lowest, const Pace &pace) {
 	Plan out;
 	const int moon = flight.reference, home = system.body(moon).parent;
 	if (home < 0) {
@@ -398,7 +464,7 @@ Plan plan_home(const System &system, const Flight &flight, double lowest) {
 	if (!orbit.is_closed()) {
 		return out;
 	}
-	const double period = orbit.period(mu), first = flight.time + 60.0;
+	const double period = orbit.period(mu), first = flight.time + 60.0 + (pace ? 0.6 * pace(200.0) : 0.0);
 	double best = HUGE_VAL;
 	constexpr int phases = 40;
 	for (int k = 0; k < phases; ++k) {
@@ -410,7 +476,7 @@ Plan plan_home(const System &system, const Flight &flight, double lowest) {
 			f.motion.v += burn_direction(before, Vec3(escape + extra, 0, 0));
 			if (reach(system, f, home, 4e5) && Elements::from_motion(f.motion, system.body(home).mu).periapsis() < lowest * 1.5) {
 				Vec3 change(escape + extra, 0, 0);
-				if (refine(system, before, change, home, lowest, 1.0, 300.0, 12.0) && change.length() < best) {
+				if (refine(system, before, before.time, change, home, lowest, 1.0, 300.0, 12.0) && change.length() < best) {
 					best = change.length();
 					out.found = true;
 					out.burn = { before.time, change };
@@ -418,6 +484,9 @@ Plan plan_home(const System &system, const Flight &flight, double lowest) {
 				break;
 			}
 		}
+	}
+	if (out.found && !stretch(system, flight, out.burn, home, lowest, 1.0, 300.0, 12.0, pace)) {
+		out.found = false;
 	}
 	return out;
 }

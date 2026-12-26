@@ -1,0 +1,36 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/rocket_part.gd" id="1"]
+[ext_resource type="ArrayMesh" path="res://parts/models/heat_shield_wide.res" id="2"]
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
+
+[sub_resource type="CylinderShape3D" id="s"]
+height = 0.3
+radius = 1.28
+
+[node name="WideShield" type="Node3D"]
+script = ExtResource("1")
+title = "Wide heat shield"
+description = "For the capsule for three. Goes below it, and the wide decoupler below the shield."
+category = 5
+price = 260.0
+dry_mass = 240.0
+radius = 1.29
+height = 0.33
+
+[node name="Model" type="MeshInstance3D" parent="."]
+mesh = ExtResource("2")
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.17, 0)
+shape = SubResource("s")
+
+[node name="Top" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.33, 0)
+script = ExtResource("point")
+size = 2.5
+
+[node name="Bottom" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("point")
+size = 2.5

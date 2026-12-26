@@ -124,10 +124,14 @@ func is_docking() -> bool:
 ## Both ships are one now. The rest is up to the player.
 func finish_docking(other_name: String) -> void:
 	guide.set_goal(FlightGuide.Goal.STAY)
-	if autopilot:
-		_switch_itself_off()
 	if vessel:
 		vessel.core.uses_gas = false
+	if vessel and vessel.mother_id > 0 and vessel.ships.has(vessel.mother_id):
+		message = "Docked with %s." % other_name # The mission goes on: home.
+		_message_left = 4.0
+		return
+	if autopilot:
+		_switch_itself_off()
 	message = "Docked with %s. %s: undock, or steer the other ship." % [other_name, Actions.label(&"undock")]
 	_message_left = 7.0
 
@@ -295,7 +299,8 @@ func _fly_by_itself(delta: float) -> void:
 	if guide.wants_stage and _wait <= 0.0:
 		_wait = 1.0
 		vessel.activate_stage()
-	if guide.is_idle and (vessel.destination != &"" or vessel.get_target()) and vessel.core.throttle == 0.0:
+	var is_back := vessel.mother_id > 0 and vessel.ships.has(vessel.mother_id)
+	if guide.is_idle and (vessel.destination != &"" or vessel.get_target() or is_back) and vessel.core.throttle == 0.0:
 		_go_on()
 	if guide.may_hurry and not _hurried and active:
 		vessel.warp_index = Vessel.WARPS.size() - 1 # Only once, so that the player can still choose.

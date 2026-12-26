@@ -12,7 +12,7 @@ radius = 0.43
 [node name="DockingPort" type="Node3D"]
 script = ExtResource("1")
 title = "Docking port"
-description = "Two of them join two ships into one, firmly. Goes on top of a capsule; then the parachutes belong to its sides."
+description = "Two of them join two ships into one, firmly. Goes on top of a capsule or below a tank; then the parachutes belong to the sides."
 category = 3
 price = 250.0
 dry_mass = 60.0
@@ -34,3 +34,9 @@ script = ExtResource("5")
 transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
 script = ExtResource("point")
 size = 0.6
+
+[node name="Front" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 0)
+script = ExtResource("point")
+kind = 3
+size = 0.9

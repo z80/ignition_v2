@@ -96,6 +96,14 @@ func next_step(vessel: Vessel) -> String:
 	var at_home: bool = i["body"] == "home"
 	if vessel.state != Vessel.State.FLYING or i["periapsis"] < vessel._top_of_air() - 500.0 or not is_finite(i["apoapsis"]):
 		return "First reach an orbit."
+	var lander := vessel.get_lander()
+	if lander > 0 and not at_home and not visited:
+		if not vessel.start_lander(lander):
+			return "Nothing can be undocked here."
+		set_goal(Goal.LAND)
+		return ""
+	if vessel.mother_id > 0 and vessel.ships.has(vessel.mother_id):
+		vessel.leave_lander() # Home with the other ship; that was the last flight of this one.
 	if vessel.get_target():
 		var problem := meeting.plan(vessel)
 		if problem == "":
@@ -277,7 +285,12 @@ func _stay(vessel: Vessel, i: Dictionary, top: float) -> void:
 	var map := Actions.label(&"map")
 	var body := _name_of(vessel, i["body"])
 	var target_ship := vessel.get_target()
-	if target_ship:
+	var lander := vessel.get_lander()
+	if lander > 0 and i["body"] != "home" and not visited:
+		text = "In orbit around the %s! To go down with %s, press %s. The rest waits here." % [body, vessel.ships[lander]["name"], next]
+	elif vessel.mother_id > 0 and vessel.ships.has(vessel.mother_id):
+		text = "Everybody is back. To leave %s and plan the way home, press %s." % [vessel.vessel_name, next]
+	elif target_ship:
 		text = "In orbit. To plan the way to %s, press %s." % [target_ship.vessel_name, next]
 	elif i["body"] == "home" and vessel.destination != &"" and not visited:
 		text = "You are in orbit! To plan the way to the %s, press %s. The map is on %s." % [_name_of(vessel, vessel.destination), next, map]
@@ -461,7 +474,28 @@ func _travel(vessel: Vessel, i: Dictionary, target: StringName) -> void:
 
 # --- Landing without air
 
+## The ship that waits must be out of the way before the engine burns.
+func _stay_clear(vessel: Vessel) -> bool:
+	var mother := vessel.fleet.find(vessel.mother_id) if vessel.mother_id > 0 and vessel.fleet else null
+	if mother == null or mother == vessel or mother.state != Vessel.State.FLYING:
+		return false
+	var seen := vessel.core.get_relative(vessel.world, mother.core)
+	if not seen["same_body"] or seen["distance"] > 70.0:
+		return false
+	wants_gas = true
+	may_hurry = false
+	waits = 0.0
+	direction = vessel.instruments["nose"]
+	var away := -Vector3(seen["place"]).normalized()
+	var speed := Vector3(seen["velocity"]).dot(-away)
+	push = away * clampf(1.2 - -Vector3(seen["velocity"]).dot(away), 0.0, 0.3) if speed < 50.0 else Vector3.ZERO
+	text = "Away from %s with cold gas, %s and the arrow keys: %s." % [mother.vessel_name, Actions.label(&"gas"), FlightHud.length(seen["distance"])]
+	return true
+
+
 func _land(vessel: Vessel, i: Dictionary) -> void:
+	if _landing in [Landing.DROP, Landing.WAIT] and _stay_clear(vessel):
+		return
 	var core := vessel.core
 	var body := _name_of(vessel, i["body"])
 	var now := core.get_time()

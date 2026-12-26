@@ -144,6 +144,20 @@ public:
 	Vessel undock(int port, Member &moved);
 	// Steers another member. Returns the old axes in the new ones.
 	Member control(int id);
+	Member moved; // The same, for a part that fell off and is a ship of its own.
+	// For a vessel that was built with docked ships: each one with a seat becomes a member. The one of the
+	// first part is steered and gets `own_id`, the others the numbers from `next_id` on.
+	void name_members(int own_id, int next_id);
+
+	// --- Tanks. What lies between docking ports shares its fuel; from one such group to another it has to be pumped.
+	struct Tanks {
+		int root = 0; // The part on which the group hangs.
+		int member = 0;
+		double fuel = 0.0, capacity = 0.0;
+	};
+	std::vector<Tanks> tanks() const;
+	// Up to `amount` kg from all others into this group. Returns how much it was.
+	double pump(int into_root, double amount);
 
 	int current_stage() const; // The one that comes next, or -1.
 	// Activates the next stage. What falls off becomes vessels of their own.
@@ -199,6 +213,8 @@ public:
 private:
 	std::vector<int> reachable_tanks(int engine) const;
 	bool is_docked(int child) const; // To the part on which it hangs.
+	std::vector<int> groups() const; // For each part the first one between the same docking ports.
+	void sort_members(const std::vector<Member> &all); // Only those whose seats are here.
 	// `slack`: so much wrong torque the wheels take care of, N m.
 	void choose_jets(const MassProperties &m, const Vec3 &force, const Vec3 &torque, const Vec3 &slack);
 	void move_axes(const Quat &turn, const Vec3 &at);

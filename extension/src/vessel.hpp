@@ -61,6 +61,14 @@ public:
 	godot::Dictionary undock(const godot::StringName &port);
 	// Steers another one of the ships. Returns the old axes in the new ones.
 	godot::Transform3D control(int id);
+	// Ships that were docked in the hangar get numbers, from `next_id` on: "id" and "seat" (name of the part).
+	godot::Array name_ships(int own_id, int next_id);
+	godot::Transform3D get_moved() const; // Old axes in the new ones, for a part that fell off.
+	// Groups of tanks between docking ports: "key", "member", "fuel", "capacity".
+	godot::Array get_tanks() const;
+	// Up to `amount` kg from all others into this group. Returns how much it was.
+	double pump(const godot::StringName &key, double amount);
+	godot::Ref<IgnVessel> copy() const;
 	void rename(const godot::StringName &part, const godot::StringName &name);
 	bool is_port_free(const godot::StringName &part) const;
 	bool is_alone() const { return vessel.members.size() < 2; }

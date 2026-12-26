@@ -463,29 +463,41 @@ func _on_joined(which: Vessel, other_name: String) -> void:
 
 ## What to do with the ships that are one now.
 func _ask_docked() -> void:
-	var ports := vessel.core.get_docked_ports()
-	if ports.is_empty():
+	if vessel.core.get_docked_ports().is_empty():
 		_say("Nothing is docked here.")
 		return
 	var answers := []
-	for port in ports:
-		answers.append(["Undock " + _get_name_behind(port, ports.size()), _undock.bind(StringName(port)), ""])
+	var known := {}
+	var stuck := "" if vessel.state == Vessel.State.FLYING else "Only in flight."
 	for number in vessel.ships:
-		if number != vessel.id:
-			answers.append(["Steer " + vessel.ships[number]["name"], _steer.bind(number), ""])
+		var name: String = vessel.ships[number]["name"]
+		if number == vessel.id:
+			continue
+		var port := vessel.get_port_of(number)
+		if port != &"":
+			known[port] = true
+			answers.append(["Undock " + name, _undock.bind(port), stuck])
+		answers.append(["Steer " + name, _steer.bind(number), "" if vessel.crew.size() > 0 else "Nobody is on board."])
+	for port in vessel.core.get_docked_ports():
+		if not known.has(StringName(port)):
+			answers.append(["Undock at %s" % port, _undock.bind(StringName(port)), stuck])
+	for number in vessel.ships:
+		var others: int = vessel.crew.size() - vessel.ships[number]["crew"].size()
+		if others > 0 and vessel.get_seats_of(number) >= vessel.crew.size():
+			answers.append(["Everybody into " + vessel.ships[number]["name"], _gather_in.bind(number), ""])
 	answers.append(["Leave it as it is", func() -> void: pass, ""])
-	_question.ask("%s.\nAll of it is one ship now. Only the engines of the one that you steer work." % fleet.get_title(vessel), answers)
+	var who := PackedStringArray()
+	for number in vessel.ships:
+		var people: Array = vessel.ships[number]["crew"]
+		who.append("%s: %s" % [vessel.ships[number]["name"], " and ".join(people) if not people.is_empty() else "nobody"])
+	_question.ask("%s.\n%s\nAll of it is one ship now. Only the engines of the one that you steer work." % [fleet.get_title(vessel), "   ".join(who)], answers)
 
 
-## Which ship begins behind this port, seen from the one that is steered?
-func _get_name_behind(port: String, count: int) -> String:
-	var number := vessel.core.get_member_of(StringName(port))
-	if vessel.ships.has(number) and number != vessel.id:
-		return vessel.ships[number]["name"]
+func _gather_in(number: int) -> void:
 	for other in vessel.ships:
-		if other != vessel.id and count == 1:
-			return vessel.ships[other]["name"]
-	return "at port %s" % port
+		if other != number:
+			vessel.change_seats(other, number)
+	_say("Everybody is in %s." % vessel.ships[number]["name"])
 
 
 func _undock(port: StringName) -> void:
@@ -593,8 +605,10 @@ func _put_on_pad(what: VesselDesign) -> void:
 	var made := _spawn(what)
 	made.vessel_name = fleet.get_free_name(what.title)
 	fleet.add(made)
+	made.name_ships()
 	made.put(world.get_place_transform(PAD.x, PAD.y, _get_height_on_pad(made, what), 0.0))
 	_set_vessel(made)
+	_camera.distance = maxf(23.0, made.radius * 3.3) # All of it in the picture.
 
 
 ## The lowest ring lies on the holders; the engine hangs between them.
@@ -607,7 +621,7 @@ func _get_height_on_pad(new_vessel: Vessel, what: VesselDesign) -> float:
 		lowest = minf(lowest, part.at.origin.y - (0.35 if info.fins else 0.0))
 		if not info.goes_on_walls and info.thrust <= 0.0:
 			ring = minf(ring, part.at.origin.y)
-		if info.is_command:
+		if info.is_command and crew == 0.0: # Of a docked lander nobody uses the hatch here.
 			crew = part.at.origin.y
 	var out := maxf(HOLDERS - ring if is_finite(ring) else 0.0, LOWEST - minf(lowest, new_vessel.lowest.y))
 	# Nothing at the side of the rocket may touch the tower.
@@ -680,7 +694,11 @@ func board(which: Vessel = null) -> void:
 	if player.is_active():
 		player.leave()
 	if which.crew.is_empty():
-		which.crew = [_person]
+		var people: Array[String] = [_person]
+		# For every ship that is docked from the start somebody comes along.
+		while people.size() < mini(which.ships.size(), which.get_seats_of(which.id) if not which.ships.is_empty() else 1):
+			people.append(agency.get_free_besides(people))
+		which.set_crew(people)
 	_person = which.crew[0]
 	if which.ships.has(which.id) and not which.ships[which.id]["crew"].is_empty():
 		_person = which.ships[which.id]["crew"][0]

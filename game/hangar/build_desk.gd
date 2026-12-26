@@ -158,6 +158,17 @@ func take_new(id: StringName) -> void:
 	_hold(fresh)
 
 
+## A whole ship that will be docked. False: it has no free port.
+func take_payload(payload: VesselDesign) -> bool:
+	drop()
+	var ship := payload.as_payload()
+	if ship == null:
+		return false
+	_before_pick = design.to_dictionary()
+	_hold(ship)
+	return true
+
+
 ## Takes a part off the rocket, with everything that hangs on it and with its twins.
 func pick(index: int) -> void:
 	if index == 0 and design.parts.size() > 1:
@@ -346,6 +357,10 @@ func _fits(their_info: PartInfo, theirs: Dictionary, info: PartInfo, mine: Dicti
 		return false
 	if theirs["kind"] == AttachPoint.Kind.SIDE:
 		return their_info.goes_on_walls != info.goes_on_walls # Something has to hold it.
+	if theirs["kind"] == AttachPoint.Kind.PORT:
+		return true # Whole ships, upside down or sideways.
+	if info.is_port or their_info.is_port:
+		return true # A port may also look down.
 	# One looks up, the other one down: nothing is put on upside down.
 	return (theirs["at"] as Transform3D).basis.y.dot((mine["at"] as Transform3D).basis.y) < -0.9
 
@@ -508,7 +523,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if held:
 			find_targets(at)
 			if not place(Input.is_key_pressed(KEY_CTRL)) and _targets.is_empty():
-				said.emit("Move it to a green ball." if not held.parts[0].get_info().goes_on_walls else "Move it onto the wall of a tank.")
+				said.emit("Move it to a green ball: a free docking port." if held.parts.size() > 1 and held.parts[0].get_info().is_port else "Move it to a green ball." if not held.parts[0].get_info().goes_on_walls else "Move it onto the wall of a tank.")
 		elif hovered >= 0:
 			press_at(at)
 			pick(hovered)

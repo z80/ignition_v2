@@ -9,6 +9,12 @@ var speed_change := 0.0 ## Of all stages, m/s.
 var mass := 0.0
 var lift := 0.0 ## Thrust at the start over weight.
 var price := 0.0
+## Ships that are docked from the start: "name", "stages", "speed_change", "legs", "mass" for each. All other
+## values belong to the one that carries them.
+var landers: Array[Dictionary] = []
+
+const FLAT_SHIELDS: Array[StringName] = [&"heat_shield", &"heat_shield_wide"]
+const LANDER := 900.0 ## m/s down to the Moon and up again, with some reserve.
 
 
 func read(new_design: VesselDesign, nodes: Array[RocketPart]) -> void:
@@ -27,6 +33,10 @@ func read(new_design: VesselDesign, nodes: Array[RocketPart]) -> void:
 	core.set_parts(list)
 	if not faces.is_empty():
 		core.set_shape(faces)
+	var names := design.get_ship_names()
+	landers.clear()
+	for one: Dictionary in core.name_ships(1, 2) if not list.is_empty() else []:
+		_read_lander(one, names)
 	mass = core.get_mass() if not list.is_empty() else 0.0
 	price = design.get_price()
 	stages = core.get_stages().filter(func(stage: Dictionary) -> bool: return stage["duration"] > 0.0) if not list.is_empty() else []
@@ -38,8 +48,25 @@ func read(new_design: VesselDesign, nodes: Array[RocketPart]) -> void:
 		lift = stages[0]["thrust_ground"] / (stages[0]["mass"] * 9.81)
 
 
-func get_stage(number: int) -> Dictionary:
-	for stage: Dictionary in stages:
+## What a docked ship can do when it is alone.
+func _read_lander(one: Dictionary, names: PackedStringArray) -> void:
+	var alone := core.copy()
+	alone.control(one["id"])
+	for port in alone.get_docked_ports():
+		if alone.get_part_names().has(String(one["seat"])):
+			alone.undock(StringName(port))
+	var its: Array = alone.get_stages().filter(func(stage: Dictionary) -> bool: return stage["duration"] > 0.0)
+	var parts := alone.get_part_names()
+	landers.append({
+		"name": names[mini(landers.size() + 1, names.size() - 1)], "stages": its, "mass": alone.get_mass(),
+		"speed_change": its.reduce(func(sum: float, stage: Dictionary) -> float: return sum + stage["speed_change"], 0.0),
+		"legs": design.parts.any(func(part: VesselDesign.Part) -> bool: return part.name in parts and part.get_info().legs),
+	})
+
+
+## `ship`: 0 is the one that carries the others.
+func get_stage(number: int, ship := 0) -> Dictionary:
+	for stage: Dictionary in stages if ship == 0 else landers[ship - 1]["stages"]:
 		if stage["stage"] == number:
 			return stage
 	return {}
@@ -55,7 +82,26 @@ func get_air_center() -> float:
 
 
 func get_needed_speed() -> float:
-	return VesselDesign.MOON if design.destination == &"moon" else VesselDesign.ORBIT
+	if design.destination == &"moon":
+		return VesselDesign.MOON if get_lander().is_empty() else VesselDesign.MOON_WITH_LANDER
+	return VesselDesign.ORBIT
+
+
+## The docked ship that can land; empty: none.
+func get_lander() -> Dictionary:
+	for one in landers:
+		if one["legs"]:
+			return one
+	return {}
+
+
+## Of the ship that carries the others.
+func _has(property: StringName) -> bool:
+	var ships := design.get_ships()
+	for k in design.parts.size():
+		if ships[k] == 0 and design.parts[k].get_info().get(property):
+			return true
+	return false
 
 
 ## [text, is it all right] for each point that a flight needs.
@@ -65,7 +111,10 @@ func get_goals() -> Array:
 	out.append(["Takes off: pushes %.1f times its weight" % lift, lift >= 1.15])
 	var target := "the Moon and back" if design.destination == &"moon" else "orbit"
 	out.append(["For %s: %d of %d m/s" % [target, roundi(speed_change), roundi(get_needed_speed())], speed_change >= get_needed_speed()])
-	if design.destination == &"moon":
+	var lander := get_lander()
+	if design.destination == &"moon" and not lander.is_empty():
+		out.append(["%s, down and up: %d of %d m/s" % [lander["name"], roundi(lander["speed_change"]), roundi(LANDER)], lander["speed_change"] >= LANDER])
+	elif design.destination == &"moon":
 		out.append(["Landing legs", design.has(&"legs")])
 	out.append(["Comes home: parachute, heat shield, decoupler", _comes_home()])
 	return out
@@ -77,10 +126,10 @@ func is_ready() -> bool:
 
 ## The capsule gets rid of everything below its heat shield.
 func _comes_home() -> bool:
-	if not design.has(&"chute"):
+	if not _has(&"chute"):
 		return false
 	for part in design.parts:
-		if part.id == &"heat_shield":
+		if part.id in FLAT_SHIELDS:
 			return design.parts.any(func(other: VesselDesign.Part) -> bool:
 				return other.get_info().is_decoupler and not other.get_info().goes_on_walls and other.parent >= 0 and design.parts[other.parent] == part)
 	return false
@@ -92,9 +141,9 @@ func get_advice() -> String:
 		return "Start with the capsule: click it on the left, then click into the hall."
 	if not design.has(&"is_command"):
 		return "Somebody has to fly it: add a capsule."
-	if not design.has(&"chute"):
+	if not _has(&"chute"):
 		return "Put a parachute on top of the capsule."
-	if not design.parts.any(func(part: VesselDesign.Part) -> bool: return part.id == &"heat_shield"):
+	if not design.parts.any(func(part: VesselDesign.Part) -> bool: return part.id in FLAT_SHIELDS):
 		return "Below the capsule comes the heat shield."
 	if not _comes_home():
 		return "Below the heat shield comes a decoupler: only the capsule returns."
@@ -127,7 +176,10 @@ func get_advice() -> String:
 ## Last part of the stack in the middle, without what hangs at its sides.
 func _get_lower_end() -> int:
 	var out := 0
+	var ships := design.get_ships()
 	for k in design.parts.size():
+		if ships[k] > 0:
+			continue
 		var part := design.parts[k]
 		var beside := false
 		var above := k
@@ -141,7 +193,8 @@ func _get_lower_end() -> int:
 
 func _lowest_engine() -> int:
 	var out := 0
+	var ships := design.get_ships()
 	for k in design.parts.size():
-		if design.parts[k].get_info().thrust > 0.0 and (design.parts[out].get_info().thrust <= 0.0 or design.parts[k].at.origin.y < design.parts[out].at.origin.y):
+		if ships[k] == 0 and design.parts[k].get_info().thrust > 0.0 and (design.parts[out].get_info().thrust <= 0.0 or design.parts[k].at.origin.y < design.parts[out].at.origin.y):
 			out = k
 	return out

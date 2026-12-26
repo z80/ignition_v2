@@ -1,0 +1,57 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/rocket_part.gd" id="1"]
+[ext_resource type="ArrayMesh" path="res://parts/models/lander_cabin.res" id="2"]
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
+[ext_resource type="Script" path="res://parts/modules/wheel_module.gd" id="3"]
+[ext_resource type="Script" path="res://parts/modules/lamp_module.gd" id="4"]
+
+[sub_resource type="ConvexPolygonShape3D" id="s"]
+points = PackedVector3Array(0.86, 0, 0, 0.7448, 0, 0.43, 0.43, 0, 0.7448, 0, 0, 0.86, -0.43, 0, 0.7448, -0.7448, 0, 0.43, -0.86, 0, 0, -0.7448, 0, -0.43, -0.43, 0, -0.7448, -0, 0, -0.86, 0.43, 0, -0.7448, 0.7448, 0, -0.43, 0.9, 0.08, 0, 0.7794, 0.08, 0.45, 0.45, 0.08, 0.7794, 0, 0.08, 0.9, -0.45, 0.08, 0.7794, -0.7794, 0.08, 0.45, -0.9, 0.08, 0, -0.7794, 0.08, -0.45, -0.45, 0.08, -0.7794, -0, 0.08, -0.9, 0.45, 0.08, -0.7794, 0.7794, 0.08, -0.45, 0.9, 0.55, 0, 0.7794, 0.55, 0.45, 0.45, 0.55, 0.7794, 0, 0.55, 0.9, -0.45, 0.55, 0.7794, -0.7794, 0.55, 0.45, -0.9, 0.55, 0, -0.7794, 0.55, -0.45, -0.45, 0.55, -0.7794, -0, 0.55, -0.9, 0.45, 0.55, -0.7794, 0.7794, 0.55, -0.45, 0.46, 1.4, 0, 0.3984, 1.4, 0.23, 0.23, 1.4, 0.3984, 0, 1.4, 0.46, -0.23, 1.4, 0.3984, -0.3984, 1.4, 0.23, -0.46, 1.4, 0, -0.3984, 1.4, -0.23, -0.23, 1.4, -0.3984, -0, 1.4, -0.46, 0.23, 1.4, -0.3984, 0.3984, 1.4, -0.23, 0.36, 1.5, 0, 0.3118, 1.5, 0.18, 0.18, 1.5, 0.3118, 0, 1.5, 0.36, -0.18, 1.5, 0.3118, -0.3118, 1.5, 0.18, -0.36, 1.5, 0, -0.3118, 1.5, -0.18, -0.18, 1.5, -0.3118, -0, 1.5, -0.36, 0.18, 1.5, -0.3118, 0.3118, 1.5, -0.18)
+
+[node name="LanderCabin" type="Node3D"]
+script = ExtResource("1")
+title = "Lander cabin"
+description = "Light, with room for two. Only for places without air: no heat shield helps it, and no parachute."
+category = 0
+price = 750.0
+seats = 2
+has_walls = true
+dry_mass = 480.0
+radius = 0.9
+height = 1.5
+
+[node name="Model" type="MeshInstance3D" parent="."]
+mesh = ExtResource("2")
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+shape = SubResource("s")
+
+[node name="Wheels" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+script = ExtResource("3")
+torque = 2200.0
+
+[node name="Lamps" type="Node3D" parent="."]
+script = ExtResource("4")
+
+[node name="Down" type="SpotLight3D" parent="Lamps"]
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0.0, 0.1, 0)
+visible = false
+light_color = Color(1, 0.95, 0.85, 1)
+light_energy = 14.0
+spot_range = 400.0
+spot_attenuation = 0.6
+spot_angle = 50.0
+spot_angle_attenuation = 0.6
+
+[node name="Top" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+script = ExtResource("point")
+size = 0.6
+
+[node name="Bottom" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("point")
+size = 1.8

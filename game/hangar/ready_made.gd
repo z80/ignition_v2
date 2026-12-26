@@ -5,6 +5,8 @@ const SCENES := {
 	&"Sparrow": "res://vessels/sparrow.tscn",
 	&"Heron": "res://vessels/heron.tscn",
 	&"Swift": "res://vessels/swift.tscn",
+	&"Albatross": "res://vessels/albatross.tscn",
+	&"Wren": "res://vessels/wren.tscn",
 }
 
 

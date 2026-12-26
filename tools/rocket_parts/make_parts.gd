@@ -54,6 +54,11 @@ func _init() -> void:
 	_gas_bottle()
 	_docking_port()
 	_side_chute()
+	_side_port()
+	_lander_cabin()
+	_capsule_three()
+	_heat_shield_wide()
+	_tank_flat()
 	_ring("ring_wide", 0.22, 1.25)
 	_interstage()
 	_adapter()
@@ -353,6 +358,80 @@ func _side_chute() -> void:
 		var at := Transform3D(Basis(), Vector3(0.05, 0.03, 0.0))
 		_turn_at(_of(by_paint, "orange"), at, [[0.0, 0.0], [0.0, 0.14], [0.03, 0.165], [0.36, 0.165], [0.43, 0.13], [0.46, 0.07], [0.465, 0.0]], 24)
 		_turn_at(_of(by_paint, "white"), at, [[0.16, 0.167], [0.21, 0.167]], 24))
+
+
+## A docking port on an arm, for the wall of a tank. The wall is at x = 0, the front looks along +X.
+func _side_port() -> void:
+	_store("side_port", [], func(by_paint: Dictionary) -> void:
+		var at := Transform3D(Basis(Vector3.BACK, -PI / 2.0), Vector3.ZERO)
+		_turn_at(_of(by_paint, "dark"), at, [[-0.05, 0.0], [-0.05, 0.50], [0.05, 0.50], [0.10, 0.40]], 32)
+		_turn_at(_of(by_paint, "white"), at, [[0.10, 0.38], [0.24, 0.42]], 32)
+		_turn_at(_of(by_paint, "orange"), at, [[0.24, 0.442], [0.285, 0.452]], 32)
+		_turn_at(_of(by_paint, "metal"), at, [[0.285, 0.45], [0.38, 0.45], [0.40, 0.43], [0.40, 0.33], [0.35, 0.27]], 32)
+		_turn_at(_of(by_paint, "dark"), at, [[0.35, 0.27], [0.27, 0.24], [0.27, 0.0]], 32)
+		for i in 3:
+			var a := TAU * i / 3.0
+			_box(_of(by_paint, "metal"), at * Transform3D(Basis(Vector3.UP, -a) * Basis(Vector3.BACK, 0.35), Vector3(cos(a) * 0.285, 0.375, sin(a) * 0.285)), Vector3(0.025, 0.10, 0.16)))
+
+
+## Light, for places without air: room for two, large windows that look down.
+func _lander_cabin() -> void:
+	var wall := func(y: float) -> float: return 0.90 if y < 0.55 else lerpf(0.90, 0.46, clampf((y - 0.55) / 0.85, 0.0, 1.0))
+	_store("lander_cabin", [
+		["metal", [[0.0, 0.0], [0.0, 0.84], [0.05, 0.90]]],
+		["orange", [[0.05, 0.90], [0.14, 0.90]]],
+		["white", [[0.14, 0.90], [0.55, 0.90], [1.40, wall.call(1.40)]]],
+		["dark", [[1.40, wall.call(1.40)], [1.46, 0.42], [1.50, 0.36], [1.50, 0.0]]],
+	], func(by_paint: Dictionary) -> void:
+		for side: float in [-1.0, 1.0]:
+			var a := -PI / 2.0 + side * 0.42
+			_plate(_of(by_paint, "dark"), a, 0.92, 0.46, 0.44, wall, 0.012, 0.25)
+			_plate(_of(by_paint, "glass"), a, 0.92, 0.38, 0.36, wall, 0.022, 0.25)
+			# Boxes with instruments at the sides.
+			_box(_of(by_paint, "wall"), Transform3D(Basis(), Vector3(side * 0.92, 0.33, 0.12)), Vector3(0.20, 0.42, 0.62))
+			_box(_of(by_paint, "dark"), Transform3D(Basis(), Vector3(side * 1.025, 0.33, 0.12)), Vector3(0.012, 0.30, 0.48))
+		_plate(_of(by_paint, "dark"), PI / 2.0, 0.46, 0.62, 0.70, wall, 0.008, 0.2)
+		_plate(_of(by_paint, "orange"), PI / 2.0, 0.46, 0.55, 0.62, wall, 0.018, 0.2)
+		_box(_of(by_paint, "metal"), Transform3D(Basis(), Vector3(0.16, 0.42, 0.93)), Vector3(0.12, 0.035, 0.04))
+		# An antenna.
+		_turn_at(_of(by_paint, "metal"), Transform3D(Basis(Vector3.RIGHT, -0.7), Vector3(-0.42, 1.22, 0.36)), [[0.0, 0.012], [0.22, 0.012]], 8)
+		_turn_at(_of(by_paint, "wall"), Transform3D(Basis(Vector3.RIGHT, -0.7), Vector3(-0.42, 1.22, 0.36)), [[0.20, 0.0], [0.21, 0.07], [0.26, 0.13], [0.255, 0.13], [0.215, 0.07], [0.215, 0.0]], 16))
+
+
+func _capsule_three() -> void:
+	var wall := func(y: float) -> float: return lerpf(1.29, 0.44, clampf((y - 0.16) / 1.74, 0.0, 1.0))
+	_store("capsule_three", [
+		["dark", [[0.0, 0.0], [0.0, 1.20], [0.05, 1.27], [0.16, 1.29]]],
+		["white", [[0.16, 1.29], [1.62, wall.call(1.62)]]],
+		["orange", [[1.62, wall.call(1.62)], [1.80, wall.call(1.80)]]],
+		["white", [[1.80, wall.call(1.80)], [1.90, 0.44], [1.94, 0.40]]],
+		["dark", [[1.94, 0.40], [1.94, 0.32], [2.00, 0.32], [2.00, 0.0]]],
+	], func(by_paint: Dictionary) -> void:
+		for i in 5:
+			var a := -PI / 2.0 + (i - 2) * 0.50
+			_plate(_of(by_paint, "metal"), a, 1.12, 0.36, 0.38, wall, 0.012, 0.5)
+			_plate(_of(by_paint, "glass"), a, 1.12, 0.28, 0.30, wall, 0.020, 0.5)
+		_plate(_of(by_paint, "dark"), PI / 2.0, 0.86, 0.80, 0.98, wall, 0.006, 0.35)
+		_plate(_of(by_paint, "orange"), PI / 2.0, 0.86, 0.73, 0.91, wall, 0.016, 0.35)
+		_plate(_of(by_paint, "glass"), PI / 2.0, 1.08, 0.22, 0.22, wall, 0.024, 1.0)
+		_box(_of(by_paint, "metal"), Transform3D(Basis(), Vector3(0.20, 0.74, wall.call(0.74) + 0.03)), Vector3(0.14, 0.04, 0.045))
+		for i in 8:
+			_plate(_of(by_paint, "dark"), TAU * (i + 0.5) / 8.0, 0.34, 0.22, 0.12, wall, 0.02, 0.4))
+
+
+func _heat_shield_wide() -> void:
+	_store("heat_shield_wide", [["shield", [[0.0, 0.0], [0.03, 0.49], [0.10, 0.90], [0.19, 1.19], [0.27, 1.305]]], ["metal", [[0.27, 1.305], [0.33, 1.29], [0.33, 0.0]]]])
+
+
+func _tank_flat() -> void:
+	_store("tank_flat", [
+		["metal", [[0.0, 0.0], [0.0, 0.86], [0.04, 0.885], [0.08, 0.90]]],
+		["orange", [[0.08, 0.90], [0.20, 0.90]]],
+		["white", [[0.20, 0.90], [0.62, 0.90]]],
+		["dark", [[0.62, 0.90], [0.72, 0.90]]],
+		["metal", [[0.72, 0.90], [0.76, 0.885], [0.80, 0.86], [0.80, 0.0]]],
+	], func(by_paint: Dictionary) -> void:
+		_box(_of(by_paint, "metal"), Transform3D(Basis(), Vector3(0.0, 0.4, 0.925)), Vector3(0.13, 0.68, 0.07)))
 
 
 func _tank(name: String, height: float, r := 0.90) -> void:

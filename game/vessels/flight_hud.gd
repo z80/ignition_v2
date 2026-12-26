@@ -13,6 +13,7 @@ var message := "" ## Shown instead of the guide's words.
 
 var _ball: ColorRect
 var _lamps := ControlLamps.new()
+var _tanks := TankPanel.new()
 var _font: Font
 var _stages := []
 var _stages_age := 1.0
@@ -38,6 +39,8 @@ func _ready() -> void:
 	add_child(_ball)
 	_lamps.pilot = pilot
 	add_child(_lamps)
+	_tanks.pilot = pilot
+	add_child(_tanks)
 	process_priority = 70
 
 
@@ -51,6 +54,7 @@ func _process(delta: float) -> void:
 		_stages = pilot.vessel.core.get_stages()
 	var s := MenuLook.get_scale(get_viewport())
 	_lamps.place(Vector2(size.x * 0.5 - 338.0 * s, size.y - 212.0 * s), s)
+	_tanks.place(Vector2(10.0 * s, 226.0 * s if pilot.vessel.get_target() else 80.0 * s), s)
 	queue_redraw()
 
 

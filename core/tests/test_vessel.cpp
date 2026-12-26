@@ -622,3 +622,95 @@ TEST_CASE("the one that is steered may leave") {
 	CHECK(a.has_thrust());
 	CHECK((left.mass().center - ship().mass().center).length() < 1e-9);
 }
+
+TEST_CASE("a lander that is docked from the start") {
+	const System system = home();
+	// Built like in the hangar: the lander hangs upside down on the port of the ship.
+	Vessel v = ship();
+	const Vessel lander = ship();
+	const Quat over = Quat::from_axis_angle(Vec3(0, 0, 1), pi);
+	const Vec3 at = v.parts[1].port_at - over * lander.parts[1].port_at;
+	const int offset = static_cast<int>(v.parts.size());
+	for (VesselPart p : lander.parts) {
+		p.turn = over;
+		p.center = over * p.center + at;
+		p.nozzle = over * p.nozzle + at;
+		p.port_at = over * p.port_at + at;
+		p.port_axis = over * p.port_axis;
+		for (Jet &jet : p.jets) {
+			jet = { over * jet.at + at, over * jet.push };
+		}
+		p.parent = p.parent < 0 ? offset + 1 : p.parent + offset; // The capsule hangs on its port.
+		p.running = false;
+		p.stage = p.name == "engine" ? 1 : (p.name == "ring" ? 0 : -1);
+		v.parts.push_back(p);
+	}
+	v.parts[offset + 1].parent = 1;
+	v.name_members(3, 4);
+	REQUIRE(v.members.size() == 2);
+	CHECK(v.active == 3);
+	CHECK(v.current_stage() == 1); // Only its own.
+	CHECK(v.parts[offset].member == 4);
+
+	// Fuel from one to the other.
+	const std::vector<Vessel::Tanks> tanks = v.tanks();
+	REQUIRE(tanks.size() == 2);
+	v.parts[3].fuel = 500.0;
+	const double heavy = v.mass().mass;
+	CHECK(v.pump(tanks[0].root, 300.0) == doctest::Approx(300.0));
+	CHECK(v.parts[3].fuel == doctest::Approx(800.0));
+	CHECK(v.parts[offset + 3].fuel == doctest::Approx(1200.0));
+	CHECK(v.pump(tanks[0].root, 5000.0) == doctest::Approx(700.0)); // Full.
+	CHECK(v.pump(tanks[0].root, 10.0) == 0.0);
+	CHECK(v.mass().mass == doctest::Approx(heavy));
+
+	// Into the lander, off, and its engine works in its own direction.
+	v.control(4);
+	CHECK(v.current_stage() == 1);
+	Vessel::Member moved;
+	const Vessel left = v.undock(1, moved);
+	CHECK(left.active == 3);
+	CHECK(v.active == 4);
+	v.activate_stage();
+	CHECK(v.has_thrust());
+	Controls c;
+	c.throttle = 1.0;
+	const Vec3 nose = v.q * Vec3(0, 1, 0);
+	v.advance(system, no_air(), c, 0.5);
+	CHECK(v.pushed.normalized().dot(nose) > 0.99);
+}
+
+TEST_CASE("a stage that carries a ship lets it live") {
+	const System system = home();
+	Vessel v = ship();
+	// Below its engine a decoupler with another ship.
+	Vessel other = ship();
+	const Vec3 down(0, -8, 0);
+	const int offset = static_cast<int>(v.parts.size());
+	VesselPart ring = part("carrier", 4, 0.8, 0.2, 0.9, 50.0);
+	ring.splits = true;
+	ring.stage = 2;
+	v.parts.push_back(ring);
+	VesselPart port = part("carrier port", offset, 0.5, 0.3, 0.4, 60.0);
+	port.port = true;
+	port.port_at = Vec3(0, 0.3, 0);
+	port.port_axis = Vec3(0, -1, 0);
+	v.parts.push_back(port);
+	for (VesselPart p : other.parts) {
+		p.center += down;
+		p.nozzle += down;
+		p.port_at += down;
+		p.parent = p.parent < 0 ? offset + 2 + 1 : p.parent + offset + 2;
+		p.running = false;
+		v.parts.push_back(p);
+	}
+	v.parts[offset + 3].parent = offset + 1;
+	v.name_members(1, 2);
+	CHECK(v.current_stage() == 2);
+	std::vector<Vessel> fallen = v.activate_stage();
+	REQUIRE(fallen.size() == 1);
+	CHECK(fallen[0].members.size() == 1);
+	CHECK(fallen[0].active == 2);
+	CHECK(fallen[0].current_stage() == 1);
+	CHECK(v.members.size() == 1);
+}

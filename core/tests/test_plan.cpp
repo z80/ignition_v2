@@ -137,6 +137,49 @@ TEST_CASE("to the moon and back again") {
 	}
 }
 
+TEST_CASE("to the moon and back with a weak engine") {
+	const System s = home_system();
+	const double wanted = s.body(2).radius + 15000.0;
+	for (const double strength : { 9.0, 4.0, 2.0 }) { // m/s^2
+		CAPTURE(strength);
+		const Pace pace = [&](double speed) { return speed / strength; };
+		const Flight start = low_orbit(s, 0.38, 1.9);
+		const Plan go = plan_to_moon(s, start, 2, wanted, 2.2e5, pace);
+		REQUIRE(go.found);
+		CHECK(go.burn.lasts == doctest::Approx(pace(go.burn.change.length())));
+		CHECK(go.burn.change.length() < 700.0);
+		// The path that is drawn, and one that is flown.
+		const Prediction path = predict(s, start, { go.burn });
+		REQUIRE(path.legs.size() >= 2);
+		REQUIRE(path.legs[1].reference == 2);
+		REQUIRE(!path.legs[1].lowest.empty());
+		CHECK(std::abs(path.legs[1].lowest[0].motion.r.length() - wanted) < 1500.0);
+		Flight f = apply(s, start, go.burn);
+		CHECK(f.time == doctest::Approx(go.burn.time + 0.5 * go.burn.lasts));
+		while (f.reference != 2) {
+			f = fly(s, f, f.time + 500.0);
+		}
+		const Plan stay = plan_round(s, f, false);
+		REQUIRE(stay.found);
+		Burn slow = stay.burn;
+		slow.lasts = pace(slow.change.length());
+		const Flight around = apply(s, f, slow);
+		const Elements e = Elements::from_motion(around.motion, s.body(2).mu);
+		CHECK(e.eccentricity < 0.1);
+		CHECK(e.periapsis() > s.body(2).radius + 9000.0);
+
+		const Plan home = plan_home(s, around, 2e5 + 9000.0, pace);
+		REQUIRE(home.found);
+		const Prediction back = predict(s, around, { home.burn });
+		REQUIRE(back.legs.size() >= 2);
+		REQUIRE(!back.legs[1].lowest.empty());
+		CHECK(std::abs(back.legs[1].lowest[0].motion.r.length() - 2e5 - 9000.0) < 2000.0);
+		if (print_plans) {
+			std::printf("%.1f m/s2: %.0f m/s in %.0f s, stay %.0f, home %.0f\n", strength, go.burn.change.length(), go.burn.lasts, slow.change.length(), home.burn.change.length());
+		}
+	}
+}
+
 TEST_CASE("the way to another vessel") {
 	const System s = home_system();
 	const auto orbit = [&](double height, double inclination, double node, double place) {

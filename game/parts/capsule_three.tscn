@@ -1,0 +1,57 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/rocket_part.gd" id="1"]
+[ext_resource type="ArrayMesh" path="res://parts/models/capsule_three.res" id="2"]
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
+[ext_resource type="Script" path="res://parts/modules/wheel_module.gd" id="3"]
+[ext_resource type="Script" path="res://parts/modules/lamp_module.gd" id="4"]
+
+[sub_resource type="ConvexPolygonShape3D" id="s"]
+points = PackedVector3Array(1.22, 0, 0, 1.0566, 0, 0.61, 0.61, 0, 1.0566, 0, 0, 1.22, -0.61, 0, 1.0566, -1.0566, 0, 0.61, -1.22, 0, 0, -1.0566, 0, -0.61, -0.61, 0, -1.0566, -0, 0, -1.22, 0.61, 0, -1.0566, 1.0566, 0, -0.61, 1.29, 0.16, 0, 1.1172, 0.16, 0.645, 0.645, 0.16, 1.1172, 0, 0.16, 1.29, -0.645, 0.16, 1.1172, -1.1172, 0.16, 0.645, -1.29, 0.16, 0, -1.1172, 0.16, -0.645, -0.645, 0.16, -1.1172, -0, 0.16, -1.29, 0.645, 0.16, -1.1172, 1.1172, 0.16, -0.645, 0.49, 1.8, 0, 0.4244, 1.8, 0.245, 0.245, 1.8, 0.4244, 0, 1.8, 0.49, -0.245, 1.8, 0.4244, -0.4244, 1.8, 0.245, -0.49, 1.8, 0, -0.4244, 1.8, -0.245, -0.245, 1.8, -0.4244, -0, 1.8, -0.49, 0.245, 1.8, -0.4244, 0.4244, 1.8, -0.245, 0.4, 2, 0, 0.3464, 2, 0.2, 0.2, 2, 0.3464, 0, 2, 0.4, -0.2, 2, 0.3464, -0.3464, 2, 0.2, -0.4, 2, 0, -0.3464, 2, -0.2, -0.2, 2, -0.3464, -0, 2, -0.4, 0.2, 2, -0.3464, 0.3464, 2, -0.2)
+
+[node name="CapsuleThree" type="Node3D"]
+script = ExtResource("1")
+title = "Capsule for three"
+description = "Room for three, for long ways and for missions with a lander. Needs the wide heat shield, and three side parachutes."
+category = 0
+price = 1500.0
+seats = 3
+has_walls = true
+dry_mass = 1700.0
+radius = 1.2
+height = 2.0
+
+[node name="Model" type="MeshInstance3D" parent="."]
+mesh = ExtResource("2")
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+shape = SubResource("s")
+
+[node name="Wheels" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+script = ExtResource("3")
+torque = 9000.0
+
+[node name="Lamps" type="Node3D" parent="."]
+script = ExtResource("4")
+
+[node name="Down" type="SpotLight3D" parent="Lamps"]
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0.0, 0.1, 0)
+visible = false
+light_color = Color(1, 0.95, 0.85, 1)
+light_energy = 14.0
+spot_range = 400.0
+spot_attenuation = 0.6
+spot_angle = 50.0
+spot_angle_attenuation = 0.6
+
+[node name="Top" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.98, 0)
+script = ExtResource("point")
+size = 0.6
+
+[node name="Bottom" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("point")
+size = 2.5

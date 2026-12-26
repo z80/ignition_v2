@@ -1,0 +1,50 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://vessels/vessel.gd" id="v"]
+[ext_resource type="PackedScene" path="res://parts/docking_port.tscn" id="docking_port"]
+[ext_resource type="PackedScene" path="res://parts/engine_small.tscn" id="engine_small"]
+[ext_resource type="PackedScene" path="res://parts/lander_cabin.tscn" id="lander_cabin"]
+[ext_resource type="PackedScene" path="res://parts/leg.tscn" id="leg"]
+[ext_resource type="PackedScene" path="res://parts/tank_flat.tscn" id="tank_flat"]
+[ext_resource type="PackedScene" path="res://parts/thruster.tscn" id="thruster"]
+
+[node name="Wren" type="RigidBody3D"]
+script = ExtResource("v")
+vessel_name = "Wren"
+
+[node name="LanderCabin" parent="." instance=ExtResource("lander_cabin")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5, 0)
+
+[node name="DockingPort" parent="LanderCabin" instance=ExtResource("docking_port")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+
+[node name="FlatTank" parent="LanderCabin" instance=ExtResource("tank_flat")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.8, 0)
+
+[node name="Thruster" parent="LanderCabin" instance=ExtResource("thruster")]
+transform = Transform3D(0.707107, 0, -0.707107, 0, 1, 0, 0.707107, 0, 0.707107, 0.636396, 0.35, 0.636396)
+
+[node name="Thruster2" parent="LanderCabin" instance=ExtResource("thruster")]
+transform = Transform3D(-0.707107, 0, -0.707107, 0, 1, 0, 0.707107, 0, -0.707107, -0.636396, 0.35, 0.636396)
+
+[node name="Thruster3" parent="LanderCabin" instance=ExtResource("thruster")]
+transform = Transform3D(-0.707107, 0, 0.707107, 0, 1, 0, -0.707107, 0, -0.707107, -0.636396, 0.35, -0.636396)
+
+[node name="Thruster4" parent="LanderCabin" instance=ExtResource("thruster")]
+transform = Transform3D(0.707107, 0, 0.707107, 0, 1, 0, -0.707107, 0, 0.707107, 0.636396, 0.35, -0.636396)
+
+[node name="Leg" parent="LanderCabin/FlatTank" instance=ExtResource("leg")]
+transform = Transform3D(0.707107, 0, -0.707107, 0, 1, 0, 0.707107, 0, 0.707107, 0.735391, 0.15, 0.735391)
+
+[node name="Leg2" parent="LanderCabin/FlatTank" instance=ExtResource("leg")]
+transform = Transform3D(-0.707107, 0, -0.707107, 0, 1, 0, 0.707107, 0, -0.707107, -0.735391, 0.15, 0.735391)
+
+[node name="Leg3" parent="LanderCabin/FlatTank" instance=ExtResource("leg")]
+transform = Transform3D(-0.707107, 0, 0.707107, 0, 1, 0, -0.707107, 0, -0.707107, -0.735391, 0.15, -0.735391)
+
+[node name="Leg4" parent="LanderCabin/FlatTank" instance=ExtResource("leg")]
+transform = Transform3D(0.707107, 0, 0.707107, 0, 1, 0, -0.707107, 0, 0.707107, 0.735391, 0.15, -0.735391)
+
+[node name="EngineSmall" parent="LanderCabin/FlatTank" instance=ExtResource("engine_small")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.95, 0)
+stage = 0

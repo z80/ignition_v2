@@ -25,7 +25,7 @@ Open the folder `game` in Godot. F5 starts the game with its main menu, F6 the o
 |---|---|
 | `ignition.tscn` | The game, beginning with the main menu |
 | `world/first_flight.tscn` | The same without the menu: at once on foot beside the rocket |
-| `vessels/sparrow.tscn`, `vessels/heron.tscn`, `vessels/swift.tscn` | The ready-made rockets, to look at and to change. Their parts are in `parts` |
+| `vessels/sparrow.tscn`, `heron`, `swift`, `albatross`, `wren` | The ready-made rockets, to look at and to change. Their parts are in `parts` |
 | `hangar/hangar.tscn` | The hall in which rockets are built |
 | `world/first_planet.tscn` | The home planet in real scale, from the beach to far away |
 | `world/system_map.tscn` | Map of the home system |
@@ -117,6 +117,10 @@ sentence says what is still missing. Rockets are saved as files in the folder `r
 | Ctrl+Z, Ctrl+Y | Undo, redo |
 | Right mouse button, wheel, W and S | Turn the view, closer, up and down |
 
+**Dock a ship** takes a whole ship from the list into the hand and puts it onto a free docking port, on top or at a side.
+Only ships that have a free port themselves are in the list, your own too. Each docked ship keeps its own name, crew,
+tanks and stages.
+
 Stages are arranged automatically; the small arrows change the order. *Balance* shows the centre of mass
 (yellow) and where the air pushes (blue): the blue ball belongs below the yellow one.
 
@@ -126,6 +130,17 @@ Stages are arranged automatically; the small arrows change the order. *Balance* 
 
 Escape, *Another rocket*, *Heron*. G flies all the way and hands over after the landing: F to get out and
 walk, F to get in again, G to fly home. By hand, press N in every orbit for the next step.
+
+### To the Moon with a lander
+
+![To the Moon with a lander](docs/images/apollo.jpg)
+
+Escape, *Another rocket*, *Albatross*. The big ship has three seats, and a lander, *Wren*, on its nose. It
+stays in orbit around the Moon, and only *Wren* goes down. **G flies all of it.** It stops once: after the landing, so that
+you can walk. F to get in again, then G.
+
+By hand, press N at every step: to the Moon, over into the lander, down; from the ground back to *Albatross*; dock; home.
+The lander stays behind at the Moon.
 
 ### Meeting another ship, and docking
 
@@ -144,10 +159,13 @@ walk, F to get in again, G to fly home. By hand, press N in every orbit for the 
 | R | **RCS**: cold gas thrusters. The blue bar shows the gas that is left |
 | Arrow keys | Push left, right, up and down, as you see it on the screen |
 | Page up, page down | Push away from you, towards you |
-| U | Docked ships: undock, or steer the other one |
+| U | Docked ships: undock, steer the other one, or send everybody into one of them |
 
 Approach slower than 1 m/s. From about one metre on, magnets do the rest. Two docked ships are one: only the engines and stages
 of the one that you steer work, until you undock.
+
+**Fuel** goes through the ports: the panel on the left shows the tanks of all docked ships. *Fill* pumps fuel into one of
+them from all others.
 
 ### Planning burns
 

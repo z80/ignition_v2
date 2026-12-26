@@ -24,6 +24,7 @@ var chute := false
 var legs := false
 var fins := false
 var is_command := false
+var seats := 0
 var is_decoupler := false
 var goes_on_walls := false
 var wall_distance := 0.0
@@ -51,6 +52,7 @@ func read(new_id: StringName, new_scene: PackedScene) -> bool:
 	thrust_ground = thrust * about.get("exhaust_ground", 0.0) / maxf(exhaust_speed, 1.0)
 	is_solid = about.get("solid", false)
 	chute = about.get("chute", 0.0) > 0.0
+	seats = about.get("seats", 0)
 	gas = about.get("gas", 0.0)
 	has_jets = about.has("jets")
 	is_port = about.get("port", false)

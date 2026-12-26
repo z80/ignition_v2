@@ -32,6 +32,8 @@ var _buttons: Dictionary[StringName, Button] = {}
 var _shows_balance := true
 var _files: PanelContainer
 var _file_list: VBoxContainer
+var _file_title: Label
+var _for_payload := false
 var _quiet := false
 
 
@@ -258,38 +260,47 @@ func refresh() -> void:
 func _refresh_stages() -> void:
 	for child in _stages.get_children():
 		child.queue_free()
-	var by_stage := {}
-	for k in desk.design.parts.size():
-		var stage := desk.design.parts[k].stage
-		if stage >= 0:
-			if not by_stage.has(stage):
-				by_stage[stage] = []
-			by_stage[stage].append(k)
-	var numbers := by_stage.keys()
-	numbers.sort()
-	numbers.reverse()
-	for order in numbers.size():
-		_make_stage(order, numbers[order], by_stage[numbers[order]])
-	if numbers.is_empty():
+	var ships := desk.design.get_ships()
+	var names := desk.design.get_ship_names()
+	var is_empty := true
+	for ship in names.size():
+		var by_stage := {}
+		for k in desk.design.parts.size():
+			var stage := desk.design.parts[k].stage
+			if stage >= 0 and ships[k] == ship:
+				if not by_stage.has(stage):
+					by_stage[stage] = []
+				by_stage[stage].append(k)
+		var numbers := by_stage.keys()
+		numbers.sort()
+		numbers.reverse()
+		is_empty = is_empty and numbers.is_empty()
+		if ship > 0:
+			var title := _label(_stages, "Docked: %s" % names[ship], 16, ORANGE)
+			title.tooltip_text = "Its stages and engines sleep until it is steered."
+			title.mouse_filter = Control.MOUSE_FILTER_PASS
+		for order in numbers.size():
+			_make_stage(order, numbers[order], by_stage[numbers[order]], ship)
+	if is_empty:
 		_label(_stages, "Engines, decouplers and parachutes appear here.", 13, DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
-func _make_stage(order: int, number: int, members: Array) -> void:
+func _make_stage(order: int, number: int, members: Array, ship: int) -> void:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", _box(Color(0.16, 0.20, 0.26, 0.85), 7.0))
 	_stages.add_child(panel)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 1)
 	panel.add_child(box)
-	var about := facts.get_stage(number)
+	var about := facts.get_stage(number, ship) if ship <= facts.landers.size() else {}
 	var head := HBoxContainer.new()
 	box.add_child(head)
 	_label(head, "%d." % (order + 1), 15, ORANGE).custom_minimum_size.x = 26.0
 	if not about.is_empty():
-		var strong: float = (about["thrust_ground"] if order == 0 else about["thrust_space"]) / (about["mass"] * 9.81)
+		var strong: float = (about["thrust_ground"] if order == 0 and ship == 0 else about["thrust_space"]) / (about["mass"] * 9.81)
 		var text := _label(head, "+%d m/s   %.1f x weight   %s" % [roundi(about["speed_change"]), strong, FlightHud.time(about["duration"])], 14)
 		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		if order == 0 and strong < 1.15:
+		if order == 0 and ship == 0 and strong < 1.15:
 			text.add_theme_color_override("font_color", RED)
 	# Twins are one line.
 	var counts := {}
@@ -346,6 +357,7 @@ func _make_bar() -> void:
 	_button(bar, "New", _new, "An empty hall")
 	_button(bar, "Open", _open_files, "Your rockets and the ready-made ones")
 	_buttons[&"save"] = _button(bar, "Save", _save, "Under the name at the top right")
+	_buttons[&"payload"] = _button(bar, "Dock a ship", _open_payloads, "Another rocket hangs on a free docking port of this one, for example a lander")
 	bar.add_child(VSeparator.new())
 	_buttons[&"undo"] = _button(bar, "Undo", desk.undo, "Ctrl+Z")
 	_buttons[&"redo"] = _button(bar, "Redo", desk.redo, "Ctrl+Y or Ctrl+Shift+Z")
@@ -371,6 +383,7 @@ func _refresh_bar() -> void:
 	_buttons[&"usual"].visible = desk.design.own_stages
 	_buttons[&"launch"].disabled = desk.design.is_empty() or not desk.design.has(&"is_command") or desk.held != null
 	_buttons[&"save"].disabled = desk.design.is_empty()
+	_buttons[&"payload"].disabled = desk.design.is_empty() or desk.held != null
 
 
 func say(text: String) -> void:
@@ -406,7 +419,7 @@ func _make_files() -> void:
 	_files.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
 	var box := VBoxContainer.new()
 	_files.add_child(box)
-	_label(box, "Open a rocket", 20)
+	_file_title = _label(box, "Open a rocket", 20)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -418,14 +431,29 @@ func _make_files() -> void:
 	_files.hide()
 
 
-func _open_files() -> void:
+func _open_payloads() -> void:
+	if not desk.design.has(&"is_port"):
+		say("First this rocket needs a docking port, on top or at its side.")
+		return
+	_open_files(true)
+
+
+func _open_files(for_payload := false) -> void:
+	_for_payload = for_payload
+	_file_title.text = "Dock a ship" if for_payload else "Open a rocket"
 	for child in _file_list.get_children():
 		child.queue_free()
 	_label(_file_list, "Ready-made", 14, DIM)
 	for ready_made: StringName in ReadyMade.get_titles():
+		if for_payload and ReadyMade.get_design(ready_made).as_payload() == null:
+			continue # It has no free port.
 		_button(_file_list, ready_made, func() -> void: _open(ReadyMade.get_design(ready_made)))
-	var own := VesselDesign.get_saved_titles()
-	_label(_file_list, "Yours" if not own.is_empty() else "Yours: nothing saved yet", 14, DIM)
+	var own := Array(VesselDesign.get_saved_titles())
+	if for_payload:
+		own = own.filter(func(rocket: String) -> bool:
+			var saved := VesselDesign.load_file(VesselDesign.path_of(rocket))
+			return saved != null and saved.as_payload() != null)
+	_label(_file_list, "Yours" if not own.is_empty() else ("Yours: nothing with a free port" if for_payload else "Yours: nothing saved yet"), 14, DIM)
 	for rocket in own:
 		var line := HBoxContainer.new()
 		_file_list.add_child(line)
@@ -447,6 +475,10 @@ func _open(design: VesselDesign) -> void:
 		say("This file cannot be read: it is damaged, or needs parts that you do not have.")
 		return
 	_files.hide()
+	if _for_payload:
+		if not desk.take_payload(design):
+			say("%s has no free docking port." % design.title)
+		return
 	desk.set_design(design)
 
 

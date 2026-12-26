@@ -319,6 +319,7 @@ func test_to_the_moon_and_home_again() -> void:
 	guide = scene.pilot.guide
 	check_equal(guide.goal, FlightGuide.Goal.TRAVEL, "the guide still knows where to go")
 	scene.pilot.autopilot = true
+	vessel.warp_index = Vessel.WARPS.size() - 1 # After loading the player looks around first.
 
 	_fly_until(func() -> bool: return guide.goal == FlightGuide.Goal.LAND, 9000, "stays in orbit around the Moon")
 	check_equal(vessel.instruments["body"], "moon", "at the Moon")

@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 17**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot (section 6.17). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 18**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -730,6 +730,7 @@ Ready-made plans in `core/src/plan.cpp`:
 
 | Plan | How |
 |---|---|
+| All | Know how long the engines burn. A weak engine turns far around the planet while it pushes: 520 m/s with 4 m/s² take 130 s and 40° of the orbit, and planned as a sudden push the ship would miss the Moon completely. So a burn begins as a sudden one and is stretched step by step until it is as long as the engines need. The path on the map is drawn with the same length |
 | To the Moon | Lambert's problem for all departures of the next 60 hours, then exact corrections with all bodies until the lowest point fits. Takes about 0.06 s |
 | Home | Smallest push from an orbit around the Moon whose path comes down to 7 km. About 0.17 s |
 | Correction | Smallest change after which the lowest point fits |
@@ -988,9 +989,27 @@ What it needs:
 
 Tested without pictures: from the launch pad into the port of a ship in orbit, and the same while the player is in the hangar. The ready-made *Swift* has everything that is needed.
 
-*Limits:* all thruster blocks of a joined vessel work together, also those of the ships that sleep. Ports sit on top of a stack only; ports that look down or to the side, and payloads that are docked from the start, come with the payloads in the hangar. The fuel of docked ships stays apart until fuel transfer is there.
+*Limits:* all thruster blocks of a joined vessel work together, also those of the ships that sleep.
 
-Order: thrusters and docking over Home (done), fuel transfer; then the same at the Moon as a dress rehearsal, with the ship in orbit and the lander on the ground; then the planner for other planets, and Rust.
+**As built: fuel, ports everywhere, payloads, the Moon.**
+
+![To the Moon with a lander](docs/images/apollo.jpg)
+
+| Piece | How it works |
+|---|---|
+| Fuel (`Vessel::tanks`, `pump`, `TankPanel`) | What lies between two ports shares its fuel. From one such group to another it is pumped, 40 kg/s |
+| Ports | On top, below, and at the side (`side_port`). In the hangar two ports fit in any direction |
+| Payloads (`VesselDesign.as_payload`, `get_ships`) | A whole ship hangs on the mouse by its free port. Every docked ship has a list of stages of its own. A port without a seat behind it is part of the same ship |
+| Crew | One astronaut for every ship that is docked from the start, as far as there are seats. With U they change places |
+| *Wren*, 1.5 t | Lander for two: 1,070 m/s; down, up and to the ship take about 830 |
+| *Albatross*, 22 t | Three seats, four boosters, 3,700 m/s with *Wren* on its nose |
+| The mission (`FlightGuide.next_step`) | Orbit, Moon, one goes over into the lander, away from the ship with cold gas, down, walk; up into the plane of the ship, dock, everybody over, leave the lander, home |
+
+Tested without pictures, from the hangar to the parachutes: about 40 hours of game time, five minutes in the game with fast time. Of 9.6 t of fuel 1.4 t are left when the lander is back. The direct flight with *Heron* is cheaper, as the table above says; the big ship is worth it when it has something heavy to carry that need not land.
+
+*Limits:* the lander sits on the nose from the start, upside down, and pushes the ship from above; there is no turning around under way as with Apollo. It is left behind in its orbit. Ships that are docked to the side pull the engines out of balance; the nozzles only correct a little. The guide sends down only the first lander that it finds, and only once per flight.
+
+Order: thrusters and docking over Home (done), fuel transfer (done), the Moon as a dress rehearsal (done); then crew quarters and the engine for space, the planner for other planets, and Rust.
 
 ---
 
@@ -1309,6 +1328,8 @@ Learned so far:
 
 - Targets, closest approach, the three relative views, transfer planner, second planet.
 - Rendezvous and docking.
+
+*Finished:* targets, closest approach, rendezvous, docking, fuel transfer, landers (section 6.17). *Missing:* the planner for other planets, crew quarters, the engine for space.
 
 **Done when:** a player docks two vessels, and plans and flies to the Moon and to another planet, using only what the game shows.
 

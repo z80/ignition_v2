@@ -218,6 +218,50 @@ Transform3D IgnVessel::control(int id) {
 	return to_transform(vessel.control(id));
 }
 
+Array IgnVessel::name_ships(int own_id, int next_id) {
+	Array out;
+	vessel.name_members(own_id, next_id);
+	for (const ign::Vessel::Member &m : vessel.members) {
+		for (const ign::VesselPart &p : vessel.parts) {
+			if (m.id != vessel.active && p.member == m.id && p.seats > 0) {
+				Dictionary d;
+				d["id"] = m.id;
+				d["seat"] = StringName(String::utf8(p.name.c_str()));
+				out.push_back(d);
+				break;
+			}
+		}
+	}
+	return out;
+}
+
+Transform3D IgnVessel::get_moved() const { return to_transform(vessel.moved); }
+
+Array IgnVessel::get_tanks() const {
+	Array out;
+	for (const ign::Vessel::Tanks &t : vessel.tanks()) {
+		Dictionary d;
+		d["key"] = StringName(String::utf8(vessel.parts[t.root].name.c_str()));
+		d["member"] = t.member;
+		d["fuel"] = t.fuel;
+		d["capacity"] = t.capacity;
+		out.push_back(d);
+	}
+	return out;
+}
+
+double IgnVessel::pump(const StringName &key, double amount) {
+	const int k = find_part(vessel, key);
+	return k < 0 ? 0.0 : vessel.pump(k, amount);
+}
+
+Ref<IgnVessel> IgnVessel::copy() const {
+	Ref<IgnVessel> out;
+	out.instantiate();
+	out->vessel = vessel;
+	return out;
+}
+
 void IgnVessel::rename(const StringName &part, const StringName &name) {
 	const int k = find_part(vessel, part);
 	ERR_FAIL_COND(k < 0);
@@ -922,6 +966,14 @@ void IgnVessel::predict(IgnWorldView *world, const PackedFloat64Array &burns) {
 	for (int64_t i = 0; i + 3 < burns.size(); i += 4) {
 		planned.push_back({ burns[i], { burns[i + 1], burns[i + 2], burns[i + 3] } });
 	}
+	// How long each of them takes: after the first one the ship is lighter, or has the next stage.
+	double speed = 0.0, before = 0.0;
+	for (ign::Burn &burn : planned) {
+		speed += burn.change.length();
+		const double until = vessel.burn_time(speed);
+		burn.lasts = until - before;
+		before = until;
+	}
 	path = ign::predict(world->system_core(), vessel.flight, planned, 3);
 }
 
@@ -954,14 +1006,16 @@ PackedFloat64Array IgnVessel::plan_to_moon(IgnWorldView *world, const StringName
 	const ign::System &system = world->system_core();
 	const int target = system.find(String(body).utf8().get_data());
 	ERR_FAIL_COND_V(target < 0, PackedFloat64Array());
-	return to_numbers(ign::plan_to_moon(system, vessel.flight, target, system.body(target).radius + height, hours * 3600.0));
+	return to_numbers(ign::plan_to_moon(system, vessel.flight, target, system.body(target).radius + height, hours * 3600.0,
+			[&](double speed) { return vessel.burn_time(speed); }));
 }
 
 PackedFloat64Array IgnVessel::plan_home(IgnWorldView *world, double height) const {
 	ERR_FAIL_NULL_V(world, PackedFloat64Array());
 	const ign::System &system = world->system_core();
 	const int home = system.body(vessel.flight.reference).parent;
-	return home < 0 ? PackedFloat64Array() : to_numbers(ign::plan_home(system, vessel.flight, system.body(home).radius + height));
+	return home < 0 ? PackedFloat64Array() : to_numbers(ign::plan_home(system, vessel.flight, system.body(home).radius + height,
+			[&](double speed) { return vessel.burn_time(speed); }));
 }
 
 PackedFloat64Array IgnVessel::plan_correction(IgnWorldView *world, const StringName &body, double height, double time) const {
@@ -1215,6 +1269,11 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("undock", "port"), &IgnVessel::undock);
 	ClassDB::bind_method(D_METHOD("control", "id"), &IgnVessel::control);
 	ClassDB::bind_method(D_METHOD("rename", "part", "name"), &IgnVessel::rename);
+	ClassDB::bind_method(D_METHOD("name_ships", "own_id", "next_id"), &IgnVessel::name_ships);
+	ClassDB::bind_method(D_METHOD("get_moved"), &IgnVessel::get_moved);
+	ClassDB::bind_method(D_METHOD("get_tanks"), &IgnVessel::get_tanks);
+	ClassDB::bind_method(D_METHOD("pump", "key", "amount"), &IgnVessel::pump);
+	ClassDB::bind_method(D_METHOD("copy"), &IgnVessel::copy);
 	ClassDB::bind_method(D_METHOD("is_port_free", "part"), &IgnVessel::is_port_free);
 	ClassDB::bind_method(D_METHOD("is_alone"), &IgnVessel::is_alone);
 	ClassDB::bind_method(D_METHOD("get_free_ports", "world"), &IgnVessel::get_free_ports);

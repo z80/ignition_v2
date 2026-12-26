@@ -21,8 +21,11 @@ enum Category { COMMAND, TANKS, ENGINES, CONNECT, AIR, LANDING }
 @export var height := 1.0
 ## Is activated together with all other parts of this stage. The highest number comes first.
 @export_range(-1, 20) var stage := -1
+## Only for the capsule of a ship that is docked from the start: the name of that ship.
+@export var ship_name := ""
 ## Separates from the part it is attached to, with everything below it.
 @export var is_decoupler := false
+@export var seats := 0 ## For people who can steer.
 
 @export_group("Building")
 ## Is put onto the wall of another part. Its +X axis points away from the wall.
@@ -92,7 +95,7 @@ func describe(place: Transform3D) -> Dictionary:
 	var out := {
 		"name": String(name), "stage": stage, "center": place * Vector3(0.0, height * 0.5, 0.0),
 		"dry_mass": dry_mass, "radius": radius, "height": height, "splits": is_decoupler, "fins": [],
-		"turn": place.basis.get_rotation_quaternion(), "seats": 1 if category == Category.COMMAND else 0,
+		"turn": place.basis.get_rotation_quaternion(), "seats": seats if seats > 0 else (1 if category == Category.COMMAND else 0),
 	}
 	if goes_on_walls:
 		out["eject"] = place.basis.x

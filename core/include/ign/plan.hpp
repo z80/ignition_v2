@@ -1,6 +1,7 @@
 // Planned pushes, the path after them, and ready-made plans: to a moon, back home, make an orbit round.
 #pragma once
 
+#include <functional>
 #include <vector>
 
 #include "ign/propagator.hpp"
@@ -13,14 +14,20 @@ struct Burn {
 	// Change of speed, m/s: x forward along the path, y sideways (to the left of a path that runs
 	// eastwards, seen from above: along the orbit normal), z outwards, away from the body.
 	Vec3 change;
+	// How long the engines need for it, s. Half of it lies before `time`. All the while the nose points
+	// where it should at `time`. 0: sudden.
+	double lasts = 0.0;
 };
+
+// Seconds that the engines need for a change of speed, m/s. Without it burns are sudden.
+using Pace = std::function<double(double)>;
 
 // The same change in the fixed axes, for a flight at the moment of the burn.
 Vec3 burn_direction(const Flight &flight, const Vec3 &change);
 // The other way round.
 Vec3 to_burn(const Flight &flight, const Vec3 &fixed);
 
-// The flight after a burn; flies to its time first.
+// The flight after a burn, at its end; flies to its beginning first.
 Flight apply(const System &system, const Flight &flight, const Burn &burn);
 
 struct PathPoint {
@@ -55,9 +62,9 @@ struct Plan {
 Plan plan_round(const System &system, const Flight &flight, bool at_highest);
 // Cheap way from an orbit to a moon of the same body. `lowest`: wanted closest distance from the
 // centre of the moon. Looks through the next `horizon` seconds.
-Plan plan_to_moon(const System &system, const Flight &flight, int moon, double lowest, double horizon);
+Plan plan_to_moon(const System &system, const Flight &flight, int moon, double lowest, double horizon, const Pace &pace = {});
 // From an orbit around a moon back to its planet, so that the path comes down to `lowest`.
-Plan plan_home(const System &system, const Flight &flight, double lowest);
+Plan plan_home(const System &system, const Flight &flight, double lowest, const Pace &pace = {});
 // Small push at `time` after which the path comes to `lowest` near `target`: the present reference, or
 // a body that the path will reach.
 Plan plan_correction(const System &system, const Flight &flight, int target, double lowest, double time);

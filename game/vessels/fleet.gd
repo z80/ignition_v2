@@ -53,8 +53,7 @@ func add(vessel: Vessel) -> void:
 	if vessel.id == 0:
 		vessel.id = _next_id
 	_next_id = maxi(_next_id, vessel.id + 1)
-	for number in vessel.ships:
-		_next_id = maxi(_next_id, number + 1)
+	note_numbers(vessel)
 	vessels.append(vessel)
 	vessel.world_moves = _world_moves
 	vessel.fleet = self
@@ -70,6 +69,17 @@ func add(vessel: Vessel) -> void:
 	if not vessel.is_ship():
 		vessel.add_to_group(&"debris")
 		_limit()
+
+
+## Numbers that are used from now on.
+func note_numbers(vessel: Vessel) -> void:
+	for number in vessel.ships:
+		_next_id = maxi(_next_id, number + 1)
+
+
+## The number of the next vessel, and of those after it.
+func get_next_id() -> int:
+	return _next_id
 
 
 func remove(vessel: Vessel) -> void:
