@@ -24,7 +24,9 @@ func unregister(section: StringName) -> void:
 	_sections.erase(section)
 
 
-func save(save_name: String) -> Error:
+## [param about]: what a list of save games shows, for example title and place. [param picture]: a small
+## view of the game.
+func save(save_name: String, about := {}, picture: Image = null) -> Error:
 	var sections := _unknown.duplicate()
 	for id in _sections:
 		var data: Dictionary = _sections[id]["write"].call()
@@ -33,7 +35,9 @@ func save(save_name: String) -> Error:
 		"format": FORMAT,
 		"name": save_name,
 		"game_version": ProjectSettings.get_setting("application/config/version", "development"),
-		"saved_at": Time.get_datetime_string_from_system(),
+		"saved_at": Time.get_datetime_string_from_system(false, true),
+		"saved_unix": Time.get_unix_time_from_system(),
+		"about": about,
 		"sections": sections,
 	}
 	DirAccess.make_dir_recursive_absolute(folder)
@@ -46,6 +50,10 @@ func save(save_name: String) -> Error:
 	file.close()
 	if file.get_error() != OK:
 		return file.get_error()
+	if picture:
+		picture.save_jpg(path.get_basename() + ".jpg", 0.85)
+	elif FileAccess.file_exists(path.get_basename() + ".jpg"):
+		DirAccess.remove_absolute(path.get_basename() + ".jpg")
 	return DirAccess.rename_absolute(path + ".new", path)
 
 
@@ -99,6 +107,38 @@ func get_names() -> PackedStringArray:
 		if file.ends_with(".json"):
 			names.append(file.get_basename())
 	return names
+
+
+## For lists: name, title, place, date and so on of all save games that contain [param section]. The
+## newest one comes first.
+func get_infos(section: StringName) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for save_name in get_names():
+		var content := read_file(save_name)
+		if content.is_empty() or not content["sections"].has(String(section)):
+			continue
+		var info: Dictionary = content.get("about", {})
+		info["name"] = save_name
+		info["saved_at"] = content.get("saved_at", "")
+		info["saved_unix"] = content.get("saved_unix", 0.0)
+		out.append(info)
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["saved_unix"] > b["saved_unix"])
+	return out
+
+
+func get_picture(save_name: String) -> Texture2D:
+	var path := path_of(save_name).get_basename() + ".jpg"
+	if not FileAccess.file_exists(path):
+		return null
+	var picture := Image.load_from_file(path)
+	return ImageTexture.create_from_image(picture) if picture else null
+
+
+func delete(save_name: String) -> void:
+	for ending: String in [".json", ".jpg"]:
+		var path := path_of(save_name).get_basename() + ending
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
 
 
 func path_of(save_name: String) -> String:

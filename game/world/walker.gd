@@ -40,6 +40,7 @@ var _jumped := false
 var _swims := false
 var _lamp: SpotLight3D ## Shines by itself in the dark.
 var _flies := false
+var _keeps_running := false ## For players who do not want to hold a key.
 
 
 func _init() -> void:
@@ -199,7 +200,8 @@ func _physics_process(delta: float) -> void:
 	elif is_on_floor():
 		_in_the_air = 0.0
 		_jumped = false
-		level = way * (run_speed if Input.is_action_pressed(&"sprint") else walk_speed)
+		var runs := Input.is_action_pressed(&"sprint") if Settings.get_value("access", "hold_to_run") else _keeps_running
+		level = way * (run_speed if runs else walk_speed)
 		rising = 0.0
 		if Input.is_action_just_pressed(&"jump"):
 			rising = sqrt(2.0 * 9.81 * jump_height)
@@ -326,10 +328,13 @@ func _update_camera() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var up := world.get_vertical(global_position)
-		_forward = _forward.rotated(up, -event.relative.x * mouse_speed)
-		_pitch = clampf(_pitch - event.relative.y * mouse_speed, -1.45, 1.3)
+		var way := Actions.get_view_change(event) * mouse_speed
+		_forward = _forward.rotated(up, -way.x)
+		_pitch = clampf(_pitch - way.y, -1.45, 1.3)
 	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif event.is_action_pressed(&"sprint"):
+		_keeps_running = not _keeps_running
 	elif event.is_action_pressed(&"menu"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event.is_action_pressed(&"change_view"):

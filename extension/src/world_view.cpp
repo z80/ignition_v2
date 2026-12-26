@@ -242,7 +242,7 @@ void IgnWorldView::rebuild() {
 					if (!d.surface) {
 						d.surface = std::make_unique<SurfaceView>(get_world_3d()->get_scenario(), d.terrain->share_workers());
 					}
-					d.surface->set_rules(terrain->get_things(), shape);
+					d.surface->set_rules(terrain->get_things(), shape, things_reach);
 					const ShaderMaterial &from = **d.ground_material;
 					for (const char *name : { "radius", "seed", "ground_color", "dry_color", "rock_color", "shore_color", "snow_color", "pictures", "more_pictures",
 								 "ground_colors", "ground_surfaces", "rock_height", "snow_height" }) {
@@ -747,6 +747,14 @@ double IgnWorldView::height_over_sea(const ign::Flight &flight) const {
 	return bodies[flight.reference].sea ? flight.motion.r.length() - star_system->core().body(flight.reference).radius : 1e30;
 }
 
+void IgnWorldView::set_things_reach(double value) {
+	value = CLAMP(value, 0.1, 4.0);
+	if (value != things_reach) {
+		things_reach = value;
+		definition_changed();
+	}
+}
+
 double IgnWorldView::top_of_air(int index) const {
 	const Drawn &d = bodies[index];
 	const double mountains = d.terrain ? d.terrain->get_terrain().highest() : 0.0;
@@ -1022,6 +1030,7 @@ void IgnWorldView::_bind_methods() {
 	IGN_BIND(IgnWorldView, Variant::OBJECT, sky, PROPERTY_HINT_RESOURCE_TYPE, "ShaderMaterial");
 	IGN_BIND(IgnWorldView, Variant::OBJECT, environment, PROPERTY_HINT_RESOURCE_TYPE, "Environment");
 	IGN_BIND(IgnWorldView, Variant::FLOAT, pixels_per_cell, PROPERTY_HINT_RANGE, "2,40,0.1");
+	IGN_BIND(IgnWorldView, Variant::FLOAT, things_reach, PROPERTY_HINT_RANGE, "0.2,2,0.05");
 	IGN_BIND(IgnWorldView, Variant::FLOAT, exposure, PROPERTY_HINT_RANGE, "0.1,16,0.01,exp");
 
 	ClassDB::bind_method(D_METHOD("place", "body", "latitude", "longitude", "altitude"), &IgnWorldView::place);

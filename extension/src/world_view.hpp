@@ -55,6 +55,9 @@ public:
 	// Smaller is finer.
 	void set_pixels_per_cell(double value) { pixels_per_cell = value; }
 	double get_pixels_per_cell() const { return pixels_per_cell; }
+	// Factor for the distances up to which plants and stones are drawn. For slow computers.
+	void set_things_reach(double value);
+	double get_things_reach() const { return things_reach; }
 
 	// Puts the origin at a place: Y up, -Z north, X east. Turns with the ground. The altitude
 	// counts from the ground, or from the sea.
@@ -175,6 +178,7 @@ private:
 	godot::Ref<godot::Environment> environment;
 	double exposure = 3.0, exposure_here = 1.0;
 	double pixels_per_cell = 8.0;
+	double things_reach = 1.0;
 	bool terrain_outdated = true;
 	std::unique_ptr<TerrainSolid> solid;
 	std::vector<std::pair<uint64_t, double>> heavy; // Nodes that need solid ground, and how far.

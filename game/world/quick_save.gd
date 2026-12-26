@@ -1,7 +1,7 @@
 extends Node
 ## Saves and loads the place, the time, and everything that was moved on the planets.
 
-const NAME := "quick"
+const NAME := "planet_quick"
 
 @export var world: IgnWorldView
 @export var explorer: Camera3D

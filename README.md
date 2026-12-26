@@ -19,11 +19,12 @@ Write the path of the Godot console program into a file named `godot.local`, the
 uv run tools/check.py
 ```
 
-Open the folder `game` in Godot. F5 starts the game, F6 the open scene:
+Open the folder `game` in Godot. F5 starts the game with its main menu, F6 the open scene:
 
 | Scene | Content |
 |---|---|
-| `world/first_flight.tscn` | The game: a rocket on its launch pad |
+| `ignition.tscn` | The game, beginning with the main menu |
+| `world/first_flight.tscn` | The same without the menu: at once on foot beside the rocket |
 | `vessels/sparrow.tscn`, `vessels/heron.tscn` | The ready-made rockets, to look at and to change. Their parts are in `parts` |
 | `hangar/hangar.tscn` | The hall in which rockets are built |
 | `world/first_planet.tscn` | The home planet in real scale, from the beach to far away |
@@ -35,6 +36,22 @@ Open the folder `game` in Godot. F5 starts the game, F6 the open scene:
 | `uv run tools/check.py --core` | Only the simulation core, a few seconds |
 | `uv run scons` | Builds the extension; an open editor takes it over |
 | `uv run scons target=template_release` | Extension for exported games |
+
+## Menus
+
+![Menus](docs/images/menus.jpg)
+
+*Continue* in the main menu loads the newest save game. In the game, Escape opens the pause menu and goes back
+one page inside it.
+
+- **Settings, Controls:** click a key, then press the new one on keyboard, mouse or gamepad. Every action has two.
+  Red: the same key is used twice in one situation. The tables below show the keys as they are at the beginning.
+- **Settings, Picture:** *Low* is about twice as fast as *High*. *Sharpness* helps most.
+- **Settings, Game:** sentences of the guide, automatic saving, mouse, size of all texts, shaking of the camera.
+- **Save games:** as many as you like with a name; F5 and F9 for one quick save; and three that the game writes by
+  itself: before a launch, after a landing, every five minutes, and when you leave. They can be loaded anywhere:
+  on foot, in flight, in orbit, or with a half-built rocket in the hangar.
+- F12 saves a picture of the screen. *Settings, Game, Open the folder* shows where everything lies.
 
 ## Flying
 
@@ -57,7 +74,7 @@ Walk to the rocket and press F to get in. The orange sentence at the top always 
 | Right mouse button, wheel | Turn the camera, closer or farther away |
 | F | Get out, once the capsule stands still |
 | F5, F9 | Save, load, also in flight |
-| Escape | Pause menu: the same rocket again, the hangar, or a ready-made rocket |
+| Escape | Pause menu: save, load, the same rocket again, another one, the hangar, settings |
 
 ![The switches](docs/images/switches.jpg)
 
@@ -93,7 +110,7 @@ Stages are arranged automatically; the small arrows change the order. *Balance* 
 
 ![To the Moon and back](docs/images/moon_flight.jpg)
 
-Escape, *New flight: Heron*. G flies all the way and hands over after the landing: F to get out and
+Escape, *Another rocket*, *Heron*. G flies all the way and hands over after the landing: F to get out and
 walk, F to get in again, G to fly home. By hand, press N in every orbit for the next step.
 
 ### Planning burns

@@ -131,8 +131,9 @@ func _gui_input(event: InputEvent) -> void:
 		elif _held >= 0:
 			_pull = event.position
 		else:
-			_yaw -= event.relative.x * 0.006
-			_pitch = clampf(_pitch - event.relative.y * 0.006, -1.55, 1.55)
+			var way := Actions.get_view_change(event) * 0.006
+			_yaw -= way.x
+			_pitch = clampf(_pitch - way.y, -1.55, 1.55)
 		accept_event()
 	elif event is InputEventMouseButton:
 		if event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -154,7 +155,7 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if visible and event is InputEventKey and event.pressed and event.keycode == KEY_TAB:
+	if visible and event.is_action_pressed(&"map_focus_next"):
 		_change_focus()
 		get_viewport().set_input_as_handled()
 
@@ -273,7 +274,7 @@ func _draw_burn(mark: Dictionary, now: float) -> void:
 		return
 	var index: int = mark["index"]
 	var chosen := index == _panel.index
-	var s := size.y / 900.0
+	var s := MenuLook.get_scale(get_viewport())
 	var color := Color(0.35, 0.75, 1.0)
 	_marks.draw_circle(at, 7.0 * s, Color(color, 0.9 if chosen else 0.35))
 	_marks.draw_arc(at, 10.0 * s, 0.0, TAU, 28, color, 2.0 * s, true)
@@ -318,7 +319,7 @@ func _draw_burn_handles_for_test() -> void:
 	_handles.clear()
 	for mark: Dictionary in _view.get_path_marks():
 		if mark["kind"] == "burn":
-			_find_handles(mark, _on_screen(mark["place"]), size.y / 900.0)
+			_find_handles(mark, _on_screen(mark["place"]), MenuLook.get_scale(get_viewport()))
 
 
 func core_is_burning() -> bool:
@@ -330,7 +331,7 @@ func _mark(place: Vector3, words: String, color: Color, kind: int, words_left :=
 	place = _view.to_global(place)
 	if _camera.is_position_behind(place) or _is_hidden(place):
 		return
-	var s := size.y / 900.0
+	var s := MenuLook.get_scale(get_viewport())
 	var at := _camera.unproject_position(place)
 	match kind:
 		0:
@@ -351,7 +352,7 @@ func _mark(place: Vector3, words: String, color: Color, kind: int, words_left :=
 
 func _words(at: Vector2, words: String, color: Color, words_left: bool) -> void:
 	var font := get_theme_default_font()
-	var s := size.y / 900.0
+	var s := MenuLook.get_scale(get_viewport())
 	var points := maxi(int(15 * s), 1)
 	var y := 4.0
 	var wide := 0.0

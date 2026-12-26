@@ -271,8 +271,10 @@ func test_burns_are_put_on_the_map_and_pulled() -> void:
 	var times := map._view.get_path_times()
 	check(places.size() > 60 and places.size() == times.size(), "a path of many points")
 	var chosen := -1
-	for k in range(5, places.size()):
-		if not map._is_hidden(map._view.to_global(places[k])) and map._on_screen(places[k]) != Vector2.INF:
+	# On a stretch of the path that can be seen.
+	var shown := func(k: int) -> bool: return not map._is_hidden(map._view.to_global(places[k])) and map._on_screen(places[k]) != Vector2.INF
+	for k in range(5, places.size() - 1):
+		if shown.call(k - 1) and shown.call(k) and shown.call(k + 1) and map._on_screen(places[k]).distance_to(map._on_screen(places[k - 1])) < 300.0:
 			chosen = k
 			break
 	var at := map._on_screen(places[chosen])

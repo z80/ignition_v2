@@ -30,8 +30,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not current:
 		return
 	if event is InputEventMouseMotion and event.button_mask & (MOUSE_BUTTON_MASK_RIGHT | MOUSE_BUTTON_MASK_MIDDLE):
-		yaw -= event.relative.x * 0.005
-		pitch = clampf(pitch - event.relative.y * 0.005, -1.5, 1.5)
+		var way := Actions.get_view_change(event) * 0.005
+		yaw -= way.x
+		pitch = clampf(pitch - way.y, -1.5, 1.5)
 	elif event.is_action_pressed(&"zoom_in"):
 		distance = maxf(distance * 0.88, 4.0)
 	elif event.is_action_pressed(&"zoom_out"):
@@ -54,7 +55,7 @@ func _process(delta: float) -> void:
 	_glow.omni_range = distance * 2.0 + 10.0
 	var strong: float = vessel.instruments["thrust"] / maxf(vessel.mass, 1.0) * 0.02 + float(vessel.instruments["air_pressure"]) * 6.0e-6 + vessel.air_show.heat * 0.12
 	_shake = lerpf(_shake, minf(strong, 0.5) if vessel.state != Vessel.State.RESTING else 0.0, minf(delta * 4.0, 1.0))
-	var rattle := Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * _shake * 0.08
+	var rattle := Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * _shake * 0.08 * float(Settings.get_value("access", "camera_shake"))
 	global_transform = Transform3D(Basis.looking_at(look, _up), middle - look * distance + rattle)
 	# Not below the ground.
 	var world := vessel.world

@@ -6,24 +6,36 @@ var vessel: Vessel
 
 var _engine: AudioStreamPlayer
 var _wind: AudioStreamPlayer
+var _separate: AudioStreamPlayer
 
 
 func _ready() -> void:
-	_engine = _player(1.0)
-	_wind = _player(3.4)
+	_engine = _player(1.0, Sound.ENGINES)
+	_wind = _player(3.4, Sound.EFFECTS)
+	_separate = AudioStreamPlayer.new()
+	_separate.stream = preload("res://vessels/sounds/separate.wav")
+	_separate.bus = Sound.EFFECTS
+	add_child(_separate)
 
 
 func _exit_tree() -> void:
 	_engine.stop()
 	_wind.stop()
+	_separate.stop()
 
 
-func _player(pitch: float) -> AudioStreamPlayer:
+## A part of the vessel falls off.
+func separate() -> void:
+	_separate.play()
+
+
+func _player(pitch: float, bus: StringName) -> AudioStreamPlayer:
 	var out := AudioStreamPlayer.new()
 	var stream: AudioStreamWAV = preload("res://vessels/rumble.wav")
 	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	stream.loop_end = int(stream.get_length() * stream.mix_rate)
 	out.stream = stream
+	out.bus = bus
 	out.pitch_scale = pitch
 	out.volume_db = -80.0
 	add_child(out)

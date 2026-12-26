@@ -20,7 +20,8 @@ public:
 	SurfaceView(const godot::RID &scenario, std::shared_ptr<ign::Workers> workers);
 	~SurfaceView();
 
-	void set_rules(const godot::TypedArray<IgnSurfaceRule> &rules, std::shared_ptr<const ign::Terrain> terrain);
+	// `far`: factor for the distances up to which things are drawn.
+	void set_rules(const godot::TypedArray<IgnSurfaceRule> &rules, std::shared_ptr<const ign::Terrain> terrain, double far = 1.0);
 	// For all materials of this planet that have such a value.
 	void set_material_value(const godot::StringName &name, const godot::Variant &value);
 
@@ -79,6 +80,9 @@ private:
 	};
 	struct Group {
 		godot::RID data, instance;
+		// Kept as long as they are drawn: new rules may already have others.
+		godot::Ref<godot::Mesh> mesh;
+		godot::Ref<godot::Material> material;
 	};
 	struct Cell {
 		std::shared_ptr<Job> job;

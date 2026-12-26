@@ -45,7 +45,7 @@ func _process(delta: float) -> void:
 	if _stages_age > 0.25:
 		_stages_age = 0.0
 		_stages = pilot.vessel.core.get_stages()
-	var s := size.y / 900.0
+	var s := MenuLook.get_scale(get_viewport())
 	_lamps.place(Vector2(size.x * 0.5 - 338.0 * s, size.y - 196.0 * s), s)
 	queue_redraw()
 
@@ -64,7 +64,7 @@ func _panel(rect: Rect2) -> void:
 
 
 func _draw() -> void:
-	var s := size.y / 900.0
+	var s := MenuLook.get_scale(get_viewport())
 	var i := pilot.vessel.instruments
 	var core := pilot.vessel.core
 	_draw_ball(s, i)
@@ -80,7 +80,7 @@ func _draw() -> void:
 	_text(Vector2(middle - 150 * s, 72 * s), "%s %s%s" % ["▲" if rises >= 0.0 else "▼", speed(absf(rises)), low], 17 * s, DIM, HORIZONTAL_ALIGNMENT_CENTER, 300 * s)
 
 	# The guide.
-	var words := message if message != "" else (pilot.message if pilot.message != "" else pilot.guide.text)
+	var words := message if message != "" else (pilot.message if pilot.message != "" else (pilot.guide.text if Settings.get_value("game", "assistance") else ""))
 	if words != "":
 		var wide := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(int(20 * s), 1)).x + 44 * s
 		_panel(Rect2(middle - wide * 0.5, 94 * s, wide, 40 * s))

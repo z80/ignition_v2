@@ -9,6 +9,8 @@ enum Set { ALWAYS, ON_FOOT, FLIGHT, SPACE_WALK, HANGAR, MAP }
 
 const SLOTS := 2
 const SECTION := "controls"
+const TITLES := ["Always", "On foot", "In flight", "In space", "In the hangar", "On the map"]
+const NOT_YET: Array[Set] = [Set.SPACE_WALK] ## The menu does not show them.
 
 ## action: [set, text, first slot, second slot]
 const LIST := {
@@ -50,6 +52,7 @@ const LIST := {
 	&"next_step": [Set.FLIGHT, "Plan the next step", "key:N", ""],
 	&"legs": [Set.FLIGHT, "Landing legs", "key:L", ""],
 	&"autopilot": [Set.FLIGHT, "AP: autopilot", "key:G", "joy:10"],
+	&"map_focus_next": [Set.FLIGHT, "Map: other body in the middle", "key:Tab", ""],
 	&"zoom_in": [Set.FLIGHT, "Camera closer", "mouse:4", ""],
 	&"zoom_out": [Set.FLIGHT, "Camera farther away", "mouse:5", ""],
 
@@ -67,11 +70,8 @@ const LIST := {
 	&"rotate_part_left": [Set.HANGAR, "Rotate part left", "key:Q", "joy:9"],
 	&"rotate_part_right": [Set.HANGAR, "Rotate part right", "key:E", "joy:10"],
 	&"symmetry": [Set.HANGAR, "Symmetry", "key:X", "joy:2"],
-
-	&"map_zoom_in": [Set.MAP, "Zoom in", "mouse:4", "key:PageUp"],
-	&"map_zoom_out": [Set.MAP, "Zoom out", "mouse:5", "key:PageDown"],
-	&"map_focus_next": [Set.MAP, "Next body", "key:Tab", "joy:10"],
-	&"map_add_node": [Set.MAP, "Add manoeuvre", "mouse:1", "joy:0"],
+	&"view_up": [Set.HANGAR, "View upwards", "key:W", ""],
+	&"view_down": [Set.HANGAR, "View downwards", "key:S", ""],
 }
 
 static var active_set := Set.MAP
@@ -81,7 +81,8 @@ static var active_set := Set.MAP
 static func install() -> void:
 	for action: StringName in LIST:
 		if not InputMap.has_action(action):
-			InputMap.add_action(action, 0.2)
+			InputMap.add_action(action)
+		InputMap.action_set_deadzone(action, Settings.get_value("pad", "dead_zone"))
 	activate(active_set)
 
 
@@ -99,6 +100,12 @@ static func activate(new_set: Set) -> void:
 
 static func get_binding(action: StringName, slot: int) -> String:
 	return Settings.get_value(SECTION, "%s.%d" % [action, slot], LIST[action][2 + slot])
+
+
+## How far the mouse turns the view, after the wishes of the player.
+static func get_view_change(event: InputEventMouseMotion) -> Vector2:
+	var speed: float = Settings.get_value("game", "mouse_speed")
+	return event.relative * Vector2(speed, -speed if Settings.get_value("game", "invert_mouse") else speed)
 
 
 ## An empty text removes the key.
@@ -131,15 +138,29 @@ static func conflicts(action: StringName, binding: String) -> Array[StringName]:
 static func label(action: StringName) -> String:
 	for slot in SLOTS:
 		var binding := get_binding(action, slot)
-		if binding == "":
-			continue
-		var event := text_to_event(binding)
-		if event is InputEventKey:
-			var layout_key := KEY_NONE
-			if DisplayServer.get_name() != "headless":
-				layout_key = DisplayServer.keyboard_get_keycode_from_physical(event.physical_keycode)
-			return OS.get_keycode_string(layout_key if layout_key != KEY_NONE else event.physical_keycode)
-		return event.as_text()
+		if binding != "":
+			return label_of(binding)
+	return "-"
+
+
+static func label_of(binding: String) -> String:
+	const BUTTONS := {1: "Left button", 2: "Right button", 3: "Middle button", 4: "Wheel up", 5: "Wheel down"}
+	const PAD := {0: "Pad A", 1: "Pad B", 2: "Pad X", 3: "Pad Y", 4: "Pad Back", 6: "Pad Start", 7: "Left stick press", 8: "Right stick press",
+		9: "Pad LB", 10: "Pad RB", 11: "Pad up", 12: "Pad down", 13: "Pad left", 14: "Pad right"}
+	const AXES := {0: "Left stick x", 1: "Left stick y", 2: "Right stick x", 3: "Right stick y", 4: "Left trigger", 5: "Right trigger"}
+	var event := text_to_event(binding)
+	if event is InputEventKey:
+		var layout_key := KEY_NONE
+		if DisplayServer.get_name() != "headless":
+			layout_key = DisplayServer.keyboard_get_keycode_from_physical(event.physical_keycode)
+		return OS.get_keycode_string(layout_key if layout_key != KEY_NONE else event.physical_keycode)
+	if event is InputEventMouseButton:
+		return BUTTONS.get(event.button_index, "Mouse button %d" % event.button_index)
+	if event is InputEventJoypadButton:
+		return PAD.get(event.button_index, "Pad button %d" % event.button_index)
+	if event is InputEventJoypadMotion:
+		var axis: String = AXES.get(event.axis, "Axis %d" % event.axis)
+		return axis if event.axis in [4, 5] else "%s %s" % [axis, "+" if event.axis_value > 0.0 else "-"]
 	return "-"
 
 

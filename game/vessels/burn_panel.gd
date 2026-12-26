@@ -56,7 +56,7 @@ func _ready() -> void:
 	_button(all, "Home", func() -> void: _plan("home"))
 	_button(all, "Round at the highest point", func() -> void: _plan("highest"))
 	_button(all, "Round at the lowest point", func() -> void: _plan("lowest"))
-	_note = _label(all, "Click the path to add a burn.\nTab: other body in the middle.", 13)
+	_note = _label(all, "", 13)
 	_note.add_theme_color_override("font_color", FlightHud.DIM)
 
 
@@ -82,6 +82,9 @@ func choose(new_index: int) -> void:
 
 
 func _process(_delta: float) -> void:
+	pivot_offset = size # It grows out of its corner.
+	scale = Vector2.ONE * MenuLook.get_scale(get_viewport())
+	_note.text = "Click the path to add a burn.\n%s: other body in the middle." % Actions.label(&"map_focus_next")
 	var vessel := pilot.vessel
 	if vessel == null:
 		return

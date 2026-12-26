@@ -41,8 +41,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		if event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
-			yaw -= event.relative.x * 0.006
-			pitch = clampf(pitch - event.relative.y * 0.005, -1.3, 0.9)
+			var way := Actions.get_view_change(event) * 0.0055
+			yaw -= way.x
+			pitch = clampf(pitch - way.y, -1.3, 0.9)
 			_moved += event.relative.length()
 		elif event.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
 			_wanted_height = clampf(_wanted_height + event.relative.y * 0.02, 0.5, HIGH)
@@ -65,7 +66,7 @@ func _process(delta: float) -> void:
 		return
 	var typing := get_viewport().gui_get_focus_owner() is LineEdit
 	if not typing:
-		var way := float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S))
+		var way := Input.get_axis(&"view_down", &"view_up")
 		_wanted_height = clampf(_wanted_height + way * delta * 8.0, 0.5, HIGH)
 	var soft := 1.0 - exp(-delta * 8.0)
 	height = lerpf(height, _wanted_height, soft)

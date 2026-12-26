@@ -74,7 +74,7 @@ void SurfaceView::hide() {
 	clear();
 }
 
-void SurfaceView::set_rules(const TypedArray<IgnSurfaceRule> &defs, std::shared_ptr<const ign::Terrain> terrain_) {
+void SurfaceView::set_rules(const TypedArray<IgnSurfaceRule> &defs, std::shared_ptr<const ign::Terrain> terrain_, double far) {
 	const Dictionary kept = get_changes();
 	std::vector<Rule> made;
 	for (int i = 0; i < defs.size(); ++i) {
@@ -91,8 +91,8 @@ void SurfaceView::set_rules(const TypedArray<IgnSurfaceRule> &defs, std::shared_
 		rule.material = own(def->get_material());
 		rule.far_mesh = def->get_far_mesh();
 		rule.far_material = own(def->get_far_material());
-		rule.reach = def->get_reach();
-		rule.far_from = def->get_far_from();
+		rule.reach = def->get_reach() * far;
+		rule.far_from = def->get_far_from() * std::min(far, 1.0);
 		rule.trunk_radius = def->get_trunk_radius();
 		rule.trunk_height = def->get_trunk_height();
 		rule.mass = def->get_mass();
@@ -235,6 +235,8 @@ SurfaceView::Group SurfaceView::make_group(const Rule &rule, bool far, int varia
 	if (material.is_valid()) {
 		server->instance_geometry_set_material_override(group.instance, material->get_rid());
 	}
+	group.mesh = mesh;
+	group.material = material;
 	server->instance_geometry_set_cast_shadows_setting(group.instance, rule.shadow && !far ? RenderingServer::SHADOW_CASTING_SETTING_ON : RenderingServer::SHADOW_CASTING_SETTING_OFF);
 	server->instance_set_transform(group.instance, to_world(center, ign::Quat()));
 	return group;

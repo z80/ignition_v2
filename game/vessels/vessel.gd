@@ -7,6 +7,7 @@ extends RigidBody3D
 
 signal state_changed
 signal stage_activated(stage: int)
+signal separated ## Something has fallen off.
 signal crashed(speed: float)
 
 enum State {
@@ -52,6 +53,7 @@ var _shape_outdated := false
 var _path_age := INF
 var _path_body := &""
 var _still := 0.0
+var _waits := false ## Until the ground below is solid.
 var _rested := 0 ## Physics steps since it stands here.
 var _last_velocity := Vector3.ZERO
 var _just_changed := 0
@@ -229,7 +231,13 @@ func _physics_process(delta: float) -> void:
 		# The ground is still being built.
 		linear_velocity = Vector3.ZERO
 		angular_velocity = Vector3.ZERO
+		_waits = true
 		return
+	if _waits:
+		_waits = false
+		linear_velocity = core.get_ground_velocity(world)
+		angular_velocity = core.get_ground_spin(world)
+		_last_velocity = linear_velocity
 	core.from_body(world, global_transform, linear_velocity, angular_velocity)
 	var push := core.get_push(world, delta)
 	_update_mass()
@@ -254,6 +262,11 @@ func _physics_process(delta: float) -> void:
 		_change_state(State.FLYING)
 	elif is_followed and global_position.length() > 1000.0:
 		world.move_origin(global_position)
+
+
+## Near the ground, but not standing on anything.
+func is_in_air() -> bool:
+	return state == State.TOUCHING and not test_move(global_transform, -world.get_vertical(global_position) * 0.6)
 
 
 func _on_origin_moved(offset: Vector3) -> void:
@@ -399,6 +412,7 @@ func activate_stage() -> void:
 		if state == State.TOUCHING:
 			linear_velocity = core.get_ground_velocity(world)
 			_last_velocity = linear_velocity
+		separated.emit()
 	stage_activated.emit(stage)
 
 
@@ -486,7 +500,7 @@ func destroy(speed: float) -> void:
 func write() -> Dictionary:
 	var out := core.write()
 	out["name"] = vessel_name
-	out["state"] = "flying" if state == State.FLYING else "resting"
+	out["state"] = "flying" if state == State.FLYING or is_in_air() else "resting"
 	out["legs_out"] = legs_out
 	out["plan"] = core.get_burn_left_as_plan() + plan.slice(4) if core.is_burning() else plan
 	return out
@@ -519,4 +533,4 @@ func read(data: Dictionary) -> void:
 	else:
 		put(global_transform)
 	_update_instruments()
-	set_plan(data.get("plan", PackedFloat64Array()))
+	set_plan(PackedFloat64Array(data.get("plan", [])))

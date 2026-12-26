@@ -43,6 +43,7 @@ func _ready() -> void:
 		var player := AudioStreamPlayer.new()
 		player.stream = SOUNDS[sound]
 		player.volume_db = -10.0
+		player.bus = Sound.EFFECTS
 		add_child(player)
 		_sounds[sound] = player
 	desk.did.connect(func(what: StringName) -> void: _sounds[what].play())
@@ -138,7 +139,7 @@ func _on_changed() -> void:
 
 
 func _process(_delta: float) -> void:
-	screen.scale = Vector2.ONE * get_viewport().get_visible_rect().size.y / 900.0
+	screen.scale = Vector2.ONE * MenuLook.get_scale(get_viewport())
 	screen.size = get_viewport().get_visible_rect().size / screen.scale
 	var top := desk.get_top() + desk.position.y
 	_cable.position = Vector3(0.0, (27.0 + top) * 0.5, 0.0)

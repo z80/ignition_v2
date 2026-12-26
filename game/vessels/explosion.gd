@@ -4,6 +4,8 @@ extends Node3D
 
 var size := 2.0
 
+var _sound := AudioStreamPlayer3D.new()
+
 
 func _ready() -> void:
 	var fire := _cloud(90, 0.9, Color(1.0, 0.42, 0.08, 0.6), 7.0 * size, true)
@@ -14,9 +16,19 @@ func _ready() -> void:
 	light.light_energy = 8.0
 	add_child(light)
 	create_tween().tween_property(light, "light_energy", 0.0, 0.5)
+	_sound.stream = preload("res://vessels/sounds/boom.wav")
+	_sound.bus = Sound.EFFECTS
+	_sound.unit_size = 60.0
+	_sound.attenuation_filter_cutoff_hz = 20500.0
+	add_child(_sound)
+	_sound.play()
 	fire.emitting = true
 	smoke.emitting = true
 	get_tree().create_timer(5.0).timeout.connect(queue_free)
+
+
+func _exit_tree() -> void:
+	_sound.stop()
 
 
 func _cloud(amount: int, lifetime: float, color: Color, speed: float, glows: bool) -> GPUParticles3D:

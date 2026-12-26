@@ -1,0 +1,304 @@
+extends TestCase
+## Menus, settings and save games, in the scene with which the game starts.
+
+var scene: Node
+var world: IgnWorldView
+var player: Walker
+var menu: GameMenu
+var vessel: Vessel:
+	get:
+		return scene.vessel
+
+
+func before() -> void:
+	_clean()
+	scene = preload("res://ignition.tscn").instantiate()
+	world = scene.get_node("World")
+	world.pixels_per_cell = 30.0
+	player = scene.get_node("Player")
+	tree.root.add_child(scene)
+	menu = scene._menu
+
+
+func after() -> void:
+	Engine.time_scale = 1.0
+	if player.is_active():
+		player.leave()
+	scene.free()
+	_clean()
+	Settings.load_file()
+	Progress.start_new(Progress.SANDBOX)
+	Actions.activate(Actions.Set.MAP)
+
+
+func _clean() -> void:
+	DirAccess.make_dir_recursive_absolute(Saves.folder)
+	for save_name in Saves.get_names():
+		Saves.delete(save_name)
+	if FileAccess.file_exists(Settings.path):
+		DirAccess.remove_absolute(Settings.path)
+	Settings.load_file()
+
+
+func _key(key: Key) -> void:
+	for pressed: bool in [true, false]:
+		var event := InputEventKey.new()
+		event.physical_keycode = key
+		event.keycode = key
+		event.pressed = pressed
+		tree.root.push_input(event)
+
+
+func _click(text: String) -> void:
+	for button: Button in menu.find_children("*", "Button", true, false):
+		if button.text == text and button.is_visible_in_tree():
+			check(not button.disabled, "'%s' can be clicked" % text)
+			button.pressed.emit()
+			return
+	check(false, "there is a button '%s'" % text)
+
+
+func _wait_until(condition: Callable, frames: int, what: String) -> void:
+	for i in frames:
+		if condition.call():
+			break
+		await tree.physics_frame
+	check(condition.call(), what)
+
+
+func test_from_the_main_menu_into_the_game_and_back() -> void:
+	check(menu.visible and menu.is_main and not scene.is_playing, "begins with the main menu")
+	check(not tree.paused, "the world lives behind it")
+	check(world.get_sun_elevation() > 5.0 and world.get_sun_elevation() < 13.0, "early morning")
+	_key(KEY_ESCAPE)
+	check(menu.visible, "Escape does not close it")
+	_click("New game")
+	check(scene.is_playing and not menu.visible and player.is_active(), "on foot")
+	check(world.get_sun_elevation() > 14.0, "later in the morning")
+
+	_key(KEY_ESCAPE)
+	check(menu.visible and not menu.is_main and tree.paused, "pause")
+	_click("Settings")
+	check(menu._settings.visible, "a page")
+	_key(KEY_ESCAPE)
+	check(not menu._settings.visible and menu.visible and tree.paused, "Escape goes back one page")
+	_key(KEY_ESCAPE)
+	check(not menu.visible and not tree.paused, "and then into the game")
+
+	var place := world.get_place(player.global_position)
+	_key(KEY_ESCAPE)
+	_click("Main menu")
+	check(menu.visible and menu.is_main and not tree.paused, "main menu again")
+	check(not scene.is_playing and not player.is_active(), "nobody walks around")
+	var infos := Saves.get_infos(&"flight")
+	check_equal(infos.size(), 1, "saved by itself")
+	check(infos[0]["automatic"] and infos[0]["title"].contains("Sparrow") and infos[0]["place"].contains("On foot"), "described: %s" % infos[0])
+	_click("Continue")
+	check(scene.is_playing and player.is_active() and not menu.visible, "goes on")
+	check(world.get_place(player.global_position).distance_to(place) < 0.0005, "at the same place")
+
+
+func test_saves_with_a_name() -> void:
+	_click("New game")
+	scene.board()
+	_key(KEY_ESCAPE)
+	_click("Save")
+	check_equal(menu._saves._name.text, "Sparrow 1", "a name is suggested")
+	menu._saves._name.text = "Before: the start?"
+	_click("Save under this name")
+	check(menu.visible and not menu._saves.visible and menu._note.text == "Saved.", "saved: " + menu._note.text)
+	_click("Save")
+	check_equal(menu._saves._name.text, "Sparrow 1", "still free")
+	check_equal(menu._saves._list.get_child_count(), 1, "one line")
+	# Only the second click overwrites.
+	var card: Button = menu._saves._list.get_child(0).get_child(0)
+	card.pressed.emit()
+	check(menu._saves.visible, "asks first")
+	card.pressed.emit()
+	check(not menu._saves.visible, "then overwrites")
+	check_equal(Saves.get_infos(&"flight").size(), 1, "the same file")
+	_click("Load")
+	check_equal(Saves.get_infos(&"flight")[0]["title"], "Before: the start?", "the full name is shown")
+	(menu._saves._list.get_child(0).get_child(0) as Button).pressed.emit()
+	check(scene.is_playing and scene.pilot.active and not menu.visible, "loaded")
+	_key(KEY_ESCAPE)
+	_click("Load")
+	_click("Delete")
+	_click("Really?")
+	check_equal(Saves.get_names().size(), 0, "deleted")
+
+
+func test_damaged_file_leads_back_to_the_menu() -> void:
+	FileAccess.open(Saves.path_of("bad"), FileAccess.WRITE).store_string("{ not json")
+	menu._leave_with(menu.wants_load.emit.bind("bad"))
+	check(menu.visible and menu.is_main and not scene.is_playing, "still in the menu")
+	check(menu._note.text.contains("damaged"), "says why: " + menu._note.text)
+
+
+func test_key_is_captured_and_conflicts_are_shown() -> void:
+	_click("Settings")
+	var page := menu._settings
+	check(page._keys.size() > 60, "all keys: %d" % page._keys.size())
+	var key := page._keys["stage.0"]
+	key.pressed.emit()
+	check(page.is_listening(), "waits for a key")
+	_key(KEY_ESCAPE)
+	check(not page.is_listening() and page.visible, "Escape only stops that")
+	check_equal(Actions.get_binding(&"stage", 0), "key:Space", "unchanged")
+	key.pressed.emit()
+	_key(KEY_T)
+	check_equal(Actions.get_binding(&"stage", 0), "key:T", "changed")
+	check_equal(key.text, "T", "and shown")
+	check(page._note.text.contains("ATT"), "warns: " + page._note.text)
+	check(page._keys["stabilise.0"].tooltip_text != "", "both are marked")
+	Actions.bind(&"stage", 0, "")
+	check_equal(Actions.get_binding(&"stage", 0), "", "removed")
+	_click("Reset")
+	check_equal(Actions.get_binding(&"stage", 0), "key:Space", "as at the beginning")
+
+
+func test_picture_and_sound_follow_the_settings() -> void:
+	check_equal(Graphics.get_preset(), 2, "begins with high quality")
+	Graphics.set_preset(0)
+	check_equal(Graphics.get_preset(), 0, "low")
+	check(tree.root.scaling_3d_scale < 0.75, "fewer pixels")
+	check(world.things_reach < 0.5 and world.pixels_per_cell > 15.0, "and a simpler planet")
+	Settings.set_value("graphics", "shadows", 2)
+	check_equal(Graphics.get_preset(), -1, "mixed by the player")
+	Graphics.set_preset(2)
+	Settings.set_value("sound", "engines", 0.0)
+	check_near(AudioServer.get_bus_volume_linear(AudioServer.get_bus_index("Engines")), 0.0, 0.001, "silent engines")
+	Settings.set_value("sound", "engines", 0.8)
+	menu._settings._tab = 0
+	for tab in SettingsPage.TABS.size():
+		menu._settings.show_tab(tab)
+		check(menu._settings._lines.get_child_count() > 4, "page %d is filled" % tab)
+
+
+func test_mouse_and_running_follow_the_settings() -> void:
+	var event := InputEventMouseMotion.new()
+	event.relative = Vector2(10.0, 4.0)
+	check_equal(Actions.get_view_change(event), Vector2(10.0, 4.0), "as it comes")
+	Settings.set_value("game", "mouse_speed", 2.0)
+	Settings.set_value("game", "invert_mouse", true)
+	check_equal(Actions.get_view_change(event), Vector2(20.0, -8.0), "faster and upside down")
+
+
+## Through a real file, like after a new start of the program.
+func _save_and_load() -> void:
+	check_equal(scene._why_not_save(), "", "may be saved")
+	check_equal(scene._saves.save("check", null), OK, "saved")
+	scene.new_game()
+	scene.load_game("check")
+
+
+func test_saves_on_the_pad_and_while_lifting_off() -> void:
+	_click("New game")
+	scene.board()
+	scene.played = 100.0
+	await _wait_until(func() -> bool: return world.is_solid_near(vessel) or vessel.state == Vessel.State.RESTING, 600, "solid ground")
+	_save_and_load()
+	check(scene.pilot.active and vessel.state == Vessel.State.RESTING, "in the resting rocket")
+	check_near(scene.played, 100.0, 1.0, "time played")
+	await tree.physics_frame
+	await tree.physics_frame
+	await tree.physics_frame
+	scene.pilot._process(0.0)
+	vessel.core.throttle = 1.0
+	vessel.activate_stage()
+	await _wait_until(func() -> bool: return vessel._height() > 25.0, 1200, "climbs")
+	check_equal(vessel.state, Vessel.State.TOUCHING, "still near the ground")
+	check(vessel.is_in_air(), "but touches nothing")
+	var height := vessel._height()
+	var speed := vessel.ground_velocity.length()
+	check(speed > 3.0, "moves with %.1f m/s" % speed)
+	_save_and_load()
+	check(vessel.state != Vessel.State.RESTING, "does not stand in the air")
+	check_near(vessel._height(), height, 2.0, "same height")
+	check_near(vessel.instruments["surface_speed"], speed, 1.0, "same speed")
+	await _wait_until(func() -> bool: return vessel._height() > height + 30.0, 1200, "climbs on")
+
+
+func test_saves_in_orbit_with_a_plan() -> void:
+	_click("New game")
+	scene.design = ReadyMade.get_design(&"Heron")
+	scene.start_again()
+	scene.pilot.autopilot = true
+	Engine.time_scale = 4.0
+	await _wait_until(func() -> bool: return vessel.state == Vessel.State.FLYING, 1200, "leaves the pad")
+	Engine.time_scale = 1.0
+	vessel.set_process(false)
+	scene.pilot.set_process(false)
+	for i in 12000:
+		if scene.pilot.guide.goal != FlightGuide.Goal.ORBIT:
+			break
+		scene.pilot._process(0.05)
+		vessel._process(0.05)
+	vessel.core.throttle = 0.0
+	scene.pilot.autopilot = false
+	vessel.set_plan(PackedFloat64Array([vessel.core.get_time() + 900.0, 812.25, 3.5, -2.0]))
+	vessel._process(0.0)
+	var before_: Dictionary = vessel.instruments.duplicate()
+	var plan := vessel.plan.duplicate()
+	var goal: int = scene.pilot.guide.goal
+	var parts := vessel.core.get_part_names()
+	check(scene._get_place_text().contains("In orbit around Home"), "described: " + scene._get_place_text())
+	_save_and_load()
+	vessel.set_process(false)
+	scene.pilot.set_process(false)
+	vessel._process(0.0)
+	check_equal(vessel.state, Vessel.State.FLYING, "in flight")
+	check_equal(vessel.core.get_part_names(), parts, "the same parts")
+	check_near(vessel.instruments["height"], before_["height"], 0.01, "same height")
+	check_near(vessel.instruments["orbit_speed"], before_["orbit_speed"], 1.0e-4, "same speed")
+	check_near(vessel.instruments["fuel"], before_["fuel"], 1.0e-6, "same fuel")
+	check_equal(vessel.plan, plan, "same plan")
+	check_equal(scene.pilot.guide.goal, goal, "the guide knows where we are")
+	check_near(world.time_warp, 0.0, 0.0, "the vessel moves the time")
+	scene.new_game()
+	check_near(world.time_warp, 1.0, 0.0, "and on foot the world does")
+	Saves.delete("check")
+
+
+func test_saves_in_the_hangar() -> void:
+	_click("New game")
+	scene.enter_hangar()
+	var heron := ReadyMade.get_design(&"Heron")
+	scene.hangar.desk.set_design(heron)
+	_key(KEY_ESCAPE)
+	check(menu.visible and tree.paused, "pause in the hangar")
+	menu.close()
+	_save_and_load()
+	check(scene.hangar.is_open() and not player.is_active(), "in the hangar again")
+	check_equal(scene.hangar.desk.design.parts.size(), heron.parts.size(), "with the work on the desk")
+	check_equal(scene.design.title, "Sparrow", "and the old rocket on the pad")
+	_key(KEY_ESCAPE)
+	_click("To the rocket on the launch pad")
+	check(scene.pilot.active and not scene.hangar.is_open(), "to the pad")
+	check_equal(scene.drawing.title, "Heron", "the desk is kept")
+
+
+func test_saves_by_itself() -> void:
+	Settings.set_value("game", "autosave_minutes", 2)
+	_click("New game")
+	scene._saves._process(60.0)
+	check_equal(Saves.get_names().size(), 0, "not yet")
+	scene._saves._process(61.0)
+	check_equal(Saves.get_names().size(), 1, "after two minutes")
+	for i in 5:
+		scene._saves.save_soon()
+		scene._saves._process(0.2)
+		await tree.create_timer(0.02).timeout
+	check_equal(Saves.get_names().size(), 3, "never more than three")
+	scene.board()
+	vessel.destroy(50.0)
+	check(scene._why_not_save() != "", "not when destroyed")
+	var newest: float = Saves.get_infos(&"flight")[0]["saved_unix"]
+	scene._saves.save_soon()
+	scene._saves._process(0.2)
+	check_equal(Saves.get_infos(&"flight")[0]["saved_unix"], newest, "a crash is not saved")
+	Settings.set_value("game", "autosave_minutes", 0)
+	scene.start_again()
+	scene._saves.save_soon()
+	scene._saves._process(1.0e6)
+	check_equal(Saves.get_infos(&"flight")[0]["saved_unix"], newest, "switched off")
