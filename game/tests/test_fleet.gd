@@ -178,6 +178,160 @@ func test_leaving_through_the_menu_with_everything_on_the_screen() -> void:
 		check(scene.hangar.is_open() and not scene._hud.visible and not scene._map.visible, "in the hangar, nothing is left of it")
 
 
+## Two ships in the same orbit: `b` starts `apart` metres above the first one and comes down onto it.
+func _two_in_orbit(apart: float, closing: float, aside := 0.0) -> Array[Vessel]:
+	var a := _in_orbit(&"Sparrow", 60000.0, 60000.0)
+	a.core.throttle = 0.0
+	scene.pilot.holds = false
+	var b: Vessel = scene._spawn(ReadyMade.get_design(&"Sparrow"))
+	b.vessel_name = "Other"
+	fleet.add(b)
+	var data := a.write()
+	data["id"] = b.id
+	data["name"] = "Other"
+	data["crew"] = []
+	var nose := Quaternion(data["turn"][1], data["turn"][2], data["turn"][3], data["turn"][0]) * Vector3.UP
+	var side := nose.cross(Vector3.FORWARD if absf(nose.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT).normalized()
+	for k in 3:
+		data["place"][k] += nose[k] * apart + side[k] * aside
+		data["velocity"][k] -= nose[k] * closing
+	b.is_followed = false
+	b.read(data)
+	b.core.throttle = 0.0
+	a.set_process(false)
+	b.set_process(false)
+	fleet.set_process(false)
+	fleet.contacts.set_process(false)
+	return [a, b]
+
+
+func _fly_both(two: Array[Vessel], steps: int, delta := 1.0 / 60.0) -> void:
+	for i in steps:
+		for one in two:
+			if not is_instance_valid(one) or one.state == Vessel.State.DESTROYED:
+				return
+			if one.is_followed:
+				one._process(delta)
+			else:
+				one.go_on(two[0].core.get_time() - one.core.get_time(), true)
+				one.global_transform = one.core.get_transform(world)
+				one._see_whether_near()
+		fleet.contacts._process(delta)
+		await tree.process_frame
+
+
+func _get_speed(two: Array[Vessel]) -> Vector3:
+	return two[1].core.get_ground_velocity(world) - two[0].core.get_ground_velocity(world)
+
+
+func test_ships_in_orbit_do_not_go_through_each_other() -> void:
+	# About 13 m long: the lower end of one comes down onto the nose of the other.
+	var two := _two_in_orbit(17.0, 2.0)
+	var nose := two[0].global_basis.y
+	await _fly_both(two, 5)
+	check_near(_get_speed(two).dot(nose), -2.0, 0.02, "comes closer")
+	var deepest := 0.0
+	for i in 60:
+		await _fly_both(two, 6)
+		var touch := fleet.contacts._ask(two[0], two[1], two, Vector3.ZERO)
+		for k in touch.get_collision_count() if touch else 0:
+			deepest = maxf(deepest, touch.get_collision_depth(k))
+	check(_get_speed(two).dot(nose) > 0.0 and _get_speed(two).dot(nose) < 1.0, "bounces a little: %.2f m/s" % _get_speed(two).dot(nose))
+	check(deepest < 0.06, "never inside each other: %.2f m" % deepest)
+	check(two[0].core.get_ground_spin(world).length() < 0.05, "a straight hit turns nothing: %.3f" % two[0].core.get_ground_spin(world).length())
+
+
+func test_a_hit_loses_no_momentum() -> void:
+	var two := _two_in_orbit(17.0, 3.0, 0.8)
+	var sum := func() -> Vector3:
+		return two[0].core.get_ground_velocity(world) * two[0].mass + two[1].core.get_ground_velocity(world) * two[1].mass
+	for i in 300:
+		for one in two:
+			if one.is_followed:
+				one._process(1.0 / 60.0)
+			else:
+				one.go_on(two[0].core.get_time() - one.core.get_time(), true)
+				one.global_transform = one.core.get_transform(world)
+		var before_: Vector3 = sum.call()
+		var speed := _get_speed(two)
+		fleet.contacts._process(1.0 / 60.0)
+		if _get_speed(two).distance_to(speed) > 0.5:
+			check((sum.call() - before_).length() / (two[0].mass + two[1].mass) < 0.001, "%s" % (sum.call() - before_))
+			return
+		await tree.process_frame
+	check(false, "they meet")
+
+
+func test_a_glancing_hit_makes_them_turn() -> void:
+	var two := _two_in_orbit(17.0, 3.0, 1.2)
+	await _fly_both(two, 300)
+	check(two[0].core.get_ground_spin(world).length() > 0.01, "the first one turns")
+	check(two[1].core.get_ground_spin(world).length() > 0.01, "the second one too")
+
+
+func test_a_hard_hit_destroys_both() -> void:
+	var two := _two_in_orbit(60.0, 45.0)
+	await _fly_both(two, 180)
+	check_equal(two[0].state, Vessel.State.DESTROYED, "the first one")
+	check(not is_instance_valid(two[1]) or two[1].state == Vessel.State.DESTROYED, "the second one")
+
+
+func test_pieces_slide_apart_and_stay_apart() -> void:
+	var ship := _in_orbit(&"Heron", 60000.0, 60000.0)
+	ship.core.throttle = 0.0
+	ship.activate_stage()
+	ship.core.throttle = 0.0
+	ship.activate_stage()
+	ship.core.throttle = 0.0
+	var stage: Vessel = fleet.get_stages()[0]
+	var key := Vector2i(ship.id, stage.id)
+	check(fleet.contacts._apart.get(key, true) == false, "still inside each other")
+	var two: Array[Vessel] = [ship, stage]
+	for one in two:
+		one.set_process(false)
+	fleet.set_process(false)
+	fleet.contacts.set_process(false)
+	# Pushed together with force: they must not go through each other.
+	var axis := ship.global_basis.y
+	ship.core.hit(world, ship.to_global(ship.center_of_mass), axis * -3.0 * ship.mass)
+	await _fly_both(two, 60)
+	check((ship.global_position - stage.global_position).dot(axis) > -0.05, "blocked: %.2f m" % (ship.global_position - stage.global_position).dot(axis))
+	check(absf(_get_speed(two).dot(axis)) < 0.1, "and at rest: %.2f m/s" % _get_speed(two).dot(axis))
+	ship.core.hit(world, ship.to_global(ship.center_of_mass), axis * 2.0 * ship.mass)
+	await _fly_both(two, 240)
+	check(fleet.contacts._apart[key], "apart")
+	var away := (ship.global_position - stage.global_position).dot(axis)
+	check(away > 3.0, "%.1f m" % away)
+	# And back again.
+	ship.core.hit(world, ship.to_global(ship.center_of_mass), axis * -5.0 * ship.mass)
+	await _fly_both(two, 400)
+	check((ship.global_position - stage.global_position).dot(axis) > 0.5, "the second time they collide: %.2f m" % (ship.global_position - stage.global_position).dot(axis))
+
+
+func test_a_stage_near_the_ground_stays_where_it_is_when_the_ship_flies_on() -> void:
+	scene.design = ReadyMade.get_design(&"Heron")
+	scene.start_again()
+	scene.pilot.autopilot = true
+	Engine.time_scale = 3.0
+	await _wait(func() -> bool: return vessel._height() > 45.0, 2000)
+	vessel.activate_stage()
+	var stage: Vessel = fleet.get_stages()[0]
+	check(stage.state == Vessel.State.TOUCHING, "Godot's physics moves it")
+	await _wait(func() -> bool: return vessel.state == Vessel.State.FLYING, 2000)
+	Engine.time_scale = 1.0
+	check_equal(vessel.state, Vessel.State.FLYING, "the ship flies on")
+	var up := world.get_vertical(vessel.global_position)
+	var away: float = (vessel.global_position - stage.global_position).dot(up)
+	check(away > 5.0, "above its stage")
+	for i in 20:
+		await tree.process_frame
+		var now := (vessel.global_position - stage.global_position).dot(up)
+		if now < away - 2.0 or now > away + 25.0:
+			check(false, "the stage jumps: %.1f m, before %.1f m" % [now, away])
+			return
+	check(stage.state != Vessel.State.TOUCHING, "calculated by its core")
+
+
 func test_a_burn_without_autopilot_is_missed() -> void:
 	var ship := _in_orbit(&"Sparrow", 60000.0, 80000.0)
 	ship.set_plan(PackedFloat64Array([ship.core.get_time() + 200.0, 50.0, 0.0, 0.0]))

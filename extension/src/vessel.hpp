@@ -57,6 +57,11 @@ public:
 	void settle(IgnWorldView *world);
 	// Goes along with the ground on which it rests, until now.
 	void keep(IgnWorldView *world);
+	// Contacts with other vessels, everywhere, also in space. Places and vectors in the world.
+	double get_yield(IgnWorldView *world, const godot::Vector3 &at, const godot::Vector3 &direction) const; // m/s per N s
+	godot::Vector3 get_velocity_at(IgnWorldView *world, const godot::Vector3 &at) const; // Over the ground.
+	void hit(IgnWorldView *world, const godot::Vector3 &at, const godot::Vector3 &impulse); // N s
+	void shift(IgnWorldView *world, const godot::Vector3 &offset);
 	// What the path of predict() runs into: "kind" (air, ground), "body", "time". Empty: nothing.
 	godot::Dictionary get_danger(IgnWorldView *world) const;
 	// For the last metres of a landing: the flattest place close below, and the way to a place.

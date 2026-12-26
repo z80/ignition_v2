@@ -329,6 +329,7 @@ func _leave() -> void:
 	_warp_index = 0
 	_waits_for_morning = false
 	world.time_warp = 1.0
+	fleet.set_world_moves(false)
 
 
 func _get_foot_place() -> Dictionary:
@@ -618,6 +619,7 @@ func board(which: Vessel = null) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	pilot.take(which)
 	_set_vessel(which)
+	fleet.set_world_moves(which.state == Vessel.State.FLYING)
 	_warp_index = 0
 	_camera.make_current()
 	_hint.text = ""
@@ -651,6 +653,7 @@ func _on_state_changed(changed: Vessel) -> void:
 	if changed != vessel:
 		return
 	tower.release()
+	fleet.set_world_moves(vessel.is_followed and vessel.state == Vessel.State.FLYING)
 	if is_playing and changed.state == Vessel.State.RESTING:
 		_saves.save_soon(0.5)
 

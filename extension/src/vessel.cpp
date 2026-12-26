@@ -271,6 +271,39 @@ void IgnVessel::keep(IgnWorldView *world) {
 	last = ign::Vessel::Forces();
 }
 
+double IgnVessel::get_yield(IgnWorldView *world, const Vector3 &at, const Vector3 &direction) const {
+	ERR_FAIL_NULL_V(world, 0.0);
+	const ign::MassProperties m = vessel.mass();
+	const ign::Quat to_vessel = vessel.q.conjugate() * world->to_fixed();
+	const ign::Vec3 r = to_vessel * (to_core(at) - world->from_flight(vessel.flight)), d = to_vessel * to_core(direction);
+	// Turning that follows from a unit impulse: the inverse of the symmetric tensor, by Cramer's rule.
+	const ign::Vec3 l = r.cross(d), a = m.inertia.row[0], b = m.inertia.row[1], c = m.inertia.row[2];
+	const double whole = a.dot(b.cross(c));
+	if (std::abs(whole) < 1e-12) {
+		return 1.0 / m.mass;
+	}
+	const ign::Vec3 turn = (b.cross(c) * l.x + c.cross(a) * l.y + a.cross(b) * l.z) * (1.0 / whole);
+	return 1.0 / m.mass + turn.cross(r).dot(d);
+}
+
+Vector3 IgnVessel::get_velocity_at(IgnWorldView *world, const Vector3 &at) const {
+	ERR_FAIL_NULL_V(world, Vector3());
+	return get_ground_velocity(world) + get_ground_spin(world).cross(at - to_godot(world->from_flight(vessel.flight)));
+}
+
+void IgnVessel::hit(IgnWorldView *world, const Vector3 &at, const Vector3 &impulse) {
+	ERR_FAIL_NULL(world);
+	const ign::Quat fixed = world->to_fixed();
+	const ign::Vec3 push = fixed * to_core(impulse);
+	vessel.flight.motion.v += push * (1.0 / vessel.mass().mass);
+	vessel.momentum += (fixed * (to_core(at) - world->from_flight(vessel.flight))).cross(push);
+}
+
+void IgnVessel::shift(IgnWorldView *world, const Vector3 &offset) {
+	ERR_FAIL_NULL(world);
+	vessel.flight.motion.r += world->to_fixed() * to_core(offset);
+}
+
 Dictionary IgnVessel::get_danger(IgnWorldView *world) const {
 	Dictionary d;
 	ERR_FAIL_NULL_V(world, d);
@@ -880,6 +913,10 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("settle", "world"), &IgnVessel::settle);
 	ClassDB::bind_method(D_METHOD("keep", "world"), &IgnVessel::keep);
 	ClassDB::bind_method(D_METHOD("get_danger", "world"), &IgnVessel::get_danger);
+	ClassDB::bind_method(D_METHOD("get_yield", "world", "at", "direction"), &IgnVessel::get_yield);
+	ClassDB::bind_method(D_METHOD("get_velocity_at", "world", "at"), &IgnVessel::get_velocity_at);
+	ClassDB::bind_method(D_METHOD("hit", "world", "at", "impulse"), &IgnVessel::hit);
+	ClassDB::bind_method(D_METHOD("shift", "world", "offset"), &IgnVessel::shift);
 	ClassDB::bind_method(D_METHOD("get_flat_place", "world", "wide"), &IgnVessel::get_flat_place);
 	ClassDB::bind_method(D_METHOD("get_way_over_ground", "world", "latitude", "longitude"), &IgnVessel::get_way_over_ground);
 	BIND_ENUM_CONSTANT(FLIES);

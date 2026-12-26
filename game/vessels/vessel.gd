@@ -9,7 +9,7 @@ signal state_changed
 signal stage_activated(stage: int)
 signal separated ## Something has fallen off.
 signal crashed(speed: float)
-signal dropped(rest: Vessel) ## The same, as a vessel of its own.
+signal dropped(rest: Vessel, away: Vector3) ## The same, as a vessel of its own. `away`: where to, axes of the vessel.
 signal wakes ## Is about to start its engines after a rest.
 signal landed ## Came to rest without the eyes of the player.
 
@@ -74,7 +74,11 @@ var _waits := false ## Until the ground below is solid.
 var _rested := 0 ## Physics steps since it stands here.
 var _last_velocity := Vector3.ZERO
 var _just_changed := 0
+var world_moves := false ## The world goes along with a flying vessel: then Godot's physics cannot be used.
+var radius := 5.0 ## Around its centre of mass, m.
+
 var _is_near := true
+var _has_neighbour := false
 var _age := 0.0 ## Since the last look at the instruments, s.
 var _body_def: IgnBodyDef
 var _below: Node3D ## On the ground under the vessel, so that it is solid before we arrive.
@@ -166,6 +170,9 @@ func _update_shape() -> void:
 	if faces.is_empty():
 		lowest.y = 0.0
 	_update_mass()
+	radius = 0.5
+	for corner in faces:
+		radius = maxf(radius, corner.distance_to(center_of_mass))
 
 
 ## After something has moved, for example landing legs.
@@ -427,13 +434,59 @@ func _see_whether_near() -> void:
 
 
 func _is_solid() -> bool:
-	return _is_near and (state == State.RESTING or state == State.TOUCHING)
+	return _is_near and (state == State.RESTING or state == State.TOUCHING or state == State.FLYING and _has_neighbour)
+
+
+## Another vessel is so close that both could touch, see [Contacts].
+func set_has_neighbour(value: bool) -> void:
+	if value != _has_neighbour:
+		_has_neighbour = value
+		_update_solid()
 
 
 func _update_solid() -> void:
+	# In flight only other vessels can be touched, and Godot's own physics does not take part.
+	collision_layer = Contacts.LAYER if state == State.FLYING else 1 | Contacts.LAYER
+	collision_mask = 0 if state == State.FLYING else 1
 	for child in get_children():
 		if child is CollisionShape3D:
 			child.disabled = not _is_solid()
+
+
+# --- Contacts
+
+func get_velocity_at(at: Vector3) -> Vector3:
+	match state:
+		State.FLYING:
+			return core.get_velocity_at(world, at)
+		State.TOUCHING:
+			return linear_velocity + angular_velocity.cross(at - to_global(center_of_mass))
+	return Vector3.ZERO
+
+
+## Change of speed at this place for an impulse of 1 N s. 0: it does not move.
+func get_yield(at: Vector3, direction: Vector3) -> float:
+	return core.get_yield(world, at, direction) if state in [State.FLYING, State.TOUCHING] else 0.0
+
+
+func push_at(at: Vector3, impulse: Vector3) -> void:
+	if state == State.FLYING:
+		core.hit(world, at, impulse)
+		ground_velocity = core.get_ground_velocity(world)
+		_path_age = INF
+	elif state == State.TOUCHING:
+		# Known at once, not only after the next step of the physics.
+		linear_velocity += impulse / mass
+		_last_velocity = linear_velocity
+		apply_torque_impulse((at - to_global(center_of_mass)).cross(impulse))
+
+
+func move_by(offset: Vector3) -> void:
+	if state == State.FLYING:
+		core.shift(world, offset)
+		global_transform = core.get_transform(world)
+	elif state == State.TOUCHING:
+		global_position += offset
 
 
 # --- Plan
@@ -504,7 +557,7 @@ func _update_instruments() -> void:
 
 func _approach_ground() -> void:
 	var height: float = instruments["ground_height"]
-	if height > 1500.0 or not is_followed and global_position.length() > PHYSICS_TO:
+	if height > 1500.0 or not is_followed and (world_moves or global_position.length() > PHYSICS_TO):
 		world.keep_solid_near(_below, 0.0)
 		return
 	# Where it will be when it arrives.
@@ -526,8 +579,11 @@ func activate_stage() -> void:
 		return
 	wake()
 	var fallen := core.activate_stage()
+	var before := _parts.duplicate()
 	for lower: IgnVessel in fallen:
-		_drop(lower)
+		var root: RocketPart = before[StringName(lower.get_part_names()[0])]
+		var away: Vector3 = root.describe(_place_of(root)).get("eject", Vector3.DOWN)
+		dropped.emit(_drop(lower), away)
 	if not fallen.is_empty():
 		_find_parts()
 		_update_shape()
@@ -539,7 +595,7 @@ func activate_stage() -> void:
 
 
 ## What falls off flies on as a vessel without command.
-func _drop(lower: IgnVessel) -> void:
+func _drop(lower: IgnVessel) -> Vessel:
 	var names := lower.get_part_names()
 	var rest := Vessel.new()
 	rest.name = vessel_name.validate_node_name() + "Stage"
@@ -548,7 +604,7 @@ func _drop(lower: IgnVessel) -> void:
 	rest.world = world
 	rest.is_followed = false
 	rest.core = lower
-	rest.crash_speed = 1.0e9
+	rest.crash_speed = 1.3 * BREAKS_AT
 	for part_name in names:
 		rest._parts[StringName(part_name)] = _parts[StringName(part_name)]
 	var top: RocketPart = null
@@ -565,7 +621,7 @@ func _drop(lower: IgnVessel) -> void:
 	for other: Vessel in get_tree().get_nodes_in_group(&"debris"):
 		if other != rest:
 			rest.add_collision_exception_with(other)
-	dropped.emit(rest)
+	return rest
 
 
 func change_warp(step: int) -> void:

@@ -443,7 +443,9 @@ What follows from one body:
 - The two ways to move use the same forces, so nothing jumps when they change (tested). The world follows the vessel, so it always stays close to the origin.
 - **Time:** up to 4 times faster with thrust or air, up to 10,000 times without. It slows down by itself before air begins and before the guide wants to do something.
 - **Steering** by swinging nozzles, fins and reaction wheels together. The controller knows how strong each of them is at this moment, and holds an attitude or a direction.
-- Separated stages fly on as vessels of their own. They do not collide with each other yet; that belongs to the bubbles below.
+- Separated stages fly on as vessels of their own. Until they are apart for the first time they only slide along the axis of the separation, because an engine sits inside its interstage. After that they collide like everything else.
+- **Contacts in flight** (`vessels/contacts.gd`): in the air and in space every vessel is moved by its core, not by Jolt. When two come close, Godot is asked only where their shapes meet, and both cores get the impulse that follows, with friction and a little bounce. Momentum is kept (tested). Above 11 m/s both break. Not while the time runs faster than 4 times.
+- **Jolt moves vessels only while the world stands still on the ground.** As soon as it goes along with a flying vessel, everything near the ground is handed over to its core. Before, dropped stages jumped past the ship at that moment.
 - Tests: the change of speed agrees with the rocket equation within 0.2 %, separating keeps the momentum, and the supplied rocket flies to orbit and back, in the core alone and in the real scene.
 
 #### Simulation bubbles

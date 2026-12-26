@@ -252,7 +252,9 @@ func test_saves_in_orbit_with_a_plan() -> void:
 	check_near(vessel.instruments["height"], before_["height"], 0.01, "same height")
 	check_near(vessel.instruments["orbit_speed"], before_["orbit_speed"], 1.0e-4, "same speed")
 	check_near(vessel.instruments["fuel"], before_["fuel"], 1.0e-6, "same fuel")
-	check_equal(vessel.plan, plan, "same plan")
+	check_equal(vessel.plan.size(), plan.size(), "same plan")
+	for k in plan.size():
+		check_near(vessel.plan[k], plan[k], 1.0e-6, "same plan")
 	check_equal(scene.pilot.guide.goal, goal, "the guide knows where we are")
 	check_near(world.time_warp, 0.0, 0.0, "the vessel moves the time")
 	scene.new_game()

@@ -17,6 +17,9 @@ const FORGET_AT := 4.0 ## Times the orbit of the outermost planet.
 var world: IgnWorldView
 var vessels: Array[Vessel] = []
 
+var contacts := Contacts.new()
+
+var _world_moves := false
 var _next_id := 1
 var _dangers: Dictionary[int, Dictionary] = {} ## id: what comes next for a crew: kind, body, time.
 var _accepted: Dictionary[int, float] = {} ## id: until then the player does not want to be asked again.
@@ -25,6 +28,17 @@ var _age := 0.0
 
 func _init() -> void:
 	process_priority = 46
+	contacts.fleet = self
+	add_child(contacts)
+
+
+## The world goes along with a flying vessel, or stands still on the ground.
+func set_world_moves(value: bool) -> void:
+	_world_moves = value
+	for vessel in vessels:
+		vessel.world_moves = value
+	if value:
+		hand_over_all()
 
 
 func add(vessel: Vessel) -> void:
@@ -32,7 +46,10 @@ func add(vessel: Vessel) -> void:
 		vessel.id = _next_id
 	_next_id = maxi(_next_id, vessel.id + 1)
 	vessels.append(vessel)
-	vessel.dropped.connect(add)
+	vessel.world_moves = _world_moves
+	vessel.dropped.connect(func(rest: Vessel, away: Vector3) -> void:
+		add(rest)
+		contacts.separated(vessel, rest, away))
 	vessel.crashed.connect(_on_crashed.bind(vessel))
 	vessel.landed.connect(_on_landed.bind(vessel))
 	if not vessel.is_ship():
@@ -50,6 +67,7 @@ func remove(vessel: Vessel) -> void:
 func clear() -> void:
 	for vessel in vessels.duplicate():
 		remove(vessel)
+	contacts.clear()
 	_next_id = 1
 
 
