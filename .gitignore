@@ -1,0 +1,19 @@
+﻿# Build tools and results
+.venv/
+build/
+.sconsign*.dblite
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+game/addons/ignition/bin/
+
+# Godot
+.godot/
+*.translation
+
+# Path of the Godot editor on this computer
+godot.local
+
+__pycache__/

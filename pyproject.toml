@@ -1,0 +1,12 @@
+﻿[project]
+name = "ignition"
+version = "0.1.0"
+description = "Ignition build tools (the game itself is C++ and Godot)"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = ["scons>=4.10.1"]
+
+[tool.uv]
+package = false
