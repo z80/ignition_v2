@@ -1,0 +1,37 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
+[ext_resource type="Script" path="res://parts/rocket_part.gd" id="1"]
+[ext_resource type="ArrayMesh" path="res://parts/models/ring_wide.res" id="2"]
+
+[sub_resource type="CylinderShape3D" id="s"]
+height = 0.22
+radius = 1.25
+
+[node name="DecouplerWide" type="Node3D"]
+script = ExtResource("1")
+title = "Wide decoupler"
+description = "Separates what is above from what is below. For wide stages."
+category = 3
+price = 130.0
+dry_mass = 90.0
+radius = 1.25
+height = 0.22
+is_decoupler = true
+
+[node name="Model" type="MeshInstance3D" parent="."]
+mesh = ExtResource("2")
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.11, 0)
+shape = SubResource("s")
+
+[node name="Top" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.22, 0)
+script = ExtResource("point")
+size = 2.5
+
+[node name="Bottom" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("point")
+size = 2.5

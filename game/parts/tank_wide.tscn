@@ -1,5 +1,6 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
 [ext_resource type="Script" path="res://parts/rocket_part.gd" id="1"]
 [ext_resource type="ArrayMesh" path="res://parts/models/tank_wide.res" id="2"]
 [ext_resource type="Script" path="res://parts/modules/tank_module.gd" id="3"]
@@ -11,6 +12,10 @@ radius = 1.25
 [node name="TankWide" type="Node3D"]
 script = ExtResource("1")
 title = "Wide tank"
+description = "Much fuel for a heavy first stage, 2.5 metres wide."
+category = 1
+price = 780.0
+has_walls = true
 dry_mass = 750.0
 radius = 1.25
 height = 4.4
@@ -26,3 +31,19 @@ shape = SubResource("s")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.2, 0)
 script = ExtResource("3")
 capacity = 6400.0
+
+[node name="Top" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.4, 0)
+script = ExtResource("point")
+size = 2.5
+
+[node name="Bottom" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("point")
+size = 2.5
+
+[node name="Side" type="Node3D" parent="."]
+transform = Transform3D(0, -1, 0, 0, 0, 1, -1, 0, 0, -1.25, 2.2, 0)
+script = ExtResource("point")
+kind = 2
+size = 1.2

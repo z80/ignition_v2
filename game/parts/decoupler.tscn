@@ -1,5 +1,6 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
 [ext_resource type="Script" path="res://parts/rocket_part.gd" id="1"]
 [ext_resource type="ArrayMesh" path="res://parts/models/ring.res" id="2"]
 
@@ -10,6 +11,9 @@ radius = 0.9
 [node name="Decoupler" type="Node3D"]
 script = ExtResource("1")
 title = "Decoupler"
+description = "Separates what is above from what is below."
+category = 3
+price = 80.0
 dry_mass = 50.0
 radius = 0.9
 height = 0.18
@@ -22,3 +26,10 @@ mesh = ExtResource("2")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.09, 0)
 shape = SubResource("s")
 
+[node name="Top" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.18, 0)
+script = ExtResource("point")
+
+[node name="Bottom" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("point")

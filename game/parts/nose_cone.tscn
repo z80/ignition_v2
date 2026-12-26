@@ -1,0 +1,28 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
+[ext_resource type="Script" path="res://parts/rocket_part.gd" id="1"]
+[ext_resource type="ArrayMesh" path="res://parts/models/nose_cone.res" id="2"]
+
+[sub_resource type="ConvexPolygonShape3D" id="s"]
+points = PackedVector3Array(0.88, 0, 0, 0.7621, 0, 0.44, 0.44, 0, 0.7621, 5.388e-17, 0, 0.88, -0.44, 0, 0.7621, -0.7621, 0, 0.44, -0.88, 0, 1.078e-16, -0.7621, 0, -0.44, -0.44, 0, -0.7621, -1.617e-16, 0, -0.88, 0.44, 0, -0.7621, 0.7621, 0, -0.44, 0.87, 0.3, 0, 0.7534, 0.3, 0.435, 0.435, 0.3, 0.7534, 5.327e-17, 0.3, 0.87, -0.435, 0.3, 0.7534, -0.7534, 0.3, 0.435, -0.87, 0.3, 1.065e-16, -0.7534, 0.3, -0.435, -0.435, 0.3, -0.7534, -1.598e-16, 0.3, -0.87, 0.435, 0.3, -0.7534, 0.7534, 0.3, -0.435, 0.66, 0.9, 0, 0.5716, 0.9, 0.33, 0.33, 0.9, 0.5716, 4.041e-17, 0.9, 0.66, -0.33, 0.9, 0.5716, -0.5716, 0.9, 0.33, -0.66, 0.9, 8.083e-17, -0.5716, 0.9, -0.33, -0.33, 0.9, -0.5716, -1.212e-16, 0.9, -0.66, 0.33, 0.9, -0.5716, 0.5716, 0.9, -0.33, 0.27, 1.35, 0, 0.2338, 1.35, 0.135, 0.135, 1.35, 0.2338, 1.653e-17, 1.35, 0.27, -0.135, 1.35, 0.2338, -0.2338, 1.35, 0.135, -0.27, 1.35, 3.307e-17, -0.2338, 1.35, -0.135, -0.135, 1.35, -0.2338, -4.96e-17, 1.35, -0.27, 0.135, 1.35, -0.2338, 0.2338, 1.35, -0.135, 0.01, 1.5, 0, 0.00866, 1.5, 0.005, 0.005, 1.5, 0.00866, 6.123e-19, 1.5, 0.01, -0.005, 1.5, 0.00866, -0.00866, 1.5, 0.005, -0.01, 1.5, 1.225e-18, -0.00866, 1.5, -0.005, -0.005, 1.5, -0.00866, -1.837e-18, 1.5, -0.01, 0.005, 1.5, -0.00866, 0.00866, 1.5, -0.005)
+
+[node name="NoseCone" type="Node3D"]
+script = ExtResource("1")
+title = "Nose cone"
+description = "Lets the air flow around the top of a tank."
+category = 4
+price = 60.0
+dry_mass = 60.0
+radius = 0.7
+height = 1.5
+
+[node name="Model" type="MeshInstance3D" parent="."]
+mesh = ExtResource("2")
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+shape = SubResource("s")
+
+[node name="Bottom" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("point")

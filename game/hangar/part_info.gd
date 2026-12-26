@@ -1,0 +1,69 @@
+class_name PartInfo
+extends RefCounted
+## What the hangar knows about a part without having one.
+
+var id: StringName
+var scene: PackedScene
+var title := ""
+var description := ""
+var category := 0
+var price := 0.0
+var required_technology := &"" ## Progress asks for it.
+var radius := 0.0
+var height := 0.0
+var dry_mass := 0.0
+var fuel := 0.0
+var thrust := 0.0
+var thrust_ground := 0.0
+var exhaust_speed := 0.0
+var is_solid := false
+var chute := false
+var legs := false
+var fins := false
+var is_command := false
+var is_decoupler := false
+var goes_on_walls := false
+var wall_distance := 0.0
+var has_walls := false
+var can_stretch := false
+var points: Array[Dictionary] = [] ## "name", "kind", "size", "at" (Transform3D) for each.
+
+
+func read(new_id: StringName, new_scene: PackedScene) -> bool:
+	var part := new_scene.instantiate() as RocketPart
+	if part == null:
+		return false
+	id = new_id
+	scene = new_scene
+	for key: String in ["title", "description", "category", "price", "required_technology", "radius", "height", "dry_mass",
+			"is_decoupler", "goes_on_walls", "wall_distance", "has_walls", "can_stretch"]:
+		set(key, part.get(key))
+	is_command = part.category == RocketPart.Category.COMMAND
+	for point in part.get_points():
+		points.append({"name": StringName(point.name), "kind": point.kind, "size": point.size, "at": point.transform})
+	var about := part.describe(Transform3D.IDENTITY)
+	fuel = about.get("capacity", 0.0)
+	thrust = about.get("thrust", 0.0)
+	exhaust_speed = about.get("exhaust_space", 0.0)
+	thrust_ground = thrust * about.get("exhaust_ground", 0.0) / maxf(exhaust_speed, 1.0)
+	is_solid = about.get("solid", false)
+	chute = about.get("chute", 0.0) > 0.0
+	fins = not about["fins"].is_empty()
+	for module in part.get_modules():
+		legs = legs or module is LegModule
+	part.free()
+	return true
+
+
+func get_point(point_name: StringName) -> Dictionary:
+	for point in points:
+		if point["name"] == point_name:
+			return point
+	return {}
+
+
+## Place of a point, also of a stretched part.
+func get_point_at(point_name: StringName, stretch := 1.0) -> Transform3D:
+	var at: Transform3D = get_point(point_name).get("at", Transform3D.IDENTITY)
+	at.origin.y *= stretch
+	return at

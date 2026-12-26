@@ -1,5 +1,6 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
 [ext_resource type="Script" path="res://parts/rocket_part.gd" id="1"]
 [ext_resource type="ArrayMesh" path="res://parts/models/engine_large.res" id="2"]
 [ext_resource type="Script" path="res://parts/modules/engine_module.gd" id="3"]
@@ -11,6 +12,9 @@ radius = 0.65
 [node name="EngineLarge" type="Node3D"]
 script = ExtResource("1")
 title = "Falcon engine"
+description = "Strong enough for the first stage of a light rocket."
+category = 2
+price = 600.0
 dry_mass = 400.0
 radius = 0.65
 height = 1.25
@@ -31,3 +35,12 @@ exhaust_speed_ground = 2550.0
 swing = 5.0
 flame_radius = 0.64
 exit_pressure = 0.65
+
+[node name="Top" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.25, 0)
+script = ExtResource("point")
+
+[node name="Skirt" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 1.25, 0)
+script = ExtResource("point")
+kind = 1

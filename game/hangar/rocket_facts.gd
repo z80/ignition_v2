@@ -1,0 +1,147 @@
+class_name RocketFacts
+extends RefCounted
+## What a design can do: calculated by the same core that flies it. And what a friend would advise.
+
+var core := IgnVessel.new()
+var design: VesselDesign
+var stages: Array = [] ## See IgnVessel.get_stages(), without empty ones at the beginning.
+var speed_change := 0.0 ## Of all stages, m/s.
+var mass := 0.0
+var lift := 0.0 ## Thrust at the start over weight.
+var price := 0.0
+
+
+func read(new_design: VesselDesign, nodes: Array[RocketPart]) -> void:
+	design = new_design
+	core = IgnVessel.new()
+	var list := []
+	var faces := PackedVector3Array()
+	for k in nodes.size():
+		var part := design.parts[k]
+		var about := nodes[k].describe(part.at)
+		about["parent"] = part.parent
+		about["stage"] = part.stage
+		list.append(about)
+		for model: MeshInstance3D in nodes[k].get_own("MeshInstance3D"):
+			faces.append_array(part.at * nodes[k]._relative(model) * model.mesh.get_faces())
+	core.set_parts(list)
+	if not faces.is_empty():
+		core.set_shape(faces)
+	mass = core.get_mass() if not list.is_empty() else 0.0
+	price = design.get_price()
+	stages = core.get_stages().filter(func(stage: Dictionary) -> bool: return stage["duration"] > 0.0) if not list.is_empty() else []
+	speed_change = 0.0
+	lift = 0.0
+	for stage: Dictionary in stages:
+		speed_change += stage["speed_change"]
+	if not stages.is_empty():
+		lift = stages[0]["thrust_ground"] / (stages[0]["mass"] * 9.81)
+
+
+func get_stage(number: int) -> Dictionary:
+	for stage: Dictionary in stages:
+		if stage["stage"] == number:
+			return stage
+	return {}
+
+
+func get_center_of_mass() -> Vector3:
+	return core.get_center_of_mass()
+
+
+## NaN while the wind is still being calculated.
+func get_air_center() -> float:
+	return core.get_air_center() if core.is_shape_ready() else NAN
+
+
+func get_needed_speed() -> float:
+	return VesselDesign.MOON if design.destination == &"moon" else VesselDesign.ORBIT
+
+
+## [text, is it all right] for each point that a flight needs.
+func get_goals() -> Array:
+	var out := []
+	out.append(["Crew on board", design.has(&"is_command")])
+	out.append(["Takes off: pushes %.1f times its weight" % lift, lift >= 1.15])
+	var target := "the Moon and back" if design.destination == &"moon" else "orbit"
+	out.append(["For %s: %d of %d m/s" % [target, roundi(speed_change), roundi(get_needed_speed())], speed_change >= get_needed_speed()])
+	if design.destination == &"moon":
+		out.append(["Landing legs", design.has(&"legs")])
+	out.append(["Comes home: parachute, heat shield, decoupler", _comes_home()])
+	return out
+
+
+func is_ready() -> bool:
+	return get_goals().all(func(goal: Array) -> bool: return goal[1])
+
+
+## The capsule gets rid of everything below its heat shield.
+func _comes_home() -> bool:
+	if not design.has(&"chute"):
+		return false
+	for part in design.parts:
+		if part.id == &"heat_shield":
+			return design.parts.any(func(other: VesselDesign.Part) -> bool:
+				return other.get_info().is_decoupler and not other.get_info().goes_on_walls and other.parent >= 0 and design.parts[other.parent] == part)
+	return false
+
+
+## The next thing to do, in one sentence.
+func get_advice() -> String:
+	if design.is_empty():
+		return "Start with the capsule: click it on the left, then click into the hall."
+	if not design.has(&"is_command"):
+		return "Somebody has to fly it: add a capsule."
+	if not design.has(&"chute"):
+		return "Put a parachute on top of the capsule."
+	if not design.parts.any(func(part: VesselDesign.Part) -> bool: return part.id == &"heat_shield"):
+		return "Below the capsule comes the heat shield."
+	if not _comes_home():
+		return "Below the heat shield comes a decoupler: only the capsule returns."
+	if not design.has(&"fuel"):
+		return "Now fuel: put a tank below the decoupler."
+	var end := design.parts[_get_lower_end()].get_info()
+	if end.fuel > 0.0 and end.thrust <= 0.0:
+		return "Below the tank comes an engine."
+	if end.category == RocketPart.Category.CONNECT and not stages.is_empty():
+		return "Below the %s comes the tank of the next stage, bigger than the one above." % end.title.to_lower().get_slice(" ", 0)
+	if stages.is_empty():
+		return "Below the tank comes an engine."
+	if speed_change < get_needed_speed():
+		var missing := roundi(get_needed_speed() - speed_change)
+		var last := design.parts[_lowest_engine()]
+		if design.destination == &"moon" and not design.has(&"legs"):
+			return "Put three or four landing legs around the lowest tank of the lander. %s changes how many at once." % Actions.label(&"symmetry")
+		if last.get_info().get_point(&"Skirt").is_empty():
+			return "Still %d m/s missing: a longer tank, or boosters on side decouplers." % missing
+		return "Still %d m/s missing: another stage below. First an interstage around the engine, then a bigger tank and engine." % missing
+	if design.destination == &"moon" and not design.has(&"legs"):
+		return "It needs landing legs around the lowest tank of the lander."
+	if lift < 1.15:
+		return "Too heavy for its engine: it pushes only %.1f times its weight. Take a stronger one, or add boosters." % lift
+	if not design.has(&"fins"):
+		return "Fins at the lower end keep the nose in front. Press %s until it shows 4x." % Actions.label(&"symmetry")
+	return "Ready for the launch pad!"
+
+
+## Last part of the stack in the middle, without what hangs at its sides.
+func _get_lower_end() -> int:
+	var out := 0
+	for k in design.parts.size():
+		var part := design.parts[k]
+		var beside := false
+		var above := k
+		while above >= 0:
+			beside = beside or design.parts[above].get_info().goes_on_walls
+			above = design.parts[above].parent
+		if not beside and part.at.origin.y < design.parts[out].at.origin.y:
+			out = k
+	return out
+
+
+func _lowest_engine() -> int:
+	var out := 0
+	for k in design.parts.size():
+		if design.parts[k].get_info().thrust > 0.0 and (design.parts[out].get_info().thrust <= 0.0 or design.parts[k].at.origin.y < design.parts[out].at.origin.y):
+			out = k
+	return out

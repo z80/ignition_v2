@@ -1,20 +1,18 @@
 extends Node3D
 ## The first rocket flight: walk to the rocket, get in, fly to orbit, come back.
 
-const ROCKETS := {
-	&"Sparrow": preload("res://vessels/sparrow.tscn"),
-	&"Heron": preload("res://vessels/heron.tscn"),
-}
 const PAD := Vector2(7.215, -177.36) ## Latitude and longitude.
-const ROCKET_ON_PAD := 0.60 ## m above the foot of the pad.
+const HOLDERS := 1.85 ## Height above the foot of the pad at which the rocket stands, m.
+const LOWEST := 0.60 ## No nozzle comes closer to the pad, m.
 const NAME := "quick"
 
 @export var world: IgnWorldView
 @export var player: Walker
-@export var tower: Node3D ## For the Sparrow.
-@export var tall_tower: Node3D ## For the Heron.
-@export var rocket := &"Sparrow" ## The one that stands on the pad.
+@export var tower: LaunchTower
+@export var hangar: Hangar
 
+var design := ReadyMade.get_design(&"Sparrow") ## The rocket on the pad, or in flight.
+var drawing: VesselDesign ## What lies on the desk in the hangar; null: the same.
 var vessel: Vessel
 var pilot := Pilot.new()
 
@@ -54,8 +52,16 @@ func _ready() -> void:
 	screen.add_child(_hint)
 	screen.add_child(_menu)
 	_menu.back_to_pad.connect(func(wanted: StringName) -> void:
-		rocket = wanted
+		if wanted != &"":
+			design = ReadyMade.get_design(wanted)
+			drawing = null
 		start_again())
+	_menu.to_hangar.connect(enter_hangar)
+	hangar.launched.connect(func(new_design: VesselDesign) -> void:
+		design = new_design
+		drawing = null
+		start_again())
+	hangar.left.connect(_leave_hangar)
 	_menu.closed.connect(func() -> void:
 		if player.is_active():
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
@@ -71,15 +77,11 @@ func _exit_tree() -> void:
 
 ## A new rocket on the pad.
 func start_again(in_vessel := true) -> void:
-	_remove_vessels()
-	if player.is_active():
-		player.leave()
-	world.time_warp = 1.0
-	world.place(&"home", PAD.x, PAD.y, 0.0)
-	if world.get_sun_elevation() < 15.0 or world.get_sun_elevation() > 60.0:
-		_wait_for_morning()
-	vessel = _spawn(rocket)
-	vessel.put(world.get_place_transform(PAD.x, PAD.y, ROCKET_ON_PAD, 0.0))
+	if hangar.is_open():
+		hangar.close()
+	_go_to_pad()
+	vessel = _spawn(design)
+	vessel.put(world.get_place_transform(PAD.x, PAD.y, _get_height_on_pad(vessel), 0.0))
 	_hud.message = ""
 	if in_vessel:
 		board()
@@ -89,6 +91,67 @@ func start_again(in_vessel := true) -> void:
 		player.enter(foot, (Vector3(0.0, 0.0, 0.0) - foot).normalized())
 
 
+## The world around the launch pad, in the morning, without any vessel.
+func _go_to_pad() -> void:
+	_remove_vessels()
+	if player.is_active():
+		player.leave()
+	world.time_warp = 1.0
+	world.place(&"home", PAD.x, PAD.y, 0.0)
+	if world.get_sun_elevation() < 15.0 or world.get_sun_elevation() > 60.0:
+		_wait_for_morning()
+
+
+## The lowest ring lies on the holders; the engine hangs between them.
+func _get_height_on_pad(new_vessel: Vessel) -> float:
+	var ring := INF
+	var lowest := INF
+	var crew := 0.0
+	for part in design.parts:
+		var info := part.get_info()
+		lowest = minf(lowest, part.at.origin.y - (0.35 if info.fins else 0.0))
+		if not info.goes_on_walls and info.thrust <= 0.0:
+			ring = minf(ring, part.at.origin.y)
+		if info.is_command:
+			crew = part.at.origin.y
+	var out := maxf(HOLDERS - ring if is_finite(ring) else 0.0, LOWEST - minf(lowest, new_vessel.lowest.y))
+	# Nothing at the side of the rocket may touch the tower.
+	var wide := 0.0
+	for part in design.parts:
+		wide = maxf(wide, part.at.origin.z + (part.get_info().radius if not part.get_info().goes_on_walls else 0.0))
+	tower.position.z = maxf(4.05, wide + 1.5)
+	tower.set_height(out + crew + 0.42 - tower.position.y)
+	return out
+
+
+# --- Hangar
+
+func enter_hangar() -> void:
+	if not player.is_active():
+		_map.hide()
+		_go_to_pad() # From wherever the flight has ended.
+	else:
+		player.leave()
+		if vessel:
+			vessel.hide() # There is only one: it is in the hall now.
+	world.time_warp = 0.0 # It stays morning.
+	_hint.text = ""
+	hangar.open(drawing if drawing else design)
+
+
+## On foot again. What was built stays on the desk, and the rocket on the pad is still the old one.
+func _leave_hangar() -> void:
+	drawing = hangar.desk.design.duplicate()
+	world.time_warp = 1.0
+	if vessel:
+		vessel.show()
+	else:
+		vessel = _spawn(design)
+		vessel.put(world.get_place_transform(PAD.x, PAD.y, _get_height_on_pad(vessel), 0.0))
+	var door := hangar.global_transform * Vector3(4.0, 0.0, -17.0)
+	player.enter(door, -hangar.global_basis.z)
+
+
 func _wait_for_morning() -> void:
 	for step in 400:
 		if world.get_sun_elevation() > 28.0 and world.get_direction(world.system.bodies[0].id).x > 0.0:
@@ -96,15 +159,12 @@ func _wait_for_morning() -> void:
 		world.time_days += 0.0006
 
 
-func _spawn(kind: StringName) -> Vessel:
-	rocket = kind
-	for each: Array in [[tower, kind != &"Heron"], [tall_tower, kind == &"Heron"]]:
-		each[0].visible = each[1]
-		each[0].process_mode = PROCESS_MODE_INHERIT if each[1] else PROCESS_MODE_DISABLED # Also not solid.
-	var made: Vessel = ROCKETS[kind].instantiate()
+func _spawn(what: VesselDesign) -> Vessel:
+	var made := what.build()
 	made.world = world
 	add_child(made)
 	made.crashed.connect(_on_crashed)
+	made.state_changed.connect(tower.release)
 	_trail.clear()
 	_trail.vessel = made
 	made.stage_activated.connect(func(_stage: int) -> void: _hud.message = "")
@@ -148,13 +208,16 @@ func get_out() -> void:
 
 
 func _on_crashed(speed: float) -> void:
-	_hud.message = "Crashed with %s. Escape: a new flight." % FlightHud.speed(speed)
+	_hud.message = "Crashed with %s. Escape: again, or back to the hangar." % FlightHud.speed(speed)
 
 
 func _process(_delta: float) -> void:
 	if player.is_active():
 		var near := vessel != null and vessel.state != Vessel.State.DESTROYED and player.global_position.distance_to(_door()) < 12.0
-		_hint.text = "%s: get in" % Actions.label(&"use") if near else ""
+		if hangar.is_near(player.global_position):
+			_hint.text = "%s: build a rocket" % Actions.label(&"use")
+		else:
+			_hint.text = "%s: get in" % Actions.label(&"use") if near else ""
 	_update_smoke()
 
 
@@ -166,8 +229,13 @@ func _door() -> Vector3:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if hangar.is_open():
+		return
 	if event.is_action_pressed(&"use") and player.is_active() and _hint.text != "":
-		board()
+		if hangar.is_near(player.global_position):
+			enter_hangar()
+		else:
+			board()
 	elif event.is_action_pressed(&"leave_vessel") and pilot.active:
 		get_out()
 	elif event.is_action_pressed(&"map") and pilot.active:
@@ -281,7 +349,7 @@ func _set_smoke(has_air: bool) -> void:
 # --- Saving
 
 func _write() -> Dictionary:
-	var out := {"in_vessel": pilot.active, "changes": world.get_changes(), "guide": pilot.guide.write()}
+	var out := {"in_vessel": pilot.active, "changes": world.get_changes(), "guide": pilot.guide.write(), "design": design.to_dictionary()}
 	if vessel and vessel.state != Vessel.State.DESTROYED:
 		out["vessel"] = vessel.write()
 	if player.is_active():
@@ -302,7 +370,11 @@ func _read(data: Dictionary) -> void:
 	if data.has("player"):
 		world.place(StringName(data["player"]["body"]), data["player"]["latitude"], data["player"]["longitude"], 0.0)
 	if data.has("vessel"):
-		vessel = _spawn(StringName(data["vessel"]["name"]))
+		var saved: VesselDesign = VesselDesign.from_dictionary(data["design"]) if data.has("design") else ReadyMade.get_design(StringName(data["vessel"]["name"]))
+		if saved:
+			design = saved
+		vessel = _spawn(design)
+		_get_height_on_pad(vessel)
 		vessel.is_followed = not data.has("player")
 		vessel.read(data["vessel"])
 	if data["in_vessel"] and vessel:

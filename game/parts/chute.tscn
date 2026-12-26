@@ -1,5 +1,6 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
 [ext_resource type="Script" path="res://parts/rocket_part.gd" id="1"]
 [ext_resource type="ArrayMesh" path="res://parts/models/chute.res" id="2"]
 [ext_resource type="Script" path="res://parts/modules/chute_module.gd" id="3"]
@@ -12,6 +13,9 @@ radius = 0.3
 [node name="Chute" type="Node3D"]
 script = ExtResource("1")
 title = "Parachute"
+description = "Opens by itself as soon as it is safe, half at first. One is enough for a capsule."
+category = 5
+price = 120.0
 dry_mass = 70.0
 radius = 0.3
 height = 0.35
@@ -28,3 +32,8 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
 script = ExtResource("3")
 canopy = ExtResource("c")
 drag_area = 420.0
+
+[node name="Bottom" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("point")
+size = 0.6

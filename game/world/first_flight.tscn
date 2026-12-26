@@ -10,9 +10,10 @@
 [ext_resource type="PackedScene" path="res://world/player.tscn" id="8"]
 [ext_resource type="Script" path="res://world/placed.gd" id="9"]
 [ext_resource type="ArrayMesh" path="res://parts/models/pad.res" id="10"]
-[ext_resource type="ArrayMesh" path="res://parts/models/tower.res" id="11"]
+[ext_resource type="Script" path="res://world/launch_tower.gd" id="11"]
 [ext_resource type="Script" path="res://world/solid_mesh.gd" id="12"]
-[ext_resource type="ArrayMesh" path="res://parts/models/tower_tall.res" id="13"]
+[ext_resource type="PackedScene" path="res://hangar/hangar.tscn" id="13"]
+[ext_resource type="ArrayMesh" path="res://parts/models/road.res" id="14"]
 
 [sub_resource type="ShaderMaterial" id="sky_material"]
 shader = ExtResource("3")
@@ -56,13 +57,13 @@ adjustment_saturation = 1.15
 [sub_resource type="Compositor" id="compositor"]
 compositor_effects = Array[CompositorEffect]([SubResource("air_before"), SubResource("air")])
 
-[node name="FirstFlight" type="Node3D" node_paths=PackedStringArray("world", "player", "tower", "tall_tower")]
+[node name="FirstFlight" type="Node3D" node_paths=PackedStringArray("world", "player", "tower", "hangar")]
 physics_interpolation_mode = 2
 script = ExtResource("2")
 world = NodePath("World")
 player = NodePath("Player")
 tower = NodePath("LaunchSite/Tower")
-tall_tower = NodePath("LaunchSite/TallTower")
+hangar = NodePath("LaunchSite/Hangar")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("environment")
@@ -91,15 +92,16 @@ longitude = -177.36
 mesh = ExtResource("10")
 script = ExtResource("12")
 
-[node name="Tower" type="MeshInstance3D" parent="LaunchSite"]
+[node name="Tower" type="Node3D" parent="LaunchSite"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 4.05)
-mesh = ExtResource("11")
-script = ExtResource("12")
+script = ExtResource("11")
 
-[node name="TallTower" type="MeshInstance3D" parent="LaunchSite"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 4.4)
-visible = false
-mesh = ExtResource("13")
+[node name="Hangar" parent="LaunchSite" instance=ExtResource("13")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 100)
+
+[node name="Road" type="MeshInstance3D" parent="LaunchSite"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 52)
+mesh = ExtResource("14")
 script = ExtResource("12")
 
 [node name="People" type="Node3D" parent="LaunchSite"]

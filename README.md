@@ -24,7 +24,8 @@ Open the folder `game` in Godot. F5 starts the game, F6 the open scene:
 | Scene | Content |
 |---|---|
 | `world/first_flight.tscn` | The game: a rocket on its launch pad |
-| `vessels/sparrow.tscn`, `vessels/heron.tscn` | The rockets, to look at and to change. Their parts are in `parts` |
+| `vessels/sparrow.tscn`, `vessels/heron.tscn` | The ready-made rockets, to look at and to change. Their parts are in `parts` |
+| `hangar/hangar.tscn` | The hall in which rockets are built |
 | `world/first_planet.tscn` | The home planet in real scale, from the beach to far away |
 | `world/system_map.tscn` | Map of the home system |
 
@@ -56,7 +57,7 @@ Walk to the rocket and press F to get in. The orange sentence at the top always 
 | Right mouse button, wheel | Turn the camera, closer or farther away |
 | F | Get out, once the capsule stands still |
 | F5, F9 | Save, load, also in flight |
-| Escape | Pause menu, and a new flight with the Sparrow or the Heron |
+| Escape | Pause menu: the same rocket again, the hangar, or a ready-made rocket |
 
 ![The switches](docs/images/switches.jpg)
 
@@ -66,6 +67,27 @@ attitude in which you leave it. The AP lamp blinks when the autopilot switches i
 
 By hand: straight up until 700 m, then keep the nose on the ring. Engines off (X) when the guide
 says so, wait for the highest point, and burn again until the orbit is round.
+
+### Building a rocket
+
+![The hangar](docs/images/hangar.jpg)
+
+Walk into the hall at the end of the road and press F, or press Escape and choose *To the hangar*. The orange
+sentence says what is still missing. Rockets are saved as files in the folder `rockets` of the user data.
+
+| Mouse and keys | Effect |
+|---|---|
+| Click a part on the left, then a green ball | Puts it on. Dragging works too. Ctrl keeps another one in the hand |
+| Click a part of the rocket | Takes it off, with everything below it |
+| Middle click | Takes a copy |
+| Right click, Delete | Puts it back; throws it away |
+| X | How many go around a tank at once: 1, 2, 3, 4 or 6 |
+| Q, E | Turn the part. Shift: put fins, legs and side decouplers at any angle |
+| Ctrl+Z, Ctrl+Y | Undo, redo |
+| Right mouse button, wheel, W and S | Turn the view, closer, up and down |
+
+Stages are arranged automatically; the small arrows change the order. *Balance* shows the centre of mass
+(yellow) and where the air pushes (blue): the blue ball belongs below the yellow one.
 
 ### To the Moon
 

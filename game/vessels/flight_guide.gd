@@ -198,9 +198,8 @@ func _to_orbit(vessel: Vessel, i: Dictionary, top: float) -> void:
 
 	throttle = 1.0
 	direction = _climb_direction(i, up, east, top, goal_height, has_air)
-	if not vessel.core.has_thrust() and vessel.core.has_sleeping_engines():
-		text = "The tanks are empty. Press %s for the next stage." % Actions.label(&"stage")
-		wants_stage = true
+	if vessel.core.next_stage_is_due():
+		_ask_for_stage(vessel)
 	elif _climb == Climb.UP:
 		if has_air and height < 700.0:
 			text = "Full thrust. Straight up at first."
@@ -217,6 +216,14 @@ func _to_orbit(vessel: Vessel, i: Dictionary, top: float) -> void:
 			text = "Keep going until the lowest point is at %s. Now: %s, still about %s." % [FlightHud.length(enough), now, FlightHud.speed(missing)]
 		else:
 			text = "Full thrust with %s, nose on the ring, until the lowest point is at %s. Now: %s." % [Actions.label(&"throttle_full"), FlightHud.length(enough), now]
+
+
+func _ask_for_stage(vessel: Vessel) -> void:
+	wants_stage = true
+	if vessel.core.has_thrust():
+		text = "The boosters are burnt out. Drop them with %s." % Actions.label(&"stage")
+	else:
+		text = "The tanks are empty. Press %s for the next stage." % Actions.label(&"stage")
 
 
 func _stay(vessel: Vessel, i: Dictionary, top: float) -> void:
@@ -292,9 +299,8 @@ func _follow_plan(vessel: Vessel, i: Dictionary) -> void:
 			throttle = 0.0
 			text = "Done. The engines are off."
 			return
-		if not core.has_thrust() and core.has_sleeping_engines():
-			text = "The tanks are empty. Press %s for the next stage." % Actions.label(&"stage")
-			wants_stage = true
+		if core.next_stage_is_due():
+			_ask_for_stage(vessel)
 			return
 		if not _aims(i):
 			throttle = 0.0

@@ -1,5 +1,6 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
 [ext_resource type="Script" path="res://parts/rocket_part.gd" id="1"]
 [ext_resource type="ArrayMesh" path="res://parts/models/tank_medium.res" id="2"]
 [ext_resource type="Script" path="res://parts/modules/tank_module.gd" id="3"]
@@ -11,6 +12,10 @@ radius = 0.9
 [node name="TankMedium" type="Node3D"]
 script = ExtResource("1")
 title = "Medium tank"
+description = "Fuel for a second stage."
+category = 1
+price = 220.0
+has_walls = true
 dry_mass = 230.0
 radius = 0.9
 height = 2.6
@@ -26,3 +31,17 @@ shape = SubResource("s")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.3, 0)
 script = ExtResource("3")
 capacity = 1500.0
+
+[node name="Top" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.6, 0)
+script = ExtResource("point")
+
+[node name="Bottom" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("point")
+
+[node name="Side" type="Node3D" parent="."]
+transform = Transform3D(0, -1, 0, 0, 0, 1, -1, 0, 0, -0.9, 1.3, 0)
+script = ExtResource("point")
+kind = 2
+size = 1.2

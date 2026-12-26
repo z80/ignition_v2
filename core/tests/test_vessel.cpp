@@ -190,6 +190,71 @@ TEST_CASE("fuel, thrust and the change of speed agree with the rocket equation")
 	CHECK(v.mass().mass == doctest::Approx(full - 3300.0));
 }
 
+TEST_CASE("boosters burn out first and fall off to the sides") {
+	Vessel v = rocket();
+	const double alone = v.stages()[1].speed_change;
+	// Two boosters on the big tank (part 7). The main engine is part 8.
+	for (int side = 0; side < 2; ++side) {
+		const double x = side ? 1.9 : -1.9;
+		VesselPart ring = part("side_ring", 7, 3.0, 0.4, 0.2, 40.0);
+		ring.center.x = 0.5 * x;
+		ring.splits = true;
+		ring.stage = 3;
+		ring.eject = Vec3(x, 0, 0);
+		ring.eject_speed = 3.0;
+		v.parts.push_back(ring);
+		VesselPart booster = part("booster", static_cast<int>(v.parts.size()) - 1, 3.0, 5.0, 0.6, 250.0);
+		booster.center.x = x;
+		booster.fuel = booster.capacity = 1200.0;
+		booster.thrust = 90000.0;
+		booster.exhaust_space = 2500.0;
+		booster.exhaust_ground = 2300.0;
+		booster.nozzle = Vec3(x, 0.4, 0);
+		booster.solid = true;
+		booster.stage = 4;
+		v.parts.push_back(booster);
+	}
+	v.parts[8].stage = 4;
+	const auto stages = v.stages();
+	REQUIRE(stages.size() == 6);
+	CHECK(stages[1].stage == 4);
+	CHECK(stages[1].thrust_space == doctest::Approx(125000.0 + 180000.0));
+	CHECK(stages[1].duration == doctest::Approx(1200.0 * 2500.0 / 90000.0).epsilon(0.01));
+	CHECK(stages[2].stage == 3); // The main engine alone, with what is left.
+	CHECK(stages[2].duration + stages[1].duration == doctest::Approx(3300.0 * 2850.0 / 125000.0).epsilon(0.01));
+	CHECK(stages[1].speed_change + stages[2].speed_change > alone + 300.0);
+
+	Place place;
+	v.flight = { 0, 0.0, { Vec3(1e12, 0, 0), Vec3() } };
+	v.activate_stage();
+	Controls c; // No throttle at all.
+	c.throttle = 0.0;
+	double time = 0.0;
+	CHECK(!v.next_stage_is_due());
+	while (!v.next_stage_is_due() && time < 100.0) {
+		c.throttle = 1.0;
+		v.advance(place.system, [](const Flight &) { return AirState(); }, c, 0.02);
+		time += 0.02;
+	}
+	CHECK(time == doctest::Approx(stages[1].duration).epsilon(0.01));
+	CHECK(v.flight.motion.v.length() == doctest::Approx(stages[1].speed_change).epsilon(0.005));
+	const auto fallen = v.activate_stage();
+	REQUIRE(fallen.size() == 2);
+	const Vec3 a = fallen[0].flight.motion.v - v.flight.motion.v, b = fallen[1].flight.motion.v - v.flight.motion.v;
+	CHECK(a.length() > 2.5);
+	CHECK(a.normalized().dot(b.normalized()) < -0.95); // Apart.
+	CHECK(v.has_thrust());
+}
+
+TEST_CASE("fins move the centre of the air force down") {
+	Vessel with = rocket(), without = rocket();
+	without.parts[8].fins.clear();
+	const double mass = with.mass().center.y;
+	CHECK(with.air_center() < without.air_center() - 0.5);
+	CHECK(without.air_center() > mass); // Wants to turn around.
+	CHECK(with.air_center() > 0.0);
+}
+
 TEST_CASE("separating keeps the momentum, and the lower part has no command") {
 	Vessel v = rocket();
 	Place place;

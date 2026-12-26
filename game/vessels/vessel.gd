@@ -52,6 +52,7 @@ var _shape_outdated := false
 var _path_age := INF
 var _path_body := &""
 var _still := 0.0
+var _rested := 0 ## Physics steps since it stands here.
 var _last_velocity := Vector3.ZERO
 var _just_changed := 0
 var _below: Node3D ## On the ground under the vessel, so that it is solid before we arrive.
@@ -66,6 +67,8 @@ func _init() -> void:
 	can_sleep = false
 	freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 	freeze = true
+	air_show.vessel = self
+	add_child(air_show)
 	physics_material_override = PhysicsMaterial.new()
 	physics_material_override.friction = 0.9
 	physics_material_override.bounce = 0.0
@@ -76,8 +79,6 @@ func _ready() -> void:
 		_find_parts()
 		core.set_parts(_describe())
 		_update_shape()
-	air_show.vessel = self
-	add_child(air_show)
 	_below = Node3D.new()
 	_below.top_level = true
 	add_child(_below)
@@ -169,6 +170,7 @@ func has_part(part_name: StringName) -> bool:
 ## Stands at this place of the world.
 func put(place: Transform3D) -> void:
 	_change_state(State.RESTING)
+	_rested = 0
 	global_transform = place
 	core.from_body(world, place, Vector3.ZERO, Vector3.ZERO)
 	ground_velocity = Vector3.ZERO
@@ -181,6 +183,7 @@ func _change_state(new_state: State) -> void:
 		return
 	state = new_state
 	_still = 0.0
+	_rested = 0
 	_just_changed = 4
 	freeze = state != State.TOUCHING
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON if state == State.TOUCHING else Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -203,7 +206,8 @@ func _change_state(new_state: State) -> void:
 
 
 func wake() -> void:
-	if state == State.RESTING:
+	# The physics engine first has to know where it stands. After that, running engines wake it.
+	if state == State.RESTING and _rested > 2:
 		_change_state(State.TOUCHING)
 
 
@@ -215,6 +219,7 @@ func _physics_process(delta: float) -> void:
 	if world == null:
 		return
 	if state == State.RESTING:
+		_rested += 1
 		if is_followed and _wants_to_move():
 			wake()
 		return

@@ -20,6 +20,11 @@ func _init() -> void:
 	_paint("bell", Color(0.30, 0.27, 0.25), 0.85, 0.42)
 	_paint("shield", Color(0.16, 0.11, 0.08), 0.0, 0.9)
 	_paint("glass", Color(0.03, 0.05, 0.08), 0.3, 0.05)
+	_paint("wall", Color(0.74, 0.76, 0.78), 0.0, 0.8)
+	_paint("steel", Color(0.30, 0.33, 0.37), 0.4, 0.55)
+	_paint("blue", Color(0.16, 0.32, 0.52), 0.0, 0.5)
+	_paint("lamp", Color(1.0, 0.96, 0.88), 0.0, 0.5, false, 4.0)
+	_paint("pane", Color(0.55, 0.70, 0.80, 0.22), 0.1, 0.05)
 	_paint("cloth_orange", Color(0.95, 0.42, 0.12), 0.0, 0.9, true)
 	_paint("cloth_white", Color(0.95, 0.94, 0.90), 0.0, 0.9, true)
 	_capsule()
@@ -31,6 +36,11 @@ func _init() -> void:
 	_tank("tank_large", 4.4)
 	_tank("tank_medium", 2.6)
 	_tank("tank_wide", 4.4, 1.25)
+	_tank("tank_wide_short", 2.2, 1.25)
+	_nose_cone()
+	_booster()
+	_side_ring()
+	_ring("ring_wide", 0.22, 1.25)
 	_interstage()
 	_adapter()
 	_leg()
@@ -42,8 +52,14 @@ func _init() -> void:
 	quit()
 
 
-func _paint(name: String, color: Color, metallic: float, roughness: float, both_sides := false) -> void:
+func _paint(name: String, color: Color, metallic: float, roughness: float, both_sides := false, shines := 0.0) -> void:
 	var m := StandardMaterial3D.new()
+	if color.a < 1.0:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if shines > 0.0:
+		m.emission_enabled = true
+		m.emission = color
+		m.emission_energy_multiplier = shines
 	m.albedo_color = color
 	m.metallic = metallic
 	m.roughness = roughness
@@ -219,11 +235,49 @@ func _shield() -> void:
 	_store("heat_shield", [["shield", [[0.0, 0.0], [0.02, 0.35], [0.07, 0.65], [0.14, 0.86], [0.20, 0.945]]], ["metal", [[0.20, 0.945], [0.25, 0.93], [0.25, 0.0]]]])
 
 
-func _ring(name: String, height: float) -> void:
-	_store(name, [["dark", [[0.0, 0.0], [0.0, 0.90], [0.03, 0.915], [height - 0.03, 0.915], [height, 0.90], [height, 0.0]]]], func(by_paint: Dictionary) -> void:
+func _ring(name: String, height: float, r := 0.90) -> void:
+	_store(name, [["dark", [[0.0, 0.0], [0.0, r], [0.03, r + 0.015], [height - 0.03, r + 0.015], [height, r], [height, 0.0]]]], func(by_paint: Dictionary) -> void:
 		for i in 12:
 			var a := TAU * i / 12.0
-			_box(_of(by_paint, "metal"), Transform3D(Basis(Vector3.UP, -a), Vector3(cos(a) * 0.92, height * 0.5, sin(a) * 0.92)), Vector3(0.03, height * 0.5, 0.10)))
+			_box(_of(by_paint, "metal"), Transform3D(Basis(Vector3.UP, -a), Vector3(cos(a) * (r + 0.02), height * 0.5, sin(a) * (r + 0.02))), Vector3(0.03, height * 0.5, 0.10)))
+
+
+func _nose_cone() -> void:
+	var outline := []
+	for i in 13:
+		var t := i / 12.0
+		outline.append([0.08 + 1.42 * t, 0.90 * sqrt(1.0 - t * t) * (1.0 - 0.12 * t) if i < 12 else 0.0])
+	_store("nose_cone", [["metal", [[0.0, 0.0], [0.0, 0.88], [0.08, 0.90]]], ["white", outline.slice(0, 9)], ["orange", outline.slice(8)]])
+
+
+## Solid booster with its own nose and nozzle.
+func _booster() -> void:
+	var r := 0.60
+	var nose := []
+	for i in 11:
+		var t := i / 10.0
+		nose.append([4.55 + 0.95 * t, r * sqrt(1.0 - t * t) if i < 10 else 0.0])
+	_store("booster", [
+		["bell", [[0.0, 0.40], [0.10, 0.385], [0.25, 0.33], [0.40, 0.24], [0.48, 0.17]]],
+		["dark", [[0.48, 0.15], [0.40, 0.22], [0.25, 0.31], [0.10, 0.365], [0.0, 0.38]]],
+		["metal", [[0.42, 0.0], [0.42, 0.50], [0.50, r - 0.02], [0.60, r]]],
+		["white", [[0.60, r], [1.55, r]]],
+		["dark", [[1.55, r - 0.005], [1.57, r + 0.01], [1.65, r + 0.01], [1.67, r - 0.005]]],
+		["white", [[1.67, r], [3.05, r]]],
+		["dark", [[3.05, r - 0.005], [3.07, r + 0.01], [3.15, r + 0.01], [3.17, r - 0.005]]],
+		["white", [[3.17, r], [4.25, r]]],
+		["orange", [[4.25, r], [4.55, r]]],
+		["orange", nose],
+	])
+
+
+## Holds a booster beside a tank. The wall is at x = 0.
+func _side_ring() -> void:
+	_store("side_ring", [], func(by_paint: Dictionary) -> void:
+		for y: float in [0.12, 1.08]:
+			_box(_of(by_paint, "metal"), Transform3D(Basis(), Vector3(0.08, y, 0.0)), Vector3(0.18, 0.10, 0.34))
+		_box(_of(by_paint, "dark"), Transform3D(Basis(), Vector3(0.13, 0.60, 0.0)), Vector3(0.07, 1.20, 0.24))
+		_box(_of(by_paint, "orange"), Transform3D(Basis(), Vector3(0.172, 0.60, 0.0)), Vector3(0.02, 0.50, 0.16)))
 
 
 func _tank(name: String, height: float, r := 0.90) -> void:
@@ -376,28 +430,107 @@ func _pad() -> void:
 			_box(_of(by_paint, "metal"), Transform3D(Basis(Vector3.UP, -a), Vector3(cos(a) * 1.05, 1.15, sin(a) * 1.05)), Vector3(0.45, 1.4, 0.22))
 		# Ramp.
 		_box(_of(by_paint, "concrete"), Transform3D(Basis(Vector3.RIGHT, 0.13), Vector3(0.0, -0.18, 15.4)), Vector3(5.0, 0.5, 7.5)))
-	_tower("tower", 13.0, 9.35)
-	_tower("tower_tall", 17.1, 13.1)
+	_tower_segment()
+	_tower_arm()
+	_hangar()
 
 
-func _tower(name: String, tall: float, arm: float) -> void:
-	_store(name, [["dark", [[0.0, 0.0], [0.0, 0.05]]]], func(by_paint: Dictionary) -> void:
-		var levels := int((tall - 0.6) / 2.05) + 1
+const TOWER_STEP := 2.05
+
+## One floor of the launch tower; the game puts them on top of each other.
+func _tower_segment() -> void:
+	_store("tower_segment", [], func(by_paint: Dictionary) -> void:
 		for x: float in [-0.9, 0.9]:
 			for z: float in [-0.9, 0.9]:
-				_box(_of(by_paint, "orange"), Transform3D(Basis(), Vector3(x, tall / 2.0, z)), Vector3(0.14, tall, 0.14))
-		for level in levels:
-			var y := 0.2 + level * 2.05
-			for side in 4:
-				var turn := Basis(Vector3.UP, side * PI / 2.0)
-				_box(_of(by_paint, "orange"), Transform3D(turn, turn * Vector3(0.0, 0.0, 0.9) + Vector3.UP * y), Vector3(1.8, 0.09, 0.09))
-				if level < levels - 1:
-					_box(_of(by_paint, "metal"), Transform3D(turn * Basis(Vector3.BACK, 0.85 * (1.0 if level % 2 else -1.0)), turn * Vector3(0.0, 0.0, 0.9) + Vector3.UP * (y + 1.02)), Vector3(0.05, 2.65, 0.05))
-			if level > 0:
-				_box(_of(by_paint, "dark"), Transform3D(Basis(), Vector3(0.0, y + 0.06, 0.0)), Vector3(1.75, 0.05, 1.75))
-		# The arm to the hatch.
-		_box(_of(by_paint, "dark"), Transform3D(Basis(), Vector3(0.0, arm, -1.9)), Vector3(0.9, 0.08, 2.2))
+				_box(_of(by_paint, "orange"), Transform3D(Basis(), Vector3(x, TOWER_STEP / 2.0, z)), Vector3(0.14, TOWER_STEP, 0.14))
+		for side in 4:
+			var turn := Basis(Vector3.UP, side * PI / 2.0)
+			_box(_of(by_paint, "orange"), Transform3D(turn, turn * Vector3(0.0, 0.0, 0.9) + Vector3.UP * 0.05), Vector3(1.8, 0.09, 0.09))
+			_box(_of(by_paint, "metal"), Transform3D(turn * Basis(Vector3.BACK, 0.85 if side % 2 else -0.85), turn * Vector3(0.0, 0.0, 0.9) + Vector3.UP * 1.05), Vector3(0.05, 2.65, 0.05))
+		_box(_of(by_paint, "dark"), Transform3D(Basis(), Vector3(0.0, 0.1, 0.0)), Vector3(1.75, 0.05, 1.75)))
+
+
+## Bridge to the hatch, towards -Z.
+func _tower_arm() -> void:
+	_store("tower_arm", [], func(by_paint: Dictionary) -> void:
+		_box(_of(by_paint, "dark"), Transform3D(Basis(), Vector3(0.0, 0.0, -1.9)), Vector3(0.9, 0.08, 2.2))
 		for x: float in [-0.45, 0.45]:
-			_box(_of(by_paint, "orange"), Transform3D(Basis(), Vector3(x, arm + 0.6, -1.9)), Vector3(0.05, 0.05, 2.2))
+			_box(_of(by_paint, "orange"), Transform3D(Basis(), Vector3(x, 0.6, -1.9)), Vector3(0.05, 0.05, 2.2))
 			for k in 4:
-				_box(_of(by_paint, "orange"), Transform3D(Basis(), Vector3(x, arm + 0.3, -0.9 - k * 0.68)), Vector3(0.05, 0.62, 0.05)))
+				_box(_of(by_paint, "orange"), Transform3D(Basis(), Vector3(x, 0.3, -0.9 - k * 0.68)), Vector3(0.05, 0.62, 0.05)))
+
+
+## The hall in which rockets are built. The origin is the middle of the floor, the door looks to -Z.
+func _hangar() -> void:
+	var w := 13.0 # Half of the inner width and depth.
+	var h := 30.0
+	var door := 8.5
+	var door_high := 26.0
+	_store("hangar", [
+		["orange", [[0.155, 4.0], [0.165, 4.0], [0.165, 3.7], [0.155, 3.7]]],
+		["orange", [[0.155, 1.0], [0.165, 1.0], [0.165, 0.85], [0.155, 0.85]]],
+	], func(p: Dictionary) -> void:
+		var box := func(paint: String, x: float, y: float, z: float, sx: float, sy: float, sz: float) -> void:
+			_box(_of(p, paint), Transform3D(Basis(), Vector3(x, y, z)), Vector3(sx, sy, sz))
+		box.call("concrete", 0.0, 0.0, 0.0, 2.0 * w + 2.4, 0.3, 2.0 * w + 2.4)
+		for side: float in [-1.0, 1.0]:
+			# Side walls with a band of windows.
+			box.call("wall", side * (w + 0.2), 9.0, 0.0, 0.4, 18.0, 2.0 * w + 0.8)
+			box.call("pane", side * (w + 0.2), 20.5, 0.0, 0.08, 5.0, 2.0 * w)
+			box.call("wall", side * (w + 0.2), 26.5, 0.0, 0.4, 7.0, 2.0 * w + 0.8)
+			for k in 9:
+				box.call("steel", side * (w + 0.2), 20.5, -w + k * w / 4.0, 0.3, 5.0, 0.12)
+			# Front beside the door.
+			box.call("wall", side * (door + (w - door + 0.4) * 0.5), h * 0.5, -w - 0.2, w - door + 0.4, h, 0.4)
+			box.call("orange", side * door, door_high * 0.5, -w - 0.2, 0.5, door_high, 0.7)
+			# Doors, pushed aside.
+			box.call("wall", side * (door + 4.4), door_high * 0.5, -w - 0.75, 8.6, door_high - 0.4, 0.3)
+			for k in 6:
+				box.call("steel", side * (door + 4.4), 2.2 + k * 4.4, -w - 0.95, 8.6, 0.25, 0.16)
+			# Pillars and what stands on the floor.
+			for k in 5:
+				var z := -w + 0.6 + k * (2.0 * w - 1.2) / 4.0
+				box.call("steel", side * (w - 0.3), h * 0.5, z, 0.45, h, 0.45)
+				box.call("orange", side * (w - 0.3), 1.2, z, 0.5, 1.8, 0.5)
+			for floor_ in 3:
+				var y := 6.5 + floor_ * 6.5
+				box.call("steel", side * (w - 1.2), y, 0.0, 2.0, 0.15, 2.0 * w)
+				for rail: float in [0.55, 1.05]:
+					box.call("orange", side * (w - 2.2), y + rail, 0.0, 0.05, 0.05, 2.0 * w)
+				for k in 14:
+					box.call("orange", side * (w - 2.2), y + 0.55, -w + 0.4 + k * (2.0 * w - 0.8) / 13.0, 0.05, 1.05, 0.05)
+			# Rails of the crane.
+			box.call("orange", side * (w - 0.9), 27.6, 0.0, 0.4, 0.5, 2.0 * w)
+		box.call("wall", 0.0, h * 0.5, w + 0.2, 2.0 * w + 0.8, h, 0.4)
+		box.call("wall", 0.0, (door_high + h) * 0.5, -w - 0.2, 2.0 * door, h - door_high, 0.4)
+		box.call("orange", 0.0, door_high, -w - 0.2, 2.0 * door + 0.5, 0.5, 0.7)
+		box.call("steel", 0.0, h + 0.2, 0.0, 2.0 * w + 2.0, 0.4, 2.0 * w + 2.0)
+		# Bands around the outside.
+		for y: float in [28.6]:
+			box.call("orange", 0.0, y, w + 0.45, 2.0 * w + 1.0, 0.8, 0.1)
+			for side: float in [-1.0, 1.0]:
+				box.call("orange", side * (w + 0.45), y, 0.0, 0.1, 0.8, 2.0 * w + 1.0)
+		# Roof beams with lamps.
+		for k in 5:
+			var z := -w + 2.6 + k * (2.0 * w - 5.2) / 4.0
+			box.call("steel", 0.0, h - 0.5, z, 2.0 * w, 0.7, 0.3)
+			for x: float in [-8.0, 0.0, 8.0]:
+				if k != 2 or x != 0.0:
+					box.call("lamp", x, h - 0.95, z, 2.6, 0.08, 0.5)
+		# Crane above the middle.
+		box.call("orange", 0.0, 27.9, 0.0, 2.0 * w - 1.6, 0.8, 1.1)
+		box.call("steel", 0.0, 27.3, 0.0, 1.8, 0.7, 1.5)
+		# Work benches, shelves and boxes along the back wall.
+		for x: float in [-9.0, -5.5, 5.5, 9.0]:
+			box.call("blue", x, 0.62, w - 0.9, 2.8, 0.95, 0.9)
+			box.call("metal", x, 1.13, w - 0.9, 2.9, 0.07, 1.0)
+			for y: float in [2.0, 2.8, 3.6]:
+				box.call("steel", x, y, w - 0.5, 2.8, 0.06, 0.7)
+				for k in 4:
+					box.call(["orange", "white", "blue", "metal"][(k + int(y * 3.0)) % 4], x - 1.0 + k * 0.66, y + 0.22, w - 0.5, 0.42, 0.38, 0.42)
+		for spot: Array in [[-11.0, 3.0, 1.1], [-11.2, 4.4, 0.8], [10.9, -6.0, 1.2], [10.8, -4.5, 0.9], [11.0, -5.2, 0.7]]:
+			box.call("orange" if spot[2] > 1.0 else "blue", spot[0], 0.15 + spot[2] * 0.5, spot[1], spot[2], spot[2], spot[2]))
+	_store("road", [], func(p: Dictionary) -> void:
+		_box(_of(p, "concrete"), Transform3D(Basis(), Vector3(0.0, 0.0, 0.0)), Vector3(7.0, 0.16, 68.0))
+		for side: float in [-1.0, 1.0]:
+			_box(_of(p, "orange"), Transform3D(Basis(), Vector3(side * 3.2, 0.085, 0.0)), Vector3(0.18, 0.02, 68.0)))

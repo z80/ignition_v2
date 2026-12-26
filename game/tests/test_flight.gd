@@ -180,7 +180,7 @@ func test_guide_does_not_change_its_mind() -> void:
 
 
 func _in_orbit(kind: StringName) -> void:
-	scene.rocket = kind
+	scene.design = ReadyMade.get_design(kind)
 	scene.start_again()
 	await _launch()
 	_fly_until(func() -> bool: return scene.pilot.guide.goal != FlightGuide.Goal.ORBIT, 12000, "reaches an orbit")
@@ -346,6 +346,102 @@ func test_to_the_moon_and_home_again() -> void:
 	_fly_until(func() -> bool: return vessel.state == Vessel.State.TOUCHING, 20000, "through the air")
 	check_equal(vessel.instruments["body"], "home", "at home")
 	check(vessel.instruments["surface_speed"] < 9.0, "with the parachute")
+
+
+## With the hand of the player: a new part to the point of another one.
+func _put(desk: BuildDesk, id: StringName, parent: int, parent_point: StringName) -> void:
+	desk.take_new(id)
+	desk._targets.clear()
+	if desk.design.is_empty():
+		desk.find_targets(Vector2.ZERO)
+	elif PartCatalogue.get_info(id).goes_on_walls:
+		desk.put_on_wall(parent, PI / 4.0 if PartCatalogue.get_info(id).fins else 0.0, 0.15 if PartCatalogue.get_info(id).fins else 1.4, desk.design.parts[parent].get_info().radius)
+	else:
+		var theirs: Dictionary = desk.design.parts[parent].get_info().get_point(parent_point)
+		var info := PartCatalogue.get_info(id)
+		for mine in info.points:
+			if desk._targets.is_empty() and desk._fits(desk.design.parts[parent].get_info(), theirs, info, mine):
+				for twin in desk.design.get_twins(parent):
+					desk._targets.append(desk._make_target(twin, theirs, info, mine))
+	check_equal(desk.get_problem(), "", "%s has room" % id)
+	check(desk.place(), "%s is put on" % id)
+
+
+func _find(desk: BuildDesk, id: StringName) -> int:
+	return desk.design.parts.find_custom(func(part: VesselDesign.Part) -> bool: return part.id == id)
+
+
+func test_from_the_hangar_to_orbit() -> void:
+	scene.enter_hangar()
+	var hangar: Hangar = scene.hangar
+	var desk := hangar.desk
+	check(hangar.is_open() and not player.is_active(), "building begins")
+	check_equal(desk.design.title, "Sparrow", "with the rocket of the pad")
+	hangar.screen._new()
+	check(desk.design.is_empty(), "an empty hall")
+	desk.undo()
+	check_equal(desk.design.parts.size(), 13, "undo brings it back")
+	desk.redo()
+
+	_put(desk, &"capsule", -1, &"")
+	_put(desk, &"chute", 0, &"Top")
+	_put(desk, &"heat_shield", 0, &"Bottom")
+	_put(desk, &"decoupler", _find(desk, &"heat_shield"), &"Bottom")
+	check("tank" in hangar.screen.facts.get_advice(), "the next step is explained")
+	_put(desk, &"tank_medium", _find(desk, &"decoupler"), &"Bottom")
+	_put(desk, &"engine_small", _find(desk, &"tank_medium"), &"Bottom")
+	_put(desk, &"interstage", _find(desk, &"engine_small"), &"Skirt")
+	_put(desk, &"tank_large", _find(desk, &"interstage"), &"Bottom")
+	_put(desk, &"engine_large", _find(desk, &"tank_large"), &"Bottom")
+	check(hangar.screen.facts.lift < 1.7, "heavy: %.2f" % hangar.screen.facts.lift)
+	desk.symmetry = 2
+	_put(desk, &"side_decoupler", _find(desk, &"tank_large"), &"")
+	check_equal(desk.design.get_twins(_find(desk, &"side_decoupler")).size(), 2, "two at once")
+	desk.symmetry = 1
+	_put(desk, &"booster", _find(desk, &"side_decoupler"), &"Side")
+	check_equal(desk.design.get_twins(_find(desk, &"booster")).size(), 2, "a booster on each of them")
+	desk.symmetry = 4
+	_put(desk, &"fin", _find(desk, &"tank_large"), &"")
+	check(hangar.screen.facts.lift > 2.0, "the boosters help: %.2f" % hangar.screen.facts.lift)
+	check(hangar.screen.facts.is_ready(), "ready")
+	var facts := hangar.screen.facts
+	await _wait_until(facts.core.is_shape_ready, 600, "the wind is known")
+	check(facts.get_air_center() < facts.get_center_of_mass().y, "flies like an arrow")
+
+	# Taken off and put back.
+	var before := JSON.stringify(desk.design.to_dictionary())
+	desk.pick(_find(desk, &"booster"))
+	check(desk.held != null and _find(desk, &"booster") < 0, "both boosters are in the hand")
+	desk.put_back()
+	check_equal(JSON.stringify(desk.design.to_dictionary()), before, "nothing has changed")
+
+	desk.design.title = "Test"
+	hangar._on_launch()
+	check(not hangar.is_open() and vessel != null and scene.pilot.active, "on the pad, on board")
+	check_equal(vessel.vessel_name, "Test", "the new rocket")
+	check(vessel.lowest.y + vessel.position.distance_to(world.get_point(vessel.home.x, vessel.home.y)) < 50.0, "at the pad")
+	for i in 20:
+		await tree.physics_frame
+	check_equal(vessel.state, Vessel.State.RESTING, "stands")
+	await _launch()
+	_fly_until(func() -> bool: return tree.get_nodes_in_group(&"debris").size() == 2, 4000, "the boosters fall off")
+	check(vessel.core.has_thrust(), "while the main engine goes on")
+	_fly_until(func() -> bool: return scene.pilot.guide.goal == FlightGuide.Goal.STAY, 12000, "reaches an orbit")
+	# It can be loaded, although no scene of it exists.
+	var saved: Dictionary = bytes_to_var(var_to_bytes(scene._write()))
+	var parts := vessel.core.get_part_names().size()
+	scene.design = ReadyMade.get_design(&"Sparrow")
+	scene.start_again()
+	scene._read(saved)
+	check_equal(vessel.core.get_part_names().size(), parts, "loaded with the parts that were left")
+	check_equal(vessel.vessel_name, "Test", "and its name")
+	# From space straight into the hall.
+	scene.enter_hangar()
+	check(hangar.is_open() and world.get_height() < 100.0, "back in the hangar")
+	check_equal(desk.design.parts.size(), 17, "with the whole rocket")
+	hangar.close()
+	scene._leave_hangar()
+	check(player.is_active() and vessel != null, "on foot, the rocket is on the pad")
 
 
 func test_hits_the_ground_hard() -> void:

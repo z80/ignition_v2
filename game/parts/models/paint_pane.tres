@@ -1,0 +1,8 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[resource]
+transparency = 1
+albedo_color = Color(0.55, 0.7, 0.8, 0.22)
+metallic = 0.1
+roughness = 0.05
+clearcoat = 0.35

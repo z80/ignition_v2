@@ -1,5 +1,6 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
 [ext_resource type="Script" path="res://parts/rocket_part.gd" id="1"]
 [ext_resource type="ArrayMesh" path="res://parts/models/capsule.res" id="2"]
 [ext_resource type="Script" path="res://parts/modules/wheel_module.gd" id="3"]
@@ -12,6 +13,10 @@ points = PackedVector3Array(0.88, 0.0, 0.0, 0.7621, 0.0, 0.44, 0.44, 0.0, 0.7621
 [node name="Capsule" type="Node3D"]
 script = ExtResource("1")
 title = "Capsule for one"
+description = "Room for one. Turns with its own wheels and has lamps for landing in the dark."
+category = 0
+price = 600.0
+has_walls = true
 dry_mass = 850.0
 radius = 0.9
 height = 1.62
@@ -40,3 +45,12 @@ spot_range = 400.0
 spot_attenuation = 0.6
 spot_angle = 50.0
 spot_angle_attenuation = 0.6
+
+[node name="Top" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
+script = ExtResource("point")
+size = 0.6
+
+[node name="Bottom" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("point")

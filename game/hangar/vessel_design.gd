@@ -1,0 +1,554 @@
+class_name VesselDesign
+extends RefCounted
+## A rocket on paper: which parts, where, and in which stage. Can be changed, saved, checked and built.
+##
+## All places are in the axes of the vessel, +Y is the nose. The part of the crew should be the
+## first one; everything hangs on it, because a decoupler drops what is farther away.
+
+class Part:
+	var id := &""
+	var name := ""
+	var parent := -1
+	var at := Transform3D.IDENTITY
+	var stage := -1
+	var twins := 0 ## Parts with the same number were put on together, for symmetry. 0: alone.
+	var point := &"" ## Own point with which it is attached; empty: on a wall.
+	var parent_point := &""
+	var stretch := 1.0
+
+	func get_info() -> PartInfo:
+		return PartCatalogue.get_info(id)
+
+	func copy() -> Part:
+		var out := Part.new()
+		for key: String in ["id", "name", "parent", "at", "stage", "twins", "point", "parent_point", "stretch"]:
+			out.set(key, get(key))
+		return out
+
+const FORMAT := 1
+const FOLDER := "user://rockets"
+const ORBIT := 2350.0 ## m/s that a rocket needs to reach an orbit around Home, with some reserve.
+const MOON := 4350.0 ## To land on the Moon and come back.
+
+## Turns a point around, so that it looks at the point to which it belongs.
+const FACE_TO_FACE := Transform3D(Basis(Vector3(-1, 0, 0), Vector3(0, -1, 0), Vector3(0, 0, 1)), Vector3.ZERO)
+
+var title := "My rocket"
+var destination := &""
+var parts: Array[Part] = []
+var own_stages := false ## The player has changed the order of the stages.
+
+
+# --- Building
+
+func duplicate() -> VesselDesign:
+	var out := VesselDesign.new()
+	out.title = title
+	out.destination = destination
+	out.own_stages = own_stages
+	for part in parts:
+		out.parts.append(part.copy())
+	return out
+
+
+func is_empty() -> bool:
+	return parts.is_empty()
+
+
+## Where a part comes to lie if its point meets a point of another part. `turn`: around the axis.
+static func fit(parent_at: Transform3D, parent_point: Transform3D, own_point: Transform3D, turn := 0.0) -> Transform3D:
+	return parent_at * parent_point * Transform3D(Basis(Vector3.UP, turn), Vector3.ZERO) * FACE_TO_FACE * own_point.affine_inverse()
+
+
+## How much longer a part that surrounds an engine has to be.
+static func stretch_for(info: PartInfo, engine: PartInfo) -> float:
+	return (engine.height + 0.2) / info.height if info.can_stretch else 1.0
+
+
+func add(id: StringName, parent: int, at: Transform3D, point := &"", parent_point := &"", twins := 0, stretch := 1.0) -> int:
+	var part := Part.new()
+	part.id = id
+	part.name = _free_name(PartCatalogue.get_info(id).scene.get_state().get_node_name(0))
+	part.parent = parent
+	part.at = at
+	part.point = point
+	part.parent_point = parent_point
+	part.twins = twins
+	part.stretch = stretch
+	parts.append(part)
+	return parts.size() - 1
+
+
+## Attaches a new part by two points. Returns its number.
+func attach(id: StringName, point: StringName, parent: int, parent_point: StringName, twins := 0, turn := 0.0) -> int:
+	var info := PartCatalogue.get_info(id)
+	var above := parts[parent]
+	var above_info := above.get_info()
+	var stretch := stretch_for(info, above_info) if above_info.get_point(parent_point)["kind"] == AttachPoint.Kind.SKIRT else 1.0
+	var at := fit(above.at, above_info.get_point_at(parent_point, above.stretch), info.get_point_at(point, stretch), turn)
+	return add(id, parent, at, point, parent_point, twins, stretch)
+
+
+## Place of a part on the wall of another one. `angle`: around the axis of the parent.
+static func on_wall(parent_at: Transform3D, angle: float, y: float, radius: float) -> Transform3D:
+	return parent_at * Transform3D(Basis(Vector3.UP, -angle), Vector3(cos(angle) * radius, y, sin(angle) * radius))
+
+
+## Puts `count` parts around another one, evenly.
+func put_around(id: StringName, parent: int, count: int, angle: float, y: float, radius := -1.0) -> Array[int]:
+	var info := PartCatalogue.get_info(id)
+	var out: Array[int] = []
+	var twins := new_twins() if count > 1 else 0
+	var wall := (radius if radius > 0.0 else parts[parent].get_info().radius) + info.wall_distance
+	for k in count:
+		out.append(add(id, parent, on_wall(parts[parent].at, angle + TAU * k / count, y, wall), &"", &"", twins))
+	return out
+
+
+func new_twins() -> int:
+	var highest := 0
+	for part in parts:
+		highest = maxi(highest, part.twins)
+	return highest + 1
+
+
+func _free_name(wanted: String) -> String:
+	var used := {}
+	for part in parts:
+		used[part.name] = true
+	if not used.has(wanted):
+		return wanted
+	var number := 2
+	while used.has(wanted + str(number)):
+		number += 1
+	return wanted + str(number)
+
+
+## The part and everything that hangs on it.
+func get_branch(index: int) -> Array[int]:
+	var out: Array[int] = [index]
+	var next := 0
+	while next < out.size():
+		for k in parts.size():
+			if parts[k].parent == out[next]:
+				out.append(k)
+		next += 1
+	return out
+
+
+## All parts that were put on together with this one, and itself.
+func get_twins(index: int) -> Array[int]:
+	var out: Array[int] = [index]
+	if parts[index].twins > 0:
+		for k in parts.size():
+			if k != index and parts[k].twins == parts[index].twins:
+				out.append(k)
+	return out
+
+
+## Points that nothing uses, of one part.
+func get_free_points(index: int) -> Array[Dictionary]:
+	var used := {parts[index].point: true}
+	for part in parts:
+		if part.parent == index and part.parent_point != &"":
+			used[part.parent_point] = true
+	# Two points at the same place cannot both be used.
+	var info := parts[index].get_info()
+	var out: Array[Dictionary] = []
+	for point in info.points:
+		var blocked := used.has(point["name"])
+		for other in info.points:
+			if used.has(other["name"]) and (other["at"] as Transform3D).is_equal_approx(point["at"]):
+				blocked = true
+		if not blocked:
+			out.append(point)
+	return out
+
+
+## Takes a branch out. Returns it as a design of its own, with its first part at the origin.
+func take(index: int) -> VesselDesign:
+	var out := copy_branch(index)
+	remove([index])
+	return out
+
+
+func copy_branch(index: int) -> VesselDesign:
+	var out := VesselDesign.new()
+	var numbers := {}
+	var back := parts[index].at.affine_inverse()
+	for k in get_branch(index):
+		var part := parts[k].copy()
+		numbers[k] = out.parts.size()
+		part.parent = numbers.get(part.parent, -1) if k != index else -1
+		part.at = back * part.at
+		out.parts.append(part)
+	return out
+
+
+## Removes these parts and everything that hangs on them.
+func remove(indices: Array[int]) -> void:
+	var gone := {}
+	for index in indices:
+		for k in get_branch(index):
+			gone[k] = true
+	_keep(func(k: int) -> bool: return not gone.has(k))
+
+
+func _keep(stays: Callable) -> void:
+	var kept: Array[Part] = []
+	var numbers := {-1: -1}
+	for k in parts.size():
+		if stays.call(k):
+			numbers[k] = kept.size()
+			kept.append(parts[k])
+	for part in kept:
+		part.parent = numbers.get(part.parent, -1)
+	parts = kept
+
+
+## Adds a branch that take() or copy_branch() has made. `at`: place of its first part.
+func put_in(branch: VesselDesign, parent: int, at: Transform3D, point: StringName, parent_point: StringName, twins: int, stretch := 1.0) -> int:
+	var first := parts.size()
+	var groups := {}
+	var highest := maxi(new_twins(), twins + 1)
+	for k in branch.parts.size():
+		var part := branch.parts[k].copy()
+		part.name = _free_name(part.get_info().scene.get_state().get_node_name(0))
+		part.at = at * part.at
+		if k == 0:
+			part.parent = parent
+			part.point = point
+			part.parent_point = parent_point
+			part.twins = twins
+			part.stretch = stretch
+		else:
+			part.parent += first
+			if part.twins > 0:
+				if not groups.has(part.twins):
+					groups[part.twins] = highest + groups.size()
+				part.twins = groups[part.twins]
+		parts.append(part)
+	return first
+
+
+## With the crew as the first part. Somebody may have begun with an engine and built upwards.
+func rooted() -> VesselDesign:
+	var out := duplicate()
+	var root := -1
+	for k in out.parts.size():
+		if out.parts[k].get_info().is_command:
+			root = k
+			break
+	if root <= 0:
+		return out
+	# Turns around the connections between the old and the new root.
+	var chain := [root]
+	while out.parts[chain[-1]].parent >= 0:
+		chain.append(out.parts[chain[-1]].parent)
+	var points := []
+	for k: int in chain:
+		points.append([out.parts[k].point, out.parts[k].parent_point])
+	for step in range(1, chain.size()):
+		var part := out.parts[chain[step]]
+		part.parent = chain[step - 1]
+		part.point = points[step - 1][1]
+		part.parent_point = points[step - 1][0]
+	out.parts[root].parent = -1
+	out.parts[root].point = &""
+	out.parts[root].parent_point = &""
+	# Parents first.
+	var order := out.get_branch(root)
+	var numbers := {-1: -1}
+	var sorted: Array[Part] = []
+	for k in order:
+		numbers[k] = sorted.size()
+		sorted.append(out.parts[k])
+	for part in sorted:
+		part.parent = numbers[part.parent]
+	out.parts = sorted
+	return out
+
+
+## A vessel that can fly. It still needs a world.
+func build() -> Vessel:
+	var out := Vessel.new()
+	out.name = title.validate_node_name() if title.strip_edges() != "" else "Rocket"
+	out.vessel_name = title
+	out.destination = destination
+	build_parts(out)
+	return out
+
+
+## The scenes of all parts below `root`, attached to each other. In the order of `parts`.
+func build_parts(root: Node3D) -> Array[RocketPart]:
+	var design := rooted()
+	parts = design.parts
+	var out: Array[RocketPart] = []
+	for part in parts:
+		var node := PartCatalogue.make(part.id)
+		node.name = part.name
+		node.stage = part.stage
+		node.stretch = part.stretch
+		var above: Node3D = out[part.parent] if part.parent >= 0 else root
+		node.transform = parts[part.parent].at.affine_inverse() * part.at if part.parent >= 0 else part.at
+		above.add_child(node)
+		out.append(node)
+	return out
+
+
+## Reads a rocket that was made as a scene in the editor.
+static func from_vessel(vessel: Vessel) -> VesselDesign:
+	var out := VesselDesign.new()
+	out.title = vessel.vessel_name
+	out.destination = vessel.destination
+	var numbers := {}
+	for node: RocketPart in vessel.find_children("*", "RocketPart", true, false):
+		var part := Part.new()
+		part.id = StringName(node.scene_file_path.get_file().get_basename())
+		if PartCatalogue.get_info(part.id) == null:
+			continue
+		part.name = node.name
+		part.stage = node.stage
+		part.parent = numbers.get(node.get_parent(), -1)
+		part.at = node.transform
+		part.stretch = node.stretch
+		if part.parent >= 0:
+			part.at = out.parts[part.parent].at * node.transform
+			out._recognise(part)
+		numbers[node] = out.parts.size()
+		out.parts.append(part)
+	out._recognise_twins()
+	out.own_stages = true
+	return out
+
+
+## Finds the points at which two parts of a scene touch each other.
+func _recognise(part: Part) -> void:
+	var above := parts[part.parent]
+	for mine in part.get_info().points:
+		for other in above.get_info().points:
+			if mine["kind"] == other["kind"]:
+				var a: Vector3 = (part.at * part.get_info().get_point_at(mine["name"], part.stretch)).origin
+				var b: Vector3 = (above.at * above.get_info().get_point_at(other["name"], above.stretch)).origin
+				if a.distance_to(b) < 0.02:
+					part.point = mine["name"]
+					part.parent_point = other["name"]
+					return
+
+
+func _recognise_twins() -> void:
+	var groups := {}
+	for part in parts:
+		if part.point == &"" and part.parent >= 0:
+			var local := parts[part.parent].at.affine_inverse() * part.at
+			var key := "%s %d %.2f" % [part.id, part.parent, local.origin.y]
+			if not groups.has(key):
+				groups[key] = []
+			groups[key].append(part)
+	for group: Array in groups.values():
+		if group.size() > 1:
+			var number := new_twins()
+			for part: Part in group:
+				part.twins = number
+
+
+# --- Stages
+
+## Everything between two decouplers is one section: [parts, number of the section above, decoupler,
+## is it at the side].
+func _get_sections() -> Array:
+	var sections := []
+	var of_part := {}
+	for k in parts.size():
+		var part := parts[k]
+		if part.parent < 0 or part.get_info().is_decoupler:
+			of_part[k] = sections.size()
+			sections.append({"parts": [k], "above": of_part.get(part.parent, -1), "decoupler": k if part.parent >= 0 else -1,
+				"beside": part.get_info().goes_on_walls})
+		else:
+			of_part[k] = of_part[part.parent]
+			sections[of_part[k]]["parts"].append(k)
+	return sections
+
+
+## The usual order: the lowest engines first; what is empty falls off when the next engines start; side
+## boosters burn together with the stage that carries them; at last the capsule alone, then the parachute.
+func order_stages() -> void:
+	own_stages = false
+	parts = rooted().parts
+	for part in parts:
+		part.stage = -1
+	if parts.is_empty():
+		return
+	var steps := [] # The first one comes first. Each is a list of parts.
+	_order_section(0, _get_sections(), steps)
+	var chutes := []
+	for k in parts.size():
+		if parts[k].get_info().chute:
+			chutes.append(k)
+	if not chutes.is_empty():
+		steps.append(chutes)
+	steps = steps.filter(func(step: Array) -> bool: return not step.is_empty())
+	for number in steps.size():
+		for k: int in steps[number]:
+			parts[k].stage = steps.size() - 1 - number
+
+
+func _order_section(index: int, sections: Array, steps: Array) -> void:
+	var own: Array = sections[index]["parts"].filter(func(k: int) -> bool: return parts[k].get_info().thrust > 0.0)
+	var lift := own.duplicate()
+	var sides := []
+	var below := []
+	for k in sections.size():
+		if sections[k]["above"] == index:
+			(sides if sections[k]["beside"] else below).append(k)
+	for k: int in sides:
+		lift.append_array(sections[k]["parts"].filter(func(n: int) -> bool: return parts[n].get_info().thrust > 0.0))
+	for k: int in below:
+		_order_section(k, sections, steps)
+	# What was below falls off, and these engines start.
+	steps.append(below.map(func(k: int) -> int: return sections[k]["decoupler"]) + lift)
+	if not sides.is_empty():
+		steps.append(sides.map(func(k: int) -> int: return sections[k]["decoupler"]))
+
+
+## Moves a part, with its twins, to an earlier (+1) or later (-1) stage. A new one comes into being
+## at both ends.
+func move_stage(index: int, step: int) -> void:
+	own_stages = true
+	for k in get_twins(index):
+		parts[k].stage += step
+	close_gaps()
+
+
+func close_gaps() -> void:
+	var used := {}
+	for part in parts:
+		if part.stage >= -1 and _acts(part):
+			used[part.stage] = true
+	var order := used.keys()
+	order.sort()
+	for part in parts:
+		part.stage = order.find(part.stage) if _acts(part) else -1
+
+
+func _acts(part: Part) -> bool:
+	var info := part.get_info()
+	return info.thrust > 0.0 or info.is_decoupler or info.chute
+
+
+## After a change of parts. The order of the player is kept as far as possible.
+func update_stages() -> void:
+	if not own_stages:
+		order_stages()
+		return
+	var is_new := false
+	for part in parts:
+		is_new = is_new or (_acts(part) and part.stage < 0)
+	if is_new:
+		order_stages() # Simpler than guessing where a new engine belongs.
+	else:
+		close_gaps()
+
+
+# --- What it can do
+
+func has(property: StringName) -> bool:
+	return parts.any(func(part: Part) -> bool: return part.get_info().get(property))
+
+
+func get_price() -> float:
+	return parts.reduce(func(sum: float, part: Part) -> float: return sum + part.get_info().price, 0.0)
+
+
+## Lowest and highest point, m.
+func get_reach() -> Vector2:
+	var out := Vector2(INF, -INF)
+	for part in parts:
+		out.x = minf(out.x, part.at.origin.y)
+		out.y = maxf(out.y, part.at.origin.y + part.get_info().height * part.stretch)
+	return out if not parts.is_empty() else Vector2.ZERO
+
+
+## Do two parts of this place and size run into each other? All parts stand upright, so cylinders are enough.
+static func overlap(a: PartInfo, a_at: Transform3D, a_stretch: float, b: PartInfo, b_at: Transform3D, b_stretch: float) -> bool:
+	const TOUCH := 0.07 # m that do not count.
+	var low := maxf(a_at.origin.y, b_at.origin.y)
+	var high := minf(a_at.origin.y + a.height * a_stretch, b_at.origin.y + b.height * b_stretch)
+	if high - low < TOUCH:
+		return false
+	var from := _middle(a, a_at)
+	var to := _middle(b, b_at)
+	return Vector2(from.x - to.x, from.z - to.z).length() < a.radius + b.radius - TOUCH
+
+
+static func _middle(info: PartInfo, at: Transform3D) -> Vector3:
+	return at.origin + at.basis.x * info.radius if info.goes_on_walls else at.origin
+
+
+# --- Files
+
+func to_dictionary() -> Dictionary:
+	var list := []
+	for part in parts:
+		var basis := part.at.basis
+		var origin := part.at.origin
+		var numbers := [basis.x.x, basis.x.y, basis.x.z, basis.y.x, basis.y.y, basis.y.z, basis.z.x, basis.z.y, basis.z.z, origin.x, origin.y, origin.z]
+		list.append({
+			"id": String(part.id), "name": part.name, "parent": part.parent, "stage": part.stage, "twins": part.twins,
+			"point": String(part.point), "parent_point": String(part.parent_point), "stretch": part.stretch,
+			"at": numbers.map(func(x: float) -> float: return snappedf(x, 1.0e-6)),
+		})
+	return {"format": FORMAT, "title": title, "destination": String(destination), "own_stages": own_stages, "parts": list}
+
+
+## Null if a part does not exist here, or if the text is not a rocket.
+static func from_dictionary(data: Dictionary) -> VesselDesign:
+	if int(data.get("format", 0)) != FORMAT or not data.get("parts") is Array:
+		return null
+	var out := VesselDesign.new()
+	out.title = data.get("title", "Rocket")
+	out.destination = StringName(data.get("destination", ""))
+	out.own_stages = data.get("own_stages", false)
+	for about: Dictionary in data["parts"]:
+		var part := Part.new()
+		part.id = StringName(about["id"])
+		if PartCatalogue.get_info(part.id) == null or int(about["parent"]) >= out.parts.size():
+			return null
+		part.name = about["name"]
+		part.parent = int(about["parent"])
+		part.stage = int(about["stage"])
+		part.twins = int(about["twins"])
+		part.point = StringName(about["point"])
+		part.parent_point = StringName(about["parent_point"])
+		part.stretch = about["stretch"]
+		var n: Array = about["at"]
+		part.at = Transform3D(Basis(Vector3(n[0], n[1], n[2]), Vector3(n[3], n[4], n[5]), Vector3(n[6], n[7], n[8])).orthonormalized(), Vector3(n[9], n[10], n[11]))
+		out.parts.append(part)
+	return out
+
+
+static func path_of(rocket_title: String) -> String:
+	return FOLDER.path_join(rocket_title.strip_edges().validate_filename() + ".json")
+
+
+func save() -> Error:
+	DirAccess.make_dir_recursive_absolute(FOLDER)
+	var file := FileAccess.open(path_of(title), FileAccess.WRITE)
+	if file == null:
+		return FileAccess.get_open_error()
+	file.store_string(JSON.stringify(to_dictionary(), "\t", false, true))
+	return file.get_error()
+
+
+static func load_file(path: String) -> VesselDesign:
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	return from_dictionary(data) if data is Dictionary else null
+
+
+static func get_saved_titles() -> PackedStringArray:
+	var out := PackedStringArray()
+	for file in DirAccess.get_files_at(FOLDER):
+		if file.ends_with(".json"):
+			out.append(file.get_basename())
+	return out

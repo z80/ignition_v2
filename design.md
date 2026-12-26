@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 13**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3; the list of what is missing is in section 10). Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 14**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -948,7 +948,9 @@ Tank2m3m            RocketPart     name, price, technology, dry mass, strength
 
 **What a part can do comes from modules** that are added as child nodes: `TankModule`, `EngineModule`, `CommandModule`, `ReactionWheelModule`, `DecouplerModule`, `DockingModule`, `FinModule`, `LegModule`, `SeatModule`. They can be combined freely, for example a capsule with seats, reaction wheels and a small tank. New behaviour is a new module, not a new kind of part.
 
-**As built (M2).** Parts are scenes in `game/parts` with the script `rocket_part.gd`; the modules `TankModule`, `EngineModule`, `WheelModule`, `FinModule`, `ChuteModule` and `LampModule` are in `game/parts/modules`. A rocket is a scene too (`game/vessels/sparrow.tscn`): a part that is a child of another part is attached to it, and `stage` says when it is activated. Both can be opened, seen and changed in the editor now. Attachment points and the tools below are still missing.
+**As built (M2).** Parts are scenes in `game/parts` with the script `rocket_part.gd`; the modules `TankModule`, `EngineModule`, `WheelModule`, `FinModule`, `ChuteModule` and `LampModule` are in `game/parts/modules`. A rocket is a scene too (`game/vessels/sparrow.tscn`): a part that is a child of another part is attached to it, and `stage` says when it is activated. Both can be opened, seen and changed in the editor now. The tools below are still missing.
+
+**Attachment points (M3).** `AttachPoint` nodes show arrows in the editor. *Title, description, category, price* and *required technology* are properties of the part; the hangar asks `Progress.can_use()` before it shows one.
 
 **New part from a model.** A command in the editor takes a glTF file and suggests the rest:
 
@@ -1044,6 +1046,25 @@ flowchart LR
 - Symmetry (2, 3, 4, 6×), undo, copy, and exact values for those who want them.
 - \(\Delta v\) and thrust-to-weight are always visible. Rockets are saved as files.
 - The astronaut keeps the outside: walk, enter vessels, plant flags, take samples. Placing the existing houses and roads by hand can follow in M7.
+
+**As built (M3).** The hall stands south of the launch pad, and its open door shows the pad and the mountain behind the rocket. It is part of the same scene, so there is no loading between building, flight and the next attempt.
+
+![The hangar](docs/images/hangar.jpg)
+
+| Piece | What it does |
+|---|---|
+| `VesselDesign` | The rocket as plain data: parts, places, attachments, stages. Everything else works on it: undo, files, calculation, building the vessel. Ready-made rockets are read from their scenes |
+| `BuildDesk` | The hand of the player: takes, shows where a part fits, refuses if something is in the way, puts on |
+| `RocketFacts` | Calculates with the core that also flies the rocket: speed and thrust of every stage, balance, and whether it can do what the player has chosen (orbit, or the Moon). It also gives the advice in the orange sentence |
+| `BuildScreen` | Catalogue with pictures that are made from the parts, stages, files |
+
+- **Three kinds of attachment:** *stack* (above and below), *skirt* (an interstage around an engine, as long as the engine needs), *side* (boosters). Fins, legs and side decouplers go onto any wall.
+- **Parts put on together stay together:** what is attached to one side decoupler appears on all of its twins.
+- **Stages by themselves:** the rocket is cut at its decouplers. The lowest section burns first, side boosters burn together with the section that carries them, and what is burnt out falls off when the next engines start. The player can change the order.
+- The crew's part becomes the root, also if somebody starts with an engine and builds upwards.
+- New parts: solid booster, side decoupler, nose cone, short wide tank, wide decoupler, plain adapter. A new scene in `game/parts` with an `AttachPoint` appears in the catalogue by itself.
+- The launch tower grows with the rocket and swings its bridge aside.
+- A test clicks around at random 400 times; the rocket always stays whole.
 
 With a hangar the game sits close to KSP, so the difference must come from elsewhere. The points above offer it:
 
@@ -1189,6 +1210,8 @@ Learned so far:
 
 - Section 9.3, with a part catalogue and rocket files.
 - Wind tunnel, centre of mass and centre of air force; vapour and plasma.
+
+*Finished:* the hall, catalogue, symmetry, undo, copy, stages, files, advice, balance, side boosters. *Missing:* the wind tunnel in the editor, tanks of any length, groups of parts as files, exact numbers for the place of a part, paint.
 
 **Done when:** a new player builds a working two-stage rocket in ten minutes.
 

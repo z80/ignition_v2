@@ -1,5 +1,6 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
 [ext_resource type="Script" path="res://parts/rocket_part.gd" id="1"]
 [ext_resource type="ArrayMesh" path="res://parts/models/heat_shield.res" id="2"]
 
@@ -10,6 +11,9 @@ radius = 0.93
 [node name="HeatShield" type="Node3D"]
 script = ExtResource("1")
 title = "Heat shield"
+description = "Protects a capsule that comes back from space. Goes directly below it."
+category = 5
+price = 150.0
 dry_mass = 130.0
 radius = 0.93
 height = 0.25
@@ -21,3 +25,10 @@ mesh = ExtResource("2")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.125, 0)
 shape = SubResource("s")
 
+[node name="Top" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, 0)
+script = ExtResource("point")
+
+[node name="Bottom" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("point")

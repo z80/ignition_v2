@@ -27,6 +27,9 @@ ign::VesselPart to_part(const Dictionary &d) {
 	p.fuel = number("fuel", 0.0);
 	p.capacity = number("capacity", 0.0);
 	p.splits = d.get("splits", false);
+	p.eject = to_core(d.get("eject", Vector3(0, -1, 0)));
+	p.eject_speed = number("eject_speed", 0.9);
+	p.solid = d.get("solid", false);
 	p.thrust = number("thrust", 0.0);
 	p.exhaust_space = number("exhaust_space", 0.0);
 	p.exhaust_ground = number("exhaust_ground", 0.0);
@@ -224,6 +227,9 @@ Array IgnVessel::get_stages() const {
 		d["stage"] = info.stage;
 		d["speed_change"] = info.speed_change;
 		d["duration"] = info.duration;
+		d["thrust_space"] = info.thrust_space;
+		d["thrust_ground"] = info.thrust_ground;
+		d["mass"] = info.mass;
 		out.push_back(d);
 	}
 	return out;
@@ -328,6 +334,11 @@ Dictionary describe_landing(IgnWorldView *world, const ign::Vessel::Landing &lan
 }
 
 } // namespace
+
+double IgnVessel::get_air_center() {
+	take_shape();
+	return vessel.air_center();
+}
 
 bool IgnVessel::is_shape_ready() {
 	take_shape();
@@ -622,6 +633,8 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_burn_time", "speed_change"), &IgnVessel::get_burn_time);
 	ClassDB::bind_method(D_METHOD("get_braking_throttle", "world", "stop_height"), &IgnVessel::get_braking_throttle);
 	ClassDB::bind_method(D_METHOD("get_way_to_daylight", "world", "brake_to"), &IgnVessel::get_way_to_daylight);
+	ClassDB::bind_method(D_METHOD("get_air_center"), &IgnVessel::get_air_center);
+	ClassDB::bind_method(D_METHOD("next_stage_is_due"), &IgnVessel::next_stage_is_due);
 	ClassDB::bind_method(D_METHOD("has_engines"), &IgnVessel::has_engines);
 	ClassDB::bind_method(D_METHOD("has_sleeping_engines"), &IgnVessel::has_sleeping_engines);
 	ClassDB::bind_method(D_METHOD("get_time"), &IgnVessel::get_time);

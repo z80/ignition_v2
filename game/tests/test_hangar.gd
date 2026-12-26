@@ -1,0 +1,311 @@
+extends TestCase
+## Rockets on paper: put together, staged, saved, built and flown.
+
+
+func _load(kind: String) -> VesselDesign:
+	var vessel: Vessel = load("res://vessels/%s.tscn" % kind).instantiate()
+	var out := VesselDesign.from_vessel(vessel)
+	vessel.free()
+	return out
+
+
+## Capsule with everything that it needs to come back.
+func _head() -> VesselDesign:
+	var out := VesselDesign.new()
+	out.add(&"capsule", -1, Transform3D.IDENTITY)
+	out.attach(&"chute", &"Bottom", 0, &"Top")
+	var shield := out.attach(&"heat_shield", &"Top", 0, &"Bottom")
+	out.attach(&"decoupler", &"Top", shield, &"Bottom")
+	return out
+
+
+func _add_stage(design: VesselDesign, above: int, tank: StringName, engine: StringName) -> int:
+	var t := design.attach(tank, &"Top", above, &"Bottom")
+	return design.attach(engine, &"Top", t, &"Bottom")
+
+
+## The Sparrow again, by hand.
+func _sparrow() -> VesselDesign:
+	var out := _head()
+	var upper := _add_stage(out, 3, &"tank_small", &"engine_small")
+	var ring := out.attach(&"interstage", &"Skirt", upper, &"Skirt")
+	_add_stage(out, ring, &"tank_large", &"engine_large")
+	out.put_around(&"fin", out.parts.size() - 2, 4, PI / 4.0, 0.15)
+	return out
+
+
+func _stages_of(design: VesselDesign) -> Dictionary:
+	var out := {}
+	for part in design.parts:
+		if part.stage >= 0:
+			if not out.has(part.stage):
+				out[part.stage] = []
+			out[part.stage].append(String(part.id))
+	for list: Array in out.values():
+		list.sort()
+	return out
+
+
+func test_every_part_is_ready_for_the_hangar() -> void:
+	var all := PartCatalogue.get_all()
+	check(all.size() >= 20, "%d parts" % all.size())
+	check_equal(PermanentName.check_all(all.map(func(info: PartInfo) -> StringName: return info.id)), PackedStringArray(), "names")
+	for info in all:
+		check(info.title != "" and info.description != "" and info.price > 0.0 and info.dry_mass > 0.0, "%s is described" % info.id)
+		check(info.goes_on_walls or not info.points.is_empty(), "%s can be attached" % info.id)
+		for point in info.points:
+			var at: Transform3D = point["at"]
+			check(absf(at.basis.determinant() - 1.0) < 0.001, "%s: point %s is not mirrored" % [info.id, point["name"]])
+
+
+func test_the_same_rocket_by_hand_and_as_scene() -> void:
+	var made := _sparrow()
+	made.order_stages()
+	var scene := _load("sparrow")
+	check_equal(made.parts.size(), scene.parts.size(), "number of parts")
+	check_equal(_stages_of(made), _stages_of(scene), "the usual order is the one of the Sparrow")
+	var shift: Vector3 = scene.parts[0].at.origin
+	for part in scene.parts:
+		var fits := made.parts.any(func(other: VesselDesign.Part) -> bool:
+			return other.id == part.id and (other.at.origin + shift).distance_to(part.at.origin) < 0.01)
+		check(fits, "%s is at the same place" % part.name)
+	for part in scene.parts:
+		check(part.parent < 0 or part.point != &"" or part.get_info().goes_on_walls, "%s of the scene is attached by points" % part.name)
+	check_equal(scene.parts.filter(func(part: VesselDesign.Part) -> bool: return part.twins > 0).size(), 4, "four fins belong together")
+
+
+func test_heron_is_understood() -> void:
+	var heron := _load("heron")
+	var usual := heron.duplicate()
+	usual.order_stages()
+	check_equal(_stages_of(usual), _stages_of(heron), "the usual order is the one of the Heron")
+	check_equal(heron.destination, &"moon", "it goes to the Moon")
+
+
+func test_side_boosters() -> void:
+	var design := _sparrow()
+	var tank := -1
+	for k in design.parts.size():
+		if design.parts[k].id == &"tank_large":
+			tank = k
+	var rings := design.put_around(&"side_decoupler", tank, 2, 0.0, 1.4)
+	var twins := design.new_twins()
+	for ring in rings:
+		design.attach(&"booster", &"Side", ring, &"Side", twins)
+	design.order_stages()
+	check_equal(_stages_of(design), {
+		4: ["booster", "booster", "engine_large"], 3: ["side_decoupler", "side_decoupler"],
+		2: ["engine_small", "interstage"], 1: ["decoupler"], 0: ["chute"],
+	}, "they burn together with the main engine and fall off first")
+	var boosters := design.parts.filter(func(part: VesselDesign.Part) -> bool: return part.id == &"booster")
+	for booster: VesselDesign.Part in boosters:
+		check_near(booster.at.basis.y.y, 1.0, 1.0e-4, "upright")
+		check_near(Vector2(booster.at.origin.x, booster.at.origin.z).length(), 0.9 + 0.18 + 0.6, 0.01, "beside the tank")
+	check((boosters[0].at.origin + boosters[1].at.origin).length() < 2.0 * absf(boosters[0].at.origin.y) + 0.01, "opposite")
+	for a in design.parts:
+		for b in design.parts:
+			if a != b and a.parent >= 0 and b.parent >= 0 and design.parts[a.parent] != b and design.parts[b.parent] != a and a.id == &"booster":
+				check(not VesselDesign.overlap(a.get_info(), a.at, 1.0, b.get_info(), b.at, b.stretch), "nothing in the way: %s, %s" % [a.name, b.name])
+
+
+func test_editing_keeps_the_rocket_whole() -> void:
+	var design := _sparrow()
+	design.order_stages()
+	var all := design.parts.size()
+	var upper := -1
+	for k in design.parts.size():
+		if design.parts[k].id == &"tank_small":
+			upper = k
+	var place := design.parts[upper].at
+	var parent_name := design.parts[design.parts[upper].parent].name
+	var branch := design.take(upper)
+	check_equal(design.parts.size(), 4, "the head stays")
+	check_equal(branch.parts.size(), all - 4, "the rest is in the hand")
+	check(branch.parts[0].at.is_equal_approx(Transform3D.IDENTITY), "around its first part")
+	var parent := design.parts.find_custom(func(part: VesselDesign.Part) -> bool: return part.name == parent_name)
+	design.put_in(branch, parent, place, &"Top", &"Bottom", 0)
+	design.order_stages()
+	check_equal(_stages_of(design), _stages_of(_load("sparrow")), "put back, everything is as before")
+	check_equal(design.parts.filter(func(part: VesselDesign.Part) -> bool: return part.twins > 0).size(), 4, "fins still belong together")
+	var fin := design.parts.find_custom(func(part: VesselDesign.Part) -> bool: return part.id == &"fin")
+	design.remove(design.get_twins(fin))
+	check(not design.has(&"fins"), "all four fins go together")
+	check_equal(design.get_free_points(0).size(), 0, "the capsule has no free point")
+
+
+func test_built_upwards_from_the_engine() -> void:
+	var design := VesselDesign.new()
+	design.add(&"engine_large", -1, Transform3D.IDENTITY)
+	design.attach(&"tank_large", &"Bottom", 0, &"Top")
+	design.attach(&"decoupler", &"Bottom", 1, &"Top")
+	design.attach(&"heat_shield", &"Bottom", 2, &"Top")
+	design.attach(&"capsule", &"Bottom", 3, &"Top")
+	design.attach(&"chute", &"Bottom", 4, &"Top")
+	design.order_stages()
+	check_equal(design.parts[0].id, &"capsule", "the crew comes first")
+	check_equal(_stages_of(design), {2: ["engine_large"], 1: ["decoupler"], 0: ["chute"]}, "order")
+	check(design.parts[0].at.origin.y > 5.0, "nothing has moved")
+
+
+func test_order_of_the_player() -> void:
+	var design := _sparrow()
+	design.order_stages()
+	var engine := design.parts.find_custom(func(part: VesselDesign.Part) -> bool: return part.id == &"engine_small")
+	design.move_stage(engine, -1)
+	check_equal(_stages_of(design), {3: ["engine_large"], 2: ["interstage"], 1: ["decoupler", "engine_small"], 0: ["chute"]}, "one stage later")
+	design.update_stages()
+	check_equal(design.parts[engine].stage, 1, "stays after other changes")
+	design.order_stages()
+	check_equal(design.parts[engine].stage, 2, "the usual order again")
+
+
+func test_files() -> void:
+	var design := _sparrow()
+	design.title = "Test rocket 7"
+	design.order_stages()
+	var text := JSON.stringify(design.to_dictionary())
+	var again := VesselDesign.from_dictionary(JSON.parse_string(text))
+	check(again != null, "can be read")
+	check_equal(JSON.stringify(again.to_dictionary()), text, "nothing is lost")
+	var strange: Dictionary = JSON.parse_string(text)
+	strange["parts"][2]["id"] = "part_of_somebody_else"
+	check(VesselDesign.from_dictionary(strange) == null, "an unknown part is refused")
+	check(VesselDesign.from_dictionary({"format": 99, "parts": []}) == null, "a newer format too")
+	check_equal(design.save(), OK, "saved")
+	check("Test rocket 7" in VesselDesign.get_saved_titles(), "in the list")
+	check(VesselDesign.load_file(VesselDesign.path_of("Test rocket 7")) != null, "loaded")
+	DirAccess.remove_absolute(VesselDesign.path_of("Test rocket 7"))
+
+
+func test_built_rocket_is_like_the_scene() -> void:
+	var design := _sparrow()
+	design.order_stages()
+	var built := design.build()
+	var scene: Vessel = load("res://vessels/sparrow.tscn").instantiate()
+	tree.root.add_child(built)
+	tree.root.add_child(scene)
+	check_near(built.core.get_mass(), scene.core.get_mass(), 0.1, "mass")
+	var a := built.core.get_stages()
+	var b := scene.core.get_stages()
+	check_equal(a.size(), b.size(), "stages")
+	for k in mini(a.size(), b.size()):
+		check_near(a[k]["speed_change"], b[k]["speed_change"], 0.5, "speed of stage %d" % k)
+	built.free()
+	scene.free()
+
+
+func _check_whole(design: VesselDesign, when: String) -> bool:
+	var names := {}
+	var stages := {}
+	for k in design.parts.size():
+		var part := design.parts[k]
+		if part.parent >= k or (part.parent < 0) != (k == 0):
+			check(false, "%s: parent of part %d" % [when, k])
+			return false
+		if names.has(part.name) or not part.at.is_finite() or absf(part.at.basis.determinant() - 1.0) > 0.01:
+			check(false, "%s: name or place of part %d" % [when, k])
+			return false
+		names[part.name] = true
+		if part.stage >= 0:
+			stages[part.stage] = true
+	for stage in stages.size():
+		if not stages.has(stage):
+			check(false, "%s: stage %d is missing" % [when, stage])
+			return false
+	return true
+
+
+## Somebody who clicks around without a plan. Whatever he does, the rocket stays whole.
+func test_hundreds_of_random_actions() -> void:
+	var desk := BuildDesk.new()
+	desk.camera = Camera3D.new()
+	desk.add_child(desk.camera)
+	tree.root.add_child(desk)
+	var chance := RandomNumberGenerator.new()
+	chance.seed = 7
+	var all := PartCatalogue.get_all()
+	desk.set_design(_sparrow())
+	var placed := 0
+	var refused := 0
+	for step in 400:
+		var what := chance.randi_range(0, 9)
+		var count := desk.design.parts.size()
+		var any := chance.randi_range(0, maxi(count - 1, 0))
+		if what < 5:
+			var info := all[chance.randi_range(0, all.size() - 1)]
+			desk.symmetry = [1, 2, 3, 4, 6][chance.randi_range(0, 4)]
+			if what < 4 or count == 0:
+				desk.take_new(info.id)
+			else:
+				desk.copy(any)
+			_aim_somewhere(desk, chance)
+			if desk.get_targets().is_empty():
+				desk.drop()
+			elif desk.place():
+				placed += 1
+			else:
+				refused += 1
+				desk.put_back()
+		elif what == 5 and count > 1:
+			desk.pick(any)
+			if chance.randf() < 0.5:
+				desk.put_back()
+			else:
+				_aim_somewhere(desk, chance)
+				if not desk.place():
+					desk.drop()
+		elif what == 6 and count > 25:
+			desk.remove_part(any)
+		elif what == 7:
+			for k in chance.randi_range(1, 4):
+				desk.undo()
+		elif what == 8:
+			desk.redo()
+		elif what == 9 and count > 0 and desk.design.parts[any].stage >= 0:
+			desk.remember()
+			desk.design.move_stage(any, 1 if chance.randf() < 0.5 else -1)
+		if not _check_whole(desk.design, "step %d (%d)" % [step, what]):
+			break
+		if step % 40 == 0:
+			var facts := RocketFacts.new()
+			facts.read(desk.design, desk.nodes)
+			check(facts.mass > 0.0 and is_finite(facts.speed_change) and facts.get_advice() != "", "step %d can be calculated" % step)
+			var text := JSON.stringify(desk.design.to_dictionary())
+			check_equal(JSON.stringify(VesselDesign.from_dictionary(JSON.parse_string(text)).to_dictionary()), text, "step %d can be saved" % step)
+	check(placed > 60, "%d parts placed, %d refused, %d on the rocket" % [placed, refused, desk.design.parts.size()])
+	var vessel := desk.design.build()
+	tree.root.add_child(vessel)
+	check(vessel.core.get_mass() > 100.0, "even this can be built")
+	while vessel.core.get_stage() >= 0:
+		vessel.core.activate_stage()
+	check(vessel.core.get_part_names().size() > 0, "and staged")
+	vessel.free()
+	desk.free()
+
+
+func _aim_somewhere(desk: BuildDesk, chance: RandomNumberGenerator) -> void:
+	desk._targets.clear()
+	if desk.held == null:
+		return
+	if desk.design.is_empty():
+		desk.find_targets(Vector2.ZERO)
+		return
+	var info := desk.held.parts[0].get_info()
+	if info.goes_on_walls:
+		var walls := range(desk.design.parts.size()).filter(func(k: int) -> bool: return desk.design.parts[k].get_info().has_walls)
+		if not walls.is_empty():
+			var wall: int = walls[chance.randi_range(0, walls.size() - 1)]
+			desk.put_on_wall(wall, chance.randf() * TAU, chance.randf() * 3.0, desk.design.parts[wall].get_info().radius)
+		return
+	var places := []
+	for parent in desk.design.parts.size():
+		for theirs in desk.design.get_free_points(parent):
+			for mine in desk.held.get_free_points(0):
+				if desk._fits(desk.design.parts[parent].get_info(), theirs, info, mine):
+					places.append([parent, theirs, mine])
+	if places.is_empty():
+		return
+	var chosen: Array = places[chance.randi_range(0, places.size() - 1)]
+	for twin in desk.design.get_twins(chosen[0]):
+		desk._targets.append(desk._make_target(twin, chosen[1], info, chosen[2]))
+	desk._problem = desk._find_problem()

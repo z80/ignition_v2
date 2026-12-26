@@ -1,0 +1,58 @@
+class_name Thumbnails
+extends Node
+## Small pictures of all parts, made once from the parts themselves.
+
+signal ready_for(id: StringName, picture: Texture2D)
+
+const SIZE := 160
+
+var _pictures: Dictionary[StringName, Texture2D] = {}
+
+
+func get_picture(id: StringName) -> Texture2D:
+	return _pictures.get(id)
+
+
+func make_all() -> void:
+	if DisplayServer.get_name() == "headless" or not _pictures.is_empty():
+		return
+	var port := SubViewport.new()
+	port.size = Vector2i(SIZE, SIZE)
+	port.own_world_3d = true
+	port.transparent_bg = true
+	port.msaa_3d = Viewport.MSAA_4X
+	port.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(port)
+	var camera := Camera3D.new()
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	port.add_child(camera)
+	for about: Array in [[Vector3(-0.8, -0.7, -0.5), 1.5], [Vector3(0.9, -0.2, -0.4), 0.45]]:
+		var light := DirectionalLight3D.new()
+		light.basis = Basis.looking_at(about[0])
+		light.light_energy = about[1]
+		port.add_child(light)
+	var around := WorldEnvironment.new()
+	around.environment = Environment.new()
+	around.environment.background_mode = Environment.BG_CLEAR_COLOR
+	around.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	around.environment.ambient_light_color = Color(0.6, 0.68, 0.8)
+	around.environment.ambient_light_energy = 0.6
+	port.add_child(around)
+	for info in PartCatalogue.get_all():
+		var part := PartCatalogue.make(info.id)
+		port.add_child(part)
+		var look := Vector3(-0.55, -0.42, -1.0).normalized()
+		var middle := Vector3(info.radius if info.goes_on_walls else 0.0, info.height * 0.5, 0.0)
+		if info.legs:
+			middle = Vector3(0.0, 0.9, 0.0)
+		camera.global_transform = Transform3D(Basis.looking_at(look), middle - look * 12.0)
+		camera.size = maxf(maxf(info.height, 1.8 if info.legs else 0.0), info.radius * 2.0) * 1.22 + 0.15
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
+		if not is_inside_tree():
+			return
+		var picture := ImageTexture.create_from_image(port.get_texture().get_image())
+		_pictures[info.id] = picture
+		ready_for.emit(info.id, picture)
+		part.free()
+	port.queue_free()

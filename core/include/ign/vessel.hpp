@@ -32,12 +32,15 @@ struct VesselPart {
 
 	double fuel = 0.0, capacity = 0.0; // kg
 	bool splits = false; // Decoupler: separates from its parent, together with everything below.
+	Vec3 eject = Vec3(0, -1, 0); // Where it flies when it separates, axes of the vessel.
+	double eject_speed = 0.9; // m/s, for the lighter half.
 
 	double thrust = 0.0; // In space, N.
 	double exhaust_space = 0.0, exhaust_ground = 0.0; // Speed of the exhaust, m/s.
 	double gimbal = 0.0; // rad
 	Vec3 nozzle;
 	bool running = false;
+	bool solid = false; // Burns at full thrust until it is empty, whatever the throttle says.
 
 	double wheel_torque = 0.0; // Reaction wheels, N m around each axis.
 	std::vector<Fin> fins;
@@ -104,10 +107,21 @@ public:
 	double capacity_of_engines() const;
 	struct StageInfo {
 		int stage;
-		double speed_change; // m/s, in space.
-		double duration; // s at full thrust
+		double speed_change = 0.0; // m/s, in space.
+		double duration = 0.0; // s at full thrust
+		double thrust_space = 0.0, thrust_ground = 0.0; // N, at its beginning.
+		double mass = 0.0; // kg, at its beginning.
 	};
-	std::vector<StageInfo> stages() const; // First the one that burns now.
+	// First the one that burns now. Stages follow as soon as their time has come, so boosters fall off
+	// while the engine between them goes on.
+	std::vector<StageInfo> stages() const;
+	// The time has come for the next stage: nothing burns any more and it brings an engine, or everything
+	// that it drops has burnt out.
+	bool next_stage_is_due() const;
+
+	// Height of the point where the air pushes from the side, axes of the vessel. Below the centre of
+	// mass, the vessel flies like an arrow. NaN without a shape.
+	double air_center(double angle = 0.08) const;
 
 	// Where the last stage comes down without engines, with its parachute. `brake_to`: first brakes
 	// at once until the lowest point of the path has this radius (0: does not brake).

@@ -1,0 +1,50 @@
+class_name LaunchTower
+extends Node3D
+## Grows and shrinks with the rocket, so that its bridge always ends at the hatch. At the launch the
+## bridge swings aside.
+
+const STEP := 2.05 ## Height of one floor, m.
+
+var _floors: Array[MeshInstance3D] = []
+var _arm: MeshInstance3D
+var _swing: Tween
+
+
+## `bridge`: height of the hatch above this node, or 0 without a crew: then there is only a low tower.
+func set_height(bridge: float) -> void:
+	var count := clampi(ceili((bridge + 3.2) / STEP), 3, 20)
+	while _floors.size() < count:
+		var floor_ := _add(preload("res://parts/models/tower_segment.res"))
+		floor_.position.y = _floors.size() * STEP
+		_floors.append(floor_)
+	for k in _floors.size():
+		_switch(_floors[k], k < count)
+	if _arm == null:
+		_arm = _add(preload("res://parts/models/tower_arm.res"))
+	_arm.position.y = bridge
+	if _swing:
+		_swing.kill()
+	_arm.rotation.y = 0.0
+	_switch(_arm, bridge > 1.0)
+
+
+## Out of the way, at once for everything that could touch it, and visibly within a second.
+func release() -> void:
+	if _arm == null or _arm.process_mode == Node.PROCESS_MODE_DISABLED:
+		return
+	_arm.process_mode = Node.PROCESS_MODE_DISABLED
+	_swing = create_tween()
+	_swing.tween_property(_arm, "rotation:y", PI * 0.75, 1.0).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+
+
+func _add(mesh: Mesh) -> MeshInstance3D:
+	var out := MeshInstance3D.new()
+	out.mesh = mesh
+	add_child(out)
+	out.create_trimesh_collision()
+	return out
+
+
+func _switch(node: MeshInstance3D, on: bool) -> void:
+	node.visible = on
+	node.process_mode = Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED # Also not solid.

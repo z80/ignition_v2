@@ -1,5 +1,6 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
 [ext_resource type="Script" path="res://parts/rocket_part.gd" id="1"]
 [ext_resource type="ArrayMesh" path="res://parts/models/engine_wide.res" id="2"]
 [ext_resource type="Script" path="res://parts/modules/engine_module.gd" id="3"]
@@ -11,6 +12,9 @@ radius = 0.65
 [node name="EngineWide" type="Node3D"]
 script = ExtResource("1")
 title = "Condor engine"
+description = "Lifts heavy rockets. For wide tanks."
+category = 2
+price = 1100.0
 dry_mass = 750.0
 radius = 0.9
 height = 1.25
@@ -31,3 +35,8 @@ exhaust_speed_ground = 2550.0
 swing = 5.0
 flame_radius = 0.78
 exit_pressure = 0.65
+
+[node name="Top" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.25, 0)
+script = ExtResource("point")
+size = 2.5

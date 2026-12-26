@@ -104,6 +104,10 @@ public:
 	// values of get_landing().
 	godot::Dictionary get_way_to_daylight(IgnWorldView *world, double brake_to) const;
 
+	// Height of the point where the air pushes from the side, axes of the vessel. NaN without a shape.
+	double get_air_center();
+	// Nothing burns any more and the next stage has an engine, or all that it drops has burnt out.
+	bool next_stage_is_due() const { return vessel.next_stage_is_due(); }
 	bool has_engines() const { return vessel.has_engines(); }
 	bool has_sleeping_engines() const { return vessel.has_sleeping_engines(); }
 

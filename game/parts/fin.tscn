@@ -10,6 +10,10 @@ size = Vector3(0.82, 1.1, 0.08)
 [node name="Fin" type="Node3D"]
 script = ExtResource("1")
 title = "Steering fin"
+description = "Steers in the air and keeps the nose in front. Belongs at the lower end."
+category = 4
+price = 45.0
+goes_on_walls = true
 dry_mass = 30.0
 radius = 0.3
 height = 1.2

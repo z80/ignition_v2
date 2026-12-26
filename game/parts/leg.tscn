@@ -10,6 +10,11 @@ radius = 0.12
 [node name="Leg" type="Node3D"]
 script = ExtResource("1")
 title = "Landing leg"
+description = "Folded during the launch. Put three or four around the lowest tank of a lander."
+category = 5
+price = 70.0
+goes_on_walls = true
+wall_distance = 0.07
 dry_mass = 22.0
 radius = 0.15
 height = 0.4

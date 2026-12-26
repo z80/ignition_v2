@@ -1,0 +1,459 @@
+class_name BuildScreen
+extends Control
+## Everything around the rocket in the hall: catalogue, stages, what it can do, files.
+
+signal launch
+signal leave
+
+const PALE := FlightHud.PALE
+const DIM := FlightHud.DIM
+const ORANGE := FlightHud.ORANGE
+const GREEN := Color(0.45, 0.95, 0.5)
+const RED := Color(1.0, 0.45, 0.35)
+const TITLES := ["Crew", "Tanks", "Engines", "Connect", "Air", "Landing"]
+
+var desk: BuildDesk
+var facts := RocketFacts.new()
+var thumbnails := Thumbnails.new()
+
+var _category := 0
+var _tabs: Array[Button] = []
+var _shelf: GridContainer
+var _cards: Dictionary[StringName, TextureRect] = {}
+var _about: RichTextLabel
+var _name: LineEdit
+var _goal: OptionButton
+var _goals: VBoxContainer
+var _stages: VBoxContainer
+var _totals: Label
+var _advice: Label
+var _said := 0.0
+var _buttons: Dictionary[StringName, Button] = {}
+var _shows_balance := true
+var _files: PanelContainer
+var _file_list: VBoxContainer
+var _quiet := false
+
+
+func _init() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func _ready() -> void:
+	add_child(thumbnails)
+	thumbnails.ready_for.connect(_on_picture)
+	_make_shelf()
+	_make_rocket_panel()
+	_make_bar()
+	_make_files()
+	desk.changed.connect(refresh)
+	desk.hand_changed.connect(_refresh_bar)
+	desk.said.connect(say)
+
+
+# --- Building blocks
+
+static func _box(color := FlightHud.PANEL, margin := 10.0) -> StyleBoxFlat:
+	var out := StyleBoxFlat.new()
+	out.bg_color = Color(color, maxf(color.a, 0.78))
+	out.set_corner_radius_all(8)
+	out.set_content_margin_all(margin)
+	return out
+
+
+static func _label(parent: Node, text: String, points := 15, color := PALE) -> Label:
+	var out := Label.new()
+	out.text = text
+	out.add_theme_font_size_override("font_size", points)
+	out.add_theme_color_override("font_color", color)
+	parent.add_child(out)
+	return out
+
+
+static func _button(parent: Node, text: String, action: Callable, hint := "") -> Button:
+	var out := Button.new()
+	out.text = text
+	out.tooltip_text = hint
+	out.focus_mode = Control.FOCUS_NONE
+	out.pressed.connect(action)
+	parent.add_child(out)
+	return out
+
+
+func _panel(preset: Control.LayoutPreset, wide: float) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _box())
+	panel.custom_minimum_size.x = wide
+	add_child(panel)
+	panel.set_anchors_and_offsets_preset(preset, Control.PRESET_MODE_MINSIZE, 10)
+	var out := VBoxContainer.new()
+	out.add_theme_constant_override("separation", 6)
+	panel.add_child(out)
+	return out
+
+
+# --- Catalogue
+
+func _make_shelf() -> void:
+	var box := _panel(Control.PRESET_LEFT_WIDE, 300.0)
+	var tabs := GridContainer.new()
+	tabs.columns = 3
+	box.add_child(tabs)
+	for k in TITLES.size():
+		var tab := _button(tabs, TITLES[k], _show_category.bind(k))
+		tab.toggle_mode = true
+		tab.custom_minimum_size = Vector2(90, 30)
+		_tabs.append(tab)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
+	_shelf = GridContainer.new()
+	_shelf.columns = 2
+	_shelf.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_shelf.add_theme_constant_override("h_separation", 8)
+	_shelf.add_theme_constant_override("v_separation", 8)
+	scroll.add_child(_shelf)
+	_about = RichTextLabel.new()
+	_about.bbcode_enabled = true
+	_about.fit_content = false
+	_about.custom_minimum_size.y = 190.0
+	_about.add_theme_font_size_override("normal_font_size", 14)
+	_about.add_theme_font_size_override("bold_font_size", 16)
+	_about.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(_about)
+	_show_category(0)
+
+
+func _show_category(category: int) -> void:
+	_category = category
+	for k in _tabs.size():
+		_tabs[k].set_pressed_no_signal(k == category)
+	for child in _shelf.get_children():
+		child.queue_free()
+	_cards.clear()
+	for info in PartCatalogue.get_all():
+		if info.category == category and Progress.can_use(info):
+			_shelf.add_child(_make_card(info))
+	_describe(null)
+
+
+func _make_card(info: PartInfo) -> Button:
+	var card := Button.new()
+	card.custom_minimum_size = Vector2(134, 138)
+	card.focus_mode = Control.FOCUS_NONE
+	card.add_theme_stylebox_override("normal", _box(Color(0.16, 0.20, 0.26, 0.85), 4.0))
+	card.add_theme_stylebox_override("hover", _box(Color(0.26, 0.33, 0.42, 0.95), 4.0))
+	card.add_theme_stylebox_override("pressed", _box(Color(0.35, 0.28, 0.16, 0.95), 4.0))
+	# Click and click again, or drag it into the hall.
+	card.button_down.connect(func() -> void:
+		desk.take_new(info.id)
+		desk.press_at(get_viewport().get_mouse_position()))
+	card.button_up.connect(func() -> void: desk.release(get_viewport().get_mouse_position()))
+	card.mouse_entered.connect(_describe.bind(info))
+	var picture := TextureRect.new()
+	picture.texture = thumbnails.get_picture(info.id)
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6)
+	picture.offset_bottom = -26.0
+	card.add_child(picture)
+	_cards[info.id] = picture
+	var title := _label(card, info.title, 13)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	title.offset_top = -24.0
+	title.offset_left = 4.0
+	title.offset_right = -4.0
+	return card
+
+
+func _on_picture(id: StringName, picture: Texture2D) -> void:
+	if _cards.has(id):
+		_cards[id].texture = picture
+
+
+func _describe(info: PartInfo) -> void:
+	if info == null:
+		_about.text = "[color=#b8c4d6]Click a part, then click where it belongs. Green balls show where it fits.\n\nClick a part of the rocket to take it off again, with everything below it.[/color]"
+		return
+	var lines := ["[b]%s[/b]" % info.title, "[color=#b8c4d6]%s[/color]" % info.description, ""]
+	var mass := "%d kg" % roundi(info.dry_mass)
+	if info.fuel > 0.0:
+		mass += " + %d kg fuel" % roundi(info.fuel)
+	lines.append("Mass: " + mass)
+	if info.thrust > 0.0:
+		lines.append("Thrust: %d kN, on the ground %d" % [roundi(info.thrust / 1000.0), roundi(info.thrust_ground / 1000.0)])
+		lines.append("Exhaust: %d m/s" % roundi(info.exhaust_speed))
+	lines.append("Price: %d" % roundi(info.price))
+	_about.text = "\n".join(lines)
+
+
+# --- The rocket
+
+func _make_rocket_panel() -> void:
+	var box := _panel(Control.PRESET_RIGHT_WIDE, 310.0)
+	box.get_parent().grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_name = LineEdit.new()
+	_name.placeholder_text = "Name of the rocket"
+	_name.max_length = 40
+	_name.add_theme_font_size_override("font_size", 18)
+	_name.text_changed.connect(func(text: String) -> void: desk.design.title = text)
+	_name.text_submitted.connect(func(_text: String) -> void: _name.release_focus())
+	box.add_child(_name)
+	_goal = OptionButton.new()
+	_goal.focus_mode = Control.FOCUS_NONE
+	_goal.add_item("To orbit and back")
+	_goal.add_item("To the Moon and back")
+	_goal.item_selected.connect(func(item: int) -> void:
+		desk.design.destination = &"moon" if item == 1 else &""
+		refresh())
+	box.add_child(_goal)
+	_goals = VBoxContainer.new()
+	box.add_child(_goals)
+	box.add_child(HSeparator.new())
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	var title := _label(head, "Stages", 17)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_buttons[&"usual"] = _button(head, "Usual order", func() -> void:
+		desk.remember()
+		desk.design.order_stages()
+		refresh(), "Arranges the stages automatically again.")
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
+	_stages = VBoxContainer.new()
+	_stages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stages.add_theme_constant_override("separation", 8)
+	scroll.add_child(_stages)
+	_totals = _label(box, "", 15, DIM)
+
+
+## After every change of the design.
+func refresh() -> void:
+	facts.read(desk.design, desk.nodes)
+	if not _name.has_focus():
+		_name.text = desk.design.title
+	_goal.select(1 if desk.design.destination == &"moon" else 0)
+	for child in _goals.get_children():
+		child.queue_free()
+	for goal: Array in facts.get_goals():
+		var line := _label(_goals, "%s  %s" % ["✔" if goal[1] else "✖", goal[0]], 14, GREEN if goal[1] else RED)
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_refresh_stages()
+	_totals.text = "%d parts    %.1f t    price %d" % [desk.design.parts.size(), facts.mass / 1000.0, roundi(facts.price)]
+	if _said <= 0.0:
+		_advice.text = facts.get_advice()
+	_refresh_bar()
+
+
+func _refresh_stages() -> void:
+	for child in _stages.get_children():
+		child.queue_free()
+	var by_stage := {}
+	for k in desk.design.parts.size():
+		var stage := desk.design.parts[k].stage
+		if stage >= 0:
+			if not by_stage.has(stage):
+				by_stage[stage] = []
+			by_stage[stage].append(k)
+	var numbers := by_stage.keys()
+	numbers.sort()
+	numbers.reverse()
+	for order in numbers.size():
+		_make_stage(order, numbers[order], by_stage[numbers[order]])
+	if numbers.is_empty():
+		_label(_stages, "Engines, decouplers and parachutes appear here.", 13, DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
+func _make_stage(order: int, number: int, members: Array) -> void:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _box(Color(0.16, 0.20, 0.26, 0.85), 7.0))
+	_stages.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 1)
+	panel.add_child(box)
+	var about := facts.get_stage(number)
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	_label(head, "%d." % (order + 1), 15, ORANGE).custom_minimum_size.x = 26.0
+	if not about.is_empty():
+		var strong: float = (about["thrust_ground"] if order == 0 else about["thrust_space"]) / (about["mass"] * 9.81)
+		var text := _label(head, "+%d m/s   %.1f x weight   %s" % [roundi(about["speed_change"]), strong, FlightHud.time(about["duration"])], 14)
+		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if order == 0 and strong < 1.15:
+			text.add_theme_color_override("font_color", RED)
+	# Twins are one line.
+	var counts := {}
+	for k: int in members:
+		var part := desk.design.parts[k]
+		var key := part.twins if part.twins > 0 else -k - 1
+		if not counts.has(key):
+			counts[key] = [k, 0]
+		counts[key][1] += 1
+	for entry: Array in counts.values():
+		var line := HBoxContainer.new()
+		box.add_child(line)
+		var part := desk.design.parts[entry[0]]
+		var what := "%s%s" % ["%d x " % entry[1] if entry[1] > 1 else "", part.get_info().title]
+		var text := _label(line, what, 14, DIM)
+		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		text.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_small_button(line, "▲", _move.bind(entry[0], 1), "One stage earlier")
+		_small_button(line, "▼", _move.bind(entry[0], -1), "One stage later")
+
+
+func _small_button(parent: Node, text: String, action: Callable, hint: String) -> void:
+	var out := _button(parent, text, action, hint)
+	out.add_theme_font_size_override("font_size", 11)
+	out.custom_minimum_size = Vector2(26, 20)
+
+
+func _move(index: int, step: int) -> void:
+	desk.remember()
+	desk.design.move_stage(index, step)
+	refresh()
+
+
+# --- Buttons and words
+
+func _make_bar() -> void:
+	var top := PanelContainer.new()
+	top.add_theme_stylebox_override("panel", _box())
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(top)
+	_advice = _label(top, "", 18, ORANGE)
+	_advice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_advice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_advice.custom_minimum_size.x = 620.0
+	top.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 10)
+	top.grow_horizontal = Control.GROW_DIRECTION_BOTH
+
+	var bottom := PanelContainer.new()
+	bottom.add_theme_stylebox_override("panel", _box())
+	add_child(bottom)
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 6)
+	bottom.add_child(bar)
+	_button(bar, "New", _new, "An empty hall")
+	_button(bar, "Open", _open_files, "Your rockets and the ready-made ones")
+	_buttons[&"save"] = _button(bar, "Save", _save, "Under the name at the top right")
+	bar.add_child(VSeparator.new())
+	_buttons[&"undo"] = _button(bar, "Undo", desk.undo, "Ctrl+Z")
+	_buttons[&"redo"] = _button(bar, "Redo", desk.redo, "Ctrl+Y or Ctrl+Shift+Z")
+	_buttons[&"symmetry"] = _button(bar, "1x", desk.change_symmetry, "")
+	_buttons[&"balance"] = _button(bar, "Balance", func() -> void: _shows_balance = not _shows_balance,
+		"Yellow: centre of mass. Blue: where the air pushes. The blue one belongs below the yellow one.")
+	_buttons[&"balance"].toggle_mode = true
+	_buttons[&"balance"].button_pressed = true
+	bar.add_child(VSeparator.new())
+	_button(bar, "Leave", func() -> void: leave.emit(), "Back on foot. What you have built stays on the desk.")
+	_buttons[&"launch"] = _button(bar, "  To the launch pad  ", func() -> void: launch.emit())
+	_buttons[&"launch"].add_theme_color_override("font_color", ORANGE)
+	bottom.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 10)
+	bottom.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
+
+
+func _refresh_bar() -> void:
+	_buttons[&"undo"].disabled = not desk.can_undo()
+	_buttons[&"redo"].disabled = not desk.can_redo()
+	_buttons[&"symmetry"].text = "%dx  (%s)" % [desk.symmetry, Actions.label(&"symmetry")]
+	_buttons[&"symmetry"].tooltip_text = "How many parts go around a wall at once"
+	_buttons[&"usual"].visible = desk.design.own_stages
+	_buttons[&"launch"].disabled = desk.design.is_empty() or not desk.design.has(&"is_command") or desk.held != null
+	_buttons[&"save"].disabled = desk.design.is_empty()
+
+
+func say(text: String) -> void:
+	_advice.text = text
+	_said = 3.5
+
+
+func shows_balance() -> bool:
+	return _shows_balance
+
+
+func _process(delta: float) -> void:
+	if _said > 0.0:
+		_said -= delta
+		if _said <= 0.0:
+			_advice.text = facts.get_advice()
+	if not visible:
+		return
+	if desk.held and desk.get_problem() != "":
+		_advice.text = desk.get_problem()
+		_said = 0.3
+	if desk.hovered >= 0 and not desk.held:
+		_describe(desk.design.parts[desk.hovered].get_info())
+
+
+# --- Files
+
+func _make_files() -> void:
+	_files = PanelContainer.new()
+	_files.add_theme_stylebox_override("panel", _box(Color(0.05, 0.07, 0.10, 0.95), 16.0))
+	_files.custom_minimum_size = Vector2(460, 420)
+	add_child(_files)
+	_files.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+	var box := VBoxContainer.new()
+	_files.add_child(box)
+	_label(box, "Open a rocket", 20)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
+	_file_list = VBoxContainer.new()
+	_file_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_file_list)
+	_button(box, "Close", _files.hide)
+	_files.hide()
+
+
+func _open_files() -> void:
+	for child in _file_list.get_children():
+		child.queue_free()
+	_label(_file_list, "Ready-made", 14, DIM)
+	for ready_made: StringName in ReadyMade.get_titles():
+		_button(_file_list, ready_made, func() -> void: _open(ReadyMade.get_design(ready_made)))
+	var own := VesselDesign.get_saved_titles()
+	_label(_file_list, "Yours" if not own.is_empty() else "Yours: nothing saved yet", 14, DIM)
+	for rocket in own:
+		var line := HBoxContainer.new()
+		_file_list.add_child(line)
+		var button := _button(line, rocket, func() -> void: _open(VesselDesign.load_file(VesselDesign.path_of(rocket))))
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var remove := _button(line, "Delete", func() -> void: pass)
+		remove.pressed.connect(func() -> void:
+			# Only the second click deletes.
+			if remove.text != "Really?":
+				remove.text = "Really?"
+				return
+			DirAccess.remove_absolute(VesselDesign.path_of(rocket))
+			line.queue_free())
+	_files.show()
+
+
+func _open(design: VesselDesign) -> void:
+	if design == null:
+		say("This file cannot be read: it is damaged, or needs parts that you do not have.")
+		return
+	_files.hide()
+	desk.set_design(design)
+
+
+func _new() -> void:
+	desk.remember_all_and_clear()
+
+
+func _save() -> void:
+	if desk.design.title.strip_edges() == "":
+		say("Give the rocket a name first, at the top right.")
+		_name.grab_focus()
+		return
+	var error := desk.design.save()
+	say("Saved as %s." % desk.design.title if error == OK else "Could not be saved: %s." % error_string(error))

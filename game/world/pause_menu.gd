@@ -2,7 +2,8 @@ class_name PauseMenu
 extends Control
 ## Opens with Escape and stops the time.
 
-signal back_to_pad(rocket: StringName)
+signal back_to_pad(rocket: StringName) ## Empty: the same rocket again.
+signal to_hangar
 signal opened
 signal closed
 
@@ -32,6 +33,10 @@ func _ready() -> void:
 	title.add_theme_font_size_override("font_size", 44)
 	_box.add_child(title)
 	_button("Continue", close)
+	_button("The same rocket again", _start.bind(&""))
+	_button("To the hangar", func() -> void:
+		close()
+		to_hangar.emit())
 	_button("New flight: Sparrow, to orbit and back", _start.bind(&"Sparrow"))
 	_button("New flight: Heron, to the Moon", _start.bind(&"Heron"))
 	_button("Quit", func() -> void: get_tree().quit())

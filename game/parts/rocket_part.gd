@@ -6,7 +6,13 @@ extends Node3D
 ##
 ## Axes: +Y points to the nose. The origin is the middle of the lower end.
 
+enum Category { COMMAND, TANKS, ENGINES, CONNECT, AIR, LANDING }
+
 @export var title := ""
+@export_multiline var description := "" ## One or two sentences for the hangar.
+@export var category := Category.TANKS
+@export var price := 0.0
+@export var required_technology := &""
 @export var dry_mass := 100.0: ## kg, without fuel.
 	set(value):
 		dry_mass = value
@@ -18,9 +24,46 @@ extends Node3D
 ## Separates from the part it is attached to, with everything below it.
 @export var is_decoupler := false
 
+@export_group("Building")
+## Is put onto the wall of another part. Its +X axis points away from the wall.
+@export var goes_on_walls := false
+@export var wall_distance := 0.0 ## m
+## Other parts can be put onto its wall.
+@export var has_walls := false
+## Becomes as long as the engine that it surrounds needs.
+@export var can_stretch := false
+
+
+var stretch := 1.0: ## Along the axis. Only for parts that can.
+	set(value):
+		if not can_stretch or is_equal_approx(value, stretch):
+			return
+		var change := value / stretch
+		stretch = value
+		height *= change
+		for child in get_children():
+			if child is RocketPart:
+				continue
+			child.position.y *= change
+			if child is MeshInstance3D:
+				child.scale.y = value
+			elif child is CollisionShape3D and child.shape is CylinderShape3D:
+				child.shape = child.shape.duplicate()
+				child.shape.height *= change
+
+
+func get_points() -> Array[AttachPoint]:
+	var out: Array[AttachPoint] = []
+	for child in get_children():
+		if child is AttachPoint:
+			out.append(child)
+	return out
+
 
 func _get_configuration_warnings() -> PackedStringArray:
 	var out := PackedStringArray()
+	if get_points().is_empty() and not goes_on_walls:
+		out.append("Without an AttachPoint nobody can use this part in the hangar.")
 	if dry_mass <= 0.0:
 		out.append("A part needs a mass.")
 	if find_children("*", "CollisionShape3D", true, false).is_empty():
@@ -50,6 +93,9 @@ func describe(place: Transform3D) -> Dictionary:
 		"name": String(name), "stage": stage, "center": place * Vector3(0.0, height * 0.5, 0.0),
 		"dry_mass": dry_mass, "radius": radius, "height": height, "splits": is_decoupler, "fins": [],
 	}
+	if goes_on_walls:
+		out["eject"] = place.basis.x
+		out["eject_speed"] = 3.0
 	for module in get_modules():
 		module.describe(out, place * _relative(module))
 	return out
