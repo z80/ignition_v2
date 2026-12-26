@@ -40,6 +40,9 @@ var is_resting: bool:
 	get:
 		return state == State.RESTING
 
+var air_show := AirShow.new()
+var lowest := Vector3.ZERO ## Lower end, in the axes of the vessel.
+
 var _parts: Dictionary[StringName, RocketPart] = {}
 var _still := 0.0
 var _last_velocity := Vector3.ZERO
@@ -66,6 +69,8 @@ func _ready() -> void:
 		_find_parts()
 		core.set_parts(_describe())
 		_update_shape()
+	air_show.vessel = self
+	add_child(air_show)
 	_below = Node3D.new()
 	_below.top_level = true
 	add_child(_below)
@@ -121,11 +126,16 @@ func _update_shape() -> void:
 				add_child(copy)
 			elif child is MeshInstance3D:
 				faces.append_array(place * child.transform * child.mesh.get_faces())
+				child.material_overlay = null
 	for part in _parts.values():
 		for child in part.get_children():
 			if child is CollisionShape3D:
 				child.disabled = true
 	core.set_shape(faces)
+	air_show.set_shape(faces)
+	lowest = Vector3.ZERO
+	for corner in faces:
+		lowest.y = corner.y if lowest == Vector3.ZERO else minf(lowest.y, corner.y)
 	_update_mass()
 
 

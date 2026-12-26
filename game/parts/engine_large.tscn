@@ -29,4 +29,5 @@ thrust = 125000.0
 exhaust_speed_space = 2850.0
 exhaust_speed_ground = 2550.0
 swing = 5.0
-flame_radius = 0.63
+flame_radius = 0.64
+exit_pressure = 0.65

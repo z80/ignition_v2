@@ -30,8 +30,8 @@ func _init() -> void:
 	_tank("tank_small", 1.7)
 	_tank("tank_large", 4.4)
 	_interstage()
-	_engine("engine_small", 0.95, 0.42, 0.13)
-	_engine("engine_large", 1.25, 0.66, 0.22)
+	_engine("engine_small", 0.95, 0.50, 0.11)
+	_engine("engine_large", 1.25, 0.66, 0.20)
 	_fin()
 	_pad()
 	quit()
@@ -255,13 +255,20 @@ func _interstage() -> void:
 
 func _engine(name: String, height: float, exit: float, throat: float) -> void:
 	var bell := height * 0.62
+	# Contour after Rao: a parabola that opens steeply behind the throat and is almost straight at the
+	# exit, so that the exhaust leaves in parallel. From the exit upwards.
+	var steep := tan(deg_to_rad(50.0))
+	var flat := tan(deg_to_rad(8.0))
+	var corner := (exit - throat - bell * flat) / (steep - flat) # Where both tangents meet, from the throat.
 	var outline := []
-	for i in 11:
-		var t := i / 10.0
-		outline.append([t * bell, throat + (exit - throat) * (1.0 - pow(t, 0.55) if t > 0.0 else 1.0)])
+	for i in 17:
+		var t := 1.0 - i / 16.0
+		var down := 2.0 * (1.0 - t) * t * corner + t * t * bell
+		var wide := (1.0 - t) * (1.0 - t) * throat + 2.0 * (1.0 - t) * t * (throat + corner * steep) + t * t * exit
+		outline.append([bell - down, wide])
 	var inside := []
-	for i in 11:
-		inside.append([outline[10 - i][0], outline[10 - i][1] - 0.018])
+	for i in 17:
+		inside.append([outline[16 - i][0], outline[16 - i][1] - 0.018])
 	_store(name, [
 		["bell", outline],
 		["dark", inside],

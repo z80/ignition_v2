@@ -141,6 +141,43 @@ func test_guide_flies_to_orbit_and_home() -> void:
 	check(player.is_active(), "gets out")
 
 
+## Somebody who only does what the sentences say, a little late, and never points exactly.
+func test_guide_does_not_change_its_mind() -> void:
+	await _launch()
+	scene.pilot.autopilot = false
+	var burns := 0
+	var said := PackedStringArray()
+	var reaction := 0.0
+	for i in 16000:
+		scene.pilot._process(0.05)
+		var guide: FlightGuide = scene.pilot.guide
+		var words := guide.text
+		var gist := words.left(16)
+		if said.is_empty() or said[-1] != gist:
+			said.append(gist)
+			reaction = 1.2 # s
+		reaction -= 0.05
+		if reaction <= 0.0:
+			var push := vessel.core.throttle
+			if "Engines off" in words or "Turn to" in words:
+				push = 0.0
+			elif "ull thrust" in words or "Lean" in words or "Keep going" in words:
+				push = 1.0
+			if "Press Space" in words:
+				vessel.activate_stage()
+			if push > 0.0 and vessel.core.throttle == 0.0:
+				burns += 1
+			vessel.core.throttle = push
+		if guide.direction != Vector3.ZERO:
+			vessel.core.hold = IgnVessel.HOLD_DIRECTION
+			vessel.core.aim(world, guide.direction.rotated(vessel.instruments["east"], 0.10).rotated(vessel.instruments["north"], -0.10))
+		vessel._process(0.05)
+		if words.begins_with("You are in orbit"):
+			break
+	check(vessel.instruments["periapsis"] > vessel._top_of_air(), "in orbit: " + ", ".join(said))
+	check(burns <= 2, "not again and again, but %d burns: %s" % [burns, ", ".join(said)])
+
+
 func test_hits_the_ground_hard() -> void:
 	scene.board()
 	vessel.core.throttle = 1.0

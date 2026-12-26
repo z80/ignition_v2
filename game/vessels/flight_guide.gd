@@ -3,6 +3,9 @@ extends RefCounted
 ## Knows what a pilot would do next: says it in one sentence, shows the direction, and can also fly.
 
 enum Goal { ORBIT, RETURN }
+## On the way to orbit. Every step is finished before the next one begins, so that small changes of the
+## path do not make the guide change its mind.
+enum Phase { CLIMB, COAST, ROUND, IN_ORBIT }
 
 var goal := Goal.ORBIT
 var text := ""
@@ -14,6 +17,7 @@ var may_hurry := false ## Nothing to do for a while.
 
 const BRAKE_TO := 7500.0 ## Lowest point of the path home, m.
 
+var _phase := Phase.CLIMB
 var _brakes := false
 var _way := {} ## See IgnVessel.get_way_to().
 var _way_from := 0.0
@@ -44,8 +48,6 @@ func update(vessel: Vessel) -> void:
 	var falls: bool = i["vertical_speed"] < -1.0
 	var stage := vessel.core.get_stage()
 	var in_orbit: bool = i["periapsis"] > top - 500.0
-	if goal == Goal.ORBIT and vessel.core.throttle > 0.0:
-		in_orbit = i["periapsis"] > top + 2500.0 # Some more, so that the air does not brake.
 	var only_capsule := not vessel.has_part(&"MainEngine") and not vessel.has_part(&"UpperEngine")
 
 	if vessel.state == Vessel.State.RESTING:
@@ -57,6 +59,7 @@ func update(vessel: Vessel) -> void:
 			throttle = 1.0
 			wants_stage = true
 			goal = Goal.ORBIT
+			_phase = Phase.CLIMB
 		return
 	if goal == Goal.ORBIT and only_capsule:
 		return_home()
@@ -64,33 +67,7 @@ func update(vessel: Vessel) -> void:
 		return_home()
 
 	if goal == Goal.ORBIT:
-		if in_orbit:
-			text = "You are in orbit! Look around, or open the map with %s. To return, press %s." % [Actions.label(&"map"), Actions.label(&"aim_backward")]
-			direction = i["orbit_direction"]
-			return
-		if not vessel.core.has_thrust() and stage >= 2:
-			text = "The tanks are empty. Press %s for the next stage." % Actions.label(&"stage")
-			wants_stage = true
-			throttle = 1.0
-			direction = _climb(i, up, east, top, goal_height)
-			return
-		direction = _climb(i, up, east, top, goal_height)
-		if i["apoapsis"] < goal_height and height < goal_height - 1500.0:
-			throttle = 1.0
-			if height < 700.0:
-				text = "Full thrust. Straight up at first."
-			else:
-				text = "Lean slowly towards the east: keep the nose on the orange ring."
-			return
-		var lead := _burn_time(vessel) * 0.5 + 3.0
-		if not falls and i["time_to_apoapsis"] > lead and i["time_to_apoapsis"] < i["period"] * 0.5:
-			text = "High enough. Engines off with %s, and wait for the highest point: %d s." % [Actions.label(&"throttle_cut"), int(i["time_to_apoapsis"] - lead)]
-			direction = _level(i, up)
-			waits = i["time_to_apoapsis"] - lead
-			may_hurry = height > top and waits > 25.0
-			return
-		text = "Full thrust with %s, nose on the ring: this makes the orbit round." % Actions.label(&"throttle_full")
-		throttle = 1.0
+		_to_orbit(vessel, i, up, east, top, goal_height)
 		return
 
 	# On the way home.
@@ -123,6 +100,69 @@ func update(vessel: Vessel) -> void:
 		text = "Down!"
 
 
+func _to_orbit(vessel: Vessel, i: Dictionary, up: Vector3, east: Vector3, top: float, goal_height: float) -> void:
+	var height: float = i["height"]
+	var lead := _burn_time(vessel, i) * 0.5 + 3.0
+	var rises: bool = i["vertical_speed"] > 0.0
+	match _phase:
+		Phase.CLIMB:
+			if i["periapsis"] > top + 2500.0:
+				_phase = Phase.IN_ORBIT
+			elif i["apoapsis"] >= goal_height:
+				_phase = Phase.COAST
+		Phase.COAST:
+			if i["apoapsis"] < top + 3500.0 and height < top - 2000.0:
+				_phase = Phase.CLIMB # The air has braked too much.
+			elif not rises or i["time_to_apoapsis"] < lead:
+				_phase = Phase.ROUND
+		Phase.ROUND:
+			if i["periapsis"] > top + 2500.0:
+				_phase = Phase.IN_ORBIT
+		Phase.IN_ORBIT:
+			if i["periapsis"] < top - 1000.0:
+				_phase = Phase.COAST
+
+	direction = _climb(i, up, east, top, goal_height)
+	if _phase == Phase.IN_ORBIT:
+		direction = i["orbit_direction"]
+		if vessel.core.throttle > 0.0:
+			text = "The orbit is round. Engines off with %s." % Actions.label(&"throttle_cut")
+		else:
+			text = "You are in orbit! Look around, or open the map with %s. To return, press %s." % [Actions.label(&"map"), Actions.label(&"aim_backward")]
+		return
+	if _phase == Phase.COAST:
+		direction = _level(i, up)
+		waits = maxf(i["time_to_apoapsis"] - lead, 0.0)
+		may_hurry = height > top and waits > 25.0
+		if vessel.core.throttle > 0.0:
+			text = "High enough. Engines off with %s." % Actions.label(&"throttle_cut")
+		else:
+			text = "Turn to the ring. At the highest point comes the next push, in %s." % FlightHud.time(waits)
+		return
+
+	throttle = 1.0
+	if not vessel.core.has_thrust() and vessel.core.get_stage() >= 2:
+		text = "The tanks are empty. Press %s for the next stage." % Actions.label(&"stage")
+		wants_stage = true
+	elif _phase == Phase.CLIMB:
+		if height < 700.0:
+			text = "Full thrust. Straight up at first."
+		else:
+			text = "Lean slowly towards the east: keep the nose on the orange ring."
+	else:
+		# Level, but against rising or sinking, so that the highest point does not run away.
+		var missing := maxf(float(i["circular_speed"]) - float(i["orbit_speed"]), 0.0)
+		var lift := clampf(-float(i["vertical_speed"]) / (missing + 40.0), -0.3, 0.45)
+		direction = (_level(i, up) + up * lift).normalized()
+		var low: float = i["periapsis"]
+		var now := "below the ground" if low < 0.0 else FlightHud.length(low)
+		var wanted := FlightHud.length(top + 2500.0)
+		if vessel.core.throttle > 0.0:
+			text = "Keep going until the lowest point is at %s. Now: %s, still about %s." % [wanted, now, FlightHud.speed(missing)]
+		else:
+			text = "Full thrust with %s, nose on the ring, until the lowest point is at %s. Now: %s." % [Actions.label(&"throttle_full"), wanted, now]
+
+
 func _find_way(vessel: Vessel) -> void:
 	if vessel.core.throttle > 0.0:
 		_way = {} # The engines change the path.
@@ -146,7 +186,6 @@ func _level(i: Dictionary, up: Vector3) -> Vector3:
 
 
 ## About how long the last push into the orbit takes.
-func _burn_time(vessel: Vessel) -> float:
-	var i := vessel.instruments
-	var missing := maxf(1290.0 - float(i["orbit_speed"]), 50.0)
-	return missing / maxf(float(i["thrust_to_weight"]) * 9.0, 4.0)
+func _burn_time(vessel: Vessel, i: Dictionary) -> float:
+	var missing := maxf(float(i["circular_speed_at_apoapsis"]) - float(i["speed_at_apoapsis"]), 10.0)
+	return missing / maxf(float(i["thrust_to_weight"]) * float(i["gravity"]), 2.0)

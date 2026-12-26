@@ -8,6 +8,7 @@ extends PartModule
 @export var exhaust_speed_ground := 2600.0
 @export_range(0.0, 15.0, 0.1, "degrees") var swing := 5.0 ## For steering.
 @export var flame_radius := 0.6 ## m
+@export var exit_pressure := 0.65 ## Of the exhaust, in atmospheres. Where the air is thinner, the flame spreads.
 
 
 func describe(part: Dictionary, place: Transform3D) -> void:
@@ -28,6 +29,7 @@ func show_state(state: Dictionary, vessel: Vessel) -> void:
 			return
 		_flame = Flame.new()
 		_flame.radius = flame_radius
+		_flame.exit_pressure = exit_pressure
 		add_child(_flame)
 	_flame.strength = strength
 	_flame.air = vessel.air_density

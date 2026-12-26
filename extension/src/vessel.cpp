@@ -272,6 +272,11 @@ Dictionary IgnVessel::get_instruments(IgnWorldView *world) const {
 		strongest += p.running ? p.thrust : 0.0;
 	}
 	const double gravity = body.mu / f.motion.r.length_squared();
+	const double r = f.motion.r.length(), highest = orbit.is_closed() ? orbit.apoapsis() : r;
+	d["gravity"] = gravity;
+	d["circular_speed"] = std::sqrt(body.mu / r);
+	d["circular_speed_at_apoapsis"] = std::sqrt(body.mu / highest);
+	d["speed_at_apoapsis"] = std::sqrt(orbit.semi_latus_rectum * body.mu) / highest;
 	d["thrust_to_weight"] = strongest / (m.mass * gravity);
 	d["load"] = last.force.length() / (m.mass * ign::standard_gravity);
 	d["air_pressure"] = last.pressure;

@@ -19,6 +19,7 @@ var _sound := VesselSound.new()
 var _menu := PauseMenu.new()
 var _hint: Label
 var _smoke: GPUParticles3D
+var _trail := SmokeTrail.new()
 
 
 func _ready() -> void:
@@ -28,6 +29,7 @@ func _ready() -> void:
 	add_child(pilot)
 	add_child(_camera)
 	add_child(_sound)
+	add_child(_trail)
 	var screen := CanvasLayer.new()
 	add_child(screen)
 	_map.world = world
@@ -88,6 +90,8 @@ func _spawn() -> Vessel:
 	made.world = world
 	add_child(made)
 	made.crashed.connect(_on_crashed)
+	_trail.clear()
+	_trail.vessel = made
 	made.stage_activated.connect(func(_stage: int) -> void: _hud.message = "")
 	return made
 
