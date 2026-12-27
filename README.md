@@ -159,6 +159,14 @@ sentence says what is still missing. Rockets are saved as files in the folder `r
 Only ships that have a free port themselves are in the list, your own too. Each docked ship keeps its own name, crew,
 tanks and stages.
 
+![Green balls and red parts](docs/images/hangar_check.jpg)
+
+**Green balls** show every place where the part in the hand fits; the nearest one pulses. They stay visible in front
+of the rocket. The rest of the rocket keeps its place until you let go.
+
+**Red parts** are built wrong: two parts are inside each other, or one hangs in the air. The orange sentence says which.
+It is a warning only, you can launch anyway.
+
 Stages are arranged automatically; the small arrows change the order. *Balance* shows the centre of mass
 (yellow) and where the air pushes (blue): the blue ball belongs below the yellow one.
 
@@ -270,11 +278,6 @@ another body in the middle. During a burn the engines stop by themselves when it
 About forty people walk around while the launch pad is empty. They wave when you come close, gather in front of a rocket as soon as one stands
 there, wave when somebody gets in, and cheer when it starts. Whoever stands too close is blown away, rolls over the sand, gets up black with soot, and cheers again. **Nobody is ever
 hurt.** It can happen to you too.
-
-![The monument](docs/images/monument.jpg)
-
-Between the hangar and the launch pad stands a Saturn V, carved in stone. **Wernher von Braun** walks around it, admires it, and watches the
-launches from there. He is not part of the agency and never flies, except with the exhaust.
 
 ## On the first planet
 

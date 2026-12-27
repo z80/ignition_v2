@@ -309,3 +309,79 @@ func _aim_somewhere(desk: BuildDesk, chance: RandomNumberGenerator) -> void:
 	for twin in desk.design.get_twins(chosen[0]):
 		desk._targets.append(desk._make_target(twin, chosen[1], info, chosen[2]))
 	desk._problem = desk._find_problem()
+
+
+## The same parts at the same places, no matter in which order.
+func _is_same(a: VesselDesign, b: VesselDesign) -> bool:
+	return a.parts.size() == b.parts.size() and a.parts.all(func(part: VesselDesign.Part) -> bool:
+		return b.parts.any(func(other: VesselDesign.Part) -> bool:
+			return other.id == part.id and other.at.origin.distance_to(part.at.origin) < 0.02 and absf(other.stretch - part.stretch) < 0.01))
+
+
+func test_ready_made_rockets_have_no_mistakes() -> void:
+	for kind: StringName in ReadyMade.get_titles():
+		var design := ReadyMade.get_design(kind)
+		var facts := RocketFacts.new()
+		facts.design = design
+		check_equal(facts.get_mistake(), "", kind)
+	# But mistakes are found.
+	var wrong := ReadyMade.get_design(&"Robin")
+	var fin := wrong.parts.find_custom(func(part: VesselDesign.Part) -> bool: return part.id == &"fin")
+	var booster := wrong.parts.find_custom(func(part: VesselDesign.Part) -> bool: return part.id == &"booster")
+	wrong.parts[fin].at.origin = wrong.parts[booster].at.origin + Vector3.UP
+	var facts := RocketFacts.new()
+	facts.design = wrong
+	check("booster" in facts.get_mistake() and "fin" in facts.get_mistake(), facts.get_mistake())
+	var loose := ReadyMade.get_design(&"Sparrow")
+	var tank := loose.parts.find_custom(func(part: VesselDesign.Part) -> bool: return part.id == &"tank_large")
+	loose.parts[tank].at.origin.y -= 6.0
+	check(tank in loose.find_loose(), "a tank that hangs in the air")
+
+
+## Every part of every rocket can be taken off, and put back at the same place with the mouse.
+func test_whatever_is_taken_off_goes_back() -> void:
+	var before_ := tree.root.size
+	tree.root.size = Vector2i(1600, 900)
+	var game: Node = preload("res://world/first_flight.tscn").instantiate()
+	game.get_node("World").pixels_per_cell = 30.0
+	tree.root.add_child(game)
+	game.enter_hangar()
+	var hangar: Hangar = game.hangar
+	var desk := hangar.desk
+	var camera := hangar.camera
+	var settle := func() -> void:
+		for i in 60:
+			desk._process(0.05)
+			camera._process(0.05)
+	for kind: StringName in ReadyMade.get_titles():
+		var whole := ReadyMade.get_design(kind)
+		for index in range(1, whole.parts.size()):
+			if whole.get_twins(index).min() != index:
+				continue
+			var part := whole.parts[index]
+			var what := "%s, %s" % [kind, part.get_info().title]
+			var holder := whole.parts[part.parent].name
+			desk.set_design(whole.duplicate())
+			settle.call()
+			var hung := desk._offset
+			desk.pick(index)
+			settle.call()
+			check(desk._offset > hung - 0.05, "%s: the rest does not sink: %.1f, %.1f m" % [what, hung, desk._offset])
+			var parent := desk.design.parts.find_custom(func(one: VesselDesign.Part) -> bool: return one.name == holder)
+			if part.point == &"":
+				var there := whole.parts[part.parent].at.affine_inverse() * part.at.origin
+				desk.put_on_wall(parent, atan2(there.z, there.x), there.y, Vector2(there.x, there.z).length() - part.get_info().wall_distance, true)
+			else:
+				var above := desk.design.parts[parent]
+				var ball: Vector3 = desk._shown.global_transform * above.at * above.get_info().get_point_at(part.parent_point, above.stretch).origin
+				var mouse := camera.unproject_position(ball)
+				check(Rect2(0.0, 40.0, 1600.0, 860.0).has_point(mouse), "%s: its place can be seen: %s" % [what, mouse])
+				desk.find_targets(mouse)
+				check(Array(desk.get_marks()).any(func(mark: Vector2) -> bool: return mark.distance_to(mouse) < 1.0), "%s: a green ball" % what)
+			check_equal(desk.get_problem(), "", what)
+			check(desk.place(), "%s: goes on" % what)
+			check(_is_same(desk.design, whole), "%s: as before" % what)
+	hangar.close()
+	game.free()
+	tree.root.size = before_
+	Actions.activate(Actions.Set.MAP)

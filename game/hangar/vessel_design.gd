@@ -184,6 +184,10 @@ func copy_branch(index: int) -> VesselDesign:
 		var part := parts[k].copy()
 		numbers[k] = out.parts.size()
 		part.parent = numbers.get(part.parent, -1) if k != index else -1
+		if k == index:
+			# Nothing holds it any more: the point at which it hung is free again.
+			part.point = &""
+			part.parent_point = &""
 		part.at = back * part.at
 		out.parts.append(part)
 	return out
@@ -591,6 +595,33 @@ func describe_goal() -> String:
 		return "a lander, to be docked"
 	var goal := DESTINATIONS.get(destination, DESTINATIONS[&""]) as String
 	return goal.left(1).to_lower() + goal.substr(1)
+
+
+## Pairs of parts that are inside each other, although neither holds the other one.
+func find_conflicts() -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for a in parts.size():
+		for b in a:
+			var one := parts[a]
+			var other := parts[b]
+			if one.parent != b and other.parent != a and overlap(one.get_info(), one.at, one.stretch, other.get_info(), other.at, other.stretch):
+				out.append(Vector2i(b, a))
+	return out
+
+
+## Parts that hang in the air: neither at a point of another part nor on a wall.
+func find_loose() -> Array[int]:
+	var out: Array[int] = []
+	for k in range(1, parts.size()):
+		var part := parts[k]
+		var info := part.get_info()
+		var above := parts[part.parent]
+		if part.point == &"":
+			if not info.goes_on_walls:
+				out.append(k)
+		elif part.at.origin.distance_to(fit(above.at, above.get_info().get_point_at(part.parent_point, above.stretch), info.get_point_at(part.point, part.stretch)).origin) > 0.05:
+			out.append(k)
+	return out
 
 
 func get_price() -> float:

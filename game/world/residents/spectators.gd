@@ -70,13 +70,6 @@ func setup(new_world: IgnWorldView, new_fleet: Fleet, new_blast: Blast, new_agen
 			someone.stand.x = 6.0 * (1.0 if k % 2 else -1.0) # The road stays free.
 		someone.setup(names[k], self, k)
 		people.append(someone)
-	var guest := Spectator.new()
-	add_child(guest)
-	guest.haunt = MONUMENT
-	guest.group = MONUMENT
-	guest.stand = MONUMENT + Vector3(3.4, 0.0, -3.2) # From here he sees the pad.
-	guest.setup(GUEST, self, names.size())
-	people.append(guest)
 
 
 func _process(delta: float) -> void:
@@ -101,6 +94,22 @@ func _process(delta: float) -> void:
 	for someone in people:
 		if someone.visible:
 			someone.live(delta)
+
+
+## The man at the monument comes and goes with it, see shows_monument in first_flight.gd.
+func invite_guest(on: bool) -> void:
+	var guest := find(GUEST)
+	if on and guest == null:
+		guest = Spectator.new()
+		add_child(guest)
+		guest.haunt = MONUMENT
+		guest.group = MONUMENT
+		guest.stand = MONUMENT + Vector3(3.4, 0.0, -3.2) # From here he sees the pad.
+		guest.setup(GUEST, self, people.size())
+		people.append(guest)
+	elif not on and guest:
+		people.erase(guest)
+		guest.queue_free()
 
 
 func find(who: String) -> Spectator:
@@ -173,14 +182,14 @@ func keep_out(place: Vector3) -> Vector3:
 			beside.y = HALL_SIZE.y * (1.0 if beside.y >= 0.0 else -1.0)
 		flat = Vector2(HALL.x, HALL.z) + beside
 	var stone := flat - Vector2(MONUMENT.x, MONUMENT.z)
-	if stone.length() < MONUMENT_SIZE and place.y < 12.0:
+	if find(GUEST) and stone.length() < MONUMENT_SIZE and place.y < 12.0:
 		flat += (stone.normalized() if stone.length() > 0.1 else Vector2.RIGHT) * (MONUMENT_SIZE - stone.length())
 	return Vector3(flat.x, place.y, flat.y)
 
 
 ## Around the pad and the hall instead of through them.
 func around(place: Vector3, way: Vector3) -> Vector3:
-	for thing: Array in [[Vector3.ZERO, PAD, 5.0], [HALL, 27.0, 5.0], [MONUMENT, MONUMENT_SIZE, 1.2]]:
+	for thing: Array in [[Vector3.ZERO, PAD, 5.0], [HALL, 27.0, 5.0]] + ([[MONUMENT, MONUMENT_SIZE, 1.2]] if find(GUEST) else []):
 		var middle: Vector3 = thing[0]
 		var beside := Vector3(place.x - middle.x, 0.0, place.z - middle.z)
 		var gap: float = beside.length() - float(thing[1])

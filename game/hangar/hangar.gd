@@ -34,11 +34,15 @@ func _ready() -> void:
 	screen.leave.connect(func() -> void:
 		close()
 		left.emit())
+	var marks := preload("res://hangar/build_marks.gd").new()
+	marks.desk = desk
+	_layer.add_child(marks) # Behind the lists at both sides.
 	_layer.add_child(screen)
 	_layer.layer = 2
 	_layer.hide()
 	add_child(_layer)
 	desk.changed.connect(_on_changed)
+	desk.hand_changed.connect(_on_changed)
 	for sound: StringName in SOUNDS:
 		var player := AudioStreamPlayer.new()
 		player.stream = SOUNDS[sound]

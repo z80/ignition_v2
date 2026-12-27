@@ -56,7 +56,7 @@ adjustment_saturation = 1.15
 [sub_resource type="Compositor" id="compositor"]
 compositor_effects = Array[CompositorEffect]([SubResource("air_before"), SubResource("air")])
 
-[node name="FirstFlight" type="Node3D" node_paths=PackedStringArray("world", "player", "tower", "hangar", "people")]
+[node name="FirstFlight" type="Node3D" node_paths=PackedStringArray("world", "player", "tower", "hangar", "people", "monument")]
 physics_interpolation_mode = 2
 script = ExtResource("2")
 world = NodePath("World")
@@ -64,6 +64,7 @@ player = NodePath("Player")
 tower = NodePath("LaunchSite/Tower")
 hangar = NodePath("LaunchSite/Hangar")
 people = NodePath("LaunchSite/People")
+monument = NodePath("LaunchSite/Monument")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("environment")

@@ -155,9 +155,25 @@ func _comes_home() -> bool:
 
 
 ## The next thing to do, in one sentence.
+## What is wrong with the way it is put together. Empty: nothing.
+func get_mistake() -> String:
+	var conflicts := design.find_conflicts()
+	if not conflicts.is_empty():
+		var one := design.parts[conflicts[0].x].get_info().title.to_lower()
+		var other := design.parts[conflicts[0].y].get_info().title.to_lower()
+		return "The red parts are inside each other: %s and %s. Move one of them." % [one, other]
+	var loose := design.find_loose()
+	if not loose.is_empty():
+		return "The red part hangs in the air: %s. Take it off and put it on again." % design.parts[loose[0]].get_info().title.to_lower()
+	return ""
+
+
 func get_advice() -> String:
 	if design.is_empty():
 		return "Start with the capsule: click it on the left, then click into the hall."
+	var mistake := get_mistake()
+	if mistake != "":
+		return mistake
 	if not design.has(&"is_command"):
 		return "Somebody has to fly it: add a capsule."
 	var is_lander := design.is_lander()

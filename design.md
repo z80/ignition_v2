@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 23**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 24**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -838,6 +838,7 @@ Implemented in `world/residents/spectators.gd` (the crowd), `spectator.gd` (one 
 - The wind is that of section 6.19, but people feel 1.9 times as much of it, and never fly faster than 17 m/s. Otherwise either nothing happens or they fly out of sight.
 - They live in the coordinates of the launch site, with their own small physics. So nothing goes wrong when the ground moves away below a flying rocket.
 - Measured: 0.12 ms per picture for all scripts of the crowd, and still 60 pictures per second during a launch.
+- **Hidden for now:** the monument and Wernher von Braun, described below, appear only when `shows_monument` of `world/first_flight.tscn` is on. They are part of the story that is still to come; the missions decide when. While they are hidden, nothing stands in the way and no one avoids the place.
 - **The monument** (`world/monument`): a stylised Saturn V, carved in stone, 11.7 m high, on a rectangular base with its name and years. It stands on carved smoke, so that nobody takes it for a rocket. Made by `tools/monument/make_monument.py` from smooth shapes, like the people; solid, and safe from craters.
 - **Wernher von Braun** walks around it (`Spectators.GUEST`), in the dark suit of the Apollo years, with a badge. He bears his real name, is no part of any crew, and is blown away like all others. **Decided against:** a uniform, the V2, and an alarm lever with a march; the first two are no matter for jokes, and the music would need licences.
 - **The view from the crowd** (`world/launch_camera.gd`): a launch begins behind their backs, 64 m from the pad, beside the tower and with the sun in the back. It stands still, shakes with thrust and distance, and hands over to the rocket 3 s after the lift-off (`LASTS`).
@@ -1303,6 +1304,11 @@ flowchart LR
 - New parts: solid booster, side decoupler, nose cone, short wide tank, wide decoupler, plain adapter. A new scene in `game/parts` with an `AttachPoint` appears in the catalogue by itself.
 - The launch tower grows with the rocket and swings its bridge aside.
 - A test clicks around at random 400 times; the rocket always stays whole.
+- **Free places** are green balls, drawn on the screen (`build_marks.gd`), so that no part can cover them. While something is in the hand, the rest hangs still and the camera leaves room for both.
+- **Checking a rocket:** `VesselDesign.find_conflicts()` finds parts inside each other, `find_loose()` parts that touch nothing. They turn red, and the orange sentence names them first. Launching stays allowed: it is a sandbox. Strength and heat are not checked.
+- **Ready-made rockets are checked by tests:** none may have such a mistake, and every single part of all seven is taken off and put back with the mouse, to exactly the same place. This found *Stork*, whose fins stood inside its boosters.
+
+![Green balls and red parts](docs/images/hangar_check.jpg)
 
 With a hangar the game sits close to KSP, so the difference must come from elsewhere. The points above offer it:
 

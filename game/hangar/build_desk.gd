@@ -21,6 +21,9 @@ var hovered := -1 ## Part under the mouse.
 var is_active := false
 var nodes: Array[RocketPart] = []
 
+## Where the mouse is on the screen. A test can put its own hand here.
+var get_mouse := func() -> Vector2: return get_viewport().get_mouse_position()
+
 var _shown := Node3D.new()
 var _ghosts: Array[Node3D] = []
 var _targets: Array[Dictionary] = [] ## Where the held part would go: "parent", "at", "point", "parent_point", "stretch".
@@ -30,12 +33,13 @@ var _undo: Array[Dictionary] = []
 var _redo: Array[Dictionary] = []
 var _before_pick := {} ## The rocket before a part was taken off.
 var _press := Vector2.INF ## Where the mouse button went down, while it is held.
-var _markers: Array[MeshInstance3D] = []
 var _good := _tint(Color(0.35, 1.0, 0.45, 0.30))
 var _bad := _tint(Color(1.0, 0.25, 0.15, 0.45))
 var _loose := _tint(Color(0.6, 0.8, 1.0, 0.22))
 var _bright := _tint(Color(1.0, 0.85, 0.4, 0.22))
 var _offset := 7.0
+var _wrong := {} ## Numbers of parts that are inside of others, or loose: red.
+var _hangs := 7.0 ## Where the rocket hung when the hand took something.
 
 
 func _init() -> void:
@@ -78,6 +82,13 @@ func _show() -> void:
 			copy.transform = nodes[k]._relative(shape)
 			body.add_child(copy)
 		nodes[k].add_child(body)
+	_wrong.clear()
+	for pair in design.find_conflicts():
+		_wrong[pair.x] = true
+		_wrong[pair.y] = true
+	for k in design.find_loose():
+		_wrong[k] = true
+	_paint_over({})
 	changed.emit()
 
 
@@ -85,7 +96,35 @@ func _show() -> void:
 func _get_offset() -> float:
 	if design.is_empty():
 		return 7.0
-	return maxf(7.0 - design.parts[0].at.origin.y, 1.1 - design.get_reach().x)
+	var out := maxf(7.0 - design.parts[0].at.origin.y, 1.1 - _get_lowest())
+	return maxf(out, _hangs) if held else out # Never sinks while something is in the hand.
+
+
+## The lower end of the rocket, with the room that the held part needs below it.
+func _get_lowest() -> float:
+	var out := design.get_reach().x
+	if held == null or held.parts[0].get_info().goes_on_walls:
+		return out
+	var reach := held.get_reach()
+	for place_: Dictionary in _get_fitting_points():
+		if (place_["at"] as Transform3D).basis.y.y < -0.9:
+			out = minf(out, (place_["at"] as Transform3D).origin.y - (reach.y - reach.x))
+	return out
+
+
+## All free points at which the held part can go: "parent", "name", and "at" in the axes of the rocket.
+func _get_fitting_points() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if held == null or design.is_empty() or held.parts[0].get_info().goes_on_walls:
+		return out
+	var info := held.parts[0].get_info()
+	var free := held.get_free_points(0)
+	for parent in design.parts.size():
+		var part := design.parts[parent]
+		for theirs in design.get_free_points(parent):
+			if free.any(func(mine: Dictionary) -> bool: return _fits(part.get_info(), theirs, info, mine)):
+				out.append({"parent": parent, "name": theirs["name"], "at": part.at * part.get_info().get_point_at(theirs["name"], part.stretch)})
+	return out
 
 
 ## Middle and height of what is there, for the camera.
@@ -93,7 +132,8 @@ func get_extent() -> Vector2:
 	if design.is_empty():
 		return Vector2(7.5, 2.0)
 	var reach := design.get_reach()
-	return Vector2((reach.x + reach.y) * 0.5 + _offset, reach.y - reach.x)
+	reach.x = minf(reach.x, _get_lowest())
+	return Vector2((reach.x + reach.y) * 0.5 + _get_offset(), reach.y - reach.x)
 
 
 func get_top() -> float:
@@ -195,6 +235,7 @@ func copy(index: int) -> void:
 func _hold(branch: VesselDesign) -> void:
 	for part in branch.parts:
 		part.stage = -1 if not design.own_stages else part.stage
+	_hangs = _offset
 	held = branch
 	did.emit(&"take")
 	_turn = 0.0
@@ -348,7 +389,9 @@ func _find_point(mouse: Vector2) -> void:
 		return
 	var best := _targets[0]
 	for twin in design.get_twins(best["parent"]):
-		if twin != best["parent"]:
+		# The others too, if nothing is there yet.
+		var is_free := design.get_free_points(twin).any(func(point: Dictionary) -> bool: return point["name"] == best["parent_point"])
+		if twin != best["parent"] and is_free:
 			_targets.append(_make_target(twin, design.parts[twin].get_info().get_point(best["parent_point"]), info, info.get_point(best["point"])))
 
 
@@ -418,7 +461,7 @@ func _process(delta: float) -> void:
 	_shown.position.y = _offset
 	if not is_active or camera == null:
 		return
-	var mouse := get_viewport().get_mouse_position()
+	var mouse: Vector2 = get_mouse.call()
 	var over_panel := get_viewport().gui_get_hovered_control() != null
 	if held:
 		if not over_panel:
@@ -440,9 +483,14 @@ func _hover(index: int) -> void:
 		for twin in design.get_twins(index):
 			for k in design.get_branch(twin):
 				branch[k] = true
+	_paint_over(branch)
+
+
+## `bright`: numbers of the parts that the mouse would take.
+func _paint_over(bright: Dictionary) -> void:
 	for k in nodes.size():
 		for model: MeshInstance3D in nodes[k].get_own("MeshInstance3D"):
-			model.material_overlay = _bright if branch.has(k) else null
+			model.material_overlay = _bright if bright.has(k) else (_bad if _wrong.has(k) else null)
 
 
 func _clear_ghosts() -> void:
@@ -451,8 +499,6 @@ func _clear_ghosts() -> void:
 	for ghost in _ghosts:
 		ghost.queue_free()
 	_ghosts.clear()
-	for marker in _markers:
-		marker.hide()
 
 
 func _show_ghosts(mouse: Vector2) -> void:
@@ -483,34 +529,16 @@ func _show_ghosts(mouse: Vector2) -> void:
 			for model: MeshInstance3D in part.get_own("MeshInstance3D"):
 				model.material_overlay = look
 				model.transparency = 0.25
-	_show_markers()
 
 
-## Green balls at all points where the held part can go.
-func _show_markers() -> void:
-	var info := held.parts[0].get_info()
-	var used := 0
-	if not info.goes_on_walls and not design.is_empty():
-		var free := held.get_free_points(0)
-		for parent in design.parts.size():
-			for theirs in design.get_free_points(parent):
-				if not free.any(func(mine: Dictionary) -> bool: return _fits(design.parts[parent].get_info(), theirs, info, mine)):
-					continue
-				if used == _markers.size():
-					var ball := MeshInstance3D.new()
-					ball.mesh = SphereMesh.new()
-					ball.mesh.radius = 0.09
-					ball.mesh.height = 0.18
-					var paint := _tint(Color(0.35, 1.0, 0.45, 0.85))
-					paint.no_depth_test = true
-					ball.material_override = paint
-					add_child(ball)
-					_markers.append(ball)
-				_markers[used].global_position = _shown.global_transform * design.parts[parent].at * design.parts[parent].get_info().get_point_at(theirs["name"], design.parts[parent].stretch).origin
-				_markers[used].show()
-				used += 1
-	for k in range(used, _markers.size()):
-		_markers[k].hide()
+## All points where the held part can go, on the screen. Drawn by build_marks.gd as green balls.
+func get_marks() -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for point in _get_fitting_points():
+		var place_: Vector3 = _shown.global_transform * (point["at"] as Transform3D).origin
+		if not camera.is_position_behind(place_):
+			out.append(camera.unproject_position(place_))
+	return out
 
 
 # --- Mouse and keys
@@ -519,7 +547,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not is_active:
 		return
 	if event.is_action_pressed(&"place_part"):
-		var at: Vector2 = get_viewport().get_mouse_position()
+		var at: Vector2 = get_mouse.call()
 		if held:
 			find_targets(at)
 			if not place(Input.is_key_pressed(KEY_CTRL)) and _targets.is_empty():
@@ -528,7 +556,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			press_at(at)
 			pick(hovered)
 	elif event.is_action_released(&"place_part"):
-		release(get_viewport().get_mouse_position())
+		release(get_mouse.call())
 	elif event.is_action_pressed(&"copy_part") and hovered >= 0:
 		copy(hovered)
 	elif event.is_action_pressed(&"delete_part"):

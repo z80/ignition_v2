@@ -117,16 +117,22 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1.25, 0)
 stage = 4
 
 [node name="Fin" parent="CapsuleThree/WideShield/DecouplerWide/CrewQuarters/TankWideShort/EngineSpace/Adapter/TankWideShort2/TankWide" instance=ExtResource("fin")]
-transform = Transform3D(0.707107, 0, -0.707107, 0, 1, 0, 0.707107, 0, 0.707107, 0.883883, 0.15, 0.883883)
+transform = Transform3D(0.866025, 0, -0.5, 0, 1, 0, 0.5, 0, 0.866025, 1.08253, 0.15, 0.625)
 
 [node name="Fin2" parent="CapsuleThree/WideShield/DecouplerWide/CrewQuarters/TankWideShort/EngineSpace/Adapter/TankWideShort2/TankWide" instance=ExtResource("fin")]
-transform = Transform3D(-0.707107, 0, -0.707107, 0, 1, 0, 0.707107, 0, -0.707107, -0.883883, 0.15, 0.883883)
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 0.15, 1.25)
 
 [node name="Fin3" parent="CapsuleThree/WideShield/DecouplerWide/CrewQuarters/TankWideShort/EngineSpace/Adapter/TankWideShort2/TankWide" instance=ExtResource("fin")]
-transform = Transform3D(-0.707107, 0, 0.707107, 0, 1, 0, -0.707107, 0, -0.707107, -0.883883, 0.15, -0.883883)
+transform = Transform3D(-0.866025, 0, -0.5, 0, 1, 0, 0.5, 0, -0.866025, -1.08253, 0.15, 0.625)
 
 [node name="Fin4" parent="CapsuleThree/WideShield/DecouplerWide/CrewQuarters/TankWideShort/EngineSpace/Adapter/TankWideShort2/TankWide" instance=ExtResource("fin")]
-transform = Transform3D(0.707107, 0, 0.707107, 0, 1, 0, -0.707107, 0, 0.707107, 0.883883, 0.15, -0.883883)
+transform = Transform3D(-0.866025, 0, 0.5, 0, 1, 0, -0.5, 0, -0.866025, -1.08253, 0.15, -0.625)
+
+[node name="Fin5" parent="CapsuleThree/WideShield/DecouplerWide/CrewQuarters/TankWideShort/EngineSpace/Adapter/TankWideShort2/TankWide" instance=ExtResource("fin")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0.15, -1.25)
+
+[node name="Fin6" parent="CapsuleThree/WideShield/DecouplerWide/CrewQuarters/TankWideShort/EngineSpace/Adapter/TankWideShort2/TankWide" instance=ExtResource("fin")]
+transform = Transform3D(0.866025, 0, 0.5, 0, 1, 0, -0.5, 0, 0.866025, 1.08253, 0.15, -0.625)
 
 [node name="SideDecoupler" parent="CapsuleThree/WideShield/DecouplerWide/CrewQuarters/TankWideShort/EngineSpace/Adapter/TankWideShort2/TankWide" instance=ExtResource("side_decoupler")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.25, 1.3, 0)

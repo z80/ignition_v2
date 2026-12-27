@@ -182,6 +182,13 @@ func test_the_player_too() -> void:
 func test_the_man_at_the_monument() -> void:
 	scene.new_game()
 	var monument: Monument = scene.get_node("LaunchSite/Monument")
+	for i in 3:
+		await tree.physics_frame
+	var straight := PhysicsRayQueryParameters3D.create(monument.global_position + monument.global_basis.y + monument.global_basis.x * 12.0, monument.global_position + monument.global_basis.y)
+	check(not monument.visible and people.find(Spectators.GUEST) == null, "neither is there at the beginning")
+	check(monument.get_world_3d().direct_space_state.intersect_ray(straight).get("collider") != monument, "nobody runs into it")
+	scene.shows_monument = true
+	check(monument.visible, "until the story brings them")
 	check(monument.position.distance_to(Spectators.MONUMENT) < 0.01, "the crowd knows where it stands")
 	var guest := people.find(Spectators.GUEST)
 	check(guest != null and not Spectators.GUEST in Agency.get_everybody(), "a guest, who never flies")
@@ -224,3 +231,5 @@ func test_the_man_at_the_monument() -> void:
 		if guest.tumble == null:
 			break
 	check(guest.tumble == null and guest.basis.y.y > 0.9, "on his feet again")
+	scene.shows_monument = false
+	check(not monument.visible and people.find(Spectators.GUEST) == null, "and gone again")
