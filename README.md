@@ -64,7 +64,7 @@ one page inside it.
 There is one world with one clock. Whatever you leave goes on without you: ships in orbit, crews, people on the Moon,
 and old stages until they burn up or hit the ground.
 
-- **Escape, Mission control** lists everything; *Go there* takes over. A click on another ship on the map does the same.
+- **Escape, Mission control** lists everything; *Go there* takes over. On the map, click another ship and choose *Go there*.
 - **With AP on, a crew flies on alone**, even to the Moon and onto its ground. With AP off it only coasts, and planned burns
   are missed. The clock stops and asks before that, and before a ship reaches the air or the ground.
 - You can leave a ship when it has landed or coasts in space, and with AP on at any time above 90 m.
@@ -88,7 +88,7 @@ The orange sentence at the top always says what comes next.
 | G | **AP**: the autopilot steers, throttles and drops stages |
 | N | Plans the next step: to the Moon, landing, home |
 | L | Landing legs |
-| M | Map: path, launch pad and where you will land. Drag to turn, wheel to zoom |
+| M | Map: path, launch pad and where you will land. Drag to turn, wheel to zoom, double click to bring something to the middle |
 | Comma and period | Slower and faster time |
 | Right mouse button, wheel | Turn the camera, closer or farther away |
 | F | Get out, once the capsule stands still |
@@ -286,8 +286,11 @@ them from all others.
 
 On the map (M), click the path to add a burn. Pull its arrows: green forward and backward, purple
 sideways, blue outward and inward. The farther you pull, the faster it changes. Drag the burn itself
-to another moment, or type numbers. Buttons plan the way to the Moon, home, or a round orbit. Tab puts
-another body in the middle. During a burn the engines stop by themselves when it is done.
+to another moment, or type numbers. Buttons plan the way to the Moon, home, or a round orbit. A click chooses a planet, a moon or a
+ship and shows what can be done with it. **A double click, or *Centre here*, brings it to the middle.** Tab goes between your ship and the planet around
+which it flies. Around a ship, up is away from the ground, so that you see your path from the side; at the launch the map begins like that.
+
+![The map during a launch](docs/images/map_launch.jpg)
 
 ## The people
 
@@ -298,6 +301,21 @@ another body in the middle. During a burn the engines stop by themselves when it
 About forty people walk around while the launch pad is empty. They wave when you come close, gather in front of a rocket as soon as one stands
 there, wave when somebody gets in, and cheer when it starts. Whoever stands too close is blown away, rolls over the sand, gets up black with soot, and cheers again. **Nobody is ever
 hurt.** It can happen to you too.
+
+![Words above their heads](docs/images/balloons.jpg)
+
+When they wave, they often have something to say. *Settings, Game, Speech balloons* turns that off. To change it, open `world/first_flight.tscn` in the
+editor and select **LaunchSite/People**:
+
+| Property | Meaning |
+|---|---|
+| Shared Phrases | What everybody can say: a resource with lists for waving, a launch, a crash, somebody who glows, and after being blown away |
+| Own Phrases | Name of a character and a resource of his own. Lists that are empty there use his lines for waving |
+| Speech Chance | Of each wave: 0 never, 1 always |
+| Balloon Seconds, Balloon Reach | How long a balloon stays, and from how far away it is shown |
+| Wave Pause | At least and at most so many seconds until the same person waves at you again |
+
+While the game runs from the editor, the same values can be changed in the *Remote* scene tree and take effect at once.
 
 ## On the first planet
 

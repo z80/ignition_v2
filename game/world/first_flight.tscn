@@ -13,6 +13,7 @@
 [ext_resource type="PackedScene" path="res://hangar/hangar.tscn" id="13"]
 [ext_resource type="Script" path="res://world/monument/monument.gd" id="20"]
 [ext_resource type="ArrayMesh" path="res://parts/models/road.res" id="14"]
+[ext_resource type="Resource" path="res://world/residents/phrases/shared.tres" id="40"]
 
 [sub_resource type="ShaderMaterial" id="sky_material"]
 shader = ExtResource("3")
@@ -111,3 +112,4 @@ script = ExtResource("20")
 
 [node name="People" type="Node3D" parent="LaunchSite"]
 script = ExtResource("7")
+shared_phrases = ExtResource("40")

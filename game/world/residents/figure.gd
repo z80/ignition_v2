@@ -66,9 +66,21 @@ static func _let_hair_swing(skeleton: Skeleton3D) -> void:
 	springs.set_radius(0, 0.03)
 	springs.set_gravity(0, 0.0) # It hangs already, and down is not the same direction everywhere.
 	skeleton.add_child(springs)
-	# It stays outside of back and hips.
+	# It stays outside of back, hips and legs, and of a wide skirt, over which it lies.
 	springs.set_enable_all_child_collisions(0, true)
-	for place: Array in [["chest", Vector3(0.0, 0.03, 0.0), 0.10, 0.24], ["hips", Vector3(0.0, 0.03, 0.0), 0.125, 0.30]]:
+	var places := [["chest", Vector3(0.0, 0.03, 0.0), 0.10, 0.24], ["hips", Vector3(0.0, 0.03, 0.0), 0.125, 0.30]]
+	var over_skirt := false
+	var end := 1.0
+	for k in last + 1:
+		var joint := skeleton.get_bone_global_rest(skeleton.find_bone("hair%d" % k)).origin
+		over_skirt = over_skirt or joint.y < 0.55 and joint.z < -0.23
+		end = minf(end, joint.y)
+	if over_skirt:
+		places.append(["hips", Vector3(0.0, -0.13, 0.0), 0.19, 0.40])
+	elif end < 0.5:
+		for side: String in ["L", "R"]:
+			places.append(["thigh" + side, Vector3(0.0, 0.10, 0.0), 0.075, 0.26])
+	for place: Array in places:
 		var body := SpringBoneCollisionCapsule3D.new()
 		body.radius = place[2]
 		body.height = place[3]

@@ -465,3 +465,78 @@ func test_places_stand_still() -> void:
 	check(place.distance_to(vessel.home) < 1.0e-4, "at its place")
 	world.move_origin(Vector3(300.0, 20.0, -400.0))
 	check(world.get_place(pad.global_position).distance_to(vessel.home) < 1.0e-4, "also after the origin has moved")
+
+
+## A click chooses, a double click brings to the middle, and one key goes between the ship and its planet.
+func test_the_middle_of_the_map() -> void:
+	var map: FlightMap = scene._map
+	map.size = Vector2(1200, 800)
+	scene.board()
+	map.toggle()
+	map._process(0.05)
+	await tree.process_frame
+	map._process(0.05)
+	check(map._ship == vessel, "at the launch the ship is in the middle")
+	check(map._distance < 0.1, "from close by: %.0f km" % (map._distance * 1000.0))
+	var middle := map._view.get_place_of(vessel.core)
+	var picture := map._camera.get_viewport().get_visible_rect().size
+	check(map._on_screen(middle).distance_to(picture * 0.5) < picture.y * 0.15, "%s of %s" % [map._on_screen(middle), picture])
+	var above := map._on_screen(middle * 1.02)
+	check(above.y < map._on_screen(middle).y - 20.0 and absf(above.x - map._on_screen(middle).x) < 5.0, "up is away from the ground: %s" % above)
+	for i in 60:
+		map._zoom(0.86)
+	check(map._distance < 0.0011, "down to a kilometre")
+
+	map._change_focus()
+	for i in 20:
+		map._process(0.05)
+	check(map._ship == null and map._get_focus() == &"home", "the planet")
+	map._change_focus()
+	for i in 20:
+		map._process(0.05)
+	check(map._ship == vessel, "and the ship again")
+	map._change_focus()
+	for i in 20:
+		map._process(0.05)
+	for i in 100:
+		map._zoom(0.86)
+	map._process(0.05)
+	check(map._distance > map._get_radius() and map._get_height() < 0.0025, "never into the ground: %.1f km" % (map._get_height() * 1000.0))
+	for i in 100:
+		map._zoom(1.0 / 0.86)
+	map._distance = 60.0
+	map._process(0.05)
+	await tree.process_frame
+	map._process(0.0)
+
+	var moon := map._on_screen(map._view.get_body_position(&"moon"))
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = moon
+	for pressed: bool in [true, false]:
+		click.pressed = pressed
+		map._gui_input(click)
+	check_equal(map._chosen, {"body": &"moon"}, "a click chooses the Moon")
+	map._process(0.05)
+	check(map._choice.visible, "with a small box")
+	check_equal(map._get_focus(), &"home", "and nothing moves yet")
+	map._choice.centre_wanted.emit()
+	for i in 20:
+		map._process(0.05)
+	check_equal(map._get_focus(), &"moon", "in the middle")
+	map._distance = 60.0
+	map._process(0.05)
+	await tree.process_frame
+	map._process(0.0)
+	click.position = map._on_screen(map._view.get_body_position(&"home"))
+	click.pressed = true
+	click.double_click = true
+	map._gui_input(click)
+	click.pressed = false
+	click.double_click = false
+	map._gui_input(click)
+	for i in 20:
+		map._process(0.05)
+	check_equal(map._get_focus(), &"home", "a double click does it at once")
+	check_equal(vessel.get_burn_count(), 0, "and no burn has come into being")
+	map.toggle()

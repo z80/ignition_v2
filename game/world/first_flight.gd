@@ -103,11 +103,16 @@ func _ready() -> void:
 	_map.world = world
 	_map.pilot = pilot
 	_map.fleet = fleet
-	_map.chosen.connect(_on_chosen_on_map)
+	_map._choice.describe_ship = _describe_for_map
+	_map._choice.journey_wanted.connect(func(other: Vessel) -> void: _go_to_mission({"vessel": other.id}))
+	_map._choice.target_wanted.connect(func(other: Vessel) -> void: pilot.set_target(other))
 	_hud.pilot = pilot
 	_hud.ships.person_chosen.connect(_become)
 	_hud.ships.place_chosen.connect(_sit_down)
 	_hud.ships.undock_chosen.connect(_undock)
+	var balloons := preload("res://world/residents/balloons.gd").new()
+	balloons.crowd = people
+	screen.add_child(balloons) # Below everything else.
 	screen.add_child(_map)
 	screen.add_child(_hud)
 	_people_panel.chosen.connect(_continue_as)
@@ -708,18 +713,16 @@ func _ask_to_go(key: Dictionary, words: String) -> void:
 	])
 
 
-func _on_chosen_on_map(other: Vessel) -> void:
-	var problem := _why_not_leave()
-	if other.crew.is_empty():
-		problem = "Nobody is on board."
-	var about := "%s\n%s" % [other.vessel_name, fleet.describe(other)]
+## For the map: what it is, and why the player perhaps cannot go there.
+func _describe_for_map(other: Vessel) -> Dictionary:
+	var about := fleet.describe(other)
 	if fleet.describe_next(other) != "":
 		about += "\n" + fleet.describe_next(other)
-	var answers := [["Go there", _go_to_mission.bind({"vessel": other.id}), problem]]
-	if pilot.active:
-		answers.append(["Set as target", pilot.set_target.bind(other), ""])
-	answers.append(["Stay here", func() -> void: pass, ""])
-	_question.ask(about, answers)
+	return {
+		"about": about[0].to_upper() + about.substr(1),
+		"problem": "Nobody is on board." if other.crew.is_empty() else _why_not_leave(),
+		"can_target": pilot.active and other.state == Vessel.State.FLYING and vessel.target_id != other.id,
+	}
 
 
 # --- Docked ships

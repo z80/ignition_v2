@@ -6,7 +6,7 @@ signal changed(section: String, key: String)
 const DEFAULTS := {
 	"sound": {"master": 0.8, "music": 0.35, "engines": 0.8, "effects": 0.8, "interface": 0.6, "mute_in_background": true},
 	"game": {"autosave_minutes": 5, "assistance": true, "mouse_speed": 1.0, "invert_mouse": false, "show_rate": false,
-		"launch_view": 0},
+		"launch_view": 0, "balloons": true},
 	"graphics": {"fullscreen": false, "vsync": true, "frame_limit": 0,
 		"render_scale": 1.0, "smoothing": 2, "shadows": 2, "landscape": 2, "plants": 2},
 	"access": {"text_size": 1.0, "camera_shake": 1.0, "hold_to_run": true},

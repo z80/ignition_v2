@@ -112,8 +112,8 @@ void IgnSpaceView::create_materials() {
 	sphere_mesh.instantiate();
 	sphere_mesh->set_radius(1.0);
 	sphere_mesh->set_height(2.0);
-	sphere_mesh->set_radial_segments(96);
-	sphere_mesh->set_rings(48);
+	sphere_mesh->set_radial_segments(288); // The horizon stays round from close by.
+	sphere_mesh->set_rings(144);
 	orbit_mesh.instantiate();
 }
 

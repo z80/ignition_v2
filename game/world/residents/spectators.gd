@@ -24,6 +24,15 @@ const GROUPS: Array[Vector2] = [
 
 @export var count := 34 ## People of the crowd. Those of the agency who are at home come too.
 
+@export_group("Speech")
+@export var shared_phrases: Phrases ## For everybody who has none of his own.
+## Name of a character, for example "Edwin": what only he says.
+@export var own_phrases: Dictionary[String, Phrases] = {}
+@export_range(0.0, 1.0, 0.01) var speech_chance := 1.0 ## Of each wave, at the player or at a rocket. 0: never, 1: always.
+@export_range(0.5, 20.0, 0.1, "suffix:s") var balloon_seconds := 4.0 ## So long a balloon stays.
+@export_range(5.0, 200.0, 1.0, "suffix:m") var balloon_reach := 45.0 ## From farther away it cannot be read.
+@export var wave_pause := Vector2(25.0, 50.0) ## s, at least and at most, until the same person waves at the player again.
+
 var world: IgnWorldView
 var fleet: Fleet
 var blast: Blast
@@ -36,8 +45,11 @@ var time := 0.0
 var away := "" ## Who the player is at the moment: not in the crowd.
 
 var people: Array[Spectator] = []
+var balloons: Array[Dictionary] = [] ## "who", "words", "age" and "left" (s) for each. Drawn by balloons.gd.
 
 var _look := 0.0
+var _since_crash := INF ## s
+var _unsaid: Dictionary[String, Array] = {} ## Lines that somebody has not used yet.
 
 
 func setup(new_world: IgnWorldView, new_fleet: Fleet, new_blast: Blast, new_agency: Agency) -> void:
@@ -86,9 +98,12 @@ func _process(delta: float) -> void:
 			someone.visible = here
 			someone.process_mode = Node.PROCESS_MODE_INHERIT if here else Node.PROCESS_MODE_DISABLED
 	if not is_near:
+		balloons.clear()
 		return
 	delta = minf(delta, 0.1)
 	time += delta
+	_since_crash += delta
+	_let_balloons_go(delta)
 	_look -= delta
 	if _look < 0.0:
 		_look = 0.15
@@ -152,11 +167,66 @@ func _on_exploded(place: Vector3, energy: float) -> void:
 	if world.get_reference() != &"home" or global_position.length() > 1.0e5:
 		return
 	var from := to_local(place)
+	_since_crash = 0.0
 	for someone in people:
 		if someone.visible:
 			var kick := Tumble.get_kick(from, energy, someone.position, Vector3.UP)
 			if kick.length() > 3.4:
 				someone.blow_away(kick)
+
+
+# --- What they say
+
+## Somebody begins to wave: at the player, or at the rocket.
+func somebody_waves(someone: Spectator) -> void:
+	if randf() >= speech_chance or balloons.any(func(balloon: Dictionary) -> bool: return balloon["who"] == someone and balloon["age"] < 2.0):
+		return
+	balloons = balloons.filter(func(balloon: Dictionary) -> bool: return balloon["who"] != someone) # The next thought.
+	var words := get_next_words(someone.who, _get_occasion(someone))
+	if words != "":
+		balloons.append({"who": someone, "words": words, "age": 0.0, "left": balloon_seconds})
+
+
+func _let_balloons_go(delta: float) -> void:
+	for balloon in balloons:
+		balloon["age"] += delta
+		balloon["left"] -= delta
+	balloons = balloons.filter(func(balloon: Dictionary) -> bool:
+		return balloon["left"] > 0.0 and balloon["who"].visible and balloon["who"].tumble == null)
+
+
+func _get_occasion(someone: Spectator) -> StringName:
+	if has_player and event == Event.NOTHING and someone.position.distance_to(player_place) < 9.0:
+		if agency.is_glowing(away):
+			return &"glowing"
+		if agency.is_hurt(away):
+			return &"crash"
+	if _since_crash < 60.0:
+		return &"crash"
+	if someone.soot > 0.15:
+		return &"blown_away"
+	return &"launch" if event == Event.LAUNCH else &"waving"
+
+
+## Every line once, in random order, before one of them comes back.
+func get_next_words(who: String, occasion: StringName) -> String:
+	var phrases: Phrases = own_phrases.get(who)
+	if phrases == null or phrases.is_empty():
+		phrases = shared_phrases
+	if phrases == null:
+		return ""
+	var key := "%s %s" % [who, occasion]
+	var left: Array = _unsaid.get(key, [])
+	if left.is_empty():
+		left = phrases.get_lines(occasion).duplicate()
+		left.shuffle()
+		_unsaid[key] = left
+	# The same joke twice at the same time is none.
+	var said := balloons.map(func(balloon: Dictionary) -> String: return balloon["words"])
+	for k in left.size():
+		if not left[k] in said:
+			return left.pop_at(k)
+	return left.pop_back() if not left.is_empty() else ""
 
 
 # --- What the people know about the place

@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 27**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 28**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -711,6 +711,12 @@ This prototype calculates a real Earth-to-Mars flight. The four panels are the f
 
 ![The map with the predicted landing](docs/images/flight_map.jpg)
 
+**What is in the middle** (`FlightMap.center_on`). A body or a ship, by double click or by a button after a click; no buttons for each of them, because there will be more. Tab goes
+between the own ship and its planet. Around a ship, up is away from the ground, and the path is seen from the side; around a body, steps of zoom and rotation
+follow the height above the ground. During a launch the whole flight is only a scratch on the planet, so the map begins with the ship.
+
+![The map during a launch](docs/images/map_launch.jpg)
+
 **The guide.** One sentence at the top says what a pilot would do next, and an orange ring on the attitude ball shows where to point. It flies with the same controls as the player. A flight is a chain of goals (orbit, travel, land, home, return), and every step is finished before the next begins; judging each moment anew made it ask for the same burn again and again.
 
 **Three switches**, shown as lamps beside the attitude ball (green: on, amber: used by the autopilot, grey: off; no red, which means a fault):
@@ -806,11 +812,11 @@ The people of the planet are friendly, slightly nerdy humans with big heads and 
 | Face | Large eyes, glasses in many shapes | Heavy eyebrows, beards | Eyelashes, fine eyebrows, coloured lips |
 | Clothes | Lab coat, pens in the pocket, knitted things | Tie, bow tie, vest | Skirts, short jackets, colourful blouses |
 
-These are tendencies for the random choice, not walls: women wear trousers and lab coats, men can have long hair. Age, skin, hair and body shape vary freely.
+Long hair ends between just below the waist (curls, waves) and the middle of the lower leg (braids); with these large heads, shorter hair looks too short. These are tendencies for the random choice, not walls: women wear trousers and lab coats, men can have long hair. Age, skin, hair and body shape vary freely.
 
 **How it works.** Each person is a short list of settings: sex, skin, hair style, glasses, clothes, body shape, face. From it the generator builds smooth shapes, turns them into a mesh with the same method as the terrain, and binds it to the skeleton. A random number gives a complete person, in the same way as a rock or a crater, so a town needs almost no storage.
 
-**One skeleton with 16 bones for all**, and 3 to 5 more for long hair, which swings by itself. Every animation works for everyone, also in a space suit. Small differences in sway, arm swing and posture give each person an own way of walking.
+**One skeleton with 16 bones for all**, and 4 to 8 more for long hair, which swings by itself. Every animation works for everyone, also in a space suit. Small differences in sway, arm swing and posture give each person an own way of walking.
 
 Clips: stand, walk, run, fall, wave, cheer, look up, lean against the wind, tumble, lie, get up. A test checks that everybody has them, and that no hair comes through the helmet.
 
@@ -842,8 +848,36 @@ Implemented in `world/residents/spectators.gd` (the crowd), `spectator.gd` (one 
 - **Hidden for now:** the monument and Wernher von Braun, described below, appear only when `shows_monument` of `world/first_flight.tscn` is on. They are part of the story that is still to come; the missions decide when. While they are hidden, nothing stands in the way and no one avoids the place.
 - **The monument** (`world/monument`): a stylised Saturn V, carved in stone, 11.7 m high, on a rectangular base with its name and years. It stands on carved smoke, so that nobody takes it for a rocket. Made by `tools/monument/make_monument.py` from smooth shapes, like the people; solid, and safe from craters.
 - **Wernher von Braun** walks around it (`Spectators.GUEST`), in the dark suit of the Apollo years, with a badge. He bears his real name, is no part of any crew, and is blown away like all others. **Decided against:** a uniform, the V2, and an alarm lever with a march; the first two are no matter for jokes, and the music would need licences.
+- **Words above their heads** (`Phrases`, `balloons.gd`). Whoever begins to wave, at the player or at a rocket, rolls the dice once (`speech_chance`, 1 for now) and says a line that fits the moment. Every line comes once
+  before one comes back. Everybody can have a resource of his own; for now all share one. *To be found by playing:* how often.
 - **The view from the crowd** (`world/launch_camera.gd`): a launch begins behind their backs, 64 m from the pad, beside the tower and with the sun in the back. It stands still, shakes with thrust and distance, and hands over to the rocket 3 s after the lift-off (`LASTS`).
 - They are not saved. A loaded game has new places for everybody.
+
+**Planned: famous names among the residents.** First names only, without any hint in the look, and only for residents: no astronauts or volunteers, so that nobody makes jokes about real
+people with crashes and radiation. Nobody who is still alive.
+
+| Name | A line that needs the name |
+|---|---|
+| Prescott | A bald, clean-shaven resident: "Fly safe!" |
+| Murphy (Edward A. Murphy Jr.) | "Anything that can go wrong will go wrong." |
+| Albert (Einstein) | "I took a fast rocket. Now my twin is older than me." |
+| Marie (Curie) | "One Nobel Prize is nice. Two are nicer." |
+| Henri (Poincaré) | "Two bodies: easy. Three bodies: chaos." |
+| David (Hilbert) | "I have 23 problems, but landing isn't one." |
+| Bruno (Christoffel) | "Space is curved. I have the symbols to prove it." |
+| Isaac (Newton) | "Every action has a reaction. So stand back!" |
+| Johannes (Kepler) | "Circles are overrated." |
+| Galileo | "And yet it moves." |
+| Konstantin (Tsiolkovsky) | "To carry more fuel, you need more fuel." |
+| Walter (Hohmann) | "The slow way is the cheap way." |
+| Emmy (Noether) | "Something is always conserved. Not your fuel." |
+| Hypatia | "I drew these curves long before you flew them." |
+| Caroline (Herschel) | "I collect comets." |
+| Katherine (Johnson) | "I checked the computer. It was right this time." |
+| Vera (Rubin) | "Most of the universe is missing. Have you looked behind the hangar?" |
+| Henrietta (Leavitt), Lise (Meitner) | To be written |
+
+Also planned: nobody with only a ring of hair any more (Otto, Karl, Leo, Paul, Raj, Tom).
 
 **Still missing:** voices, faces that move (blinking, looking, talking, joy, fear), hands that hold things, and clothes that do not touch the legs when walking.
 

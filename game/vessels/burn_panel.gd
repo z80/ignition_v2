@@ -88,7 +88,7 @@ func choose(new_index: int) -> void:
 func _process(_delta: float) -> void:
 	pivot_offset = size # It grows out of its corner.
 	scale = Vector2.ONE * MenuLook.get_scale(get_viewport())
-	_note.text = "Click the path to add a burn.\n%s: other body in the middle." % Actions.label(&"map_focus_next")
+	_note.text = "Click the path to add a burn.\nDouble click: into the middle.\n%s: own ship, or its planet." % Actions.label(&"map_focus_next")
 	var vessel := pilot.vessel
 	if vessel == null:
 		return

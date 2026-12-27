@@ -32,7 +32,7 @@ func test_figures() -> void:
 			check(clips.has_animation(clip), "%s can %s" % [who, clip])
 		var mesh: ArrayMesh = (figure.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
 		var count := mesh.surface_get_array_index_len(0) / 3
-		check(count < (6000 if who in Figure.CROWD else 26000), "%s: %d triangles" % [who, count])
+		check(count < (6000 if who in Figure.CROWD else 28000), "%s: %d triangles" % [who, count])
 		figure.free()
 	# Nobody's hair comes through the helmet.
 	for who in Agency.PEOPLE:
@@ -270,3 +270,93 @@ func test_nobody_stands_beside_somebody_who_glows() -> void:
 	for i in 3:
 		await tree.process_frame
 	check(not hot.glows and hot._skin.material_overlay == null and not hot._figure.has_node("Glow"), "well again")
+
+
+## Waving, and sometimes a few words with it.
+func test_words_above_their_heads() -> void:
+	scene.new_game()
+	Engine.time_scale = 4.0
+	check(people.shared_phrases != null and people.shared_phrases.waving.size() > 20, "lines for everybody")
+	check_equal(people.speech_chance, 1.0, "always, until somebody knows better")
+	people.wave_pause = Vector2(3.0, 4.0)
+	for i in 5:
+		await tree.process_frame
+	var ada := people.find("Ada")
+	ada.position = people.to_local(player.global_position + player.get_forward() * 4.0)
+	ada._is_going = false
+	ada._wait = 100.0
+	ada._greeted = -1.0
+	for i in 200:
+		await tree.process_frame
+		if not people.balloons.is_empty():
+			break
+	check(people.balloons.any(func(balloon: Dictionary) -> bool: return balloon["who"] == ada), "she waves and says something")
+	check_near(people.balloons[0]["left"] + people.balloons[0]["age"], people.balloon_seconds, 0.01, "for four seconds")
+	var time := 0.0
+	var mine: Dictionary = people.balloons[0]
+	while mine in people.balloons and time < 10.0:
+		await tree.process_frame
+		time += tree.root.get_process_delta_time()
+	check(time < 5.0, "then it is gone: %.1f s" % time)
+	# Never: also a chance of nothing is possible.
+	people.speech_chance = 0.0
+	people.balloons.clear()
+	for k in 50:
+		people.somebody_waves(ada)
+	check(people.balloons.is_empty(), "nobody speaks")
+	people.speech_chance = 0.3
+	var count := 0
+	seed(3)
+	for k in 1000:
+		people.somebody_waves(ada)
+		count += people.balloons.size()
+		people.balloons.clear()
+	check(count > 240 and count < 360, "%d of 1000 waves" % count)
+
+	# Every line once before one comes back, and lines of his own.
+	var own := Phrases.new()
+	own.waving.assign(["One.", "Two.", "Three."])
+	people.own_phrases["Edwin"] = own
+	for round_ in 4:
+		var said := {}
+		for k in 3:
+			said[people.get_next_words("Edwin", &"waving")] = true
+		check_equal(said.size(), 3, "all three: %s" % [said.keys()])
+	check(people.get_next_words("Edwin", &"launch") in own.waving, "without lines for a launch he uses the others")
+	check(people.get_next_words("Maya", &"launch") in people.shared_phrases.launch, "she has none of her own")
+
+	# What fits to the moment.
+	people.player_place = ada.position
+	people.has_player = true
+	people.event = Spectators.Event.NOTHING
+	scene.agency.hurt(people.away, true)
+	check_equal(people._get_occasion(ada), &"glowing", "to somebody who glows")
+	scene.agency.hurt(people.away)
+	check_equal(people._get_occasion(ada), &"crash", "with a crutch")
+	scene.agency.read_hurt({})
+	check_equal(people._get_occasion(ada), &"waving", "otherwise anything")
+	people.event = Spectators.Event.LAUNCH
+	check_equal(people._get_occasion(ada), &"launch", "at a launch")
+	ada.soot = 0.5
+	check_equal(people._get_occasion(ada), &"blown_away", "with a black face")
+	for occasion: StringName in [&"waving", &"launch", &"crash", &"glowing", &"blown_away"]:
+		for line in people.shared_phrases.get_lines(occasion):
+			check(line.length() < 75, "short enough: " + line)
+
+
+## Nobody has short hair any more: from below the waist down to the lower leg.
+func test_long_hair() -> void:
+	var ends := []
+	for who: String in ["Lin", "Ada", "Maya", "Nina", "Tess", "Priya", "Olga", "Zoe", "Ines", "Lena", "Amara", "Sofia", "Mei", "Ruth", "Elsa", "Aisha", "Vera", "Judy", "Noor", "Rosa"]:
+		var figure := Figure.make(who, false)
+		var skeleton: Skeleton3D = figure.find_child("Skeleton3D")
+		var last := 0
+		while skeleton.find_bone("hair%d" % (last + 1)) >= 0:
+			last += 1
+		check(last >= 3, "%s has joints in her hair" % who)
+		var a := skeleton.get_bone_global_rest(skeleton.find_bone("hair%d" % (last - 1))).origin
+		var b := skeleton.get_bone_global_rest(skeleton.find_bone("hair%d" % last)).origin
+		ends.append(b.y + (b.y - a.y)) # The last bone is as long as the one before.
+		figure.free()
+	check(ends.max() < 0.60, "the shortest ends below the waist: %.2f m" % ends.max())
+	check(ends.min() > 0.12 and ends.min() < 0.24, "the longest at the lower leg: %.2f m" % ends.min())

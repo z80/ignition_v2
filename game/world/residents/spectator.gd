@@ -48,6 +48,8 @@ var _joy := 0.0 ## s of cheering left.
 var _dizzy := 0.0
 var _greeted := 0.0
 var _is_shy := false
+var _waves := false
+var _wave_is_new := false ## Also when the arm is still up from the last one.
 var _own := RandomNumberGenerator.new()
 
 
@@ -133,6 +135,10 @@ func live(delta: float) -> void:
 		position = crowd.keep_out(position)
 		position.y = crowd.get_ground(position)
 	_play(clip, tempo)
+	if clip == &"wave" and (_wave_is_new or not _waves):
+		crowd.somebody_waves(self)
+	_wave_is_new = false
+	_waves = clip == &"wave"
 	# Whoever leans has his feet in the wind and the head behind them.
 	var lean := deg_to_rad(clampf((strength - 4.0) * 3.0, 0.0, 34.0))
 	if _facing.length() < 0.5:
@@ -197,6 +203,7 @@ func _think(delta: float) -> Vector3:
 					if _own.randf() < 0.25 and friends.length() > 0.5:
 						_mood = &"idle"
 						_facing = friends.normalized() # A few words with the others.
+				_wave_is_new = _mood == &"wave"
 			return Vector3.ZERO
 	if _joy > 0.0:
 		_mood = &"cheer"
@@ -205,9 +212,10 @@ func _think(delta: float) -> Vector3:
 	if crowd.has_player and _greeted < 0.0 and not _is_going:
 		var way := crowd.player_place - position
 		if Vector2(way.x, way.z).length() < 7.0:
-			_greeted = _own.randf_range(25.0, 50.0)
+			_greeted = _own.randf_range(crowd.wave_pause.x, crowd.wave_pause.y)
 			_wait = 3.2
 			_mood = &"wave"
+			_wave_is_new = true
 			_facing = Vector3(way.x, 0.0, way.z).normalized()
 	if _is_going:
 		var way := _target - position
