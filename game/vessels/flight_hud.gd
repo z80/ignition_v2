@@ -21,6 +21,7 @@ var _stages_age := 1.0
 var _crew := ""
 var hides_target := false ## While the map lies on the picture.
 var is_covered := false ## By a window that needs the whole place.
+var only_words := false ## Height and guide, and nothing in front of the people below.
 const SOON := 5.0 * 86400.0 ## s. What a path does later than this, nobody knows exactly.
 var _closest := {} ## See IgnVessel.get_closest().
 var _closest_at := -10000 ## ms
@@ -54,6 +55,9 @@ func _process(delta: float) -> void:
 	visible = not is_covered and pilot != null and pilot.active and pilot.vessel != null and not pilot.vessel.instruments.is_empty()
 	if not visible:
 		return
+	_ball.visible = not only_words
+	_lamps.visible = not only_words
+	_tanks.modulate.a = 0.0 if only_words else 1.0
 	_stages_age += delta
 	if _stages_age > 0.25:
 		_stages_age = 0.0
@@ -84,7 +88,8 @@ func _draw() -> void:
 	var s := MenuLook.get_scale(get_viewport())
 	var i := pilot.vessel.instruments
 	var core := pilot.vessel.core
-	_draw_ball(s, i)
+	if not only_words:
+		_draw_ball(s, i)
 
 	# Height, top middle.
 	var middle := size.x * 0.5
@@ -102,6 +107,9 @@ func _draw() -> void:
 		var wide := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(int(20 * s), 1)).x + 44 * s
 		_panel(Rect2(middle - wide * 0.5, 94 * s, wide, 40 * s))
 		_text(Vector2(middle - wide * 0.5, 121 * s), words, 20 * s, ORANGE, HORIZONTAL_ALIGNMENT_CENTER, wide)
+
+	if only_words:
+		return
 
 	# Orbit, top right.
 	var right := size.x - 270 * s

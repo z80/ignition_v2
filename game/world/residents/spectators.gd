@@ -1,16 +1,23 @@
 class_name Spectators
 extends Node3D
-## The people around the launch pad. They stroll about, gather when somebody gets into a rocket, cheer at the
-## launch, and are blown away by its exhaust if they stand too close. They always get up again.
+## The people around the launch pad. They stroll about while it is empty, gather in front of a rocket, wave when
+## somebody gets into it, cheer at the launch, and are blown away by its exhaust if they stand too close. They always get up again.
 
-enum Event {NOTHING, READY, LAUNCH}
+enum Event {NOTHING, WAITS, READY, LAUNCH} ## Empty; a rocket on the pad; with somebody in it; in the air.
 
 const PAD := 20.0 ## m around the middle of the pad where nobody walks.
 const HALL := Vector3(0.0, 0.0, 100.0)
 const HALL_SIZE := Vector2(17.0, 22.0) ## Half of it, with some room around, m.
 const FAR := 105.0 ## m. Nobody walks farther away from the pad.
+const FRONT := 0.75 ## From the pad to the middle of the crowd, radians from the road to the east. The tower is not in the way there.
+## Where the groups stand: radians beside the middle, and metres from the pad. The first ones are right in front of
+## the [LaunchCamera], which sees the pad between them.
+const GROUPS: Array[Vector2] = [
+	Vector2(-0.036, 57.0), Vector2(0.05, 57.5), Vector2(-0.13, 43.0), Vector2(0.12, 41.0), Vector2(0.15, 52.0),
+	Vector2(-0.17, 53.0), Vector2(0.27, 36.0), Vector2(-0.25, 36.0), Vector2(0.33, 47.0), Vector2(-0.33, 46.0),
+	Vector2(-0.45, 40.0), Vector2(0.48, 41.0), Vector2(0.62, 50.0), Vector2(-0.6, 50.0)]
 
-@export var count := 20 ## People of the crowd. Those of the agency who are at home come too.
+@export var count := 34 ## People of the crowd. Those of the agency who are at home come too.
 
 var world: IgnWorldView
 var fleet: Fleet
@@ -39,13 +46,21 @@ func setup(new_world: IgnWorldView, new_fleet: Fleet, new_blast: Blast, new_agen
 	names.assign(Figure.CROWD.slice(0, count) + Agency.PEOPLE)
 	var places := RandomNumberGenerator.new()
 	places.seed = 5
+	# In groups in a wide arc in front of the rocket, some bold and some careful.
+	var group := 0
+	var left := 0
+	var middle := Vector3.ZERO
 	for k in names.size():
 		var someone := Spectator.new()
 		add_child(someone)
-		# In a wide arc in front of the hall, some bold and some careful.
-		var angle := lerpf(-1.9, 1.9, (k * 7 % names.size() + 0.5) / names.size())
-		var far: float = [23.0, 27.0, 32.0, 40.0, 54.0][k % 5] + places.randf_range(-2.0, 2.0)
-		someone.stand = Vector3(sin(angle), 0.0, cos(angle)) * far
+		if left == 0:
+			left = 3 if group < 2 else places.randi_range(2, 5)
+			var where := GROUPS[group % GROUPS.size()]
+			middle = Vector3(sin(FRONT + where.x), 0.0, cos(FRONT + where.x)) * (where.y + places.randf_range(-0.7, 0.7) + floorf(group / float(GROUPS.size())) * 3.0)
+			group += 1
+		left -= 1
+		someone.group = middle
+		someone.stand = middle + Vector3(1.05, 0.0, 0.0).rotated(Vector3.UP, left * 1.4 + group) * (0.0 if left == 0 else 1.0)
 		someone.stand = keep_out(someone.stand)
 		if absf(someone.stand.x) < 6.0:
 			someone.stand.x = 6.0 * (1.0 if k % 2 else -1.0) # The road stays free.
@@ -76,6 +91,14 @@ func _process(delta: float) -> void:
 			someone.live(delta)
 
 
+## Everybody at his place at once: when nobody has seen how he got there.
+func gather() -> void:
+	_see_what_happens()
+	for someone in people:
+		if someone.tumble == null:
+			someone.go_to_stand()
+
+
 func _see_what_happens() -> void:
 	event = Event.NOTHING
 	var nearest := 9000.0
@@ -84,8 +107,8 @@ func _see_what_happens() -> void:
 			continue
 		var place := to_local(ship.to_global(ship.center_of_mass))
 		if ship.state == Vessel.State.RESTING:
-			if event == Event.NOTHING and not ship.crew.is_empty() and Vector2(place.x, place.z).length() < 15.0:
-				event = Event.READY
+			if event != Event.LAUNCH and Vector2(place.x, place.z).length() < 15.0:
+				event = Event.WAITS if ship.crew.is_empty() else Event.READY
 		elif place.length() < nearest and (ship.instruments["thrust"] > 0.0 or ship.instruments["vertical_speed"] > 20.0 or not ship.crew.is_empty()):
 			nearest = place.length()
 			event = Event.LAUNCH

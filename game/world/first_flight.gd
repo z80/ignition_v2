@@ -26,6 +26,7 @@ var is_playing := false ## Not in the main menu.
 var played := 0.0 ## s
 
 var _camera := FlightCamera.new()
+var _launch_view := LaunchCamera.new()
 var _hud := FlightHud.new()
 var _map := FlightMap.new()
 var _screen := CanvasLayer.new() ## Everything of the flight that lies on the picture.
@@ -74,6 +75,7 @@ func _ready() -> void:
 	_smoke.world = world
 	add_child(_smoke)
 	add_child(_camera)
+	tower.get_parent().add_child(_launch_view)
 	add_child(_sound)
 	add_child(_trail)
 	var screen := _screen
@@ -618,6 +620,7 @@ func _put_on_pad(what: VesselDesign) -> void:
 	made.name_ships()
 	made.put(world.get_place_transform(PAD.x, PAD.y, _get_height_on_pad(made, what), 0.0))
 	_set_vessel(made)
+	people.gather.call_deferred()
 	_camera.distance = maxf(23.0, made.radius * 3.3) # All of it in the picture.
 
 
@@ -718,6 +721,8 @@ func board(which: Vessel = null) -> void:
 	fleet.set_world_moves(which.state == Vessel.State.FLYING)
 	_warp_index = 0
 	_camera.make_current()
+	if fleet.is_on_pad(which) and Settings.get_value("game", "launch_view") == 0:
+		_look_from_the_crowd()
 	_hint.text = ""
 
 
@@ -740,6 +745,19 @@ func get_out() -> void:
 	var far := 3.2 if vessel.core.has_engines() else 2.0
 	player.who = _person
 	player.enter(vessel.to_global(vessel.center_of_mass) + side * far, -side)
+
+
+func _look_from_the_crowd() -> void:
+	_launch_view.start(vessel, people.get_ground)
+
+
+func _switch_camera() -> void:
+	if _launch_view.current:
+		_camera.make_current()
+	elif world.get_reference() == &"home" and vessel.global_position.distance_to(people.global_position) < 5000.0:
+		_look_from_the_crowd()
+	else:
+		_say("The people at the launch pad are too far away.")
 
 
 ## Pad, road and hangar stay as they are, whatever happens around them.
@@ -773,6 +791,8 @@ func _process(delta: float) -> void:
 		played += delta
 		_update_clock()
 	_said_left -= delta
+	if _launch_view.current and pilot.active and _launch_view.has_seen_enough():
+		_camera.make_current()
 	_update_words()
 	_update_music()
 	_hud.hides_target = _map.visible
@@ -795,6 +815,9 @@ func _update_words() -> void:
 	_hint.offset_bottom = -58.0 * s
 	_hud.message = _said if _said_left > 0.0 else _crash
 	_hint.text = ""
+	_hud.only_words = _launch_view.current and pilot.active
+	if is_playing and _hud.only_words and not _map.visible:
+		_hint.text = "%s: look at the rocket   %s: autopilot" % [Actions.label(&"switch_camera"), Actions.label(&"autopilot")]
 	if not is_playing or pilot.active:
 		return
 	if _said_left > 0.0:
@@ -854,6 +877,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif ship and ship.crew.size() < ship.get_seats():
 			board(ship)
 			_saves.save_soon()
+	elif event.is_action_pressed(&"switch_camera") and pilot.active and not _map.visible:
+		_switch_camera()
 	elif event.is_action_pressed(&"leave_vessel") and pilot.active:
 		get_out()
 	elif event.is_action_pressed(&"undock") and pilot.active:

@@ -4,14 +4,17 @@ class_name Figure
 const FOLDER := "res://world/residents/"
 const CLIPS: Array[StringName] = [&"idle", &"walk", &"run", &"fall", &"wave", &"cheer", &"look_up", &"brace", &"tumble", &"lie"]
 ## Simpler figures for the people who watch a launch, see [Spectators].
-const CROWD: Array[String] = ["Nina", "Karl", "Tess", "Omar", "Zoe", "Finn", "Priya", "Theo", "Olga", "Sam", "Ines", "Yuki"]
+const CROWD: Array[String] = ["Nina", "Karl", "Tess", "Omar", "Zoe", "Finn", "Priya", "Theo", "Olga", "Sam", "Ines", "Yuki",
+	"Lena", "Hugo", "Amara", "Ben", "Sofia", "Igor", "Mei", "Leo", "Ruth", "Kofi", "Elsa", "Dan", "Aisha", "Paul", "Vera", "Raj", "Judy", "Tom", "Noor", "Max", "Rosa", "Emil"]
+## So many of them, from the beginning of the list, have a space suit too.
+const VOLUNTEERS := 12
 
 
 ## `who`: name of a resident, for example "Ada".
 static func make(who: String, needs_suit: bool) -> Node3D:
 	var path := FOLDER + who.to_lower() + ("_suit.glb" if needs_suit else ".glb")
 	if who in CROWD:
-		path = FOLDER + "crowd/" + who.to_lower() + ".glb"
+		path = FOLDER + "crowd/" + who.to_lower() + ("_suit.glb" if needs_suit else ".glb")
 	if not ResourceLoader.exists(path):
 		path = FOLDER + ("lin_suit.glb" if needs_suit else "lin.glb")
 	var out: Node3D = (load(path) as PackedScene).instantiate()

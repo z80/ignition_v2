@@ -55,7 +55,9 @@ func _process(delta: float) -> void:
 	_glow.omni_range = distance * 2.0 + 10.0
 	var strong: float = vessel.instruments["thrust"] / maxf(vessel.mass, 1.0) * 0.02 + float(vessel.instruments["air_pressure"]) * 6.0e-6 + vessel.air_show.heat * 0.12
 	_shake = lerpf(_shake, minf(strong, 0.5) if vessel.state != Vessel.State.RESTING else 0.0, minf(delta * 4.0, 1.0))
-	var rattle := Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * _shake * 0.08 * float(Settings.get_value("access", "camera_shake"))
+	# Close to the ground the noise comes back from it.
+	var close := 1.0 + 2.5 * exp(-maxf(vessel.instruments["ground_height"], 0.0) / 80.0)
+	var rattle := Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * _shake * close * (0.06 + distance * 0.004) * float(Settings.get_value("access", "camera_shake"))
 	global_transform = Transform3D(Basis.looking_at(look, _up), middle - look * distance + rattle)
 	# Not below the ground.
 	var world := vessel.world

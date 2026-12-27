@@ -10,6 +10,7 @@ const SOOT_LASTS := 90.0 ## s
 var who := ""
 var crowd: Spectators
 var stand: Vector3 ## Where he likes to watch from.
+var group: Vector3 ## The middle of those with whom he came.
 var tumble: Tumble
 var soot := 0.0 ## 0 to 1
 
@@ -47,6 +48,16 @@ func setup(new_who: String, new_crowd: Spectators, number: int) -> void:
 	_wait = _own.randf_range(0.0, 6.0)
 	_play(&"idle")
 	_clips.advance(_own.randf() * 3.0)
+
+
+func go_to_stand() -> void:
+	position = stand
+	position.y = crowd.get_ground(position)
+	_is_going = false
+	_wait = _own.randf_range(0.0, 3.0)
+	_facing = -Vector3(position.x, 0.0, position.z).normalized()
+	basis = Basis.looking_at(-_facing, Vector3.UP)
+	Figure.still_hair(_figure)
 
 
 func live(delta: float) -> void:
@@ -121,17 +132,24 @@ func _think(delta: float) -> Vector3:
 				_mood = &"cheer" if fmod(_own.seed * 0.37 + crowd.time * 0.2, 1.0) < 0.5 else &"wave"
 			_is_going = false
 			return Vector3.ZERO
-		Spectators.Event.READY:
+		Spectators.Event.WAITS, Spectators.Event.READY:
 			var way := stand - position
 			way.y = 0.0
 			if way.length() > (0.6 if _is_going else 2.5):
 				_is_going = true
 				return crowd.around(position, way.normalized()) * (RUN if way.length() > 14.0 else WALK * 1.3)
 			_is_going = false
-			_facing = to_pad
 			if _wait < 0.0:
 				_wait = _own.randf_range(2.0, 6.0)
-				_mood = [&"idle", &"idle", &"wave", &"look_up"][_own.randi() % 4]
+				_facing = to_pad
+				if crowd.event == Spectators.Event.READY:
+					_mood = [&"cheer", &"wave", &"wave", &"idle", &"look_up"][_own.randi() % 5]
+				else:
+					_mood = [&"idle", &"idle", &"idle", &"look_up", &"wave"][_own.randi() % 5]
+					var friends := Vector3(group.x - position.x, 0.0, group.z - position.z)
+					if _own.randf() < 0.25 and friends.length() > 0.5:
+						_mood = &"idle"
+						_facing = friends.normalized() # A few words with the others.
 			return Vector3.ZERO
 	if _joy > 0.0:
 		_mood = &"cheer"

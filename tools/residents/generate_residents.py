@@ -1183,6 +1183,41 @@ CROWD = [
 ]
 
 
+
+def more_people(count):
+    """Others like them, put together at random but always the same."""
+    names = ["Lena", "Hugo", "Amara", "Ben", "Sofia", "Igor", "Mei", "Leo", "Ruth", "Kofi", "Elsa", "Dan", "Aisha", "Paul", "Vera", "Raj", "Judy", "Tom", "Noor", "Max", "Rosa", "Emil"]
+    pick = np.random.default_rng(12)
+    any_of = lambda options: options[int(pick.integers(len(options)))]
+    tones = [("#f6d6c0", ["#e0b45c", "#8c5a30", "#b5482a", "#2a1d18"]), ("#efc7a2", ["#5a3820", "#1d1816", "#a8743c"]), ("#d9a878", ["#2a1c14", "#17120f"]), ("#a8714a", ["#15100f", "#2a1a12"]), ("#6b4029", ["#120d0c", "#1c1412"])]
+    cloth = ["#4f9d69", "#e36b5a", "#4f7fc4", "#f2c14e", "#8e5bb5", "#3bb5b0", "#d6457d", "#f0ead8", "#59728f", "#e08a3c", "#a8c256"]
+    dark = ["#34456b", "#43506b", "#55432f", "#3b3f4c", "#5b3f8c", "#2f6f73", "#7a3b3b", "#d8cdb8"]
+    out = []
+    for k in range(count):
+        fem = k % 2 == 0
+        skin, hairs = tones[int(pick.integers(len(tones)))]
+        shirt = any_of(cloth)
+        look = dict(name=names[k], sex="f" if fem else "m", skin=skin, hair=any_of(hairs), shirt=shirt, bottom=any_of(dark),
+                    accent=any_of([c for c in cloth if c != shirt]), iris=any_of(["#3f6f9c", "#5a3a22", "#4d7a4a", "#2a1810"]),
+                    shoe=any_of(["#3a2a20", "#f0f0f0", "#7a2f3a", "#2a2a30"]), smile=float(pick.uniform(.8, 1.5)), seed=20 + k)
+        if pick.random() < .75:
+            look.update(glasses=any_of(["round", "square"] + (["cat"] if fem else [])), frame=any_of(["#1c1c22", "#c9a13b", "#a03050", "#3a6ea5", "#777b85"]))
+        if fem:
+            look.update(style=any_of(["waves", "braid", "waist", "ponytail", "curls"]), shape=any_of(list(SHAPES)))
+            if pick.random() < .6:
+                look.update(skirt=True, hem=float(pick.uniform(.26, .36)), tights=any_of(["#2f2a38", "#f2e6d6", "#4a3a4a"]), belt=any_of(["#2b2430", "#6b3a2a", "#f0f0e8"]))
+        else:
+            look.update(style=any_of(["sidepart", "sidepart", "curls", "professor"]), wide=float(pick.uniform(.93, 1.22)), nose=float(pick.uniform(1.0, 1.4)), brow=float(pick.uniform(.9, 1.3)))
+            if pick.random() < .4:
+                look.update(tie=any_of(["tie", "bow"]))
+        if pick.random() < .25:
+            look.update(coat="#f5f6f4")
+        elif pick.random() < .45:
+            look.update(pattern=any_of(["stripes", "vest"]) if not fem else "stripes")
+        out.append(look)
+    return out
+
+
 def make(task):
     look, style, suffix, triangles, file = task
     person = Person(**look, coarse=triangles < 10000, **({"suit": True} if suffix else {}))
@@ -1213,9 +1248,13 @@ def main():
     for look, style in zip(CAST, STYLES):
         for suffix in ("", "_suit"):
             tasks.append((look, style, suffix, 18000, folder / f"{look['name'].lower()}{suffix}.glb"))
-    for number, look in enumerate(CROWD):
+    helmets = {"waves": "two_buns", "waist": "bob", "braid": "bun", "ponytail": "bun"}
+    for number, look in enumerate(CROWD + more_people(22)):
         style = STYLES[number*2 % 6 + (1 if look["sex"] == "f" else 0)]
-        tasks.append((look, style, "", 3600, folder / "crowd" / f"{look['name'].lower()}.glb"))
+        look = {**look, "helmet_style": helmets.get(look["style"], look["style"])}
+        # The first ones can be asked to fly.
+        for suffix in ("", "_suit") if number < len(CROWD) else ("",):
+            tasks.append((look, style, suffix, 3600, folder / "crowd" / f"{look['name'].lower()}{suffix}.glb"))
     tasks = [task for task in tasks if not wanted or task[0]["name"].lower() in wanted]
     with multiprocessing.Pool(6) as pool:
         for line in pool.imap(make, tasks):

@@ -98,6 +98,48 @@ func test_a_launch_with_people() -> void:
 		check((one.soot > 0.0) == blown.has(name_), "%s: soot" % name_)
 
 
+func test_the_crowd_looks_at_the_rocket() -> void:
+	scene.start_again(false)
+	Engine.time_scale = 4.0
+	for i in 240:
+		await tree.process_frame
+	check_equal(people.event, Spectators.Event.WAITS, "a rocket, and nobody in it")
+	var there := people.people.filter(func(one: Spectator) -> bool: return one.visible)
+	check(there.size() > 35, "%d people" % there.size())
+	var looking := 0
+	for one: Spectator in there:
+		var flat := Vector3(one.position.x, 0.0, one.position.z)
+		check(flat.length() > 30.0 and flat.length() < 66.0, "%s stands %.0f m away" % [one.who, flat.length()])
+		looking += int(one.basis.z.dot(-flat.normalized()) > 0.8)
+	check(looking > there.size() * 0.6, "%d of %d look at the rocket" % [looking, there.size()])
+
+
+func test_the_view_from_the_crowd() -> void:
+	scene.start_again()
+	var view: LaunchCamera = scene._launch_view
+	check(view.current, "a launch begins behind the people")
+	await scene._switch_camera()
+	check(scene._camera.current, "the key shows the rocket")
+	scene._switch_camera()
+	check(view.current, "and the people again")
+	var before_ := view.transform
+	scene.pilot.autopilot = false
+	scene.vessel.core.throttle = 1.0
+	scene.vessel.activate_stage()
+	var time := 0.0
+	var began := -1.0
+	var shaken := 0.0
+	while time < 12.0 and view.current:
+		await tree.process_frame
+		time += scene.get_process_delta_time()
+		if began < 0.0 and scene.vessel.state != Vessel.State.RESTING:
+			began = time
+		shaken = maxf(shaken, view.basis.get_rotation_quaternion().angle_to(before_.basis.get_rotation_quaternion()))
+	check(scene._camera.current, "then the game looks at the rocket")
+	check_near(time - began, LaunchCamera.LASTS, 0.8, "some seconds after the lift-off")
+	check(shaken > deg_to_rad(0.08), "the picture shakes: %.2f degrees" % rad_to_deg(shaken))
+
+
 func test_an_explosion() -> void:
 	scene.start_again()
 	for i in 20:

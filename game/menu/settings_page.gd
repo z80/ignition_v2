@@ -158,6 +158,7 @@ func _show_game() -> void:
 	_choice("Save automatically", "game", "autosave_minutes", [["Never", 0], ["2 min", 2], ["5 min", 5], ["15 min", 15]], "Also before every launch and after every landing.")
 	_heading("Mouse")
 	_slider("Speed of the view", "game", "mouse_speed", 0.3, 3.0, 0.1, _percent)
+	_choice("A launch begins with the view", "game", "launch_view", [["From the crowd", 0], ["Of the rocket", 1]], "The view changes by itself soon after the lift-off, or with a key at any time.")
 	_switch("Upside down: mouse up looks down", "game", "invert_mouse")
 	_heading("Comfort")
 	_slider("Size of all texts", "access", "text_size", 0.8, 1.3, 0.05, _percent)
