@@ -85,6 +85,7 @@ struct Controls {
 	Vec3 turn; // Wanted turning around the axes of the vessel, -1 to 1.
 	enum class Hold { Off, Attitude, Direction } hold = Hold::Attitude;
 	Vec3 direction = Vec3(0, 1, 0); // For Hold::Direction, in the axes of the flight.
+	Vec3 pointer = Vec3(0, 1, 0); // What shall look there, in the axes of the vessel: the nose, or a docking port at a side.
 	bool jets = false; // The cold gas thrusters are switched on.
 	Vec3 push; // What they should do besides turning: m/s^2, axes of the vessel.
 };

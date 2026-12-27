@@ -54,9 +54,14 @@ static func measure(a: Vessel, b: Vessel) -> Dictionary:
 	var turn_b := b.core.get_transform(world).basis
 	var spin := b.core.get_ground_spin(world) - a.core.get_ground_spin(world)
 	var out := {"distance": INF, "seen": seen}
+	var only := _get_chosen(a, b)
 	for mine: Dictionary in a.core.get_free_ports(world):
+		if only[0] != &"" and mine["name"] != only[0]:
+			continue
 		var lever_a := turn_a * (Vector3(mine["own_at"]) - a.core.get_center_of_mass())
 		for theirs: Dictionary in b.core.get_free_ports(world):
+			if only[1] != &"" and theirs["name"] != only[1]:
+				continue
 			var lever_b := turn_b * (Vector3(theirs["own_at"]) - b.core.get_center_of_mass())
 			var way := Vector3(seen["place"]) + lever_b - lever_a
 			if way.length() < out["distance"]:
@@ -68,6 +73,20 @@ static func measure(a: Vessel, b: Vessel) -> Dictionary:
 					"lean": axis_a.angle_to(-axis_b), "spin": spin,
 					"velocity": Vector3(seen["velocity"]) + b.core.get_ground_spin(world).cross(lever_b) - a.core.get_ground_spin(world).cross(lever_a),
 				}, true)
+	return out
+
+
+## The ports of both that the player has chosen: then all others stay off. Empty names: any.
+static func _get_chosen(a: Vessel, b: Vessel) -> Array[StringName]:
+	var out: Array[StringName] = [&"", &""]
+	if a.target_id == b.id:
+		out = [a.own_port, a.target_port]
+	elif b.target_id == a.id:
+		out = [b.target_port, b.own_port]
+	for k in 2:
+		var vessel: Vessel = [a, b][k]
+		if out[k] != &"" and not vessel.core.get_free_ports(vessel.world).any(func(port: Dictionary) -> bool: return port["name"] == out[k]):
+			out[k] = &"" # It is taken by now.
 	return out
 
 

@@ -28,8 +28,8 @@ func after() -> void:
 
 
 ## A new Swift, already without its first stage, on an orbit around Earth. `angle`: how far along, rad.
-func _swift(low: float, high: float, angle := 0.0, tilt := 0.0) -> Vessel:
-	scene.design = ReadyMade.get_design(&"Swift")
+func _swift(low: float, high: float, angle := 0.0, tilt := 0.0, kind := &"Swift") -> Vessel:
+	scene.design = ReadyMade.get_design(kind)
 	scene.start_again()
 	var out := vessel
 	var mu := 9.81 * 200000.0 * 200000.0
@@ -45,7 +45,7 @@ func _swift(low: float, high: float, angle := 0.0, tilt := 0.0) -> Vessel:
 	data["momentum"] = [0.0, 0.0, 0.0]
 	out.read(data)
 	out._process(0.0)
-	for k in 2:
+	for k in (3 if kind == &"Stork" else 2):
 		out.activate_stage()
 	out.core.throttle = 0.0
 	scene.pilot.guide.set_goal(FlightGuide.Goal.STAY)
@@ -55,9 +55,9 @@ func _swift(low: float, high: float, angle := 0.0, tilt := 0.0) -> Vessel:
 
 
 ## Two ships close together: `b` is the one of the player, `a` waits `apart` metres in front of its nose.
-func _pair(apart: float) -> Array[Vessel]:
-	var a := _swift(60000.0, 60000.0)
-	var b := _swift(60000.0, 60000.0)
+func _pair(apart: float, kind_a := &"Swift", kind_b := &"Swift") -> Array[Vessel]:
+	var a := _swift(60000.0, 60000.0, 0.0, 0.0, kind_a)
+	var b := _swift(60000.0, 60000.0, 0.0, 0.0, kind_b)
 	var data := a.write()
 	data["time"] = b.core.get_time()
 	var mine := b.write()
@@ -386,3 +386,114 @@ func test_ship_without_gas_or_port_says_so() -> void:
 	check(scene._hud._lamps.get_light(3) == ControlLamps.Light.OFF, "the lamp is off")
 	scene.pilot.toggle_gas()
 	check(scene._hud._lamps.get_light(3) == ControlLamps.Light.ON, "the lamp is on")
+
+
+func _find_port(ship: Vessel, kind: String) -> Dictionary:
+	for port in ship.get_ports():
+		if port["kind"] == kind:
+			return port
+	return {}
+
+
+func test_ports_are_chosen_by_the_player() -> void:
+	var two := _pair(70.0, &"Stork", &"Swift")
+	var stork := two[0]
+	var swift := two[1]
+	scene.pilot.set_target(stork)
+	check_equal(stork.get_ports().map(func(port: Dictionary) -> String: return port["title"]), ["Nose", "Side 1", "Side 2"], "names for the player")
+	var names: Dictionary = scene.pilot.guide.meeting.get_port_names(swift, stork)
+	check_equal(names["theirs"], _find_port(stork, "Nose")["name"], "by itself: the nose")
+	var used := {}
+	for k in 3:
+		scene.pilot.next_port(false)
+		used[swift.target_port] = true
+	check_equal(used.size(), 3, "one key goes through all of them")
+	var side := _find_port(stork, "Side")
+	scene.pilot.choose_port(false, side["name"])
+	var now := Docking.measure(swift, stork)
+	check_equal(now["other_port"], side["name"], "only the chosen one pulls")
+	# The panel shows them, and the picture has something to click.
+	scene._camera.make_current()
+	for i in 3:
+		scene._hud._process(0.1)
+		scene._hud.ships._process(0.1)
+		await tree.process_frame
+	check(scene._hud.ships.visible, "the panel is there")
+	scene.pilot.autopilot = true
+	await _fly(two, 900.0, func() -> bool: return swift.ships.size() == 2)
+	check_equal(swift.ships.size(), 2, "docked: %s %s" % [scene.pilot.guide.text, scene.pilot.guide.close])
+	if swift.ships.size() == 2:
+		check(String(side["name"]) in swift.core.get_docked_ports() or swift.core.get_free_ports(world).size() == 2, "somewhere")
+		check(not _find_port(swift, "Nose").is_empty() or swift.get_ports().any(func(port: Dictionary) -> bool: return "nose" in port["title"]), "its nose is still free: %s" % [swift.get_ports().map(func(port: Dictionary) -> String: return port["title"])])
+		check_equal(swift.target_port, &"", "the choice is forgotten")
+
+
+## The own port at the side: the ship has to turn its flank, not its nose.
+func test_docks_with_its_side() -> void:
+	var two := _pair(70.0, &"Swift", &"Stork")
+	var swift := two[0]
+	var stork := two[1]
+	scene.pilot.set_target(swift)
+	var side := _find_port(stork, "Side")
+	scene.pilot.choose_port(true, side["name"])
+	check_equal(scene.pilot.guide.meeting.get_port_names(stork, swift)["own"], side["name"], "chosen")
+	scene.pilot.autopilot = true
+	await _fly(two, 1200.0, func() -> bool: return stork.ships.size() == 2)
+	check_equal(stork.ships.size(), 2, "docked: %s %s" % [scene.pilot.guide.text, scene.pilot.guide.close])
+	check(stork.get_ports().any(func(port: Dictionary) -> bool: return "nose" in port["title"]), "its nose is still free")
+
+
+## Always one person: the ship in which he sits is the one that he steers.
+func test_the_player_is_one_of_the_crew() -> void:
+	scene.design = ReadyMade.get_design(&"Albatross")
+	scene.start_again()
+	var big := vessel.id
+	var wren := vessel.get_lander()
+	var me: String = scene._person
+	check_equal(vessel.captain, me, "the captain")
+	var other: String = vessel.crew.filter(func(who: String) -> bool: return who != me)[0]
+	scene._become(other)
+	check_equal(scene._person, other, "somebody else")
+	check_equal(vessel.id, big, "in the same ship")
+	scene._move_over(wren)
+	check_equal(vessel.id, wren, "walks into the lander and steers it")
+	check_equal(vessel.ships[wren]["crew"], [other], "alone")
+	check_equal(vessel.ships[big]["crew"], [me], "the first one stays")
+	scene._become(me)
+	check_equal(vessel.id, big, "back in the big ship, by choosing who sits there")
+	var panel: ShipPanel = scene._hud.ships
+	scene._camera.make_current()
+	for i in 3:
+		await tree.process_frame
+	check(panel.visible, "a panel with both")
+	var faces := panel.find_children("*", "Button", true, false).filter(func(button: Button) -> bool: return button.icon != null)
+	check_equal(faces.size(), 2, "two faces")
+	for face: Button in faces:
+		if other in face.tooltip_text:
+			face.pressed.emit()
+	check_equal(vessel.id, wren, "a click on a face is enough")
+	var event := InputEventAction.new()
+	event.action = &"next_person"
+	event.pressed = true
+	scene._unhandled_input(event)
+	check_equal(scene._person, me, "or a key")
+	# Whoever is chosen gets out.
+	scene.get_out()
+	check(not me in vessel.crew and other in vessel.crew, "he is outside, the other one stays")
+	check_equal(player.who, me, "it is really him")
+	check(vessel.take_in(me), "a seat is free for him")
+	scene.board(vessel, me)
+	check(scene.pilot.active and scene._person == me and vessel.crew.size() == 2, "and in again")
+
+
+func test_ships_nearby() -> void:
+	var two := _pair(80.0)
+	check_equal(scene._get_nearby().size(), 2, "two ships")
+	var here := vessel
+	scene.pilot.autopilot = false
+	scene._next_nearby(1)
+	check(vessel != here and scene.pilot.active, "one key goes to the other one")
+	check_equal(scene._person, vessel.crew[0], "as its pilot")
+	scene._next_nearby(1)
+	check(vessel == here, "and back")
+	check(two.size() == 2, "")

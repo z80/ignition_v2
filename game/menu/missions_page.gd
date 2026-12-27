@@ -5,9 +5,11 @@ extends MenuPage
 signal chosen(line: Dictionary)
 signal removed(line: Dictionary)
 signal fetched(line: Dictionary)
+signal targeted(line: Dictionary)
 
 ## Returns one Dictionary for each line: "title", "place", "next", "problem" (why the player cannot go
-## there, or nothing), "here" (that is where he is), "key" for the owner, "can_remove", "can_fetch".
+## there, or nothing), "here" (that is where he is), "key" for the owner, "can_remove", "can_fetch",
+## "can_target", "is_target".
 var get_lines := func() -> Array: return []
 
 var _list: VBoxContainer
@@ -48,6 +50,11 @@ func _add(line: Dictionary) -> void:
 		var go := MenuLook.button(row, "Go there", func() -> void: chosen.emit(line), line["problem"])
 		go.disabled = line["problem"] != ""
 		go.custom_minimum_size.x = 110.0
+	if line.get("can_target", false):
+		var aim := MenuLook.button(row, "Target", func() -> void:
+			targeted.emit(line)
+			refresh(), "The ship to meet and to dock with.")
+		aim.disabled = line.get("is_target", false)
 	if line.get("can_fetch", false):
 		MenuLook.button(row, "Bring home", func() -> void:
 			fetched.emit(line)

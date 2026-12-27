@@ -100,6 +100,7 @@ func approach(vessel: Vessel, target: Vessel, guide: FlightGuide) -> void:
 	var lever: Vector3 = ports["lever"] # Of our port.
 	var own_axis: Vector3 = ports["own_axis"]
 	guide.direction = get_direction(vessel, target)
+	guide.port_aim = get_port_aim(vessel, target)
 	var lean := own_axis.angle_to(-axis)
 	var gap := lever - front # From the other port to ours.
 	var ahead := gap.dot(axis)
@@ -154,6 +155,23 @@ func get_direction(vessel: Vessel, target: Vessel) -> Vector3:
 	return turn * vessel.core.get_transform(vessel.world).basis.y
 
 
+## The same exactly: "to" where in the world, and "pointer": what shall look there, in the axes of this ship. A
+## port at a side needs more than the direction of the nose. Empty: too far away, the nose is enough.
+func get_port_aim(vessel: Vessel, target: Vessel) -> Dictionary:
+	var place: Vector3 = vessel.core.get_relative(vessel.world, target.core)["place"]
+	var ports := _choose_ports(vessel, target, place)
+	if place.length() > 250.0 or ports.is_empty():
+		return {}
+	return {"to": -Vector3(ports["axis"]), "pointer": ports["pointer"]}
+
+
+## Names of both ports that will be used: "own" and "theirs". Empty if one of them has none.
+func get_port_names(vessel: Vessel, target: Vessel) -> Dictionary:
+	if _choose_ports(vessel, target, vessel.core.get_relative(vessel.world, target.core)["place"]).is_empty():
+		return {}
+	return {"own": _own_port, "theirs": _port}
+
+
 func _keys() -> String:
 	return "Cold gas: %s." % Actions.label(&"gas")
 
@@ -182,7 +200,8 @@ func _push(vessel: Vessel, missing: Vector3, least: float) -> Vector3:
 	return (missing / 0.9).limit_length(vessel.core.get_push_limit(vessel.world, missing))
 
 
-## One port of each, and where they are. The other one that looks most towards us, and then no other.
+## One port of each, and where they are. Those that the player has chosen; otherwise the other one that looks most
+## towards us, and our own nose, and then no others.
 func _choose_ports(vessel: Vessel, target: Vessel, place: Vector3) -> Dictionary:
 	var world := vessel.world
 	var mine := vessel.core.get_free_ports(world)
@@ -191,7 +210,9 @@ func _choose_ports(vessel: Vessel, target: Vessel, place: Vector3) -> Dictionary
 		return {}
 	var turn := target.core.get_transform(world).basis
 	var own_turn := vessel.core.get_transform(world).basis
-	if not theirs.any(func(port: Dictionary) -> bool: return port["name"] == _port):
+	if theirs.any(func(port: Dictionary) -> bool: return port["name"] == vessel.target_port):
+		_port = vessel.target_port
+	elif not theirs.any(func(port: Dictionary) -> bool: return port["name"] == _port):
 		var best := -INF
 		for port: Dictionary in theirs:
 			# Better on the nose than at the side: then the engine pushes through the middle of both.
@@ -199,8 +220,14 @@ func _choose_ports(vessel: Vessel, target: Vessel, place: Vector3) -> Dictionary
 			if looks > best:
 				best = looks
 				_port = port["name"]
-	if not mine.any(func(port: Dictionary) -> bool: return port["name"] == _own_port):
-		_own_port = mine[0]["name"]
+	if mine.any(func(port: Dictionary) -> bool: return port["name"] == vessel.own_port):
+		_own_port = vessel.own_port
+	elif not mine.any(func(port: Dictionary) -> bool: return port["name"] == _own_port):
+		var best := -INF
+		for port: Dictionary in mine:
+			if Vector3(port["own_axis"]).y > best:
+				best = Vector3(port["own_axis"]).y
+				_own_port = port["name"]
 	var out := {}
 	for port: Dictionary in theirs:
 		if port["name"] == _port:
@@ -210,4 +237,5 @@ func _choose_ports(vessel: Vessel, target: Vessel, place: Vector3) -> Dictionary
 		if port["name"] == _own_port:
 			out["lever"] = own_turn * (Vector3(port["own_at"]) - vessel.core.get_center_of_mass())
 			out["own_axis"] = (own_turn * Vector3(port["own_axis"])).normalized()
+			out["pointer"] = Vector3(port["own_axis"]).normalized()
 	return out

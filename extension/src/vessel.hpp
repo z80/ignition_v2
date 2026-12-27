@@ -38,7 +38,8 @@ public:
 	godot::Vector3 get_turn() const { return godot::Vector3(controls.turn.x, controls.turn.y, controls.turn.z); }
 	void set_hold(int value) { controls.hold = static_cast<ign::Controls::Hold>(value); }
 	int get_hold() const { return static_cast<int>(controls.hold); }
-	void aim(IgnWorldView *world, const godot::Vector3 &direction);
+	// `pointer`: what shall look there, in the axes of the vessel. Usually the nose.
+	void aim(IgnWorldView *world, const godot::Vector3 &direction, const godot::Vector3 &pointer);
 
 	// Cold gas: the switch, and the wanted push besides turning, m/s^2 in the axes of the world.
 	void set_uses_gas(bool value) { controls.jets = value; }

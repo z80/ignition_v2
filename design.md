@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 21**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 22**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -816,7 +816,7 @@ Clips: stand, walk, run, fall, wave, cheer, look up, lean against the wind, tumb
 | Detail | Triangles | Use |
 |---|---:|---|
 | People of the agency (6, each in clothes and in a suit) | 22,000 to 24,000 | The player and crews |
-| Crowd (12 more people) | about 5,000 | Spectators at a launch |
+| Crowd (34 more people, 12 of them with a suit) | about 5,000 | Spectators at a launch, and volunteers |
 
 Belts, stripes and badges are thin shapes of their own. That keeps their borders sharp although the mesh is simplified.
 
@@ -828,8 +828,9 @@ Implemented in `world/residents/spectators.gd` (the crowd), `spectator.gd` (one 
 
 | When | What they do |
 |---|---|
-| Nothing happens | Stroll around the pad, stop, look at the rocket, wave to the player |
-| Somebody gets into the rocket | Go to their places in an arc around the pad, 23 to 54 m away: some are bold, some careful |
+| The pad is empty | Stroll around, stop, look up, wave to the player |
+| A rocket stands there | Go to their places: groups in an arc in front of it, 35 to 58 m away. They look at it, and talk a little |
+| Somebody gets in | Wave and cheer |
 | Launch, or a landing nearby | Cheer, wave, look up |
 | Wind below 17 m/s | Lean against it, are pushed back |
 | More wind, or an explosion | Fly, bounce and roll as one stiff body, waving arms and legs; lie there; get up with a black face; cheer again |
@@ -837,6 +838,7 @@ Implemented in `world/residents/spectators.gd` (the crowd), `spectator.gd` (one 
 - The wind is that of section 6.19, but people feel 1.9 times as much of it, and never fly faster than 17 m/s. Otherwise either nothing happens or they fly out of sight.
 - They live in the coordinates of the launch site, with their own small physics. So nothing goes wrong when the ground moves away below a flying rocket.
 - Measured: 0.12 ms per picture for all scripts of the crowd, and still 60 pictures per second during a launch.
+- **The view from the crowd** (`world/launch_camera.gd`): a launch begins behind their backs, 64 m from the pad, beside the tower and with the sun in the back. It stands still, shakes with thrust and distance, and hands over to the rocket 3 s after the lift-off (`LASTS`).
 - They are not saved. A loaded game has new places for everybody.
 
 **Still missing:** voices, faces that move (blinking, looking, talking, joy, fear), hands that hold things, and clothes that do not touch the legs when walking.
@@ -848,7 +850,7 @@ Implemented in `world/residents/spectators.gd` (the crowd), `spectator.gd` (one 
 - They watch launches, cheer, and are blown away.
 - They give the *hints* of section 9.6: the professor who saw strange lights over the southern crater.
 
-The generator is `tools/residents/generate_residents.py`; it makes all 24 files in about 12 seconds. A new person is one line in its list.
+The generator is `tools/residents/generate_residents.py`; it makes all 58 files in about half a minute. The faces for the panel come from `tools/residents/make_faces.gd`. A new person is one line in its list.
 
 ### 6.12 Controls
 
@@ -1083,6 +1085,27 @@ Tested without pictures, from two launches to the parachutes: 250 days, *Robin* 
 longer or shorter than planned, and some hours later that is half a revolution. So the rest is planned anew after each push, and moved back to the
 lowest point. Before that, 20 of 50 departures from random places of the orbit failed; since then none of 40. If a ship still does not get away, the
 guide notices it and plans once more.
+
+#### One person, one ship
+
+**Decided:** the player is always one person, and steers the ship in which this person sits. Nothing else has to be chosen: getting into the lander is the
+same as steering it. The panel (`vessels/ship_panel.gd`) shows ships, faces and empty seats; a click makes the player that person, or lets him walk over.
+The autopilot follows the same rule: when it goes down with the lander, the player goes along.
+
+**Docking ports.** Both can be chosen, by key, in the panel, or in the picture. Without a choice, the best pair is used: the port of the target that looks
+this way, and the own nose. With one, only this pair has magnets. For a port at the side it is not enough to point the nose somewhere; the attitude
+control can point any axis of the ship (`Controls::pointer`).
+
+#### The end of a mission
+
+| How | What happens |
+|---|---|
+| Landed on Earth, on ground or water | *Finish the mission*: ship and people go home, with a short report. The player stands at the base |
+| Left behind on Earth | Mission control brings them home |
+| Stuck on another planet | Another ship has to come |
+| Crash, anywhere | The crew of this ship comes home **hurt** and skips `Agency.SKIPS` flights (1). A flight counts when something has lifted off after the accident and a mission has ended since, well or badly |
+
+Everything is free as long as there is no economy (section 9.6). The report is the place where rewards will appear.
 
 ### 6.19 Landing by hand, and craters
 
@@ -1523,6 +1546,9 @@ Practices that make this reliable:
 | 26 | Names of the planets | **The real ones: Earth, Moon, Mars.** Inside the program the codes stay `home`, `moon` and `rust`, because save games refer to them |
 | 27 | Craters | **From engines and crashes, forever.** Not at the launch pad |
 | 28 | Exhaust and people | **Nobody is ever hurt.** They are blown away, get up and cheer |
+| 29 | Which ship does the player steer? | **The one in which his person sits** |
+| 30 | After a crash | **Home, hurt, and one flight at rest** (`Agency.SKIPS`) |
+| 31 | Launch pad | **Empty**, until the player brings a rocket. Only the main menu shows one |
 
 Still open, none of them blocks M0:
 

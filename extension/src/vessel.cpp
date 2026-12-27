@@ -143,8 +143,9 @@ void IgnVessel::take_shape() {
 	}
 }
 
-void IgnVessel::aim(IgnWorldView *world, const Vector3 &direction) {
+void IgnVessel::aim(IgnWorldView *world, const Vector3 &direction, const Vector3 &pointer) {
 	ERR_FAIL_NULL(world);
+	controls.pointer = to_core(pointer);
 	controls.direction = world->to_fixed() * to_core(direction);
 }
 
@@ -1362,7 +1363,7 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_hold", "value"), &IgnVessel::set_hold);
 	ClassDB::bind_method(D_METHOD("get_hold"), &IgnVessel::get_hold);
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "hold", PROPERTY_HINT_ENUM, "Off,Attitude,Direction"), "set_hold", "get_hold");
-	ClassDB::bind_method(D_METHOD("aim", "world", "direction"), &IgnVessel::aim);
+	ClassDB::bind_method(D_METHOD("aim", "world", "direction", "pointer"), &IgnVessel::aim, DEFVAL(Vector3(0, 1, 0)));
 	ClassDB::bind_method(D_METHOD("fly", "world", "delta"), &IgnVessel::fly);
 	ClassDB::bind_method(D_METHOD("coast", "world", "delta"), &IgnVessel::coast);
 	ClassDB::bind_method(D_METHOD("get_transform", "world"), &IgnVessel::get_transform);

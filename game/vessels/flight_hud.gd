@@ -13,7 +13,7 @@ var message := "" ## Shown instead of the guide's words.
 
 var _ball: ColorRect
 var _lamps := ControlLamps.new()
-var _tanks := TankPanel.new()
+var ships := ShipPanel.new()
 var _countdown := BurnCountdown.new()
 var _font: Font
 var _stages := []
@@ -25,6 +25,7 @@ var only_words := false ## Height and guide, and nothing in front of the people 
 const SOON := 5.0 * 86400.0 ## s. What a path does later than this, nobody knows exactly.
 var _closest := {} ## See IgnVessel.get_closest().
 var _closest_at := -10000 ## ms
+var _port_marks: Array[Dictionary] = [] ## In the picture: "at", "wide", "own", "name".
 
 
 func _init() -> void:
@@ -44,8 +45,8 @@ func _ready() -> void:
 	add_child(_ball)
 	_lamps.pilot = pilot
 	add_child(_lamps)
-	_tanks.pilot = pilot
-	add_child(_tanks)
+	ships.pilot = pilot
+	add_child(ships)
 	_countdown.pilot = pilot
 	add_child(_countdown)
 	process_priority = 70
@@ -57,7 +58,7 @@ func _process(delta: float) -> void:
 		return
 	_ball.visible = not only_words
 	_lamps.visible = not only_words
-	_tanks.modulate.a = 0.0 if only_words else 1.0
+	ships.modulate.a = 0.0 if only_words else 1.0
 	_stages_age += delta
 	if _stages_age > 0.25:
 		_stages_age = 0.0
@@ -65,7 +66,7 @@ func _process(delta: float) -> void:
 	var s := MenuLook.get_scale(get_viewport())
 	_lamps.place(Vector2(size.x * 0.5 - 338.0 * s, size.y - 212.0 * s), s)
 	_crew = _describe_crew()
-	_tanks.place(Vector2(10.0 * s, (226.0 if pilot.vessel.get_target() else 80.0) * s + _get_crew_height() * s), s)
+	ships.place(Vector2(10.0 * s, (226.0 if pilot.vessel.get_target() else 80.0) * s + _get_crew_height() * s), s)
 	queue_redraw()
 
 
@@ -165,6 +166,7 @@ func _draw_target(s: float) -> void:
 	var vessel := pilot.vessel
 	var target := vessel.get_target()
 	if target == null:
+		_port_marks.clear()
 		return
 	var seen := vessel.core.get_relative(vessel.world, target.core)
 	var place: Vector3 = seen["place"]
@@ -216,6 +218,69 @@ func _draw_target(s: float) -> void:
 					draw_line(c, c - Vector2(corner.x * 8.0 * s, 0.0), PINK, 2.0 * s, true)
 					draw_line(c, c - Vector2(0.0, corner.y * 8.0 * s), PINK, 2.0 * s, true)
 				_text(at + Vector2(-100.0 * s, wide + 18.0 * s), "%s  %s" % [target.vessel_name, length(away)], 14 * s, PINK, HORIZONTAL_ALIGNMENT_CENTER, 200.0 * s)
+
+
+	if not hides_target:
+		_draw_ports(s, target, away)
+
+
+const SEEN := 400.0 ## m. Farther away nobody can tell the ports apart.
+
+## Square corners around the ports: pink the two that will meet, pale the others.
+func _draw_ports(s: float, target: Vessel, away: float) -> void:
+	_port_marks.clear()
+	var vessel := pilot.vessel
+	var camera := get_viewport().get_camera_3d()
+	if camera == null or away > SEEN or not vessel.has_ports or not target.has_ports or vessel.state != Vessel.State.FLYING:
+		return
+	var names := pilot.guide.meeting.get_port_names(vessel, target)
+	if names.is_empty():
+		return
+	for own: bool in [true, false]:
+		for port in (vessel if own else target).get_ports():
+			var place: Vector3 = port["at"]
+			if camera.is_position_behind(place):
+				continue
+			var at := camera.unproject_position(place)
+			var far := camera.global_position.distance_to(place)
+			var is_used: bool = port["name"] == names["own" if own else "theirs"]
+			var wide := clampf(size.y * 0.75 / maxf(far, 1.0), 9.0 * s, 46.0 * s) * (1.0 if is_used else 0.7)
+			var color := PINK if is_used else Color(0.8, 0.86, 0.95, 0.5)
+			for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+				var c := at + corner * wide
+				draw_line(c, c - Vector2(corner.x * wide * 0.45, 0.0), color, (2.5 if is_used else 1.5) * s, true)
+				draw_line(c, c - Vector2(0.0, corner.y * wide * 0.45), color, (2.5 if is_used else 1.5) * s, true)
+			if is_used or far < 60.0:
+				_text(at + Vector2(-90.0 * s, wide + 14.0 * s), port["title"], 12 * s, color, HORIZONTAL_ALIGNMENT_CENTER, 180.0 * s)
+			_port_marks.append({"at": at, "wide": maxf(wide, 16.0 * s), "own": own, "name": port["name"]})
+
+
+## A click on a port chooses it, one on another ship makes that the target.
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible or hides_target or not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var best := {}
+	for mark: Dictionary in _port_marks:
+		var beside: float = (event.position as Vector2).distance_to(mark["at"])
+		if beside < float(mark["wide"]) * 1.5 and (best.is_empty() or beside < (event.position as Vector2).distance_to(best["at"])):
+			best = mark
+	if not best.is_empty():
+		pilot.choose_port(best["own"], best["name"])
+		get_viewport().set_input_as_handled()
+		return
+	var camera := get_viewport().get_camera_3d()
+	var vessel := pilot.vessel
+	if camera == null or vessel == null or vessel.fleet == null:
+		return
+	for other in vessel.fleet.get_ships():
+		if other == vessel or other == vessel.get_target() or not other._is_near:
+			continue
+		var place := other.to_global(other.center_of_mass)
+		var wide := clampf(size.y * other.radius / maxf(camera.global_position.distance_to(place), 1.0), 18.0, size.y * 0.4)
+		if not camera.is_position_behind(place) and camera.unproject_position(place).distance_to(event.position) < wide:
+			pilot.set_target(other)
+			get_viewport().set_input_as_handled()
+			return
 
 
 ## The next burn, and the next body on the way.

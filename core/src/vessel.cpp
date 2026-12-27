@@ -106,10 +106,11 @@ Vec3 Vessel::wanted_torque(const Controls &controls, const MassProperties &m, co
 		holding = false;
 	} else if (controls.hold == Controls::Hold::Direction) {
 		const Vec3 aim = q.conjugate() * controls.direction.normalized();
-		const Vec3 axis = Vec3(0, 1, 0).cross(aim);
-		const double sine = axis.length();
-		const double angle = std::atan2(sine, aim.y);
-		error = (sine > 1e-9 ? axis * (1.0 / sine) : Vec3(1, 0, 0)) * (sine > 1e-9 || aim.y < 0.0 ? angle : 0.0);
+		const Vec3 pointer = controls.pointer.normalized();
+		const Vec3 axis = pointer.cross(aim);
+		const double sine = axis.length(), cosine = pointer.dot(aim);
+		const double angle = std::atan2(sine, cosine);
+		error = (sine > 1e-9 ? axis * (1.0 / sine) : pointer.any_perpendicular().normalized()) * (sine > 1e-9 || cosine < 0.0 ? angle : 0.0);
 		holding = false;
 	} else {
 		if (!holding && spin.length() < 0.06) {

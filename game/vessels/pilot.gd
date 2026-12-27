@@ -176,6 +176,8 @@ func _steer() -> void:
 		return
 	core.push(vessel.world, guide.push if autopilot else (_get_hand_push() if active else Vector3.ZERO))
 	var direction := Vector3.ZERO
+	var pointer := Vector3.UP # The nose.
+	var port_aim := {}
 	match get_aim():
 		Aim.FORWARD:
 			direction = _flight_direction()
@@ -183,12 +185,17 @@ func _steer() -> void:
 			direction = -_flight_direction()
 		Aim.RING:
 			direction = guide.direction
+			port_aim = guide.port_aim
 		Aim.TARGET:
 			if vessel.get_target():
 				direction = guide.meeting.get_direction(vessel, vessel.get_target())
+				port_aim = guide.meeting.get_port_aim(vessel, vessel.get_target())
+	if not port_aim.is_empty():
+		direction = port_aim["to"]
+		pointer = port_aim["pointer"]
 	if direction != Vector3.ZERO and core.turn == Vector3.ZERO:
 		core.hold = IgnVessel.HOLD_DIRECTION
-		core.aim(vessel.world, direction)
+		core.aim(vessel.world, direction, pointer)
 	else:
 		core.hold = IgnVessel.HOLD_ATTITUDE if holds else IgnVessel.HOLD_OFF
 
@@ -215,6 +222,34 @@ func toggle_gas() -> void:
 		_message_left = 3.0
 
 
+## Which port of this ship meets which one of the target. An empty name: the best one.
+func choose_port(own: bool, port: StringName) -> void:
+	if own:
+		vessel.own_port = port
+	else:
+		vessel.target_port = port
+
+
+func next_port(own: bool) -> void:
+	var target := vessel.get_target()
+	if target == null:
+		message = "First choose a target: %s." % Actions.label(&"target")
+		_message_left = 3.0
+		return
+	var ports := (vessel if own else target).get_ports()
+	if ports.is_empty():
+		message = "%s has no free docking port." % (vessel if own else target).vessel_name
+		_message_left = 3.0
+		return
+	var names := guide.meeting.get_port_names(vessel, target)
+	var now: StringName = names.get("own" if own else "theirs", &"")
+	var at := ports.find_custom(func(port: Dictionary) -> bool: return port["name"] == now)
+	var next := ports[(at + 1) % ports.size()]
+	choose_port(own, next["name"])
+	message = "%s port: %s." % ["Own" if own else "Their", next["title"]]
+	_message_left = 2.5
+
+
 ## The next nearest ship, and after the last one none.
 func choose_target() -> void:
 	var others := vessel.fleet.get_ships().filter(func(other: Vessel) -> bool: return other != vessel) if vessel.fleet else []
@@ -225,6 +260,8 @@ func choose_target() -> void:
 
 
 func set_target(other: Vessel) -> void:
+	if (other.id if other else 0) != vessel.target_id:
+		vessel.forget_ports()
 	vessel.target_id = other.id if other else 0
 	guide._window = {}
 	guide.meeting.reset()
@@ -351,6 +388,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		toggle_gas()
 	elif event.is_action_pressed(&"target"):
 		choose_target()
+	elif event.is_action_pressed(&"target_port"):
+		next_port(false)
+	elif event.is_action_pressed(&"own_port"):
+		next_port(true)
 	elif event.is_action_pressed(&"autopilot"):
 		toggle_autopilot()
 	elif event.is_action_pressed(&"next_step"):

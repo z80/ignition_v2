@@ -68,6 +68,9 @@ var ships: Dictionary[int, Dictionary] = {}
 var mother_id := 0 ## Number of the ship that waits for this lander.
 var pump_into := &"" ## Group of tanks that is being filled, see IgnVessel.get_tanks(); empty: none.
 var fleet: Fleet
+var own_port := &"" ## The docking port that shall be used. Empty: the best one.
+var target_port := &"" ## The same of the target.
+var captain := "" ## The person of the player, if he is on board: he goes along with the ship that he steers.
 var target_id := 0 ## Number of another ship to meet, or 0.
 var is_captured := false ## The magnets of a docking port hold it. Nothing else should steer now.
 var has_ports := false
@@ -755,6 +758,7 @@ func dock(other: Vessel, port: StringName, other_port: StringName) -> void:
 			if not body in story[kind]:
 				story[kind].append(body)
 	target_id = 0
+	forget_ports()
 	_refresh_after_docking()
 
 
@@ -800,6 +804,7 @@ func undock(port: StringName) -> Vessel:
 	rest.legs_out = legs_out
 	rest.global_transform = global_transform * (left["moved"] as Transform3D).affine_inverse()
 	rest._change_state(state)
+	forget_ports()
 	rest._refresh_after_docking()
 	_refresh_after_docking()
 	assert(names.size() == _parts.size() + rest._parts.size())
@@ -887,11 +892,77 @@ func get_lander() -> int:
 
 
 ## People go from one docked ship to another, as many as there are seats. `count`: at most.
+func forget_ports() -> void:
+	own_port = &""
+	target_port = &""
+
+
+## In which of the docked ships somebody sits.
+func get_ship_of(who: String) -> int:
+	for number in ships:
+		if who in ships[number]["crew"]:
+			return number
+	return id
+
+
+## One person walks through the ports. False: no free seat there.
+func move_person(who: String, to: int) -> bool:
+	var from := get_ship_of(who)
+	if not ships.has(to) or from == to or not who in crew or ships[to]["crew"].size() >= get_seats_of(to):
+		return false
+	ships[from]["crew"].erase(who)
+	ships[to]["crew"].append(who)
+	_count_crew()
+	return true
+
+
+## Somebody gets in from outside, where a seat is free. False: there is none.
+func take_in(who: String) -> bool:
+	if ships.is_empty():
+		if crew.size() >= get_seats():
+			return false
+		crew.append(who)
+		return true
+	var numbers := ships.keys()
+	numbers.sort_custom(func(a: int, _b: int) -> bool: return a == id) # First where one can steer now.
+	for number: int in numbers:
+		if ships[number]["crew"].size() < get_seats_of(number):
+			ships[number]["crew"].append(who)
+			_count_crew()
+			return true
+	return false
+
+
+## All free docking ports: "name", "title" for the player, "member" (number of the ship), "at" and "axis" in the world.
+func get_ports() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var here := core.get_transform(world)
+	var count := {}
+	for port: Dictionary in core.get_free_ports(world):
+		var axis: Vector3 = port["own_axis"]
+		var member := core.get_member_of(port["name"])
+		var kind := "Nose" if axis.y > 0.7 else ("Tail" if axis.y < -0.7 else "Side")
+		var key := "%d %s" % [member, kind]
+		count[key] = count.get(key, 0) + 1
+		out.append({"name": StringName(port["name"]), "kind": kind, "number": count[key], "member": member,
+			"at": here * Vector3(port["own_at"]), "axis": (here.basis * axis).normalized(), "own_axis": axis})
+	for port in out:
+		var title: String = port["kind"]
+		if count["%d %s" % [port["member"], title]] > 1:
+			title += " %d" % port["number"]
+		if ships.size() > 1 and ships.has(port["member"]):
+			title = "%s, %s" % [ships[port["member"]]["name"], title.to_lower()]
+		port["title"] = title
+	return out
+
+
 func change_seats(from: int, to: int, count := 99) -> void:
 	var here: Array = ships[from]["crew"]
 	var there: Array = ships[to]["crew"]
 	while count > 0 and not here.is_empty() and there.size() < get_seats_of(to):
-		there.append(here.pop_back())
+		var who: String = captain if captain in here else here[-1]
+		here.erase(who)
+		there.append(who)
 		count -= 1
 	_count_crew()
 
@@ -1028,6 +1099,7 @@ func write() -> Dictionary:
 	out["id"] = id
 	out["crew"] = crew
 	out["target"] = target_id
+	out["ports"] = [String(own_port), String(target_port)]
 	out["mother"] = mother_id
 	out["story"] = story.duplicate(true)
 	if not ships.is_empty():
@@ -1065,6 +1137,8 @@ func read(data: Dictionary) -> void:
 	if data.has("pilot"):
 		get_pilot().read(data["pilot"])
 	target_id = int(data.get("target", 0))
+	own_port = StringName(data.get("ports", ["", ""])[0])
+	target_port = StringName(data.get("ports", ["", ""])[1])
 	mother_id = int(data.get("mother", 0))
 	story.merge(data.get("story", {}), true)
 	ships.clear()

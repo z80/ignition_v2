@@ -31,6 +31,7 @@ var wants_legs := false
 var wants_gas := false ## The cold gas thrusters should be on.
 var wants_fuel := &"" ## Tanks that should be filled from the other ship, see IgnVessel.get_tanks().
 var push := Vector3.ZERO ## With cold gas, m/s², in the world.
+var port_aim := {} ## See [method Meeting.get_port_aim].
 var close := {} ## Close to a docking port: "ahead", "beside", "lean", "closing", "drift".
 var meeting := Meeting.new()
 var waits := INF ## Seconds until something has to be done.
@@ -243,6 +244,7 @@ func update(vessel: Vessel) -> void:
 	wants_fuel = &""
 	push = Vector3.ZERO
 	close = {}
+	port_aim = {}
 	waits = INF
 	may_hurry = false
 	is_idle = false

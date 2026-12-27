@@ -69,7 +69,8 @@ and old stages until they burn up or hit the ground.
 
 ## Flying
 
-Walk to the rocket and press F to get in. The orange sentence at the top always says what comes next.
+A new game begins on foot beside an empty launch pad. Walk into the hall and press F, build or load a rocket, and click *Launch*.
+The orange sentence at the top always says what comes next.
 **G lets the guide fly**, to orbit and also back; press it again at any time to take over.
 
 | Keys | Effect |
@@ -87,6 +88,10 @@ Walk to the rocket and press F to get in. The orange sentence at the top always 
 | Comma and period | Slower and faster time |
 | Right mouse button, wheel | Turn the camera, closer or farther away |
 | F | Get out, once the capsule stands still |
+| V | View from the crowd at the launch pad, or of the rocket |
+| C | Continue as the next person on board |
+| [ and ] | Previous and next ship or person nearby |
+| Enter | Finish the mission, after a landing on Earth |
 | F5, F9 | Save, load, also in flight |
 | Escape | Pause menu: save, load, mission control, back to before the launch, another rocket, the hangar, settings |
 
@@ -98,6 +103,22 @@ attitude in which you leave it. The AP lamp blinks when the autopilot switches i
 
 By hand: straight up until 700 m, then keep the nose on the ring. Engines off (X) when the guide
 says so, wait for the highest point, and burn again until the orbit is round.
+
+### Launch, landing, and home again
+
+![A launch, seen from the crowd](docs/images/launch_view.jpg)
+
+A launch begins with the view over the shoulders of the crowd. Three seconds after the lift-off the game looks at the rocket; **V**
+changes the view at any time. *Settings, Game* can begin with the rocket instead.
+
+- **Landed on Earth:** Enter finishes the mission. Everybody who has come down goes home, and you stand at the base again.
+  Whoever was left somewhere on Earth: *Mission control, Bring home*.
+- **On the Moon or Mars** nobody comes to fetch you. Fly home, or send another ship.
+- **After a crash**, wherever it was, the crew comes home hurt. They limp around with crutch and collar and have to skip one flight: it
+  counts as soon as something has taken off and its mission has ended. Others fly meanwhile; if nobody is left, volunteers come from the crowd.
+  **C** at the base continues as somebody else. *Back to before the launch* undoes it all.
+
+![After a crash](docs/images/hurt.jpg)
 
 ### Landing by hand
 
@@ -192,24 +213,40 @@ The whole trip takes about 250 days, and less than a quarter of an hour with fas
 Left: across is the day of departure, upwards the length of the flight. Blue is cheap; the white ring is the best one. Click another
 one to choose it. Right: the same flight seen from above; pull the slider to see where Earth, Mars and the ship are on each day.
 
+### Who steers which ship
+
+![Crew, ships and ports](docs/images/crew_panel.jpg)
+
+You are always one person. **The ship in which you sit is the one that you steer**: its name is orange, and only its engines and stages
+work. The panel on the left shows it as soon as there is a choice:
+
+- Click a face to continue as this person, or press **C**. If he sits in another docked ship, you steer that one.
+- Click an empty seat, and your person walks over there. That is how you get into the lander.
+- **F** lets the person out that you are at the moment. **[** and **]** go to other ships and people nearby.
+- *Undock* parts the ships, *Fill* pumps fuel.
+
 ### Meeting another ship, and docking
 
 ![Docking](docs/images/docking.jpg)
 
 *Swift* is made for it: a docking port, four thruster blocks and gas. Launch one, leave it in orbit, and launch another.
 
-1. Choose the first one as the target: **Y**, or click it on the map.
+1. Choose the first one as the target: **Y**, or click it on the map, in the picture, or in *Mission control*.
 2. **G** does everything: waits for the right moment, launches, finds the way, and docks. Once it is above 90 m, you may go to the hangar meanwhile.
 3. By hand: launch when the orange sentence says so. In orbit, N plans the way. Close to the ship, switch the cold gas on with R.
 
 | Keys | Effect |
 |---|---|
+| P, O | Next docking port of the target, and of your own ship. Or click a port, in the picture or in the panel |
 | Y | Next target ship. Everything pink belongs to it: the marks in the picture and on the ball, and the numbers on the left |
 | 4 | **AIM**: turns the nose to the target; close to it, port to port |
 | R | **RCS**: cold gas thrusters. The blue bar shows the gas that is left |
 | Arrow keys | Push left, right, up and down, as you see it on the screen |
 | Page up, page down | Push away from you, towards you |
 | U | Docked ships: undock, steer the other one, or send everybody into one of them |
+
+Pink corners mark the two ports that will meet. If you choose none, the game takes the best ones. If you do, the autopilot goes to exactly
+those, and only they pull together.
 
 Approach slower than 1 m/s. From about one metre on, magnets do the rest. Two docked ships are one: only the engines and stages
 of the one that you steer work, until you undock.
@@ -230,8 +267,8 @@ another body in the middle. During a burn the engines stop by themselves when it
 
 ![Watching a launch](docs/images/spectators.jpg)
 
-About twenty people walk around the launch pad. They wave when you come close, gather when you get into a rocket, and cheer when it
-starts. Whoever stands too close is blown away, rolls over the sand, gets up black with soot, and cheers again. **Nobody is ever
+About forty people walk around while the launch pad is empty. They wave when you come close, gather in front of a rocket as soon as one stands
+there, wave when somebody gets in, and cheer when it starts. Whoever stands too close is blown away, rolls over the sand, gets up black with soot, and cheers again. **Nobody is ever
 hurt.** It can happen to you too.
 
 ## On the first planet
@@ -259,6 +296,7 @@ Press Enter near the ground, and Enter again to fly.
 | W A S D, mouse | Walk, look around |
 | Shift | Run |
 | Space | Jump; hold it in the air for the jetpack |
+| C | At the base: continue as somebody else |
 | V | Through the eyes, or from behind |
 | Mouse wheel | Camera closer or farther away |
 | Escape | Frees the mouse; click to take it back |

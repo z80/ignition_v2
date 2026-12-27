@@ -6,6 +6,7 @@ const PAD := Vector2(7.215, -177.36) ## Latitude and longitude.
 const HOLDERS := 1.85 ## Height above the foot of the pad at which the rocket stands, m.
 const LOWEST := 0.60 ## No nozzle comes closer to the pad, m.
 const BASE := Vector3(8.0, 0.0, 62.0) ## Between the hall and the launch pad: here everybody comes home.
+const REACH := 3000.0 ## m. Ships and people so close can be reached with one key.
 const NEAR := 500.0 ## m. Who stands so close to a ship that has landed, goes home with it.
 const MORNING := Vector2(28.0, 60.0) ## Height of the sun, degrees.
 const EARLY := Vector2(7.0, 11.0) ## Long shadows behind the main menu.
@@ -90,6 +91,9 @@ func _ready() -> void:
 	_map.fleet = fleet
 	_map.chosen.connect(_on_chosen_on_map)
 	_hud.pilot = pilot
+	_hud.ships.person_chosen.connect(_become)
+	_hud.ships.seat_chosen.connect(_move_over)
+	_hud.ships.undock_chosen.connect(_undock)
 	screen.add_child(_map)
 	screen.add_child(_hud)
 	_hint = Label.new()
@@ -152,6 +156,7 @@ func _connect_menu() -> void:
 	_menu.wants_mission.connect(func(line: Dictionary) -> void: _go_to_mission(line["key"]))
 	_menu.can_finish = can_finish
 	_menu.wants_finish.connect(finish_mission)
+	_menu.missions.targeted.connect(func(line: Dictionary) -> void: pilot.set_target(fleet.find(line["key"]["vessel"])))
 	_menu.missions.fetched.connect(func(line: Dictionary) -> void: _fetch(line["key"]))
 	_menu.wants_undo.connect(undo_launch)
 	_menu.wants_morning.connect(func() -> void: _waits_for_morning = true)
@@ -377,6 +382,11 @@ func _get_mission_lines() -> Array:
 	for ship in fleet.get_ships():
 		var here := pilot.active and ship == vessel
 		var place := fleet.describe(ship)
+		var can_target := pilot.active and not here and ship.state == Vessel.State.FLYING and vessel.state != Vessel.State.DESTROYED
+		if can_target:
+			var seen := vessel.core.get_relative(world, ship.core)
+			var ports := ship.core.get_free_ports(world).size()
+			place += ". %s%d free docking port%s" % [FlightHud.length(seen["distance"]) + " away, " if seen["same_body"] else "", ports, "" if ports == 1 else "s"]
 		out.append({
 			"title": fleet.get_title(ship) if ship.crew.is_empty() else "%s, with %s" % [fleet.get_title(ship), " and ".join(ship.crew)],
 			"place": place[0].to_upper() + place.substr(1),
@@ -385,6 +395,8 @@ func _get_mission_lines() -> Array:
 			"here": here,
 			"can_remove": ship.crew.is_empty() and not here and not _can_be_fetched(ship),
 			"can_fetch": _can_be_fetched(ship) and not here,
+			"can_target": can_target,
+			"is_target": can_target and vessel.target_id == ship.id,
 			"key": {"vessel": ship.id},
 		})
 	for who in agency.get_standing():
@@ -654,7 +666,7 @@ func _ask_docked() -> void:
 		if port != &"":
 			known[port] = true
 			answers.append(["Undock " + name, _undock.bind(port), stuck])
-		answers.append(["Steer " + name, _steer.bind(number), "" if vessel.crew.size() > 0 else "Nobody is on board."])
+		answers.append(["Steer " + name, _sit_in.bind(number), "" if vessel.crew.size() > 0 else "Nobody is on board."])
 	for port in vessel.core.get_docked_ports():
 		if not known.has(StringName(port)):
 			answers.append(["Undock at %s" % port, _undock.bind(StringName(port)), stuck])
@@ -667,7 +679,7 @@ func _ask_docked() -> void:
 	for number in vessel.ships:
 		var people: Array = vessel.ships[number]["crew"]
 		who.append("%s: %s" % [vessel.ships[number]["name"], " and ".join(people) if not people.is_empty() else "nobody"])
-	_question.ask("%s.\n%s\nAll of it is one ship now. Only the engines of the one that you steer work." % [fleet.get_title(vessel), "   ".join(who)], answers)
+	_question.ask("%s.\n%s\nAll of it is one ship now. Only the engines of the one in which you sit work." % [fleet.get_title(vessel), "   ".join(who)], answers)
 
 
 func _gather_in(number: int) -> void:
@@ -688,15 +700,80 @@ func _undock(port: StringName) -> void:
 	_say("Undocked. %s flies by itself now." % rest.vessel_name, 3.0)
 
 
-func _steer(number: int) -> void:
-	vessel.control(number)
+## The player is always one person. The ship in which this person sits is the one that he steers.
+func _become(who: String) -> void:
+	if not pilot.active or who == _person or not who in vessel.crew:
+		return
+	_person = who
+	vessel.captain = who
+	var number := vessel.get_ship_of(who)
+	if number != vessel.id:
+		_steer(number)
+	else:
+		_say("You are %s." % who, 2.0)
+
+
+## The person of the player walks into another docked ship.
+func _move_over(number: int) -> void:
+	if pilot.active and vessel.move_person(_person, number) and number != vessel.id:
+		_steer(number)
+
+
+## In another docked ship: as somebody who is there, or by walking over.
+func _sit_in(number: int) -> void:
 	var there: Array = vessel.ships[number]["crew"]
-	if not there.is_empty():
-		_person = there[0]
+	if there.is_empty():
+		_move_over(number)
+	else:
+		_become(there[0])
+
+
+## If the ship that is steered has changed by itself, for example because the autopilot lands with the lander.
+func _see_who_i_am() -> void:
+	if not pilot.active or not is_instance_valid(vessel) or vessel.crew.is_empty():
+		return
+	var here: Array = vessel.ships[vessel.id]["crew"] if vessel.ships.has(vessel.id) else vessel.crew
+	if not here.is_empty() and not _person in here:
+		_person = here[0]
+	vessel.captain = _person
+
+
+## Other ships and people close by, always in the same order. The player is one of them.
+func _get_nearby() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var here := vessel.to_global(vessel.center_of_mass) if pilot.active else player.global_position
+	for ship in fleet.get_ships():
+		if ship == vessel and pilot.active or not ship.crew.is_empty() and ship._is_near and ship.to_global(ship.center_of_mass).distance_to(here) < REACH:
+			out.append({"vessel": ship.id})
+	for who in agency.get_standing():
+		var place := agency.get_place(who)
+		if StringName(place["body"]) == world.get_reference() and world.get_point(place["latitude"], place["longitude"]).distance_to(here) < REACH:
+			out.append({"person": who})
+	if player.is_active():
+		out.append({"person": _person})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a) < str(b))
+	return out
+
+
+func _next_nearby(step: int) -> void:
+	if hangar.is_open() or _is_wrecked:
+		return
+	var all := _get_nearby()
+	if all.size() < 2:
+		_say("Nobody else is nearby.")
+		return
+	var me := {"vessel": vessel.id} if pilot.active else {"person": _person}
+	_go_to_mission(all[posmod(all.find(me) + step, all.size())])
+
+
+func _steer(number: int) -> void:
+	vessel.captain = _person
+	vessel.control(number)
+	_see_who_i_am()
 	pilot.autopilot = false
 	pilot.guide.set_goal(FlightGuide.Goal.STAY)
 	pilot.message = ""
-	_say("You steer %s now." % vessel.vessel_name, 3.0)
+	_say("You are %s, and steer %s." % [_person, vessel.vessel_name], 3.0)
 
 
 ## As if the last launch had never happened.
@@ -869,8 +946,8 @@ func _spawn(what: VesselDesign) -> Vessel:
 	return made
 
 
-## Without a name: the vessel on the pad.
-func board(which: Vessel = null) -> void:
+## Without a name: the vessel on the pad. `who`: somebody who is on board already.
+func board(which: Vessel = null, who := "") -> void:
 	if which == null:
 		which = vessel
 	if player.is_active():
@@ -884,6 +961,11 @@ func board(which: Vessel = null) -> void:
 	_person = which.crew[0]
 	if which.ships.has(which.id) and not which.ships[which.id]["crew"].is_empty():
 		_person = which.ships[which.id]["crew"][0]
+	if who != "":
+		_person = who
+		if which.get_ship_of(who) != which.id:
+			which.control(which.get_ship_of(who))
+	which.captain = _person
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	pilot.take(which)
 	_set_vessel(which)
@@ -967,6 +1049,7 @@ func _process(delta: float) -> void:
 		played += delta
 		_update_clock()
 	_said_left -= delta
+	_see_who_i_am()
 	if _report_words != "" and not _menu.visible:
 		_report_in -= delta
 		if _report_in < 0.0:
@@ -1063,8 +1146,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			enter_hangar()
 		elif ship and agency.is_hurt(_person):
 			_say("%s has to skip a flight." % _person)
-		elif ship and ship.crew.size() < ship.get_seats():
+		elif ship and ship.crew.is_empty():
 			board(ship)
+			_saves.save_soon()
+		elif ship and ship.take_in(_person):
+			board(ship, _person)
 			_saves.save_soon()
 	elif event.is_action_pressed(&"switch_camera") and pilot.active and not _map.visible:
 		_switch_camera()
@@ -1072,6 +1158,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		finish_mission()
 	elif event.is_action_pressed(&"next_person") and player.is_active():
 		_next_person()
+	elif event.is_action_pressed(&"next_person") and pilot.active and is_instance_valid(vessel) and not vessel.crew.is_empty():
+		_become(vessel.crew[(vessel.crew.find(_person) + 1) % vessel.crew.size()])
+	elif event.is_action_pressed(&"next_ship"):
+		_next_nearby(1)
+	elif event.is_action_pressed(&"last_ship"):
+		_next_nearby(-1)
 	elif event.is_action_pressed(&"leave_vessel") and pilot.active:
 		if _is_wrecked:
 			_limp_home()
