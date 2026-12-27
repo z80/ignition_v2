@@ -12,7 +12,7 @@ radius = 0.45
 [node name="EngineSmall" type="Node3D"]
 script = ExtResource("1")
 title = "Kestrel engine"
-description = "Weak but thrifty, with a wide nozzle for space. Too weak to lift a rocket from Home."
+description = "Weak but thrifty, with a wide nozzle for space. Too weak to lift a rocket from Earth."
 category = 2
 price = 350.0
 dry_mass = 170.0

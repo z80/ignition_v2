@@ -36,6 +36,13 @@ double begin_of(const Burn &burn) {
 	return burn.time - (burn.lasts > sudden ? 0.5 * burn.lasts : 0.0);
 }
 
+// With engines on, until `end`.
+Flight push_on(const System &system, const Flight &flight, double end, const Vec3 &a, int *hit = nullptr) {
+	PropagatorOptions short_steps;
+	short_steps.step = 0.08; // The engines are stronger than anything else that disturbs the orbit.
+	return fly(system, flight, end, [&](const Flight &) { return a; }, short_steps, hit);
+}
+
 } // namespace
 
 Flight apply(const System &system, const Flight &flight, const Burn &burn) {
@@ -47,9 +54,7 @@ Flight apply(const System &system, const Flight &flight, const Burn &burn) {
 	}
 	const double begin = std::max(begin_of(burn), flight.time);
 	const Vec3 a = push / burn.lasts;
-	PropagatorOptions short_steps;
-	short_steps.step = 0.08; // The engines are stronger than anything else that disturbs the orbit.
-	return fly(system, fly(system, flight, begin), begin + burn.lasts, [&](const Flight &) { return a; }, short_steps);
+	return push_on(system, fly(system, flight, begin), begin + burn.lasts, a);
 }
 
 Prediction predict(const System &system, const Flight &start, const std::vector<Burn> &burns, int most_legs) {
@@ -76,8 +81,10 @@ Prediction predict(const System &system, const Flight &start, const std::vector<
 			const int pieces = std::clamp(static_cast<int>(burn.lasts / 8.0), 4, 60);
 			const double begin = now.time;
 			int hit = -1;
+			const Flight before = now;
 			for (int i = 1; i <= pieces && hit < 0; ++i) {
-				Flight then = fly(system, now, begin + burn.lasts * i / pieces, [&](const Flight &) { return a; }, {}, &hit);
+				// The last one in the same steps as in apply(): to another planet every millimetre counts.
+				Flight then = i < pieces ? push_on(system, now, begin + burn.lasts * i / pieces, a, &hit) : push_on(system, before, begin + burn.lasts, a, &hit);
 				if (hit >= 0) {
 					then = seen_from(system, then, hit);
 				}
@@ -97,6 +104,13 @@ Prediction predict(const System &system, const Flight &start, const std::vector<
 		const double mu = system.body(now.reference).mu, r = now.motion.r.length();
 		// About 100 points per revolution.
 		double dt = 0.07 * std::min(std::sqrt(r * r * r / mu), 2.0 * r / std::max(now.motion.v.length(), 1e-3));
+		for (int i = 0; i < system.size(); ++i) {
+			if (i != now.reference && system.body(i).parent == now.reference && system.body(now.reference).parent < 0) {
+				// Between the planets steps are long. Never past one of them.
+				const Motion there = system.relative(i, now.reference, now.time);
+				dt = std::min(dt, 0.2 * (there.r - now.motion.r).length() / std::max((there.v - now.motion.v).length(), 1e-3));
+			}
+		}
 		dt = std::max(dt, 0.05);
 		if (next < burns.size()) {
 			dt = std::min(dt, begin_of(burns[next]) - now.time);
@@ -249,8 +263,14 @@ bool reach(const System &system, Flight &f, int target, double limit) {
 			return false;
 		}
 		const double r = f.motion.r.length(), scale = std::sqrt(r * r * r / system.body(f.reference).mu);
+		double step = std::clamp(0.3 * scale, 20.0, system.body(f.reference).parent < 0 ? 200000.0 : 4000.0);
+		if (system.body(f.reference).parent < 0) {
+			// Not from outside into the ground in one step.
+			const Motion there = system.relative(target, f.reference, f.time);
+			step = std::min(step, std::max(0.3 * (there.r - f.motion.r).length() / std::max((there.v - f.motion.v).length(), 1.0), 20.0));
+		}
 		int hit = -1;
-		const Flight next = fly(system, f, f.time + std::clamp(0.3 * scale, 20.0, 4000.0), {}, {}, &hit);
+		const Flight next = fly(system, f, f.time + step, {}, {}, &hit);
 		if (hit >= 0) {
 			return false;
 		}
@@ -264,7 +284,7 @@ bool reach(const System &system, Flight &f, int target, double limit) {
 int miss(const System &system, const Flight &after, int target, double lowest, double side, double out[2]) {
 	Flight f = after;
 	const bool outside = f.reference != target;
-	if (outside && !reach(system, f, target, 3e6)) {
+	if (outside && !reach(system, f, target, system.body(target).parent == 0 ? 2e7 : 3e6)) {
 		return 0;
 	}
 	const double mu = system.body(target).mu;
@@ -289,7 +309,7 @@ int miss(const System &system, const Flight &after, int target, double lowest, d
 	}
 	const Elements e = Elements::from_motion(f.motion, mu);
 	const double energy = 0.5 * f.motion.v.length_squared() - mu / f.motion.r.length();
-	if (!outside || energy <= 0.0 || system.body(target).parent != after.reference) {
+	if (!outside || energy <= 0.0 || system.body(after.reference).parent == target) {
 		out[0] = e.periapsis() - lowest;
 		return 1;
 	}
@@ -301,7 +321,8 @@ int miss(const System &system, const Flight &after, int target, double lowest, d
 	const double bend = 1.0 / e.eccentricity;
 	const Vec3 arrives = to_low * bend + beside * std::sqrt(std::max(1.0 - bend * bend, 0.0));
 	const Vec3 b = arrives.cross(h) / fast;
-	const Vec3 north = system.relative(target, after.reference, f.time).r.cross(system.relative(target, after.reference, f.time).v).normalized();
+	const Motion orbit = system.relative(target, system.body(target).parent, f.time);
+	const Vec3 north = orbit.r.cross(orbit.v).normalized();
 	const Vec3 east = arrives.cross(north).normalized();
 	const double wanted = std::sqrt(lowest * lowest + 2.0 * mu * lowest / (fast * fast));
 	out[0] = b.dot(east) - side * wanted;
@@ -309,9 +330,60 @@ int miss(const System &system, const Flight &after, int target, double lowest, d
 	return 2;
 }
 
+// Around another planet it is better to go along with its rotation (`side` +1): starts from its ground, and
+// landings through its air, are cheaper then. m/s that this may cost.
+double against_rotation(double side, double arrives) {
+	return side < 0.0 && arrives > 0.0 ? 8.0 : 0.0;
+}
+
+// First roughly: improves a burn until the path comes close to a planet that is still far away.
+bool come_close(const System &system, const Flight &before, double time, Vec3 &change, int target, double arrives, const Pace &pace) {
+	const double enough = 0.5 * system.sphere_of_influence(target);
+	const auto fly_with = [&](const Vec3 &c, Vec3 &out) {
+		Flight f = apply(system, before, { time, c, pace ? pace(c.length()) : 0.0 });
+		const bool is_there = reach(system, f, target, arrives - f.time);
+		// The last part as if the planet did not pull: a smooth measure of how far beside it the path leads.
+		const Flight seen = seen_from(system, f, target);
+		out = seen.motion.r + seen.motion.v * (arrives - f.time);
+		return is_there || f.time >= arrives;
+	};
+	for (int round = 0; round < 25; ++round) {
+		Vec3 now;
+		if (!fly_with(change, now)) {
+			return false;
+		}
+		if (now.length() < enough) {
+			return true;
+		}
+		Vec3 act[3];
+		constexpr double little = 0.05;
+		for (int k = 0; k < 3; ++k) {
+			const Vec3 way(k == 0 ? little : 0.0, k == 1 ? little : 0.0, k == 2 ? little : 0.0);
+			Vec3 more;
+			if (!fly_with(change + way, more)) {
+				return false;
+			}
+			act[k] = (more - now) / little;
+		}
+		// Cramer's rule: which change moves the end by -now?
+		const double d = act[0].dot(act[1].cross(act[2]));
+		if (std::abs(d) < 1e-9 * act[0].length() * act[1].length() * act[2].length()) {
+			return false;
+		}
+		const Vec3 to = now * -1.0;
+		const Vec3 step(to.dot(act[1].cross(act[2])) / d, act[0].dot(to.cross(act[2])) / d, act[0].dot(act[1].cross(to)) / d);
+		const double length = step.length();
+		change += length > 60.0 ? step * (60.0 / length) : step;
+	}
+	return false;
+}
+
 // Improves a burn until nothing is missed, with the smallest possible changes. `before`: any moment
-// before the burn begins.
-bool refine(const System &system, const Flight &before, double time, Vec3 &change, int target, double lowest, double side, double tolerance, double most_step, const Pace &pace = {}) {
+// before the burn begins. `arrives`: when it should be at another planet, or 0.
+bool refine(const System &system, const Flight &before, double time, Vec3 &change, int target, double lowest, double side, double tolerance, double most_step, const Pace &pace = {}, double arrives = 0.0) {
+	if (arrives > 0.0 && before.reference != target && !come_close(system, before, time, change, target, arrives, pace)) {
+		return false;
+	}
 	const auto fly_with = [&](const Vec3 &c, double out[2]) {
 		return miss(system, apply(system, before, { time, c, pace ? pace(c.length()) : 0.0 }), target, lowest, side, out);
 	};
@@ -356,7 +428,7 @@ bool refine(const System &system, const Flight &before, double time, Vec3 &chang
 
 // From a sudden burn to one that takes as long as the engines need, little by little: weak engines turn
 // far around the planet while they push.
-bool stretch(const System &system, const Flight &flight, Burn &burn, int target, double lowest, double side, double tolerance, double most_step, const Pace &pace) {
+bool stretch(const System &system, const Flight &flight, Burn &burn, int target, double lowest, double side, double tolerance, double most_step, const Pace &pace, double arrives = 0.0) {
 	if (!pace) {
 		return true;
 	}
@@ -365,10 +437,10 @@ bool stretch(const System &system, const Flight &flight, Burn &burn, int target,
 		return true;
 	}
 	const Flight before = fly(system, flight, std::max(burn.time - 0.7 * lasts, flight.time));
-	const int steps = std::clamp(static_cast<int>(lasts / 12.0), 1, 40);
+	const int steps = arrives > 0.0 ? std::clamp(static_cast<int>(lasts / 40.0), 1, 12) : std::clamp(static_cast<int>(lasts / 12.0), 1, 40);
 	for (int i = 1; i <= steps; ++i) {
 		const auto part = [&](double speed) { return pace(speed) * i / steps; };
-		if (!refine(system, before, burn.time, burn.change, target, lowest, side, tolerance, most_step, part)) {
+		if (!refine(system, before, burn.time, burn.change, target, lowest, side, tolerance, most_step, part, arrives)) {
 			return false;
 		}
 	}
@@ -504,7 +576,7 @@ Plan plan_to_moon(const System &system, const Flight &flight, int moon, double l
 	return out;
 }
 
-Plan plan_again(const System &system, const Flight &flight, const std::vector<Burn> &burns, int moon, double lowest, const Pace &pace) {
+Plan plan_again(const System &system, const Flight &flight, const std::vector<Burn> &burns, int target, double lowest, const Pace &pace, double arrives) {
 	Plan out;
 	if (burns.empty()) {
 		return out;
@@ -525,8 +597,8 @@ Plan plan_again(const System &system, const Flight &flight, const std::vector<Bu
 	double least = HUGE_VAL;
 	for (const double side : { 1.0, -1.0 }) {
 		Burn burn = burns.back();
-		if (refine(system, before, time, burn.change, moon, lowest, side, 200.0, 12.0, rest) && burn.change.length() < least) {
-			least = burn.change.length();
+		if (refine(system, before, time, burn.change, target, lowest, side, 200.0, 12.0, rest, arrives) && burn.change.length() + against_rotation(side, arrives) < least) {
+			least = burn.change.length() + against_rotation(side, arrives);
 			burn.lasts = rest(burn.change.length());
 			out.found = true;
 			out.burn = burn;
@@ -535,18 +607,237 @@ Plan plan_again(const System &system, const Flight &flight, const std::vector<Bu
 	return out;
 }
 
-Plan plan_correction(const System &system, const Flight &flight, int target, double lowest, double time) {
+Plan plan_correction(const System &system, const Flight &flight, int target, double lowest, double time, double arrives) {
 	Plan out;
 	const Flight before = time > flight.time ? fly(system, flight, time) : flight;
 	double least = HUGE_VAL;
 	for (const double side : { 1.0, -1.0 }) {
 		Vec3 change;
-		if (refine(system, before, before.time, change, target, lowest, side, 200.0, 20.0) && change.length() < least) {
-			least = change.length();
+		if (refine(system, before, before.time, change, target, lowest, side, 200.0, 20.0, {}, arrives) && change.length() + against_rotation(side, arrives) < least) {
+			least = change.length() + against_rotation(side, arrives);
 			out.found = true;
 			out.burn = { before.time, change };
 		}
 	}
+	return out;
+}
+
+// --- To another planet
+
+namespace {
+
+// Speed at `r` on a path that leaves for good and has the speed `far` in the end. After Battin.
+Vec3 speed_to_leave(const Vec3 &r, const Vec3 &far, double mu) {
+	const double v = far.length();
+	const Vec3 s = far / v, up = r.normalized();
+	const double d = std::sqrt(mu / (r.length() * std::max(1.0 + up.dot(s), 1e-6)) + 0.25 * v * v);
+	return s * (d + 0.5 * v) + up * (d - 0.5 * v);
+}
+
+double from_low_orbit(double mu, double r, double far) {
+	return std::sqrt(far * far + 2.0 * mu / r) - std::sqrt(mu / r);
+}
+
+// The same from a round orbit that lies in a certain plane: turning it is expensive.
+double from_tilted_orbit(double mu, double r, const Vec3 &far, const Vec3 &normal) {
+	const Vec3 n = normal.normalized(), x = n.any_perpendicular().normalized(), y = n.cross(x);
+	const double fast = std::sqrt(mu / r);
+	const auto cost = [&](double angle) {
+		const Vec3 up = x * std::cos(angle) + y * std::sin(angle);
+		const Vec3 v = speed_to_leave(up * r, far, mu);
+		if (v.dot(up) < 0.0 && Elements::from_motion({ up * r, v }, mu).periapsis() < 0.95 * r) {
+			return 1e9;
+		}
+		return (v - n.cross(up) * fast).length();
+	};
+	constexpr int parts = 36;
+	double best = 1e9, where = 0.0;
+	for (int k = 0; k < parts; ++k) {
+		const double now = cost(tau * k / parts);
+		if (now < best) {
+			best = now;
+			where = tau * k / parts;
+		}
+	}
+	for (double step = 0.4 * tau / parts; step > 0.002; step *= 0.5) {
+		for (const double way : { -step, step }) {
+			const double now = cost(where + way);
+			if (now < best) {
+				best = now;
+				where += way;
+				break;
+			}
+		}
+	}
+	return best;
+}
+
+} // namespace
+
+Transfer transfer_at(const System &system, int from, int to, double departs, double arrives, double low_from, double low_to, const Vec3 &normal) {
+	Transfer out;
+	const int star = system.body(from).parent;
+	if (star < 0 || system.body(to).parent != star || from == to || arrives <= departs) {
+		return out;
+	}
+	const Motion a = system.relative(from, star, departs), b = system.relative(to, star, arrives);
+	Vec3 v1, v2;
+	if (!lambert(a.r, b.r, arrives - departs, system.body(star).mu, a.r.cross(a.v), v1, v2)) {
+		return out;
+	}
+	out.found = true;
+	out.departs = departs;
+	out.arrives = arrives;
+	out.out = v1 - a.v;
+	out.in = v2 - b.v;
+	const double mu = system.body(from).mu;
+	out.leave = normal.length() > 0.0 ? from_tilted_orbit(mu, low_from, out.out, normal) : from_low_orbit(mu, low_from, out.out.length());
+	out.stay = low_to > 0.0 ? from_low_orbit(system.body(to).mu, low_to, out.in.length()) : 0.0;
+	return out;
+}
+
+double usual_transfer(const System &system, int from, int to) {
+	const int star = system.body(from).parent;
+	const double a = 0.5 * (system.body(from).orbit.semi_major_axis() + system.body(to).orbit.semi_major_axis());
+	return pi * std::sqrt(a * a * a / system.body(star).mu);
+}
+
+double transfer_rhythm(const System &system, int from, int to) {
+	const double mu = system.body(system.body(from).parent).mu;
+	return 1.0 / std::abs(1.0 / system.body(from).orbit.period(mu) - 1.0 / system.body(to).orbit.period(mu));
+}
+
+Transfer best_transfer(const System &system, int from, int to, double first, double last, double low_from, double low_to, const Vec3 &normal) {
+	const double usual = usual_transfer(system, from, to);
+	Transfer best;
+	double least = HUGE_VAL;
+	const auto look = [&](double departs, double lasts) {
+		if (departs < first || departs > last || lasts < 0.4 * usual || lasts > 2.0 * usual) {
+			return false;
+		}
+		const Transfer t = transfer_at(system, from, to, departs, departs + lasts, low_from, low_to, normal);
+		// A day of waiting is worth half a metre per second. Coming in very fast is not good for a heat shield.
+		const double cost = t.leave + t.stay + 0.5 * (departs - first + lasts) / 86400.0 + (low_to > 0.0 ? 0.0 : 0.25 * t.in.length());
+		if (!t.found || cost >= least) {
+			return false;
+		}
+		least = cost;
+		best = t;
+		return true;
+	};
+	for (int i = 0; i <= 120; ++i) {
+		for (int k = 0; k <= 32; ++k) {
+			look(first + (last - first) * i / 120.0, usual * (0.45 + 1.35 * k / 32.0));
+		}
+	}
+	if (!best.found) {
+		return best;
+	}
+	double wait = (last - first) / 120.0, lasts = usual * 0.04;
+	for (int i = 0; i < 400 && (wait > 600.0 || lasts > 600.0); ++i) {
+		const double d = best.departs, l = best.arrives - best.departs;
+		if (!(look(d + wait, l) || look(d - wait, l) || look(d, l + lasts) || look(d, l - lasts) || look(d + wait, l - lasts) || look(d - wait, l + lasts))) {
+			wait *= 0.5;
+			lasts *= 0.5;
+		}
+	}
+	return best;
+}
+
+Plan plan_transfer(const System &system, const Flight &flight, int target, double lowest, const Transfer &transfer, const Pace &pace) {
+	Plan out;
+	const int here = flight.reference;
+	const double mu = system.body(here).mu;
+	const Elements orbit = Elements::from_motion(flight.motion, mu);
+	if (!transfer.found || !orbit.is_closed() || system.body(here).parent != system.body(target).parent) {
+		return out;
+	}
+	const double period = orbit.period(mu), r = orbit.semi_major_axis(), floor = 0.5 * (orbit.periapsis() + system.body(here).radius);
+	// The pushes before the last one must not reach a moon, and not the end of the pull of the planet.
+	double far = 0.12 * system.sphere_of_influence(here);
+	for (int i = 0; i < system.size(); ++i) {
+		if (system.body(i).parent == here) {
+			far = std::min(far, 0.3 * system.body(i).orbit.semi_major_axis());
+		}
+	}
+	const double before_far = std::max(std::sqrt(2.0 * mu * (1.0 / r - 1.0 / (r + std::max(far, 1.5 * r)))) - std::sqrt(mu / r), 1.0);
+	const int pushes = pace ? std::clamp(static_cast<int>(std::ceil(pace(transfer.leave) / (0.125 * period))), 1, 9) : 1;
+	const double kick = pushes > 1 ? std::min(transfer.leave / pushes, before_far / (pushes - 1)) : 0.0;
+	double waits = 0.0;
+	{
+		Motion ahead = flight.motion;
+		for (int i = 1; i < pushes; ++i) {
+			ahead.v += ahead.v.normalized() * kick;
+			waits += Elements::from_motion(ahead, mu).period(mu);
+		}
+	}
+	const double first = flight.time + 90.0 + (pace ? 0.6 * pace(pushes > 1 ? kick : transfer.leave) : 0.0);
+	const double about = std::max(transfer.departs - waits - 0.5 * period, first);
+
+	// Where on the orbit? With real pushes, so that the last one is looked for where the ship really is.
+	const auto last_push = [&](const Flight &f, double &cost) {
+		const Vec3 v = speed_to_leave(f.motion.r, transfer.out, mu);
+		const Elements e = Elements::from_motion({ f.motion.r, v }, mu);
+		const Vec3 push = v - f.motion.v;
+		cost = v.dot(f.motion.r) < 0.0 && e.periapsis() < floor ? HUGE_VAL : push.length();
+		return push;
+	};
+	double least = HUGE_VAL, time = 0.0;
+	Vec3 change;
+	const Flight start = fly(system, flight, std::max(about - (first - flight.time), flight.time));
+	Flight now = start;
+	double center = about + 0.5 * period, wide = 0.5 * period;
+	for (int round = 0; round < 3; ++round) {
+		const double middle = center;
+		const int parts = round == 0 ? 36 : 5;
+		for (int k = -parts; k <= parts; ++k) {
+			const double begin = middle + wide * k / parts;
+			if (begin < first) {
+				continue;
+			}
+			Flight f = start;
+			double moment = begin;
+			std::vector<Burn> burns;
+			bool fine = true;
+			for (int i = 1; i < pushes && fine; ++i) {
+				burns.push_back({ moment, Vec3(kick, 0, 0), pace(kick * i) - pace(kick * (i - 1)) });
+				f = apply(system, f, burns.back());
+				moment = f.time + Elements::from_motion(f.motion, mu).time_to_periapsis(mu);
+				fine = f.reference == here && std::isfinite(moment);
+			}
+			if (!fine) {
+				continue;
+			}
+			const Flight there = fly(system, f, moment);
+			double cost;
+			const Vec3 push = last_push(there, cost);
+			if (there.reference == here && cost < least) {
+				least = cost;
+				time = moment;
+				change = to_burn(there, push);
+				now = f;
+				center = begin;
+				out.before = burns;
+			}
+		}
+		wide /= parts;
+	}
+	if (!std::isfinite(least)) {
+		return out;
+	}
+	const Pace rest = later(pace, kick * (pushes - 1));
+	const Flight before = fly(system, now, time);
+	least = HUGE_VAL;
+	double side = 1.0;
+	for (const double way : { 1.0, -1.0 }) {
+		Vec3 better = change;
+		if (refine(system, before, time, better, target, lowest, way, 1000.0, 12.0, {}, transfer.arrives) && better.length() + against_rotation(way, transfer.arrives) < least) {
+			least = better.length() + against_rotation(way, transfer.arrives);
+			side = way;
+			out.burn = { time, better };
+		}
+	}
+	out.found = std::isfinite(least) && stretch(system, now, out.burn, target, lowest, side, 1000.0, 12.0, rest, transfer.arrives);
 	return out;
 }
 

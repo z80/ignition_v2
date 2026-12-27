@@ -44,6 +44,33 @@ TEST_CASE("Kepler motion: every kind of orbit, forwards and backwards") {
 	}
 }
 
+TEST_CASE("Kepler motion: almost straight at the centre, from far away") {
+	// Found on the way to Mars: the iteration left the only solution and never came back.
+	const double pull = 42117137723.520004;
+	const Motion found[] = {
+		{ Vec3(5113645.5611408297, 1407085.3602294042, -6408566.5790159712), Vec3(-420.69952547176916, -115.04818700216325, 523.93149656599462) },
+		{ Vec3(5748372.7441406306, 1582204.2339035438, -7241073.7235680427), Vec3(-420.19248166051955, -114.82230996834365, 523.24972245690105) },
+		{ Vec3(5183831.5820070365, 1390779.4332495916, -6458256.7392581906), Vec3(-422.72642405135571, -113.74069936906572, 523.04581746843223) },
+	};
+	const auto check = [&](const Motion &a, double dt) {
+		const Motion b = kepler_advance(a, dt, pull);
+		const double before = 0.5 * a.v.length_squared() - pull / a.r.length(), after = 0.5 * b.v.length_squared() - pull / b.r.length();
+		CHECK(std::abs(before - after) < 1e-6 * (0.5 * b.v.length_squared() + pull / b.r.length()));
+		CHECK(b.r.length() < a.r.length() + 1.2 * a.v.length() * std::abs(dt));
+		CHECK(distance(kepler_advance(b, -dt, pull).r, a.r) < 1e-4 * a.r.length());
+	};
+	for (const Motion &a : found) {
+		for (const double dt : { 1464.3048770927901, 1653.2258129550662, 1477.4003146175178, 9000.0, 14000.0, 40000.0 }) {
+			check(a, dt);
+		}
+	}
+	// Many more of the same kind.
+	for (int i = 0; i < 4000; ++i) {
+		const double beside = 1e2 * std::pow(1.004, i % 2000), fast = 30.0 + i * 0.31, far = 2e6 + 7919.0 * (i % 2311);
+		check({ Vec3(far, beside, 0), Vec3(-fast, 0, 0.001 * fast) }, 0.02 * far / fast * (1 + i % 90));
+	}
+}
+
 TEST_CASE("Kepler motion obeys the law of gravity") {
 	const double h = 0.5;
 	for (const double e : { 0.0, 0.7, 1.0, 2.0 }) {

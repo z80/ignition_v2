@@ -27,7 +27,7 @@ func after() -> void:
 	Actions.activate(Actions.Set.MAP)
 
 
-## A new Swift, already without its first stage, on an orbit around Home. `angle`: how far along, rad.
+## A new Swift, already without its first stage, on an orbit around Earth. `angle`: how far along, rad.
 func _swift(low: float, high: float, angle := 0.0, tilt := 0.0) -> Vessel:
 	scene.design = ReadyMade.get_design(&"Swift")
 	scene.start_again()
@@ -203,6 +203,94 @@ func test_the_autopilot_docks_and_both_are_one() -> void:
 	check(away > 11.0, "they drift apart: %.1f m" % away)
 	rest.activate_stage()
 	check(rest.core.get_part_names().size() < 10, "its decoupler works")
+
+
+## Otherwise two ports can never touch each other.
+func test_nothing_sticks_out_in_front_of_a_port() -> void:
+	var ports := 0
+	for info in PartCatalogue.get_all():
+		if not info.is_port:
+			continue
+		ports += 1
+		var part := PartCatalogue.make(info.id)
+		tree.root.add_child(part)
+		var front := INF
+		for module in part.get_modules():
+			if module is PortModule:
+				var outwards: Vector3 = module.global_basis.y.normalized()
+				front = outwards.dot(module.global_position)
+				for node: CollisionShape3D in part.get_own("CollisionShape3D"):
+					for corner in node.shape.get_debug_mesh().get_faces():
+						var out: float = outwards.dot(node.global_transform * corner)
+						check(out < front + 0.005, "%s: its shape ends %.2f m in front of the port" % [info.id, out - front])
+		check(is_finite(front), "%s has a port" % info.id)
+		part.free()
+	check_equal(ports, 2, "kinds of ports")
+
+
+## A long, thin ship rolls much more easily than it pitches. The magnets once shook it up until it whirled
+## around, the faster the longer the steps were. It takes two big ships to see it.
+func test_magnets_calm_a_long_ship_down() -> void:
+	for delta: float in [0.0167, 0.0667, 0.1333, 0.25]:
+		var there := _swift(60000.0, 60000.0).write()
+		var other := _put_there(&"Stork", there)
+		var long := _put_there(&"Robin", there)
+		for one: Node in [long, other, scene.pilot, fleet, fleet.contacts, fleet.docking]:
+			one.set_process(false)
+		# Nose to nose, as close as they come by themselves.
+		var target := other.write()
+		for k in 3: # First so far away that the port on its nose is the nearest one.
+			target["place"][k] += (Quaternion(there["turn"][1], there["turn"][2], there["turn"][3], there["turn"][0]) * Vector3.UP)[k] * 40.0
+		var turn := Quaternion(there["turn"][1], there["turn"][2], there["turn"][3], there["turn"][0])
+		var around := turn * Quaternion(Vector3.RIGHT, PI)
+		target["turn"] = [around.w, around.x, around.y, around.z]
+		other.read(target)
+		other._process(0.0)
+		var now := Docking.measure(long, other)
+		var gap := turn * (long.global_basis.inverse() * (Vector3(now["way"]) - long.global_basis.y * 1.1))
+		for k in 3:
+			target["place"][k] -= gap[k]
+		other.read(target)
+		other._process(0.0)
+		check(Docking.measure(long, other)["distance"] < Docking.REACH, "the magnets reach it: %.2f m" % Docking.measure(long, other)["distance"])
+		var fastest := 0.0
+		var time := 0.0
+		while time < 60.0 and long.ships.is_empty():
+			time += delta
+			long._process(delta)
+			other._process(delta)
+			fleet.docking._process(delta)
+			if long.ships.is_empty():
+				fastest = maxf(fastest, long.core.get_ground_spin(world).length())
+		check_equal(long.ships.size(), 2, "docked with steps of %.3f s" % delta)
+		check(fastest < 0.1, "calmly: %.3f rad/s with steps of %.3f s" % [fastest, delta])
+		for one: Vessel in fleet.vessels.duplicate():
+			fleet.remove(one)
+		await tree.process_frame
+
+
+## A new ship where another one was, without its boosters, its big tank nearly empty, with a little roll.
+func _put_there(kind: StringName, there: Dictionary) -> Vessel:
+	scene.design = ReadyMade.get_design(kind)
+	scene.start_again()
+	var out := vessel
+	var data := out.write()
+	for key: String in ["reference", "time", "place", "velocity", "turn"]:
+		data[key] = there[key].duplicate() if there[key] is Array else there[key]
+	data["state"] = "flying"
+	for part: Dictionary in data["parts"]:
+		if String(part["name"]).begins_with("TankLarge"):
+			part["fuel"] = 200.0
+	var nose := Quaternion(data["turn"][1], data["turn"][2], data["turn"][3], data["turn"][0]) * Vector3.UP
+	data["momentum"] = [nose.x * 60.0, nose.y * 60.0, nose.z * 60.0]
+	out.read(data)
+	out._process(0.0)
+	for k in 2:
+		out.activate_stage()
+	out.core.throttle = 0.0
+	for stage in fleet.get_stages():
+		fleet.remove(stage)
+	return out
 
 
 func test_the_autopilot_finds_a_ship_in_another_orbit() -> void:

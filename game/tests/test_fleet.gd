@@ -42,7 +42,7 @@ func _pass(time: float, step := 20.0, stop := func() -> bool: return false) -> v
 		await tree.process_frame
 
 
-## Puts the vessel of the pad into a path around Home: heights of the lowest and highest point, m.
+## Puts the vessel of the pad into a path around Earth: heights of the lowest and highest point, m.
 func _in_orbit(kind: StringName, low: float, high: float, upwards := false) -> Vessel:
 	scene.design = ReadyMade.get_design(kind)
 	scene.start_again()

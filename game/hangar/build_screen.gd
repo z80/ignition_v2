@@ -211,10 +211,10 @@ func _make_rocket_panel() -> void:
 	box.add_child(_name)
 	_goal = OptionButton.new()
 	_goal.focus_mode = Control.FOCUS_NONE
-	_goal.add_item("To orbit and back")
-	_goal.add_item("To the Moon and back")
+	for goal: String in VesselDesign.DESTINATIONS.values():
+		_goal.add_item(goal)
 	_goal.item_selected.connect(func(item: int) -> void:
-		desk.design.destination = &"moon" if item == 1 else &""
+		desk.design.destination = VesselDesign.DESTINATIONS.keys()[item]
 		refresh())
 	box.add_child(_goal)
 	_goals = VBoxContainer.new()
@@ -244,7 +244,7 @@ func refresh() -> void:
 	facts.read(desk.design, desk.nodes)
 	if not _name.has_focus():
 		_name.text = desk.design.title
-	_goal.select(1 if desk.design.destination == &"moon" else 0)
+	_goal.select(maxi(VesselDesign.DESTINATIONS.keys().find(desk.design.destination), 0))
 	for child in _goals.get_children():
 		child.queue_free()
 	for goal: Array in facts.get_goals():

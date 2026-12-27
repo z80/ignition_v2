@@ -19,6 +19,7 @@ var _landing := {} ## See IgnVessel.get_landing().
 var _landing_age := 0.0
 var _focus := &"" ## Body in the middle; empty: the one around which the vessel flies.
 var _panel := BurnPanel.new()
+var _transfer := TransferPanel.new()
 var _handles := [] ## Of the chosen burn: [place on the screen, which number, sign, direction on the screen].
 var _held := -1 ## Handle under the mouse button, or MOVES.
 var _pull := Vector2.ZERO
@@ -64,11 +65,18 @@ func _ready() -> void:
 	process_priority = 65
 	_panel.pilot = pilot
 	add_child(_panel)
+	_transfer.pilot = pilot
+	add_child(_transfer)
+	_panel.wants_planet.connect(func(id: StringName) -> void:
+		if not _transfer.open(id):
+			pilot.message = "No way found from here."
+			pilot._message_left = 4.0)
 
 
 func toggle() -> void:
 	visible = not visible
 	_held = -1
+	_transfer.hide()
 	if visible and not _has_vessel():
 		_focus = &""
 		_distance = world.get_body_def().radius_km / 1000.0 * 5.0
@@ -80,8 +88,20 @@ func toggle() -> void:
 		_show_whole_path()
 
 
+## The window with the dates is open.
+func is_planning() -> bool:
+	return visible and _transfer.visible
+
+
 ## So far away that the path to the next body is visible.
 func _show_whole_path() -> void:
+	if _has_vessel() and vessel.path.size() > 2 and vessel.path[1]["body"] == "sun":
+		_focus = &"sun"
+		_distance = 0.0
+		for def in world.system.bodies:
+			if String(def.id) in [vessel.path[0]["body"], vessel.path[2]["body"]]:
+				_distance = maxf(_distance, def.semi_major_axis_km / 1000.0 * 2.7)
+		return
 	if not _has_vessel() or vessel.path.size() < 2 or vessel.path[0]["body"] != String(_get_focus()):
 		return
 	for def in world.system.bodies:
@@ -93,7 +113,7 @@ func _process(delta: float) -> void:
 	if not visible:
 		return
 	var has := _has_vessel()
-	_panel.visible = has
+	_panel.visible = has and not _transfer.visible
 	_view.set_others(_get_others().filter(func(other: Vessel) -> bool: return other.is_ship() and other.state == Vessel.State.FLYING).map(func(other: Vessel) -> IgnVessel: return other.core))
 	var time := vessel.core.get_time() / 86400.0 if has and vessel.state == Vessel.State.FLYING else world.time_days
 	_view.show_moment(_get_focus(), time, vessel.core if has else null)
@@ -277,7 +297,8 @@ func _draw_marks() -> void:
 		else:
 			_mark(place, "", Color(0.6, 0.6, 0.6, 0.8), 6)
 	var pad: Vector2 = vessel.home if vessel and is_instance_valid(vessel) else Vector2(7.215, -177.36)
-	_mark(_view.get_place_position(&"home", pad.x, pad.y), "Launch pad", Color(0.55, 1.0, 0.6), 1, true)
+	if _distance < 200.0:
+		_mark(_view.get_place_position(&"home", pad.x, pad.y), "Launch pad", Color(0.55, 1.0, 0.6), 1, true)
 	for def in world.system.bodies:
 		if def.id != _get_focus():
 			_mark(_view.get_body_position(def.id), def.display_name, FlightHud.DIM, 5)
@@ -305,7 +326,7 @@ func _draw_own_marks() -> void:
 				if mark["height"] > 0.0:
 					_mark(mark["place"], "Lowest point\n" + FlightHud.length(mark["height"]), Color(1.0, 0.75, 0.4), 0)
 			"hit":
-				if _landing.is_empty():
+				if _landing.is_empty() and mark["time"] - now < FlightHud.SOON:
 					_mark(mark["place"], "Hits the ground", Color(1.0, 0.45, 0.35), 2)
 			"body":
 				_mark(mark["place"], "%s in %s" % [FlightGuide._name_of(vessel, mark["body"]), FlightHud.time(maxf(mark["time"] - now, 0.0))], Color(0.75, 0.75, 0.9), 4)

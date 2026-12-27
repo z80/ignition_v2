@@ -28,9 +28,11 @@ class Part:
 
 const FORMAT := 1
 const FOLDER := "user://rockets"
-const ORBIT := 2350.0 ## m/s that a rocket needs to reach an orbit around Home, with some reserve.
+const ORBIT := 2350.0 ## m/s that a rocket needs to reach an orbit around Earth, with some reserve.
 const MOON := 4350.0 ## To land on the Moon and come back.
 const MOON_WITH_LANDER := 3300.0 ## The same for a ship that stays in orbit there, with its lander on board.
+const MARS := 4300.0 ## The same for Mars. The lander is launched separately and docked in orbit.
+const DESTINATIONS: Dictionary[StringName, String] = {&"": "To orbit and back", &"moon": "To the Moon and back", &"rust": "To Mars and back"}
 
 ## Turns a point around, so that it looks at the point to which it belongs.
 const FACE_TO_FACE := Transform3D(Basis(Vector3(-1, 0, 0), Vector3(0, -1, 0), Vector3(0, 0, 1)), Vector3.ZERO)
@@ -576,6 +578,19 @@ func update_stages() -> void:
 
 func has(property: StringName) -> bool:
 	return parts.any(func(part: Part) -> bool: return part.get_info().get(property))
+
+
+## Built to land elsewhere and to come back to another ship: it has no way home through the air.
+func is_lander() -> bool:
+	return has(&"legs") and has(&"is_port") and not has(&"chute")
+
+
+## "to the Moon and back", for lists.
+func describe_goal() -> String:
+	if is_lander():
+		return "a lander, to be docked"
+	var goal := DESTINATIONS.get(destination, DESTINATIONS[&""]) as String
+	return goal.left(1).to_lower() + goal.substr(1)
 
 
 func get_price() -> float:

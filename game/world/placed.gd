@@ -2,6 +2,8 @@ class_name Placed
 extends Node3D
 ## Stands at a fixed place of a planet, also while the world moves around a flying vessel.
 
+const FAR := 1.0e6 ## m
+
 @export var world: IgnWorldView
 @export var body: StringName = &"home"
 @export var latitude := 0.0
@@ -26,7 +28,10 @@ func _place() -> void:
 	if world == null:
 		return
 	if world.get_reference() != body:
-		hide()
+		if visible or global_position.length() < FAR * 0.5:
+			# Not only out of sight: its solid parts would still be in the way, on another planet.
+			hide()
+			global_position = Vector3.DOWN * FAR
 		return
 	var place := world.get_place_transform(latitude, longitude, height, heading)
 	if not place.is_equal_approx(global_transform):

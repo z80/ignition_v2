@@ -33,6 +33,11 @@ func _hold_still() -> void:
 		one.set_process(false)
 
 
+func _go_on_live() -> void:
+	for one: Node in fleet.vessels + ([scene.pilot, fleet, fleet.contacts, fleet.docking] as Array):
+		one.set_process(true)
+
+
 ## Everything in fixed steps, much faster than in the game.
 func _fly(time: float, stop: Callable, what: String) -> void:
 	var left := time
@@ -131,6 +136,39 @@ func test_a_ship_is_docked_in_the_hall() -> void:
 	check_equal(again.get_ship_names(), PackedStringArray(["Albatross", "Wren"]), "not even the names")
 	desk.undo()
 	check_equal(desk.design.get_ship_names().size(), 1, "undone")
+
+
+## Loaded on another planet while the launch pad was close by: it must not stay there, not even unseen.
+func test_the_launch_pad_does_not_come_along() -> void:
+	scene.design = ReadyMade.get_design(&"Robin")
+	scene.start_again()
+	for i in 5:
+		await tree.physics_frame
+	var question := PhysicsShapeQueryParameters3D.new()
+	question.shape = SphereShape3D.new()
+	question.shape.radius = 60.0
+	question.collision_mask = 0xFFFFFFFF
+	question.transform = vessel.global_transform
+	var space := world.get_world_3d().direct_space_state
+	var solid := func() -> Array:
+		return space.intersect_shape(question, 32).map(func(hit: Dictionary) -> Node: return hit["collider"]).filter(func(node: Node) -> bool:
+			var above := node
+			while above and not above is Placed:
+				above = above.get_parent()
+			return above != null)
+	check(not solid.call().is_empty(), "the pad is solid here")
+	var data := vessel.write()
+	data["state"] = "flying"
+	data["reference"] = 3
+	data["place"] = [112000.0, 0.0, 0.0]
+	data["velocity"] = [0.0, 0.0, 0.0]
+	data["momentum"] = [0.0, 0.0, 0.0]
+	vessel.read(data)
+	for i in 5:
+		await tree.physics_frame
+	check_equal(world.get_reference(), &"rust", "on Mars")
+	question.transform = vessel.global_transform
+	check_equal(solid.call(), [], "nothing of the launch site")
 
 
 func test_a_port_at_the_side() -> void:
@@ -248,6 +286,87 @@ func test_the_long_distance_ship() -> void:
 	check(not scene.pilot.autopilot and guide.visited, "it cannot land: " + scene.pilot.message)
 	scene.pilot.autopilot = true
 	await _fly(400000.0, func() -> bool: return guide.goal == FlightGuide.Goal.RETURN, "home")
+	await _fly(100000.0, func() -> bool: return vessel.state == Vessel.State.TOUCHING, "through the air")
+	check(vessel.instruments["surface_speed"] < 10.5, "with its parachutes: %.1f m/s" % vessel.instruments["surface_speed"])
+
+
+## Two launches, one ship: Stork takes Robin along. Robin lands, Stork waits, and Stork alone goes home.
+func test_to_mars_and_back() -> void:
+	scene.design = ReadyMade.get_design(&"Stork")
+	scene.start_again()
+	var stork := vessel
+	var mother := stork.id
+	scene.pilot.autopilot = true
+	Engine.time_scale = 4.0
+	await _wait(func() -> bool: return vessel.state == Vessel.State.FLYING, 2500)
+	Engine.time_scale = 1.0
+	_hold_still()
+	await _fly(6000.0, func() -> bool: return scene.pilot.guide.goal != FlightGuide.Goal.ORBIT, "into an orbit")
+	scene.pilot._process(0.05)
+	check("no lander" in scene.pilot.message, "asks for a lander: " + scene.pilot.message)
+
+	scene.design = ReadyMade.get_design(&"Robin")
+	scene.start_again()
+	var robin := vessel.id
+	_go_on_live()
+	scene.pilot.set_target(stork)
+	scene.pilot._process(0.0)
+	var window := scene.pilot.guide._get_window(vessel) as Dictionary
+	world.time_days += window["wait"] / 86400.0
+	vessel._process(0.0)
+	scene.pilot.guide._window = {}
+	scene.pilot.autopilot = true
+	Engine.time_scale = 4.0
+	await _wait(func() -> bool: return vessel.state == Vessel.State.FLYING, 2500)
+	Engine.time_scale = 1.0
+	_hold_still()
+	await _fly(60000.0, func() -> bool: return vessel.ships.size() == 2, "to the big ship")
+	if vessel.ships.size() != 2:
+		return
+	var tanks := vessel.core.get_tanks()
+	check(tanks.size() == 2, "docked, with %s" % [tanks.map(func(group: Dictionary) -> int: return roundi(group["fuel"]))])
+
+	scene._steer(mother)
+	var agency: Agency = scene.agency
+	check_equal(agency.get_patience(vessel), INF, "a bed for everybody")
+	var guide: FlightGuide = scene.pilot.guide
+	check_equal(guide.next_step(vessel), "", "a way to Mars")
+	check(guide.departs > vessel.core.get_time() and guide.arrives > guide.departs + 30.0 * 86400.0, "leaves in %.0f days, flies %.0f" % [(guide.departs - vessel.core.get_time()) / 86400.0, (guide.arrives - guide.departs) / 86400.0])
+	scene.pilot.autopilot = true
+	await _fly(4.0e7, func() -> bool: return vessel.instruments["body"] == "rust" and guide.goal == FlightGuide.Goal.STAY and vessel.get_burn_count() == 0 or vessel.id == robin, "around Mars")
+	check(vessel.instruments["periapsis"] > 29000.0, "above the air: %.1f km" % (vessel.instruments["periapsis"] / 1000.0))
+	await _fly(4000.0, func() -> bool: return vessel.id == robin, "over into the lander")
+	stork = fleet.find(mother)
+	stork.set_process(false)
+	await _fly(60000.0, func() -> bool: return vessel.state == Vessel.State.TOUCHING, "down to the ground")
+	vessel.set_process(true)
+	scene.pilot.set_process(true)
+	Engine.time_scale = 4.0
+	await _wait(func() -> bool: return vessel.state == Vessel.State.RESTING, 5000)
+	check_equal(vessel.state, Vessel.State.RESTING, "stands on Mars")
+	check(vessel.global_basis.y.dot(world.get_vertical(vessel.global_position)) > 0.9, "upright")
+	scene.get_out()
+	check(player.is_active() and world.get_reference() == &"rust", "a walk")
+	scene.board()
+
+	scene.pilot._process(0.0)
+	window = scene.pilot.guide._get_window(vessel) as Dictionary
+	world.time_days += maxf(window["wait"] - 5.0, 0.0) / 86400.0
+	vessel._process(0.0)
+	stork._process(0.0)
+	scene.pilot.guide._window = {}
+	scene.pilot.autopilot = true
+	await _wait(func() -> bool: return vessel.state == Vessel.State.FLYING, 9000)
+	Engine.time_scale = 1.0
+	check_equal(vessel.state, Vessel.State.FLYING, "up again: " + scene.pilot.guide.text)
+	_hold_still()
+	guide = scene.pilot.guide
+	await _fly(90000.0, func() -> bool: return vessel.ships.size() == 2, "to the ship that waits")
+	await _fly(9000.0, func() -> bool: return vessel.id == mother and vessel.ships.is_empty(), "everybody into the big ship")
+	check_equal(vessel.crew.size(), 2, "both are there")
+	await _fly(4.0e7, func() -> bool: return guide.goal == FlightGuide.Goal.RETURN, "home")
+	check_equal(vessel.instruments["body"], "home", "at Earth")
+	check(agency.get_tired(vessel).is_empty(), "and nobody is tired")
 	await _fly(100000.0, func() -> bool: return vessel.state == Vessel.State.TOUCHING, "through the air")
 	check(vessel.instruments["surface_speed"] < 10.5, "with its parachutes: %.1f m/s" % vessel.instruments["surface_speed"])
 

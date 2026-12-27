@@ -28,7 +28,6 @@ func refresh() -> void:
 func _add(design: VesselDesign) -> void:
 	if design == null or not design.has(&"is_command"):
 		return
-	var goal := "to the Moon and back" if design.destination == &"moon" else "to orbit and back"
-	var button := MenuLook.button(_list, "%s, %s    (%d parts)" % [design.title, goal, design.parts.size()], func() -> void: chosen.emit(design))
+	var button := MenuLook.button(_list, "%s, %s    (%d parts)" % [design.title, design.describe_goal(), design.parts.size()], func() -> void: chosen.emit(design))
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.custom_minimum_size.y = 46.0

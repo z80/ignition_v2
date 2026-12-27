@@ -345,7 +345,7 @@ func test_to_the_moon_and_home_again() -> void:
 	scene.pilot.set_process(false)
 	guide = scene.pilot.guide
 	_fly_until(func() -> bool: return guide.goal == FlightGuide.Goal.GO_HOME, 9000, "into orbit, with a plan")
-	_fly_until(func() -> bool: return guide.goal == FlightGuide.Goal.RETURN, 20000, "to Home")
+	_fly_until(func() -> bool: return guide.goal == FlightGuide.Goal.RETURN, 20000, "to Earth")
 	_fly_until(func() -> bool: return vessel.state == Vessel.State.TOUCHING, 20000, "through the air")
 	check_equal(vessel.instruments["body"], "home", "at home")
 	check(vessel.instruments["surface_speed"] < 9.0, "with the parachute")

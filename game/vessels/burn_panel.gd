@@ -3,6 +3,7 @@ extends PanelContainer
 ## Numbers and buttons beside the map: the chosen burn, and ready-made plans.
 
 signal chosen(index: int)
+signal wants_planet(id: StringName) ## The chart with the dates should open.
 
 var pilot: Pilot
 var index := -1 ## The chosen burn, -1: none.
@@ -10,6 +11,7 @@ var index := -1 ## The chosen burn, -1: none.
 var _title: Label
 var _numbers: Array[SpinBox] = []
 var _burn_box: VBoxContainer
+var _planet: Button
 var _note: Label
 var _quiet := false ## The numbers are being filled in, not by the player.
 
@@ -53,6 +55,7 @@ func _ready() -> void:
 	_button(_burn_box, "Remove", _remove)
 	_label(all, "Plan for me", 18)
 	_button(all, "To the Moon", func() -> void: _plan("moon"))
+	_planet = _button(all, "To Mars ...", func() -> void: wants_planet.emit(&"rust" if not _is_abroad() else &"home"))
 	_button(all, "Home", func() -> void: _plan("home"))
 	_button(all, "Round at the highest point", func() -> void: _plan("highest"))
 	_button(all, "Round at the lowest point", func() -> void: _plan("lowest"))
@@ -68,12 +71,13 @@ func _label(parent: Node, text: String, points: int) -> Label:
 	return out
 
 
-func _button(parent: Node, text: String, action: Callable) -> void:
+func _button(parent: Node, text: String, action: Callable) -> Button:
 	var out := Button.new()
 	out.text = text
 	out.focus_mode = Control.FOCUS_NONE # Space is for the next stage.
 	out.pressed.connect(action)
 	parent.add_child(out)
+	return out
 
 
 func choose(new_index: int) -> void:
@@ -88,6 +92,7 @@ func _process(_delta: float) -> void:
 	var vessel := pilot.vessel
 	if vessel == null:
 		return
+	_planet.text = "To Earth ..." if _is_abroad() else "To Mars ..."
 	if index >= vessel.get_burn_count():
 		index = -1
 	_burn_box.visible = index >= 0
@@ -118,11 +123,20 @@ func _remove() -> void:
 	choose(-1)
 
 
+## Is it another planet, not Earth or its Moon?
+func _is_abroad() -> bool:
+	var here := StringName(pilot.vessel.instruments.get("body", "home")) if pilot.vessel else &"home"
+	return here != &"home" and FlightGuide.is_planet(pilot.vessel, here)
+
+
 func _plan(what: String) -> void:
 	var vessel := pilot.vessel
 	var core := vessel.core
 	var here: String = vessel.instruments["body"]
 	var burn := PackedFloat64Array()
+	if what == "home" and FlightGuide.is_planet(vessel, here) and here != "home":
+		wants_planet.emit(&"home")
+		return
 	if vessel.state == Vessel.State.FLYING:
 		match what:
 			"moon":
@@ -151,7 +165,7 @@ func _plan(what: String) -> void:
 	choose(0)
 
 
-## From an orbit around Home down into the air, close to the launch pad.
+## From an orbit around Earth down into the air, close to the launch pad.
 func _lower(vessel: Vessel) -> PackedFloat64Array:
 	var way := vessel.core.get_way_to(vessel.world, vessel.home.x, vessel.home.y, FlightGuide.BRAKE_TO)
 	if not way.get("lands", false):

@@ -755,6 +755,7 @@ func _process(delta: float) -> void:
 	_update_words()
 	_update_music()
 	_hud.hides_target = _map.visible
+	_hud.is_covered = _map.is_planning()
 	var dark := Night.darkness(world) if world.get_reference() == &"home" else 0.0
 	world.lamplight = 0.35 if hangar.is_open() else 0.0
 	hangar.dim(0.0 if hangar.is_open() else dark)

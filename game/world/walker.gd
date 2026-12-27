@@ -15,7 +15,7 @@ extends CharacterBody3D
 @export var jump_height := 1.1 ## At the gravity of the Earth. Lower gravity carries farther.
 @export var jetpack_thrust := 7.0 ## m/s² more than the gravity. Hold the jump key in the air.
 @export var jetpack_speed := 14.0
-@export var push_strength := 850.0 ## N. Enough for stones up to about 100 kg on Home.
+@export var push_strength := 850.0 ## N. Enough for stones up to about 100 kg on Earth.
 
 @export_group("Camera")
 @export var camera_distance := 4.2

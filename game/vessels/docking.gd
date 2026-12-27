@@ -34,7 +34,7 @@ func released(a: Vessel, b: Vessel) -> void:
 
 func _process(_delta: float) -> void:
 	var now := fleet.world.get_time_seconds()
-	var delta := clampf(now - _before, 0.0, 0.1)
+	var delta := clampf(now - _before, 0.0, 0.25)
 	_before = now
 	var ready := fleet.vessels.filter(func(vessel: Vessel) -> bool:
 		return vessel.has_ports and vessel.state == Vessel.State.FLYING and not vessel.is_queued_for_deletion())
@@ -95,17 +95,33 @@ func _treat(a: Vessel, b: Vessel, delta: float) -> bool:
 	for one: Vessel in [a, b]:
 		one.core.hold = IgnVessel.HOLD_OFF
 		one.core.push(one.world, Vector3.ZERO)
-	# As a soft spring with much friction, equally strong on both.
-	var mass := a.mass * b.mass / (a.mass + b.mass)
-	var pull := (Vector3(now["way"]) * -1.3 - velocity * 1.9).limit_length(PULL) * mass * delta
-	b.core.kick(b.world, pull, now["other_lever"])
-	a.core.kick(a.world, -pull, now["lever"])
-	var heavy := minf(a.core.get_inertia().x, b.core.get_inertia().x)
-	var turn := Vector3(now["other_axis"]).cross(-Vector3(now["axis"])) * 1.2 - Vector3(now["spin"]) * 1.8
-	var twist := turn * heavy * minf(delta, 0.1)
-	b.core.twist(b.world, twist)
-	a.core.twist(a.world, -twist)
+	# As a soft spring with much friction, equally strong on both. What counts is how easily the *ports* give way:
+	# a push beside the centre of mass turns a ship too, and a long, thin one rolls much more easily than it
+	# pitches. Anything stronger than that would shake itself up instead of calming down.
+	var pull := (Vector3(now["way"]) * -1.3 - velocity * 1.9).limit_length(PULL)
+	if pull.length() > 1.0e-6:
+		var way := pull.normalized()
+		var gives := 1.0 / a.mass + 1.0 / b.mass + _gives_turn(a, Vector3(now["lever"]).cross(way)) + _gives_turn(b, Vector3(now["other_lever"]).cross(way))
+		b.core.kick(b.world, pull * delta / gives, now["other_lever"])
+		a.core.kick(a.world, -pull * delta / gives, now["lever"])
+	var axis: Vector3 = now["axis"]
+	var turn := Vector3(now["other_axis"]).cross(-axis) * 1.2 - Vector3(now["spin"]) * 1.8
+	var roll := axis * turn.dot(axis)
+	for part: Vector3 in [roll, turn - roll]:
+		if part.length() > 1.0e-6:
+			var around := part.normalized()
+			var twist := part * delta / (_gives_turn(a, around) + _gives_turn(b, around))
+			b.core.twist(b.world, twist)
+			a.core.twist(a.world, -twist)
 	return false
+
+
+## How much faster this ship turns around `axis` (world axes) for a torque of `axis` there. For a lever crossed
+## with a direction: how fast that point moves. 1/(kg m²), or 1/kg.
+static func _gives_turn(vessel: Vessel, axis: Vector3) -> float:
+	var own := vessel.core.get_transform(vessel.world).basis.inverse() * axis
+	var inertia := vessel.core.get_inertia()
+	return own.x * own.x / maxf(inertia.x, 1.0) + own.y * own.y / maxf(inertia.y, 1.0) + own.z * own.z / maxf(inertia.z, 1.0)
 
 
 func _join(a: Vessel, b: Vessel, now: Dictionary) -> void:

@@ -91,7 +91,7 @@ snow_height = 2300.0
 
 [sub_resource type="IgnBodyDef" id="home"]
 id = &"home"
-display_name = "Home"
+display_name = "Earth"
 parent_id = &"sun"
 color = Color(0.3098, 0.6157, 0.8784, 1)
 rotation_period_hours = 4.25228571
@@ -222,7 +222,7 @@ rock_color = Color(0.42, 0.25, 0.18, 1)
 
 [sub_resource type="IgnBodyDef" id="rust"]
 id = &"rust"
-display_name = "Rust"
+display_name = "Mars"
 parent_id = &"sun"
 color = Color(0.851, 0.3922, 0.2275, 1)
 radius_km = 106.4040182
@@ -239,5 +239,5 @@ argument_of_periapsis = 286.0
 mean_anomaly = 19.0
 
 [resource]
-display_name = "Home system"
+display_name = "Small Solar System"
 bodies = Array[IgnBodyDef]([SubResource("sun"), SubResource("home"), SubResource("moon"), SubResource("rust")])

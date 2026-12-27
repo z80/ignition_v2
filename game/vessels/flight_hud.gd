@@ -19,6 +19,8 @@ var _stages := []
 var _stages_age := 1.0
 var _crew := ""
 var hides_target := false ## While the map lies on the picture.
+var is_covered := false ## By a window that needs the whole place.
+const SOON := 5.0 * 86400.0 ## s. What a path does later than this, nobody knows exactly.
 var _closest := {} ## See IgnVessel.get_closest().
 var _closest_at := -10000 ## ms
 
@@ -46,7 +48,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	visible = pilot != null and pilot.active and pilot.vessel != null and not pilot.vessel.instruments.is_empty()
+	visible = not is_covered and pilot != null and pilot.active and pilot.vessel != null and not pilot.vessel.instruments.is_empty()
 	if not visible:
 		return
 	_stages_age += delta
@@ -219,10 +221,18 @@ func _draw_plan(s: float, right: float) -> void:
 		else:
 			lines.append(["Begins in", time(maxf(vessel.plan[0] - lasts * 0.5 - now, 0.0))])
 			lines.append(["Lasts", time(lasts)])
+	if pilot.guide.departs > 0.0 and vessel.get_burn_count() == 0:
+		lines.append(["Leaves in", time(maxf(pilot.guide.departs - now, 0.0))])
+		lines.append(["Flies for", time(pilot.guide.arrives - pilot.guide.departs)])
 	if vessel.path.size() > 1:
-		var next: Dictionary = vessel.path[1]
+		# On the way to another planet, the empty space between them is not worth a word.
+		var next: Dictionary = vessel.path[2] if vessel.path.size() > 2 and vessel.path[1]["body"] == "sun" else vessel.path[1]
 		lines.append([FlightGuide._name_of(vessel, next["body"]), "in " + time(maxf(next["begins"] - now, 0.0))])
-		if next["lowest"] >= 0.0:
+		if next["body"] == "sun":
+			lines.pop_back() # It only leaves the planet; where to, the next burns will say.
+		elif next["begins"] - now > SOON:
+			pass
+		elif next["lowest"] >= 0.0:
 			lines.append(["Lowest there", length(next["lowest"])])
 		elif next["hits"]:
 			lines.append(["Lowest there", "hits the ground"])

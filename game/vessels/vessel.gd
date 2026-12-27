@@ -34,7 +34,7 @@ enum State {
 
 const LEAVE_GROUND := 90.0 ## m. Higher than this, only the core flies.
 const NEAR_GROUND := 60.0
-const WARPS: PackedFloat64Array = [1.0, 2.0, 4.0, 10.0, 50.0, 100.0, 1000.0, 10000.0]
+const WARPS: PackedFloat64Array = [1.0, 2.0, 4.0, 10.0, 50.0, 100.0, 1000.0, 10000.0, 100000.0]
 const FASTEST_WITH_FORCES := 4.0
 const VISIBLE_TO := 40000.0 ## m. Farther away nothing of it is shown, and nothing can touch it.
 const PHYSICS_TO := 2500.0 ## m. Farther away the core lands it, without Godot's physics.
@@ -947,6 +947,9 @@ func _possible_warp(delta: float) -> float:
 			var above: float = instruments["height"] - _top_of_air()
 			if instruments["vertical_speed"] < 0.0:
 				allowed = minf(allowed, maxf(above / maxf(-float(instruments["vertical_speed"]), 1.0) / 2.0, FASTEST_WITH_FORCES))
+			elif is_finite(instruments["time_to_apoapsis"]):
+				# Still rising: the air comes after the highest point.
+				allowed = minf(allowed, maxf(float(instruments["time_to_apoapsis"]) / 2.0, 10.0))
 		allowed = minf(allowed, maxf(next_event / 2.0, 1.0))
 	allowed = minf(allowed, most_warp)
 	if allowed < wanted and warp_index > 0 and allowed <= FASTEST_WITH_FORCES:

@@ -70,7 +70,7 @@ func test_walks_on_the_ground() -> void:
 
 func test_jumps_higher_on_the_moon() -> void:
 	await _stand(&"home", 7.45, -177.2)
-	check_near(await _highest_of_a_jump(), player.jump_height, 0.1, "on Home")
+	check_near(await _highest_of_a_jump(), player.jump_height, 0.1, "on Earth")
 	await _stand(&"moon", 8.0, 107.0)
 	check_near(await _highest_of_a_jump(), player.jump_height * 9.81 / 1.62, 0.7, "on the Moon")
 

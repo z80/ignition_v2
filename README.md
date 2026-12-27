@@ -25,10 +25,10 @@ Open the folder `game` in Godot. F5 starts the game with its main menu, F6 the o
 |---|---|
 | `ignition.tscn` | The game, beginning with the main menu |
 | `world/first_flight.tscn` | The same without the menu: at once on foot beside the rocket |
-| `vessels/sparrow.tscn`, `heron`, `swift`, `albatross`, `wren`, `stork` | The ready-made rockets, to look at and to change. Their parts are in `parts` |
+| `vessels/sparrow.tscn`, `heron`, `swift`, `albatross`, `wren`, `stork`, `robin` | The ready-made rockets, to look at and to change. Their parts are in `parts` |
 | `hangar/hangar.tscn` | The hall in which rockets are built |
 | `world/first_planet.tscn` | The home planet in real scale, from the beach to far away |
-| `world/system_map.tscn` | Map of the home system |
+| `world/system_map.tscn` | Map of the small Solar System |
 
 | Command | Effect |
 |---|---|
@@ -154,6 +154,27 @@ Osprey engine.
 - **Beds:** whoever has none has had enough after ten days. From then on he only flies home, or to a ship that you choose
   as a target. Nothing worse happens. In a bed, and at home, people recover. Docked ships share their beds.
 
+### To Mars
+
+![To Mars](docs/images/mars.jpg)
+
+It takes two launches: *Stork* carries the crew and stays in orbit, *Robin* is the lander.
+
+1. Escape, *Another rocket*, *Stork*. **G** flies it into orbit, where it asks for a lander.
+2. Escape, *Another rocket*, *Robin*. Choose *Stork* as the target with **Y**, then **G**: it launches at the right moment, drops its
+   launcher and docks.
+3. Press **U** and steer *Stork*. **G** does the rest: waits for the date, flies to Mars, fills the tank of *Robin*, and lands with it.
+   Get out and walk. Back on board, **G** flies up to *Stork* and home.
+
+The whole trip takes about 250 days, and less than a quarter of an hour with fast time.
+
+**The date** decides what it costs. On the map (M), *To Mars ...* opens the planner:
+
+![The planner](docs/images/planner.jpg)
+
+Left: across is the day of departure, upwards the length of the flight. Blue is cheap; the white ring is the best one. Click another
+one to choose it. Right: the same flight seen from above; pull the slider to see where Earth, Mars and the ship are on each day.
+
 ### Meeting another ship, and docking
 
 ![Docking](docs/images/docking.jpg)
@@ -193,7 +214,7 @@ another body in the middle. During a burn the engines stop by themselves when it
 
 | Keys | Effect |
 |---|---|
-| 1 to 9 | Beach, sunset, above the coast, mountains, orbit, far away, above the Moon, canyon of Rust, forest |
+| 1 to 9 | Beach, sunset, above the coast, mountains, orbit, far away, above the Moon, canyon on Mars, forest |
 | F5, F9 | Save, load |
 | W A S D, Shift, Ctrl | Move, up, down. The speed grows with the height |
 | Alt | Five times faster |

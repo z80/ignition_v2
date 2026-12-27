@@ -18,7 +18,9 @@ enum Climb { UP, COAST, ROUND }
 enum Landing { DROP, WAIT, LOWER, FALL, BRAKE, TOUCH }
 
 const BRAKE_TO := 7500.0 ## Lowest point of the path home, m.
-const MOON_ORBIT := 15000.0 ## m
+const MOON_ORBIT := 15000.0 ## m, where there is no air.
+const DAY := 86400.0 ## s
+const LEAD := 1.0 * DAY ## So long before leaving for another planet the burns are planned exactly.
 
 var goal := Goal.ORBIT
 var text := ""
@@ -27,6 +29,7 @@ var throttle := 0.0 ## What the guide would set.
 var wants_stage := false
 var wants_legs := false
 var wants_gas := false ## The cold gas thrusters should be on.
+var wants_fuel := &"" ## Tanks that should be filled from the other ship, see IgnVessel.get_tanks().
 var push := Vector3.ZERO ## With cold gas, m/s², in the world.
 var close := {} ## Close to a docking port: "ahead", "beside", "lean", "closing", "drift".
 var meeting := Meeting.new()
@@ -51,11 +54,14 @@ var _spot_place := Vector2.ZERO
 var _last_direction := Vector3.ZERO
 var _window := {} ## See IgnVessel.get_launch_window().
 var _window_from := 0.0
+var departs := 0.0 ## When it leaves for another planet, s; 0: already on the way, or no such plan.
+var arrives := 0.0 ## When it should be there; 0: it only goes to a moon.
+var _was_told := false ## That there is no lander.
 var _pushes := PackedFloat64Array() ## Several burns that belong together, as they were planned.
 
 
 func write() -> Dictionary:
-	return {"goal": goal, "climb": _climb, "landing": _landing, "visited": visited, "target": String(target), "brakes": _brakes, "corrections": _corrections, "pushes": _pushes}
+	return {"goal": goal, "climb": _climb, "landing": _landing, "visited": visited, "target": String(target), "brakes": _brakes, "corrections": _corrections, "pushes": _pushes, "departs": departs, "arrives": arrives}
 
 
 func read(data: Dictionary) -> void:
@@ -67,6 +73,8 @@ func read(data: Dictionary) -> void:
 	_brakes = data.get("brakes", false)
 	_corrections = data.get("corrections", 0)
 	_pushes = PackedFloat64Array(data.get("pushes", []))
+	departs = data.get("departs", 0.0)
+	arrives = data.get("arrives", 0.0)
 	_way = {}
 
 
@@ -80,6 +88,8 @@ func set_goal(new_goal: Goal) -> void:
 	_next_correction = 0.0
 	_spot = Vector3.INF
 	_pushes = PackedFloat64Array()
+	departs = 0.0
+	arrives = 0.0
 	meeting.reset()
 
 
@@ -94,9 +104,10 @@ func travel_to(body: StringName, burns := PackedFloat64Array()) -> void:
 func _plan_the_rest(vessel: Vessel) -> void:
 	var was_changed := _pushes.slice(4) != vessel.plan # By the player: then it is his plan.
 	_pushes = PackedFloat64Array()
-	if goal != Goal.TRAVEL or was_changed or vessel.get_burn_count() == 0:
+	if not goal in [Goal.TRAVEL, Goal.GO_HOME] or was_changed or vessel.get_burn_count() == 0:
 		return
-	var better := vessel.core.plan_again(vessel.world, vessel.plan, target, MOON_ORBIT)
+	var to := target if goal == Goal.TRAVEL else &"home"
+	var better := vessel.core.plan_again(vessel.world, vessel.plan, to, get_height_at(vessel, to), arrives)
 	if not better.is_empty():
 		vessel.set_plan(better)
 	_pushes = vessel.plan.duplicate()
@@ -105,6 +116,68 @@ func _plan_the_rest(vessel: Vessel) -> void:
 func return_home() -> void:
 	if goal != Goal.RETURN:
 		set_goal(Goal.RETURN)
+
+
+## Where a ship should go around a body, or how low its path should lead at home.
+static func get_height_at(vessel: Vessel, body: StringName) -> float:
+	if body == &"home":
+		return BRAKE_TO - 500.0
+	for def in vessel.world.system.bodies:
+		if def.id == body and def.air:
+			return def.air.thickness_km * 1000.0 + 12000.0
+	return MOON_ORBIT
+
+
+static func is_planet(vessel: Vessel, body: StringName) -> bool:
+	return vessel.world.system.bodies.any(func(def: IgnBodyDef) -> bool: return def.id == body and def.parent_id == &"sun")
+
+
+## To another planet. The date can be chosen by the player; without one it is the cheapest that comes soon.
+## Returns what to tell him if it is not possible.
+func fly_to_planet(vessel: Vessel, to: StringName, when := 0.0, until := 0.0) -> String:
+	var core := vessel.core
+	var here := StringName(vessel.instruments["body"])
+	var now := core.get_time()
+	var low := 0.0 if to == &"home" else get_height_at(vessel, to)
+	if when <= 0.0:
+		var best := core.find_transfer(vessel.world, here, to, low, now + LEAD * 1.1)
+		if not best.get("found", false):
+			return "No way found from here."
+		when = best["departs"]
+		until = best["arrives"]
+	var agency := vessel.fleet.agency if vessel.fleet else null
+	if to != &"home" and agency and agency.get_patience(vessel) < until - now:
+		return "%s away: nobody agrees to that without a bed. This ship needs crew quarters." % FlightHud.time(until - now)
+	vessel.set_plan(PackedFloat64Array())
+	if to == &"home":
+		set_goal(Goal.GO_HOME)
+	else:
+		travel_to(to)
+	departs = when
+	arrives = until
+	return ""
+
+
+## In orbit, before it leaves for another planet.
+func _wait_to_leave(vessel: Vessel, to: StringName) -> void:
+	var now := vessel.core.get_time()
+	direction = vessel.instruments["orbit_direction"]
+	waits = maxf(departs - LEAD - now, 0.0)
+	may_hurry = waits > 25.0
+	text = "%s leaves for %s in %s and arrives %s later. Pass the time with %s." % [vessel.vessel_name, call_body(vessel, to), FlightHud.time(departs - now), FlightHud.time(arrives - departs), Actions.label(&"time_faster")]
+	if waits > 0.0:
+		return
+	var burns := vessel.core.plan_transfer(vessel.world, to, get_height_at(vessel, to), departs, arrives)
+	if burns.is_empty():
+		# Not from this place, but perhaps a little later.
+		var again := vessel.core.find_transfer(vessel.world, StringName(vessel.instruments["body"]), to, 0.0 if to == &"home" else get_height_at(vessel, to), now + LEAD * 2.0)
+		if again.get("found", false):
+			departs = again["departs"]
+			arrives = again["arrives"]
+		return
+	departs = 0.0
+	vessel.set_plan(burns)
+	_pushes = burns
 
 
 ## The decision of the player to go on. Returns what to tell him if it is not possible.
@@ -130,7 +203,12 @@ func next_step(vessel: Vessel) -> String:
 		if problem == "":
 			set_goal(Goal.MEET)
 		return problem
-	if vessel.destination != &"" and at_home and not visited:
+	if vessel.destination != &"" and at_home and not visited and is_planet(vessel, vessel.destination):
+		if lander == 0 and not vessel.has_legs() and not _was_told:
+			_was_told = true
+			return "Nobody could land on %s: there is no lander on board. Dock one, or press %s again." % [call_body(vessel, vessel.destination), Actions.label(&"next_step")]
+		return fly_to_planet(vessel, vessel.destination)
+	elif vessel.destination != &"" and at_home and not visited:
 		var burn := vessel.core.plan_to_moon(vessel.world, vessel.destination, MOON_ORBIT, 60.0)
 		if burn.is_empty():
 			return "No way found from this orbit."
@@ -143,6 +221,8 @@ func next_step(vessel: Vessel) -> String:
 		return "Without landing legs this ship stays in orbit. %s plans the way home." % Actions.label(&"next_step")
 	elif not visited:
 		set_goal(Goal.LAND)
+	elif is_planet(vessel, i["body"]):
+		return fly_to_planet(vessel, &"home")
 	else:
 		var burn := vessel.core.plan_home(vessel.world, BRAKE_TO - 500.0)
 		if burn.is_empty():
@@ -159,6 +239,7 @@ func update(vessel: Vessel) -> void:
 	wants_stage = false
 	wants_legs = false
 	wants_gas = false
+	wants_fuel = &""
 	push = Vector3.ZERO
 	close = {}
 	waits = INF
@@ -174,6 +255,12 @@ func update(vessel: Vessel) -> void:
 		return_home()
 	if goal == Goal.MEET and vessel.get_target() and vessel.get_burn_count() > 0:
 		meeting.correct(vessel, vessel.get_target())
+	if goal == Goal.MEET and vessel.has_legs() and vessel.core.has_sleeping_engines() and i["height"] > top and not vessel.core.is_burning():
+		# A lander docks alone. Its launcher is long and heavy, and nobody wants to take it along.
+		direction = i["orbit_direction"]
+		wants_stage = true
+		text = "Only the lander docks. Drop the launcher with %s." % Actions.label(&"stage")
+		return
 	if vessel.get_burn_count() > 0 and i["height"] > top - 3000.0 and (goal != Goal.LAND or _landing < Landing.LOWER):
 		_follow_plan(vessel, i)
 		return
@@ -209,13 +296,13 @@ func _on_the_ground(vessel: Vessel, i: Dictionary) -> void:
 		may_hurry = waits > 25.0
 		throttle = 0.0
 		wants_stage = false
-		text = "Launch in %s, then the pad lies in the plane of %s. Pass the time with %s." % [FlightHud.time(waits), vessel.get_target().vessel_name, Actions.label(&"time_faster")]
+		text = "Launch in %s, then this place lies in the plane of %s. Pass the time with %s." % [FlightHud.time(waits), vessel.get_target().vessel_name, Actions.label(&"time_faster")]
 		return
 	if i["body"] == "home":
 		text = "Press %s to launch." % Actions.label(&"stage")
 	else:
 		visited = true
-		text = "Landed on the %s! %s: get out and walk. %s: launch, the guide flies." % [_name_of(vessel, i["body"]), Actions.label(&"leave_vessel"), Actions.label(&"autopilot")]
+		text = "Landed on %s! %s: get out and walk. %s: launch, the guide flies." % [call_body(vessel, i["body"]), Actions.label(&"leave_vessel"), Actions.label(&"autopilot")]
 
 
 # --- Into orbit
@@ -260,7 +347,7 @@ func _to_orbit(vessel: Vessel, i: Dictionary, top: float) -> void:
 		return
 
 	throttle = 1.0
-	direction = _climb_direction(i, up, east, top, goal_height, has_air)
+	direction = _climb_direction(i, up, east, top, goal_height * _get_thickness(vessel), has_air)
 	if vessel.core.next_stage_is_due():
 		_ask_for_stage(vessel)
 	elif _climb == Climb.UP:
@@ -307,26 +394,46 @@ func _stay(vessel: Vessel, i: Dictionary, top: float) -> void:
 		return
 	var next := Actions.label(&"next_step")
 	var map := Actions.label(&"map")
-	var body := _name_of(vessel, i["body"])
+	var body := call_body(vessel, i["body"])
 	var target_ship := vessel.get_target()
 	var lander := vessel.get_lander()
 	var tired := _get_tired(vessel)
 	if tired != "" and target_ship == null:
 		text = "%s: ten days without a bed. To fly home, press %s." % [tired, next]
+	elif lander > 0 and i["body"] != "home" and not visited and _fill_lander(vessel, lander):
+		pass
 	elif lander > 0 and i["body"] != "home" and not visited:
-		text = "In orbit around the %s! To go down with %s, press %s. The rest waits here." % [body, vessel.ships[lander]["name"], next]
+		text = "In orbit around %s! To go down with %s, press %s. The rest waits here." % [body, vessel.ships[lander]["name"], next]
 	elif vessel.mother_id > 0 and vessel.ships.has(vessel.mother_id):
 		text = "Everybody is back. To leave %s and plan the way home, press %s." % [vessel.vessel_name, next]
 	elif target_ship:
 		text = "In orbit. To plan the way to %s, press %s." % [target_ship.vessel_name, next]
 	elif i["body"] == "home" and vessel.destination != &"" and not visited:
-		text = "You are in orbit! To plan the way to the %s, press %s. The map is on %s." % [_name_of(vessel, vessel.destination), next, map]
+		text = "You are in orbit! To plan the way to %s, press %s. The map is on %s." % [call_body(vessel, vessel.destination), next, map]
 	elif i["body"] == "home":
 		text = "You are in orbit! Look around, or open the map with %s. To return, press %s." % [map, next]
 	elif visited:
-		text = "In orbit around the %s. To plan the way home, press %s." % [body, next]
+		text = "In orbit around %s. To plan the way home, press %s." % [body, next]
 	else:
-		text = "In orbit around the %s! To land, press %s." % [body, next]
+		text = "In orbit around %s! To land, press %s." % [body, next]
+
+
+## A lander starts with full tanks, if the ship that waits can spare the fuel. True as long as it takes.
+func _fill_lander(vessel: Vessel, lander: int) -> bool:
+	const FOR_HOME := 700.0 # m/s that the big ship keeps.
+	var small := {}
+	for group: Dictionary in vessel.core.get_tanks():
+		if group["member"] == lander:
+			small = group
+	var stages := vessel.core.get_stages()
+	var left: float = stages.reduce(func(sum: float, stage: Dictionary) -> float: return sum + stage["speed_change"], 0.0)
+	if small.is_empty() or small["fuel"] > small["capacity"] - 1.0 or left < FOR_HOME:
+		return false
+	wants_fuel = small["key"]
+	is_idle = false
+	waits = 0.0
+	text = "Fill the tanks of %s first, on the left: %d of %d kg." % [vessel.ships[lander]["name"], roundi(small["fuel"]), roundi(small["capacity"])]
+	return true
 
 
 ## "Lin wants to go home", or nothing.
@@ -379,6 +486,12 @@ func _climb_direction(i: Dictionary, up: Vector3, east: Vector3, top: float, goa
 	if high > top:
 		return _level(i, up)
 	return (up * cos(lean) + east * sin(lean)).normalized()
+
+
+## In thin air a rocket may lean over much earlier. 1: like the air of Earth.
+static func _get_thickness(vessel: Vessel) -> float:
+	var def := vessel.get_body_def()
+	return clampf(sqrt(def.air.density / 1.2), 0.3, 1.0) if def and def.air else 1.0
 
 
 ## Along the flight, but level.
@@ -447,38 +560,48 @@ func _aims(i: Dictionary) -> bool:
 
 
 ## Between burns: looks whether the path still goes where it should, and corrects it.
-func _travel(vessel: Vessel, i: Dictionary, target: StringName) -> void:
+func _travel(vessel: Vessel, i: Dictionary, to: StringName) -> void:
+	if departs > 0.0:
+		_wait_to_leave(vessel, to)
+		return
 	var core := vessel.core
 	var now := core.get_time()
 	var here: StringName = i["body"]
-	var is_home := target == &"home"
-	var title := "home" if is_home else "to the " + _name_of(vessel, target)
-	var wanted := BRAKE_TO - 500.0 if is_home else MOON_ORBIT
+	var is_home := to == &"home"
+	var is_far := arrives > 0.0 ## From one planet to another.
+	var title := "home" if is_home else "to " + call_body(vessel, to)
+	var wanted := get_height_at(vessel, to)
 	direction = i["orbit_direction"]
 	var arrival := {}
 	for leg: Dictionary in vessel.path:
-		if leg["body"] == String(target):
+		if leg["body"] == String(to):
 			arrival = leg
 			break
-	if here == target and is_finite(i["apoapsis"]) and i["apoapsis"] < 200000.0 and not is_home:
-		set_goal(Goal.STAY)
+	if here == to and is_finite(i["apoapsis"]) and i["apoapsis"] < 200000.0 and not is_home:
+		_finish_orbit(vessel, i, wanted)
 		return
 	var low: float = arrival.get("lowest", -1.0)
 	var reach := FlightHud.length(low) if low > 0.0 else "hits the ground"
-	var fits: bool = not arrival.is_empty() and low > wanted - (2500.0 if is_home else 7000.0) and low < wanted + (2500.0 if is_home else 15000.0)
-	if is_home and here == target and i["height"] < 400000.0:
+	if is_home and here == to and i["height"] < 400000.0:
 		return_home()
 		return
 	if vessel.path.is_empty():
 		text = "On the way %s." % title
 		return
-	var far_enough: bool = here != target or i["height"] > (400000.0 if is_home else 300000.0)
-	if not fits and far_enough and _corrections < 6 and (here == target or not is_home):
+	var begins: float = arrival.get("begins", arrives if is_far else now)
+	# Far away nobody can aim to the metre: 3 cm/s make a difference of a hundred kilometres after a month.
+	var blur := 0.03 * maxf(begins - now, 0.0) if is_far and here != to else 0.0
+	var fits: bool = not arrival.is_empty() and low > wanted - (2500.0 if is_home else 7000.0) - blur and low < wanted + (2500.0 if is_home else 15000.0) + blur
+	if low < 0.0 and blur > wanted and not arrival.is_empty():
+		fits = true # It is aimed at the planet, and that is all one can say by now.
+	var far_enough: bool = here != to or i["height"] > (400000.0 if is_home else 300000.0)
+	var may_correct := here == &"sun" or here == to if is_far else here == to or not is_home
+	if not fits and far_enough and may_correct and _corrections < (12 if is_far else 6):
 		if now >= _next_correction:
 			_corrections += 1
-			_next_correction = now + maxf(1200.0, (float(arrival.get("begins", now)) - now) * 0.35)
-			var burn := core.plan_correction(vessel.world, target, wanted, now + 90.0)
-			if not burn.is_empty() and Vector3(burn[1], burn[2], burn[3]).length() > 0.3:
+			_next_correction = now + maxf(1200.0, (begins - now) * 0.35)
+			var burn := core.plan_correction(vessel.world, to, wanted, now + 90.0, arrives if here != to else 0.0)
+			if not burn.is_empty() and Vector3(burn[1], burn[2], burn[3]).length() > (0.05 if is_far else 0.3):
 				vessel.set_plan(burn)
 				text = "The path needs a small correction."
 				return
@@ -486,23 +609,39 @@ func _travel(vessel: Vessel, i: Dictionary, target: StringName) -> void:
 		waits = maxf(_next_correction - now, 0.0)
 		may_hurry = waits > 25.0
 		return
-	if here == target and not is_home:
-		# Close to the moon: brake at the lowest point, to stay.
+	if here == to and not is_home:
+		# Close to the body: brake at the lowest point, to stay. Weak engines begin long before it.
 		var wait: float = i["time_to_periapsis"]
-		if i["height"] < 500000.0 and wait > 0.0:
+		if (i["height"] < 500000.0 or wait < 3600.0) and wait > 0.0:
 			var burn := core.plan_round(vessel.world, false)
 			if not burn.is_empty():
 				vessel.set_plan(burn)
 				return
-		text = "The %s is catching you. Closest: %s." % [_name_of(vessel, target), reach]
-		waits = maxf((i["height"] - 450000.0) / maxf(float(i["orbit_speed"]), 1.0), 0.0)
+		text = "%s is catching you. Closest: %s." % [call_body(vessel, to).capitalize(), reach]
+		waits = maxf(minf((i["height"] - 450000.0) / maxf(float(i["orbit_speed"]), 1.0), wait - 3500.0), 0.0)
 		may_hurry = waits > 25.0
 		return
-	var time := float(arrival.get("begins", now)) - now if here != target else float(i["time_to_periapsis"])
+	var time := begins - now if here != to else float(i["time_to_periapsis"])
 	text = "On the way %s: %s. Lowest point there: %s. Pass the time with %s." % [title, FlightHud.time(maxf(time, 0.0)), reach, Actions.label(&"time_faster")]
 	may_hurry = true
-	if here != target:
+	if here != to:
 		waits = maxf(time + 30.0, 0.0)
+		# On a long way it looks at the path again and again.
+		if is_far:
+			waits = minf(waits, maxf(time * 0.35, 1200.0))
+
+
+## After a long burn the orbit is rarely round. One more push at its highest point, if it comes too low.
+func _finish_orbit(vessel: Vessel, i: Dictionary, wanted: float) -> void:
+	var lowest_allowed := maxf(vessel._top_of_air() + 3000.0, wanted * 0.45)
+	if i["periapsis"] < lowest_allowed and _corrections < 20:
+		_corrections = 20
+		var burn := vessel.core.plan_round(vessel.world, true)
+		if not burn.is_empty():
+			vessel.set_plan(burn)
+			text = "One more push at the highest point."
+			return
+	set_goal(Goal.STAY)
 
 
 # --- Landing without air
@@ -530,7 +669,7 @@ func _land(vessel: Vessel, i: Dictionary) -> void:
 	if _landing in [Landing.DROP, Landing.WAIT] and _stay_clear(vessel):
 		return
 	var core := vessel.core
-	var body := _name_of(vessel, i["body"])
+	var body := call_body(vessel, i["body"])
 	var now := core.get_time()
 	var back := -Vector3(i["surface_direction"])
 	match _landing:
@@ -552,7 +691,7 @@ func _land(vessel: Vessel, i: Dictionary) -> void:
 			may_hurry = waits > 25.0
 			text = "Legs out with %s. To land in daylight, brake in %s." % [Actions.label(&"legs"), FlightHud.time(maxf(left, 0.0))]
 			if vessel.legs_out:
-				text = "To land on the %s in daylight, brake in %s." % [body, FlightHud.time(maxf(left, 0.0))]
+				text = "To land on %s in daylight, brake in %s." % [body, FlightHud.time(maxf(left, 0.0))]
 			if left <= 0.0:
 				_landing = Landing.LOWER
 		Landing.LOWER:
@@ -573,7 +712,7 @@ func _land(vessel: Vessel, i: Dictionary) -> void:
 			may_hurry = waits > 25.0
 			if waits <= 0.0:
 				_think(vessel, 100.0)
-			text = "Falling towards the %s. Engines off, nose against the flight. Braking begins in about %s." % [body, FlightHud.time(waits)] if waits > 0.0 else "Get ready to brake."
+			text = "Falling towards %s. Engines off, nose against the flight. Braking begins in about %s." % [body, FlightHud.time(waits)] if waits > 0.0 else "Get ready to brake."
 			if _needed > 0.80:
 				_landing = Landing.BRAKE
 		Landing.BRAKE:
@@ -677,7 +816,7 @@ func _find_way(vessel: Vessel) -> void:
 		_way_from = vessel.core.get_time()
 
 
-## "the Moon", but "Home".
+## "the Moon", but "Earth".
 static func call_body(vessel: Vessel, body: String) -> String:
 	var title := _name_of(vessel, body)
 	return "the " + title if title in ["Moon", "Sun"] else title

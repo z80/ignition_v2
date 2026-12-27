@@ -65,12 +65,33 @@ Plan plan_round(const System &system, const Flight &flight, bool at_highest);
 // centre of the moon. Looks through the next `horizon` seconds.
 Plan plan_to_moon(const System &system, const Flight &flight, int moon, double lowest, double horizon, const Pace &pace = {});
 // After the first of these pushes: the same plan, with the last one made exact again.
-Plan plan_again(const System &system, const Flight &flight, const std::vector<Burn> &burns, int moon, double lowest, const Pace &pace);
+Plan plan_again(const System &system, const Flight &flight, const std::vector<Burn> &burns, int target, double lowest, const Pace &pace, double arrives = 0.0);
 // From an orbit around a moon back to its planet, so that the path comes down to `lowest`.
 Plan plan_home(const System &system, const Flight &flight, double lowest, const Pace &pace = {});
+
+// --- To another planet
+
+// A flight from one planet to another, seen from far away: only the star pulls between them.
+struct Transfer {
+	bool found = false;
+	double departs = 0.0, arrives = 0.0; // s
+	double leave = 0.0, stay = 0.0; // Changes of speed at both ends, m/s.
+	Vec3 out, in; // Speed relative to the planets, far away from them.
+};
+// `low_from`, `low_to`: radius of a round orbit at each end. `low_to` 0: straight into the air.
+// `normal`: of the orbit from which it leaves; without it, the plane is as it should be.
+Transfer transfer_at(const System &system, int from, int to, double departs, double arrives, double low_from, double low_to, const Vec3 &normal = {});
+double usual_transfer(const System &system, int from, int to); // Duration of the cheapest way, s.
+// How often good moments come back, s.
+double transfer_rhythm(const System &system, int from, int to);
+// The best one that departs between `first` and `last`. Waiting costs a little.
+Transfer best_transfer(const System &system, int from, int to, double first, double last, double low_from, double low_to, const Vec3 &normal = {});
+// From an orbit around a planet to another planet: leaves near `transfer.departs`.
+Plan plan_transfer(const System &system, const Flight &flight, int target, double lowest, const Transfer &transfer, const Pace &pace = {});
+
 // Small push at `time` after which the path comes to `lowest` near `target`: the present reference, or
-// a body that the path will reach.
-Plan plan_correction(const System &system, const Flight &flight, int target, double lowest, double time);
+// a body that the path will reach. `arrives`: when it should be at another planet.
+Plan plan_correction(const System &system, const Flight &flight, int target, double lowest, double time, double arrives = 0.0);
 
 // Two burns to another vessel around the same body: one to leave, one to have the same speed when it
 // arrives. Looks for the cheapest way that begins within `horizon` seconds, but does not wait long for

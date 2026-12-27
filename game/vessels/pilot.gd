@@ -47,6 +47,7 @@ func take(new_vessel: Vessel) -> void:
 		autopilot = false
 		holds = true
 		aim = Aim.NONE
+		_was_flying = false
 	blinks = 0.0
 	active = true
 	Actions.activate(Actions.Set.FLIGHT)
@@ -296,6 +297,8 @@ func _fly_by_itself(delta: float) -> void:
 		vessel.legs_out = true
 	if guide.wants_gas:
 		vessel.core.uses_gas = true
+	if guide.wants_fuel != &"":
+		vessel.pump_into = guide.wants_fuel
 	if guide.wants_stage and _wait <= 0.0:
 		_wait = 1.0
 		vessel.activate_stage()

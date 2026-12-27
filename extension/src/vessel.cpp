@@ -1014,7 +1014,7 @@ PackedFloat64Array IgnVessel::plan_to_moon(IgnWorldView *world, const StringName
 			[&](double speed) { return vessel.burn_time(speed); }));
 }
 
-PackedFloat64Array IgnVessel::plan_again(IgnWorldView *world, const PackedFloat64Array &burns, const StringName &body, double height) const {
+PackedFloat64Array IgnVessel::plan_again(IgnWorldView *world, const PackedFloat64Array &burns, const StringName &body, double height, double arrives) const {
 	ERR_FAIL_NULL_V(world, PackedFloat64Array());
 	const ign::System &system = world->system_core();
 	const int target = system.find(String(body).utf8().get_data());
@@ -1024,6 +1024,124 @@ PackedFloat64Array IgnVessel::plan_again(IgnWorldView *world, const PackedFloat6
 		old.push_back({ burns[i], { burns[i + 1], burns[i + 2], burns[i + 3] } });
 	}
 	return to_numbers(ign::plan_again(system, vessel.flight, old, target, system.body(target).radius + height,
+			[&](double speed) { return vessel.burn_time(speed); }, arrives));
+}
+
+namespace {
+
+constexpr double usual_height = 45000.0; // Of an orbit from which a ship leaves, if there is none yet, m.
+
+struct Ends {
+	int from = -1, to = -1;
+	double low_from = 0.0, low_to = 0.0;
+	ign::Vec3 normal;
+};
+
+Ends ends_of(const ign::System &system, const ign::Flight &flight, const StringName &from, const StringName &to, double height) {
+	Ends out;
+	out.from = system.find(String(from).utf8().get_data());
+	out.to = system.find(String(to).utf8().get_data());
+	if (out.from < 0 || out.to < 0) {
+		return out;
+	}
+	out.low_from = system.body(out.from).radius + usual_height;
+	out.low_to = height > 0.0 ? system.body(out.to).radius + height : 0.0;
+	const ign::Elements orbit = ign::Elements::from_motion(flight.motion, system.body(flight.reference).mu);
+	if (flight.reference == out.from && orbit.is_closed() && orbit.periapsis() > system.body(out.from).radius) {
+		out.low_from = orbit.semi_major_axis();
+		out.normal = flight.motion.r.cross(flight.motion.v);
+	}
+	return out;
+}
+
+} // namespace
+
+Dictionary IgnVessel::get_transfer(IgnWorldView *world, const StringName &from, const StringName &to, double height, double departs, double arrives) const {
+	Dictionary d;
+	ERR_FAIL_NULL_V(world, d);
+	const ign::System &system = world->system_core();
+	const Ends e = ends_of(system, vessel.flight, from, to, height);
+	ERR_FAIL_COND_V(e.from < 0 || e.to < 0, d);
+	const ign::Transfer t = ign::transfer_at(system, e.from, e.to, departs, arrives, e.low_from, e.low_to, e.normal);
+	d["found"] = t.found;
+	if (!t.found) {
+		return d;
+	}
+	d["departs"] = t.departs;
+	d["arrives"] = t.arrives;
+	d["leave"] = t.leave;
+	d["stay"] = t.stay;
+	// For a picture from above: the same moments for all three. In 1e9 m.
+	const int star = system.body(e.from).parent;
+	const ign::Motion begin = system.relative(e.from, star, departs);
+	const ign::Motion ship{ begin.r, begin.v + t.out };
+	const auto flat = [](const ign::Vec3 &r) { return Vector2(real_t(r.x * 1e-9), real_t(r.z * 1e-9)); };
+	constexpr int parts = 96;
+	PackedVector2Array path, first, second, first_orbit, second_orbit;
+	for (int i = 0; i <= parts; ++i) {
+		const double time = departs + (arrives - departs) * i / parts;
+		path.push_back(flat(ign::kepler_advance(ship, time - departs, system.body(star).mu).r));
+		first.push_back(flat(system.relative(e.from, star, time).r));
+		second.push_back(flat(system.relative(e.to, star, time).r));
+		first_orbit.push_back(flat(system.relative(e.from, star, departs + system.body(e.from).orbit.period(system.body(star).mu) * i / parts).r));
+		second_orbit.push_back(flat(system.relative(e.to, star, departs + system.body(e.to).orbit.period(system.body(star).mu) * i / parts).r));
+	}
+	d["path"] = path;
+	d["from"] = first;
+	d["to"] = second;
+	d["from_orbit"] = first_orbit;
+	d["to_orbit"] = second_orbit;
+	return d;
+}
+
+Dictionary IgnVessel::find_transfer(IgnWorldView *world, const StringName &from, const StringName &to, double height, double first, double last) const {
+	Dictionary d;
+	ERR_FAIL_NULL_V(world, d);
+	const ign::System &system = world->system_core();
+	const Ends e = ends_of(system, vessel.flight, from, to, height);
+	ERR_FAIL_COND_V(e.from < 0 || e.to < 0, d);
+	const double until = last > first ? last : first + 1.05 * ign::transfer_rhythm(system, e.from, e.to);
+	const ign::Transfer t = ign::best_transfer(system, e.from, e.to, first, until, e.low_from, e.low_to, e.normal);
+	if (!t.found) {
+		d["found"] = false;
+		return d;
+	}
+	return get_transfer(world, from, to, height, t.departs, t.arrives);
+}
+
+Dictionary IgnVessel::get_transfer_chart(IgnWorldView *world, const StringName &from, const StringName &to, double height, double first, double last, int wide, int high) const {
+	Dictionary d;
+	ERR_FAIL_NULL_V(world, d);
+	const ign::System &system = world->system_core();
+	const Ends e = ends_of(system, vessel.flight, from, to, height);
+	ERR_FAIL_COND_V(e.from < 0 || e.to < 0 || wide < 2 || high < 2, d);
+	const double until = last > first ? last : first + 1.05 * ign::transfer_rhythm(system, e.from, e.to);
+	const double usual = ign::usual_transfer(system, e.from, e.to), shortest = 0.45 * usual, longest = 1.8 * usual;
+	PackedFloat32Array cost; // Row by row, the shortest flights first. Negative: impossible.
+	cost.resize(int64_t(wide) * high);
+	for (int k = 0; k < high; ++k) {
+		for (int i = 0; i < wide; ++i) {
+			const double departs = first + (until - first) * i / (wide - 1), lasts = shortest + (longest - shortest) * k / (high - 1);
+			const ign::Transfer t = ign::transfer_at(system, e.from, e.to, departs, departs + lasts, e.low_from, e.low_to, e.normal);
+			cost[int64_t(k) * wide + i] = t.found ? float(t.leave + t.stay) : -1.0f;
+		}
+	}
+	d["cost"] = cost;
+	d["first"] = first;
+	d["last"] = until;
+	d["shortest"] = shortest;
+	d["longest"] = longest;
+	return d;
+}
+
+PackedFloat64Array IgnVessel::plan_transfer(IgnWorldView *world, const StringName &body, double height, double departs, double arrives) const {
+	ERR_FAIL_NULL_V(world, PackedFloat64Array());
+	const ign::System &system = world->system_core();
+	const int target = system.find(String(body).utf8().get_data()), here = vessel.flight.reference;
+	ERR_FAIL_COND_V(target < 0, PackedFloat64Array());
+	const double low = ign::Elements::from_motion(vessel.flight.motion, system.body(here).mu).semi_major_axis();
+	const ign::Transfer t = ign::transfer_at(system, here, target, departs, arrives, low, 0.0, vessel.flight.motion.r.cross(vessel.flight.motion.v));
+	return to_numbers(ign::plan_transfer(system, vessel.flight, target, system.body(target).radius + height, t,
 			[&](double speed) { return vessel.burn_time(speed); }));
 }
 
@@ -1035,12 +1153,12 @@ PackedFloat64Array IgnVessel::plan_home(IgnWorldView *world, double height) cons
 			[&](double speed) { return vessel.burn_time(speed); }));
 }
 
-PackedFloat64Array IgnVessel::plan_correction(IgnWorldView *world, const StringName &body, double height, double time) const {
+PackedFloat64Array IgnVessel::plan_correction(IgnWorldView *world, const StringName &body, double height, double time, double arrives) const {
 	ERR_FAIL_NULL_V(world, PackedFloat64Array());
 	const ign::System &system = world->system_core();
 	const int target = system.find(String(body).utf8().get_data());
 	ERR_FAIL_COND_V(target < 0, PackedFloat64Array());
-	return to_numbers(ign::plan_correction(system, vessel.flight, target, system.body(target).radius + height, time));
+	return to_numbers(ign::plan_correction(system, vessel.flight, target, system.body(target).radius + height, time, arrives));
 }
 
 Vector3 IgnVessel::get_burn(IgnWorldView *world) const {
@@ -1239,9 +1357,13 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_legs", "world"), &IgnVessel::get_legs);
 	ClassDB::bind_method(D_METHOD("plan_round", "world", "at_highest"), &IgnVessel::plan_round);
 	ClassDB::bind_method(D_METHOD("plan_to_moon", "world", "body", "height", "hours"), &IgnVessel::plan_to_moon);
-	ClassDB::bind_method(D_METHOD("plan_again", "world", "burns", "body", "height"), &IgnVessel::plan_again);
+	ClassDB::bind_method(D_METHOD("plan_again", "world", "burns", "body", "height", "arrives"), &IgnVessel::plan_again, DEFVAL(0.0));
+	ClassDB::bind_method(D_METHOD("find_transfer", "world", "from", "to", "height", "first", "last"), &IgnVessel::find_transfer, DEFVAL(0.0));
+	ClassDB::bind_method(D_METHOD("get_transfer", "world", "from", "to", "height", "departs", "arrives"), &IgnVessel::get_transfer);
+	ClassDB::bind_method(D_METHOD("get_transfer_chart", "world", "from", "to", "height", "first", "last", "wide", "high"), &IgnVessel::get_transfer_chart);
+	ClassDB::bind_method(D_METHOD("plan_transfer", "world", "body", "height", "departs", "arrives"), &IgnVessel::plan_transfer);
 	ClassDB::bind_method(D_METHOD("plan_home", "world", "height"), &IgnVessel::plan_home);
-	ClassDB::bind_method(D_METHOD("plan_correction", "world", "body", "height", "time"), &IgnVessel::plan_correction);
+	ClassDB::bind_method(D_METHOD("plan_correction", "world", "body", "height", "time", "arrives"), &IgnVessel::plan_correction, DEFVAL(0.0));
 	ClassDB::bind_method(D_METHOD("get_burn", "world"), &IgnVessel::get_burn);
 	ClassDB::bind_method(D_METHOD("begin_burn"), &IgnVessel::begin_burn);
 	ClassDB::bind_method(D_METHOD("end_burn"), &IgnVessel::end_burn);

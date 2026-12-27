@@ -10,6 +10,7 @@ extends RefCounted
 const BEHIND := 150.0 ## m. So far away the engine is used for the last time.
 const FAR := 3000.0 ## m. From here on a new path is planned.
 const FRONT := 12.0 ## m in front of the port: there everything is made straight.
+const CLEAR := 5.0 ## m in front of the port. From here on nothing of the other ship is in the way.
 
 var _next_look := 0.0
 var _fixes := 0
@@ -109,13 +110,18 @@ func approach(vessel: Vessel, target: Vessel, guide: FlightGuide) -> void:
 	var along := goal.normalized()
 	var nearest := along * clampf(place.dot(along), 0.0, goal.length())
 	var miss := nearest - place
-	if miss.length() < free and place.dot(along) > 0.0 and nearest.length() < goal.length() - 0.5 or place.length() < free * 0.8 and goal.length() > 3.0 and ahead < FRONT * 0.6:
-		var side := miss - axis * miss.dot(axis)
+	var is_blocked := miss.length() < free and place.dot(along) > 0.0 and nearest.length() < goal.length() - 0.5 or place.length() < free * 0.8 and goal.length() > 3.0
+	if is_blocked and ahead < CLEAR:
+		# First to the side, until there is room; then forward, until the port lies ahead.
+		var from_axis := axis * place.dot(axis) - place
+		var side := from_axis if from_axis.length() > 0.5 else miss - axis * miss.dot(axis)
 		if side.length() < 0.5:
 			side = axis.cross(vessel.get_up_vector())
 		if side.length() < 0.1:
 			side = axis.cross(Vector3.RIGHT)
-		goal = place + side.normalized() * free * 1.25 + axis * maxf(ahead * 0.0 + FRONT * 0.5, 0.0)
+		goal = side.normalized() * free * 1.25 - from_axis
+		if from_axis.length() > free * 0.95:
+			goal += axis * (FRONT - ahead)
 		text = "Around %s to its port: %s. %s" % [target.vessel_name, FlightHud.length(goal.length()), _keys()]
 	guide.text = text
 	_go(vessel, guide, goal, velocity, away)
@@ -174,7 +180,8 @@ func _choose_ports(vessel: Vessel, target: Vessel, place: Vector3) -> Dictionary
 	if not theirs.any(func(port: Dictionary) -> bool: return port["name"] == _port):
 		var best := -INF
 		for port: Dictionary in theirs:
-			var looks := (turn * Vector3(port["own_axis"])).dot(-place.normalized())
+			# Better on the nose than at the side: then the engine pushes through the middle of both.
+			var looks := (turn * Vector3(port["own_axis"])).dot(-place.normalized()) + 0.6 * absf(Vector3(port["own_axis"]).y)
 			if looks > best:
 				best = looks
 				_port = port["name"]

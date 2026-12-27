@@ -33,6 +33,13 @@ System home_system() {
 	moon.mu = 1.62 * moon.radius * moon.radius;
 	moon.orbit = Elements::from_semi_major_axis(1.2067e7, 0.045, 0.0873, 2.18, 5.55, 2.356);
 	s.add(moon);
+	Body mars;
+	mars.id = "rust";
+	mars.parent = 0;
+	mars.radius = 106404.0;
+	mars.mu = 3.72 * mars.radius * mars.radius;
+	mars.orbit = Elements::from_semi_major_axis(7.1556e9, 0.0934, 0.0323, 0.855, 4.99, 0.3316);
+	s.add(mars);
 	return s;
 }
 
@@ -222,6 +229,85 @@ TEST_CASE("a very weak engine pushes several times") {
 		REQUIRE(better.legs.size() >= 2);
 		REQUIRE(!better.legs[1].lowest.empty());
 		CHECK(std::abs(better.legs[1].lowest[0].motion.r.length() - wanted) < 2000.0);
+	}
+}
+
+TEST_CASE("to another planet and back") {
+	const System s = home_system();
+	const double around_mars = s.body(3).radius + 40000.0;
+	for (const double strength : { 9.0, 1.6 }) { // m/s^2
+		CAPTURE(strength);
+		const Pace pace = [&](double speed) { return speed / strength; };
+		auto seconds = [began = std::chrono::steady_clock::now()]() mutable {
+			const double out = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+			began = std::chrono::steady_clock::now();
+			return out;
+		};
+		Flight f = low_orbit(s, 0.38, 1.9);
+		const auto go_there = [&](int target, double low_to, double lowest, double most) {
+			const double rhythm = transfer_rhythm(s, f.reference, target);
+			const Transfer t = best_transfer(s, f.reference, target, f.time + 86400.0, f.time + 1.1 * rhythm, f.motion.r.length(), low_to, f.motion.r.cross(f.motion.v));
+			REQUIRE(t.found);
+			const double chart = seconds();
+			f = fly(s, f, t.departs - 60000.0);
+			const Plan go = plan_transfer(s, f, target, lowest, t, pace);
+			REQUIRE(go.found);
+			std::vector<Burn> burns = go.before;
+			burns.push_back(go.burn);
+			double speed = 0.0;
+			for (const Burn &burn : burns) {
+				speed += burn.change.length();
+			}
+			if (print_plans) {
+				std::printf("%.1f m/s2 to %d: waits %.0f d, flies %.0f d, %.0f + %.0f m/s; %zu pushes with %.0f m/s; %.2f s and %.2f s\n", strength, target,
+						(t.departs - f.time) / 86400.0, (t.arrives - t.departs) / 86400.0, t.leave, t.stay, burns.size(), speed, chart, seconds());
+			}
+			CHECK(speed < most);
+			CHECK((burns.size() > 1) == (strength < 3.0 && target == 3));
+			const Prediction path = predict(s, f, burns);
+			REQUIRE(path.legs.size() >= 3);
+			CHECK(path.legs[1].reference == 0);
+			CHECK(path.legs[2].reference == target);
+			REQUIRE(!path.legs[2].lowest.empty());
+			CHECK(std::abs(path.legs[2].lowest[0].motion.r.length() - lowest) < 60000.0);
+
+			// Flown, a little clumsily, and corrected twice.
+			while (!burns.empty()) {
+				Burn burn = burns.front();
+				burn.change = burn.change * 1.0005;
+				f = apply(s, f, burn);
+				burns.erase(burns.begin());
+				if (!burns.empty()) {
+					const Plan again = plan_again(s, f, burns, target, lowest, pace, t.arrives);
+					REQUIRE(again.found);
+					burns = again.before;
+					burns.push_back(again.burn);
+				}
+			}
+			for (const double wait : { 100000.0, 0.7 * (t.arrives - t.departs) }) {
+				f = fly(s, f, f.time + wait);
+				const Plan better = plan_correction(s, f, target, lowest, f.time + 100.0, t.arrives);
+				REQUIRE(better.found);
+				if (print_plans) {
+					std::printf("  correction %.2f m/s, %.2f s\n", better.burn.change.length(), seconds());
+				}
+				CHECK(better.burn.change.length() < 25.0);
+				f = apply(s, f, better.burn);
+			}
+			while (f.reference != target) {
+				f = fly(s, f, f.time + 3000.0);
+			}
+			CHECK(std::abs(Elements::from_motion(f.motion, s.body(target).mu).periapsis() - lowest) < 20000.0);
+			CHECK(f.motion.r.cross(f.motion.v).y > 0.0); // Along with the rotation of the planet.
+		};
+		go_there(3, around_mars, around_mars, 760.0);
+		const Plan stay = plan_round(s, f, false);
+		REQUIRE(stay.found);
+		Burn slow = stay.burn;
+		slow.lasts = pace(slow.change.length());
+		f = apply(s, f, slow);
+		CHECK(Elements::from_motion(f.motion, s.body(3).mu).eccentricity < 0.15);
+		go_there(1, 0.0, s.body(1).radius + 7000.0, 480.0);
 	}
 }
 

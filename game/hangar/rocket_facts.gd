@@ -15,6 +15,7 @@ var landers: Array[Dictionary] = []
 
 const FLAT_SHIELDS: Array[StringName] = [&"heat_shield", &"heat_shield_wide"]
 const LANDER := 900.0 ## m/s down to the Moon and up again, with some reserve.
+const LANDER_MARS := 1900.0 ## The same for Mars.
 
 
 func read(new_design: VesselDesign, nodes: Array[RocketPart]) -> void:
@@ -84,6 +85,8 @@ func get_air_center() -> float:
 func get_needed_speed() -> float:
 	if design.destination == &"moon":
 		return VesselDesign.MOON if get_lander().is_empty() else VesselDesign.MOON_WITH_LANDER
+	if design.destination == &"rust":
+		return VesselDesign.MARS
 	return VesselDesign.ORBIT
 
 
@@ -113,18 +116,26 @@ func get_goals() -> Array:
 	var out := []
 	out.append(["Crew on board", design.has(&"is_command")])
 	out.append(["Takes off: pushes %.1f times its weight" % lift, lift >= 1.15])
-	var target := "the Moon and back" if design.destination == &"moon" else "orbit"
+	var target: String = {&"moon": "the Moon and back", &"rust": "Mars and back"}.get(design.destination, "orbit")
 	out.append(["For %s: %d of %d m/s" % [target, roundi(speed_change), roundi(get_needed_speed())], speed_change >= get_needed_speed()])
 	var lander := get_lander()
-	if design.destination == &"moon" and not lander.is_empty():
-		out.append(["%s, down and up: %d of %d m/s" % [lander["name"], roundi(lander["speed_change"]), roundi(LANDER)], lander["speed_change"] >= LANDER])
+	var enough := LANDER_MARS if design.destination == &"rust" else LANDER
+	if design.destination != &"" and not lander.is_empty():
+		out.append(["%s, down and up: %d of %d m/s" % [lander["name"], roundi(lander["speed_change"]), roundi(enough)], lander["speed_change"] >= enough])
+	elif design.destination == &"rust":
+		out.append(["A docking port for the lander", _has(&"is_port")])
 	elif design.destination == &"moon":
 		out.append(["Landing legs", design.has(&"legs")])
 	var beds := _sum(&"beds")
-	if beds > 0:
+	if design.destination == &"rust" and beds == 0:
+		out.append(["Beds: the way takes 46 days", false])
+	elif beds > 0:
 		var seats := _sum(&"seats")
 		out.append(["For long flights: beds for %d, seats for %d" % [beds, seats], true])
-	out.append(["Comes home: parachute, heat shield, decoupler", _comes_home()])
+	if design.is_lander():
+		out.append(["Meets the ship that takes the crew home: docking port, cold gas", design.has(&"has_jets") and design.has(&"gas")])
+	else:
+		out.append(["Comes home: parachute, heat shield, decoupler", _comes_home()])
 	return out
 
 
@@ -149,11 +160,12 @@ func get_advice() -> String:
 		return "Start with the capsule: click it on the left, then click into the hall."
 	if not design.has(&"is_command"):
 		return "Somebody has to fly it: add a capsule."
-	if not _has(&"chute"):
+	var is_lander := design.is_lander()
+	if not _has(&"chute") and not is_lander:
 		return "Put a parachute on top of the capsule."
-	if not design.parts.any(func(part: VesselDesign.Part) -> bool: return part.id in FLAT_SHIELDS):
+	if not is_lander and not design.parts.any(func(part: VesselDesign.Part) -> bool: return part.id in FLAT_SHIELDS):
 		return "Below the capsule comes the heat shield."
-	if not _comes_home():
+	if not is_lander and not _comes_home():
 		return "Below the heat shield comes a decoupler: only the capsule returns."
 	if not design.has(&"fuel"):
 		return "Now fuel: put a tank below the decoupler."
@@ -174,6 +186,10 @@ func get_advice() -> String:
 		return "Still %d m/s missing: another stage below. First an interstage around the engine, then a bigger tank and engine." % missing
 	if design.destination == &"moon" and not design.has(&"legs"):
 		return "It needs landing legs around the lowest tank of the lander."
+	if design.destination == &"rust" and not design.has(&"beds"):
+		return "The way to Mars takes 46 days: it needs crew quarters, above the tank of the last stage."
+	if design.destination == &"rust" and not _has(&"is_port"):
+		return "It needs a docking port, so that a lander can come along."
 	if lift < 1.15:
 		return "Too heavy for its engine: it pushes only %.1f times its weight. Take a stronger one, or add boosters." % lift
 	if not design.has(&"fins"):

@@ -22,6 +22,7 @@
 [node name="Stork" type="RigidBody3D"]
 script = ExtResource("v")
 vessel_name = "Stork"
+destination = &"rust"
 
 [node name="CapsuleThree" parent="." instance=ExtResource("capsule_three")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 22, 0)

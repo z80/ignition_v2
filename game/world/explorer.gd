@@ -29,7 +29,7 @@ const PLACES: Array[Dictionary] = [
 		"sun": 40.0, "morning": true, "look": "home", "beside": 0.0, "pitch": 0.0},
 	{"name": "Above the Moon", "body": "moon", "latitude": 8.0, "longitude": 107.0, "height": 250.0,
 		"sun": 25.0, "morning": true, "look": "home", "beside": 0.0, "pitch": 0.0},
-	{"name": "Canyon of Rust", "body": "rust", "latitude": 10.0, "longitude": 20.0, "height": 30.0,
+	{"name": "Canyon on Mars", "body": "rust", "latitude": 10.0, "longitude": 20.0, "height": 30.0,
 		"sun": 20.0, "morning": true, "look": "", "beside": 70.0, "pitch": -2.0},
 	{"name": "Forest", "body": "home", "latitude": 8.0, "longitude": -177.0, "height": 1.7,
 		"sun": 35.0, "morning": true, "look": "", "beside": 70.0, "pitch": -2.0},

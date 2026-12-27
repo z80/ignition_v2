@@ -68,6 +68,7 @@ func _init() -> void:
 	_engine("engine_wide", 1.25, 0.80, 0.25, 1.17)
 	_engine_space()
 	_crew_quarters()
+	_tank_space()
 	_fin()
 	_pad()
 	quit()
@@ -627,6 +628,28 @@ func _crew_quarters() -> void:
 			_box(_of(by_paint, "orange"), Transform3D(Basis(Vector3.UP, -a), Vector3(cos(a) * (R + 0.07), 1.05, sin(a) * (R + 0.07))), Vector3(0.03, 1.0, 0.03))
 			for y: float in [0.58, 1.05, 1.52]:
 				_box(_of(by_paint, "orange"), Transform3D(Basis(Vector3.UP, -a), Vector3(cos(a) * (R + 0.03), y, sin(a) * (R + 0.03))), Vector3(0.08, 0.03, 0.03)))
+
+
+## Thin walls in golden foil, held by a cage.
+func _tank_space() -> void:
+	_paint("foil", Color(0.95, 0.70, 0.28), 0.75, 0.30)
+	const R := 1.25
+	const HEIGHT := 2.2
+	var folds := []
+	# The foil is not smooth: small waves between the rings.
+	for i in 25:
+		var y := 0.22 + (HEIGHT - 0.44) * i / 24.0
+		folds.append([y, R - 0.09 + (0.018 if i % 2 else 0.0)])
+	_store("tank_space", [
+		["metal", [[0.0, 0.0], [0.0, R - 0.05], [0.05, R - 0.02], [0.12, R], [0.20, R], [0.22, R - 0.09]]],
+		["foil", folds],
+		["metal", [[HEIGHT - 0.22, R - 0.09], [HEIGHT - 0.20, R], [HEIGHT - 0.12, R], [HEIGHT - 0.05, R - 0.02], [HEIGHT, R - 0.05], [HEIGHT, 0.0]]],
+		["dark", [[HEIGHT * 0.5 - 0.06, R - 0.075], [HEIGHT * 0.5 - 0.05, R - 0.02], [HEIGHT * 0.5 + 0.05, R - 0.02], [HEIGHT * 0.5 + 0.06, R - 0.075]]],
+	], func(by_paint: Dictionary) -> void:
+		for i in 8:
+			var a := TAU * (i + 0.5) / 8.0
+			_box(_of(by_paint, "metal"), Transform3D(Basis(Vector3.UP, -a), Vector3(cos(a) * (R - 0.045), HEIGHT * 0.5, sin(a) * (R - 0.045))), Vector3(0.05, HEIGHT - 0.3, 0.05))
+		_box(_of(by_paint, "white"), Transform3D(Basis(), Vector3(0.0, HEIGHT * 0.5, R + 0.01)), Vector3(0.16, HEIGHT - 0.24, 0.10)))
 
 
 func _fin() -> void:

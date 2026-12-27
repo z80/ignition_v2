@@ -2,11 +2,14 @@ class_name GroundSmoke
 extends Node3D
 ## Dust and smoke that an engine blows over the ground, and the light of a sky without air.
 
+## Thick air: clouds. Thin air: the dust of the ground. None: dust in flat arcs.
+enum Kind { CLOUDS, DUST, ARCS }
+
 var world: IgnWorldView
 var vessel: Vessel
 
 var _smoke: GPUParticles3D
-var _in_air := true
+var _kind := Kind.CLOUDS
 var _place := Placed.new() ## The dust stays there, while the world goes along with the vessel.
 
 
@@ -70,9 +73,10 @@ func _process(_delta: float) -> void:
 			_smoke.amount_ratio = clampf(1.2 - height / 45.0, 0.1, 1.0)
 	_smoke.emitting = blows
 	var has_air := world.get_body_def() != null and world.get_body_def().air != null
-	if has_air != _in_air:
-		_in_air = has_air
-		_set_smoke(has_air)
+	var kind := Kind.ARCS if not has_air else (Kind.DUST if world.get_body_def().air.density < 0.4 else Kind.CLOUDS)
+	if kind != _kind:
+		_kind = kind
+		_set_smoke(kind)
 	# Without air the sky is black, but the sunlit ground lights everything from below.
 	var environment: Environment = world.environment
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY if has_air else Environment.AMBIENT_SOURCE_COLOR
@@ -84,7 +88,8 @@ func _process(_delta: float) -> void:
 
 
 ## Clouds in the air. Without air, dust flies away in flat arcs and falls down again.
-func _set_smoke(has_air: bool) -> void:
+func _set_smoke(kind: Kind) -> void:
+	var has_air := kind != Kind.ARCS
 	var how: ParticleProcessMaterial = _smoke.process_material
 	how.flatness = 0.94 if has_air else 0.90
 	how.initial_velocity_min = 7.0 if has_air else 14.0
@@ -96,3 +101,12 @@ func _set_smoke(has_air: bool) -> void:
 	how.scale_max = 17.0 if has_air else 5.0
 	how.color = Color.WHITE if has_air else Color(0.62, 0.61, 0.59, 0.5)
 	_smoke.lifetime = 6.0 if has_air else 2.6
+	if kind == Kind.DUST:
+		var ground: Color = world.get_body_def().terrain.ground_color if world.get_body_def().terrain else Color(0.6, 0.5, 0.4)
+		how.color = Color(ground.r * 1.15, ground.g * 1.2, ground.b * 1.3, 0.75)
+		how.initial_velocity_min = 10.0
+		how.initial_velocity_max = 34.0
+		how.gravity = Vector3(0.0, 0.2, 0.0)
+		how.scale_min = 6.0
+		how.scale_max = 14.0
+		_smoke.lifetime = 4.0

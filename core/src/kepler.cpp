@@ -77,10 +77,15 @@ Motion kepler_advance(const Motion &start, double dt, double mu) {
 		chi = root_mu * dt / r0;
 	}
 
-	// Laguerre's method: converges from almost any start, also for extreme orbits.
+	// Laguerre's method: converges from almost any start, also for extreme orbits. The time always grows with
+	// the anomaly, so there is one solution, between `low` and `high`: whatever leaves this interval is wrong.
+	double low = dt > 0.0 ? 0.0 : -infinity, high = dt > 0.0 ? infinity : 0.0;
+	if (!(chi > low && chi < high)) {
+		chi = root_mu * dt / r0;
+	}
 	double c = 0.5, s = 1.0 / 6.0;
 	const double target = root_mu * dt;
-	for (int i = 0; i < 60; ++i) {
+	for (int i = 0; i < 200; ++i) {
 		const double z = alpha * chi * chi;
 		stumpff(z, c, s);
 		const double f = sigma * chi * chi * c + (1.0 - alpha * r0) * chi * chi * chi * s + r0 * chi - target;
@@ -88,14 +93,21 @@ Motion kepler_advance(const Motion &start, double dt, double mu) {
 		const double f2 = sigma * (1.0 - z * c) + (1.0 - alpha * r0) * chi * (1.0 - z * s);
 		const double root = std::sqrt(std::abs(16.0 * f1 * f1 - 20.0 * f * f2));
 		const double denominator = f1 >= 0.0 ? f1 + root : f1 - root;
-		if (denominator == 0.0) {
-			break;
-		}
 		const double step = 5.0 * f / denominator;
-		chi -= step;
 		if (std::abs(step) <= 1e-15 * std::abs(chi)) {
+			chi -= step;
 			break;
 		}
+		const bool too_far = std::isfinite(f) ? f > 0.0 : chi > 0.0;
+		(too_far ? high : low) = chi;
+		double next = chi - step;
+		if (!(next > low && next < high)) {
+			next = std::isinf(low) || std::isinf(high) ? 2.0 * chi : 0.5 * (low + high);
+			if (next == low || next == high) {
+				break;
+			}
+		}
+		chi = next;
 	}
 	const double z = alpha * chi * chi;
 	stumpff(z, c, s);

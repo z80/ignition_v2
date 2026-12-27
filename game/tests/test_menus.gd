@@ -242,7 +242,7 @@ func test_saves_in_orbit_with_a_plan() -> void:
 	var plan := vessel.plan.duplicate()
 	var goal: int = scene.pilot.guide.goal
 	var parts := vessel.core.get_part_names()
-	check(scene._get_place_text().contains("In orbit around Home"), "described: " + scene._get_place_text())
+	check(scene._get_place_text().contains("In orbit around Earth"), "described: " + scene._get_place_text())
 	_save_and_load()
 	vessel.set_process(false)
 	scene.pilot.set_process(false)

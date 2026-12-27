@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 19**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Crew quarters and an engine for space prepare the flights to other planets. What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 20**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -399,7 +399,7 @@ Does a parked station wander off? Tested with the pull of Moon and Sun on circul
 | 35,786 km | 1 year | 35,780 to 35,790 km |
 | 150,000 km | 1 year | 147,900 to 151,200 km |
 
-**So no "stable orbits" option is needed.** Only orbits far out, close to a moon's influence, change visibly, and there it is interesting. The home system passes the same test (M0): 60 km stays within 25 m for 60 days, 3,000 km within 30 km for a year.
+**So no "stable orbits" option is needed.** Only orbits far out, close to a moon's influence, change visibly, and there it is interesting. The small Solar System passes the same test (M0): 60 km stays within 25 m for 60 days, 3,000 km within 30 km for a year.
 
 Cost, measured in M0: 100 vessels in low orbit at 100,000× time warp need 9.7 ms per frame on one processor core. That works, but is too much for one frame; the positions of the bodies can be shared between vessels, and vessels can be spread over several cores.
 
@@ -521,9 +521,9 @@ Tested by calculation with a 30 t ship and a 120 t station, both turning: moment
 | Moon and planet can appear in the wrong order | Real distances, always right |
 | Every effect must work in both scales | Everything is written once |
 
-Tested with both systems: beach, 30 m, 300 m, 3 km, 20 km, orbit, 100,000 km, the ground of the moon, and the real Earth and Moon. An automatic test flies from the ground of Home to the ground of its moon and checks that no step makes a jump.
+Tested with both systems: beach, 30 m, 300 m, 3 km, 20 km, orbit, 100,000 km, the ground of the Moon, and the Earth and Moon of the real Solar System. An automatic test flies from the ground of Earth to the ground of the Moon and checks that no step makes a jump.
 
-![Places in the home system](docs/images/first_planet.png)
+![Places in the small Solar System](docs/images/first_planet.png)
 
 ### 6.5 Sky and atmosphere
 
@@ -615,7 +615,7 @@ It costs up to about 1.5 ms more than plain colours, at full HD on a GeForce RTX
 
 ### 6.8 Surface objects: everywhere, but only near the player
 
-![Forest, meadow, Rust, Moon](docs/images/nature.jpg)
+![Forest, meadow, Mars, Moon](docs/images/nature.jpg)
 
 **Implemented** (`core/surface`, `SurfaceView`, `IgnSurfaceRule`). Rocks and plants seem to cover the whole planet, but exist only in cells near the player. A planet has a list `things` of rules; each says which shapes, how many, how large, at which heights and slopes, in which patches, and how far they are visible.
 
@@ -946,13 +946,13 @@ Game modes are sets of rules: *Sandbox* (everything free), *Discovery* (technolo
 |---|---|
 | 100 old stages in orbit | 146 pictures per second in the hangar, at 1,000 times faster time |
 | Loading them | 0.4 s, because vessels with the same shape share their wind table |
-| Heron by itself from Home orbit to a landing on the Moon | lands upright |
+| Heron by itself from Earth orbit to a landing on the Moon | lands upright |
 
 ### 6.17 Assembly in orbit
 
 **Decided: stations and large ships are there for interplanetary missions with a crew.** The ship is put together in a low orbit from several launches. At the other planet the heavy part stays in orbit, and only a small lander goes down. The way back works the same way.
 
-A rough calculation for Rust and back (one stage per burn, 15 % dry mass, 46 days each way) shows that our small planets do not enforce this by themselves:
+A rough calculation for Mars and back (one stage per burn, 15 % dry mass, 46 days each way) shows that our small planets do not enforce this by themselves:
 
 | Crew quarters | Landing the whole ship | Lander of 1.5 t, the rest stays in orbit |
 |---:|---:|---:|
@@ -1014,19 +1014,49 @@ Tested without pictures, from the hangar to the parachutes: about 40 hours of ga
 
 ![Stork](docs/images/stork.jpg)
 
-The way to Rust and back, calculated from the orbits: 46 days there, 81 days of waiting until Home is in the right place, 46 days back, **172 days in all**. From a low orbit it takes about 600 m/s to leave, 360 to stay at Rust and 360 to leave again.
+The way to Mars and back, calculated from the orbits: 46 days there, 81 days of waiting until Earth is in the right place, 46 days back, **172 days in all**. From a low orbit it takes about 600 m/s to leave, 360 to stay at Mars and 360 to leave again.
 
 | Piece | Numbers | Why |
 |---|---|---|
 | Crew quarters | 2.5 t, 3 beds | Heavy enough that nobody wants to land them |
-| Osprey engine | 20 kN, exhaust 7,000 m/s in space, 0.9 t | A ship of 10 t gets 0.2 g: enough in an orbit, far too weak on the ground. In the air of Home it has a tenth of its thrust |
-| *Stork* | 31 t on the pad, 10 t in orbit, 2,700 m/s | Could go to Rust and back, with a lander at one of its ports |
+| Osprey engine | 20 kN, exhaust 7,000 m/s in space, 0.9 t | A ship of 10 t gets 0.2 g: enough in an orbit, far too weak on the ground. In the air of Earth it has a tenth of its thrust |
+| *Stork* | 31 t on the pad, 10 t in orbit, 2,700 m/s | Goes to Mars and back, with a lander at one of its ports |
 
 **The rule for beds** (`Agency.live`): every astronaut counts his own time without a bed. After ten days he wants to go home: the guide plans nothing else, except the way to a chosen target ship. By hand everything stays possible, and nobody dies or falls asleep, so no ship is ever lost by it. In a bed he recovers four times as fast. Beds count for the whole docked ship. The planner for other planets will ask `Agency.get_patience()` before it leaves.
 
 *Assumptions, to be judged by playing:* ten days, three beds, and the numbers of the engine.
 
-Order: thrusters and docking over Home (done), fuel transfer (done), the Moon as a dress rehearsal (done), crew quarters and the engine for space (done); then the planner for other planets, and Rust.
+Order: thrusters and docking over Earth, fuel transfer, the Moon as a dress rehearsal, crew quarters and the engine for space, the planner, and Mars: all done.
+
+---
+
+### 6.18 To another planet
+
+![To Mars](docs/images/mars.jpg)
+
+**The planner.** A chart shows what a flight costs for every day of departure and every duration (Lambert's problem, about ten thousand flights in a tenth of a second). It takes the real plane of the ship's orbit into account: a wrong plane can cost more than the flight itself. Beside the chart, planets and ship move through the chosen flight, seen from above.
+
+![The planner](docs/images/planner.jpg)
+
+| Piece | How it works |
+|---|---|
+| Date (`best_transfer`) | The cheapest within one rhythm of both planets (138 days). A day of waiting is worth half a metre per second |
+| Leaving (`plan_transfer`) | Planned exactly one day before. Several pushes at the place of the orbit from which the last one points the right way. First roughly, until the path comes close to the planet (Newton's method for three numbers), then exactly, with the pull of all bodies and the real length of the burns |
+| On the way | A push that is 2 cm/s wrong misses by 70 km after a month. So the guide corrects three or four times, with less than 1 m/s in all. The path always leads along with the rotation of the planet, which makes landing and starting cheaper |
+| Arrival | Braked by the engine into an orbit 12 km above the air. At Earth, the capsule goes straight into the air |
+| Robin | Lander for Mars: 2,300 m/s. Down takes about 700, up and to the ship 1,100. Drops its launcher before it docks; its tanks are filled from the big ship before it lands, if that one keeps 700 m/s for the way home |
+| Foil tank | As much fuel as the short wide tank with a third of the weight, for bigger ships |
+
+Tested without pictures, from two launches to the parachutes: 250 days, *Robin* returns with about 500 m/s and *Stork* with 800.
+
+**Faults found on the way**, all with tests now:
+
+- The orbit calculation could jump when a path aimed almost exactly at the centre of a planet from far away. It now searches inside an interval that always contains the solution.
+- The magnets of the docking ports shook a long, thin ship up until it whirled around, above all with fast time. They took the inertia for pitching also for rolling.
+- The collision shape of the side port stood upright and kept other ships 0.2 m away.
+- The launch pad was only invisible, not gone, when a game was loaded on another planet.
+
+*Limits:* only between planets of the same star, and from an orbit; launching directly into the plane of a transfer is not planned yet. Braking in the air of Mars is not used. Planning takes about a second, during which the picture stands still. The engines of landers push against the air of Mars without a parachute.
 
 ---
 
@@ -1274,9 +1304,9 @@ Each milestone ends with something that can be shown and tested, on the small an
 
 **Done when:** all tests pass, and a smooth orbit line drawn from C++ is visible *in the editor*.
 
-![Home system in the editor](docs/images/m0_editor.png)
+![The small Solar System in the editor](docs/images/m0_editor.png)
 
-Result: 30 tests of the core and 17 inside Godot. The home system and the real Solar System are resources that can be edited in the inspector, and both are drawn by the same node in the editor and in the game.
+Result: 30 tests of the core and 17 inside Godot. The small Solar System and the real one are resources that can be edited in the inspector, and both are drawn by the same node in the editor and in the game.
 
 Learned, and to be kept in mind:
 
@@ -1290,7 +1320,7 @@ Learned, and to be kept in mind:
 ### M1. One planet, all scales (highest technical risk)
 
 - **Done:** one planet in real scale from the ground to far away, sky and atmosphere (`IgnWorldView`, scene `world/first_planet.tscn`).
-- **Done:** terrain from layers, stamps and rules for Home, Moon, Rust, and the real Earth and Moon; placing objects in the editor. Colours are provisional.
+- **Done:** terrain from layers, stamps and rules for Earth, Moon and Mars, and for the Earth and Moon of the real Solar System; placing objects in the editor. Colours are provisional.
 - **Done:** ground textures; solid ground; a resident who walks, runs, jumps, swims and uses a jetpack.
 - **Done:** rocks and plants in cells near the player; stones that can be kicked; saving what was moved.
 - Left: a first version of the "Ignition" tab, and soft transitions between levels of terrain detail.
@@ -1346,7 +1376,7 @@ Learned so far:
 - Targets, closest approach, the three relative views, transfer planner, second planet.
 - Rendezvous and docking.
 
-*Finished:* targets, closest approach, rendezvous, docking, fuel transfer, landers (section 6.17). Crew quarters, the engine for space. *Missing:* the planner for other planets.
+*Finished:* targets, closest approach, rendezvous, docking, fuel transfer, landers (section 6.17). Crew quarters, the engine for space. The planner for other planets, and Mars (section 6.18). *Missing:* showing the motion relative to the target on the map.
 
 **Done when:** a player docks two vessels, and plans and flies to the Moon and to another planet, using only what the game shows.
 
@@ -1433,6 +1463,7 @@ Practices that make this reliable:
 | 23 | Burns, landings and docking of unattended ships | **Only with AP on**, then completely |
 | 24 | What are stations for? | **Ships assembled in orbit for other planets, with a detachable lander** (6.17) |
 | 25 | Reasons to split a ship | **Crew quarters for long flights; an efficient engine for space only** |
+| 26 | Names of the planets | **The real ones: Earth, Moon, Mars.** Inside the program the codes stay `home`, `moon` and `rust`, because save games refer to them |
 
 Still open, none of them blocks M0:
 
