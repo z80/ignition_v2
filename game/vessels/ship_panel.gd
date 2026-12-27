@@ -18,6 +18,7 @@ var pilot: Pilot
 var _rows: VBoxContainer
 var _shown := "" ## For which people, ships and ports the rows were made.
 var _bars := {} ## Key of the tanks: [Label, ProgressBar, Button or null]
+var _doses: Dictionary[String, ProgressBar] = {} ## Radiation of everybody on board, below his face.
 
 
 func _init() -> void:
@@ -59,6 +60,12 @@ func _process(_delta: float) -> void:
 		_make_rows(vessel, tanks)
 		if not names.is_empty():
 			_make_ports(vessel, target, ports, theirs, names)
+	var agency := vessel.fleet.agency if vessel.fleet else null
+	for who: String in _doses:
+		var dose := agency.get_dose(who) if agency else 0.0
+		_doses[who].value = dose
+		_doses[who].modulate = Color(Color(1.0, 0.35, 0.25) if dose >= Agency.WARNINGS[0] else Color(0.35, 0.75, 1.0), 1.0 if dose >= 0.005 else 0.0)
+		_doses[who].tooltip_text = "Radiation: %d %% of what a person can stand" % floori(dose * 100.0)
 	for group: Dictionary in tanks:
 		if not _bars.has(group["key"]):
 			continue
@@ -80,6 +87,7 @@ func _make_rows(vessel: Vessel, tanks: Array) -> void:
 		_rows.remove_child(child)
 		child.queue_free()
 	_bars.clear()
+	_doses.clear()
 	var ships := vessel.ships
 	if ships.is_empty():
 		ships = {vessel.id: {"name": vessel.vessel_name, "crew": vessel.crew}}
@@ -113,7 +121,10 @@ func _make_seats(row: Control, vessel: Vessel, number: int, crew: Array) -> void
 	row.add_child(seats)
 	for who: String in crew:
 		var is_me := who == vessel.captain
-		var face := _seat(seats, FlightHud.ORANGE if is_me else Color(0.55, 0.62, 0.7, 0.7), 2 if is_me else 1)
+		var place := VBoxContainer.new()
+		place.add_theme_constant_override("separation", 2)
+		seats.add_child(place)
+		var face := _seat(place, FlightHud.ORANGE if is_me else Color(0.55, 0.62, 0.7, 0.7), 2 if is_me else 1)
 		if ResourceLoader.exists(FACES % who.to_lower()):
 			face.icon = load(FACES % who.to_lower())
 			face.expand_icon = true
@@ -122,6 +133,19 @@ func _make_seats(row: Control, vessel: Vessel, number: int, crew: Array) -> void
 			face.text = who.left(1)
 		face.tooltip_text = "This is you: %s" % who if is_me else "Continue as %s" % who
 		face.pressed.connect(func() -> void: person_chosen.emit(who))
+		var dose := ProgressBar.new()
+		dose.max_value = 1.0
+		dose.step = 0.001
+		dose.show_percentage = false
+		dose.custom_minimum_size = Vector2(FACE, 5.0)
+		dose.modulate.a = 0.0
+		for state: String in ["background", "fill"]:
+			var look := StyleBoxFlat.new()
+			look.bg_color = Color.WHITE if state == "fill" else Color(1.0, 1.0, 1.0, 0.25)
+			look.set_corner_radius_all(2)
+			dose.add_theme_stylebox_override(state, look)
+		place.add_child(dose)
+		_doses[who] = dose
 	if vessel.ships.size() < 2:
 		return
 	for k in vessel.get_seats_of(number) - crew.size():

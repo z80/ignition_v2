@@ -6,6 +6,7 @@ extends Node3D
 const WALK := 1.15 ## m/s
 const RUN := 3.4
 const SOOT_LASTS := 90.0 ## s
+const Glow := preload("res://world/residents/glow.gd")
 
 var who := ""
 var crowd: Spectators
@@ -23,6 +24,15 @@ var is_hurt := false:
 			else:
 				Injuries.take_off(_figure)
 
+var glows := false: ## After too much radiation: everybody else keeps away from him.
+	set(value):
+		if value != glows:
+			glows = value
+			if value:
+				Glow.put_on(_figure)
+			else:
+				Glow.take_off(_figure)
+
 var _figure: Node3D
 var _clips: AnimationPlayer
 var _skin: MeshInstance3D
@@ -37,6 +47,7 @@ var _pushed := Vector3.ZERO
 var _joy := 0.0 ## s of cheering left.
 var _dizzy := 0.0
 var _greeted := 0.0
+var _is_shy := false
 var _own := RandomNumberGenerator.new()
 
 
@@ -143,6 +154,14 @@ func _think(delta: float) -> Vector3:
 	if _dizzy > 0.0:
 		_mood = &"idle"
 		return Vector3.ZERO
+	# Politely a few steps back from somebody who glows, and then a careful look.
+	var shy := crowd.get_way_from_glow(self, Spectators.RESPECT + (0.9 if _is_shy else 0.0))
+	_is_shy = shy != Vector3.ZERO
+	if _is_shy:
+		_is_going = false
+		_wait = 2.5
+		_mood = &"idle"
+		return crowd.around(position, shy) * WALK * 1.5
 	match crowd.event:
 		Spectators.Event.LAUNCH:
 			var way := crowd.watched - position
@@ -161,7 +180,7 @@ func _think(delta: float) -> Vector3:
 		Spectators.Event.WAITS, Spectators.Event.READY:
 			var way := stand - position
 			way.y = 0.0
-			if way.length() > (0.6 if _is_going else 2.5):
+			if way.length() > (0.6 if _is_going else 2.5) and not crowd.is_near_glow(stand, self):
 				_is_going = true
 				return crowd.around(position, way.normalized()) * (RUN if way.length() > 14.0 else WALK * 1.3)
 			_is_going = false

@@ -148,8 +148,9 @@ func fly_to_planet(vessel: Vessel, to: StringName, when := 0.0, until := 0.0) ->
 		when = best["departs"]
 		until = best["arrives"]
 	var agency := vessel.fleet.agency if vessel.fleet else null
-	if to != &"home" and agency and agency.get_patience(vessel) < until - now:
-		return "%s away: nobody agrees to that without a bed. This ship needs crew quarters." % FlightHud.time(until - now)
+	var dose := agency.forecast(vessel, until - when) if agency else 0.0
+	if to != &"home" and dose >= 1.0:
+		return "%s of flight: %d %% of the radiation that a person can stand. This ship needs crew quarters." % [FlightHud.time(until - when), roundi(dose * 100.0)]
 	vessel.set_plan(PackedFloat64Array())
 	if to == &"home":
 		set_goal(Goal.GO_HOME)
@@ -189,10 +190,10 @@ func next_step(vessel: Vessel) -> String:
 	if vessel.state != Vessel.State.FLYING or i["periapsis"] < vessel._top_of_air() - 500.0 or not is_finite(i["apoapsis"]):
 		return "First reach an orbit."
 	var lander := vessel.get_lander()
-	var tired := _get_tired(vessel)
-	if tired != "" and vessel.get_target() == null and not visited:
+	var exposed := _get_exposed(vessel)
+	if exposed != "" and vessel.get_target() == null and not visited:
 		visited = true # Nothing else will be done any more: home.
-		vessel.fleet.news.emit("%s. Without a bed, ten days are enough." % tired)
+		vessel.fleet.news.emit("%s. Home!" % exposed)
 	if lander > 0 and not at_home and not visited:
 		if not vessel.start_lander(lander):
 			return "Nothing can be undocked here."
@@ -400,9 +401,9 @@ func _stay(vessel: Vessel, i: Dictionary, top: float) -> void:
 	var body := call_body(vessel, i["body"])
 	var target_ship := vessel.get_target()
 	var lander := vessel.get_lander()
-	var tired := _get_tired(vessel)
-	if tired != "" and target_ship == null:
-		text = "%s: ten days without a bed. To fly home, press %s." % [tired, next]
+	var exposed := _get_exposed(vessel)
+	if exposed != "" and target_ship == null:
+		text = "%s. To fly home, press %s." % [exposed, next]
 	elif lander > 0 and i["body"] != "home" and not visited and _fill_lander(vessel, lander):
 		pass
 	elif lander > 0 and i["body"] != "home" and not visited:
@@ -440,8 +441,8 @@ func _fill_lander(vessel: Vessel, lander: int) -> bool:
 
 
 ## "Lin wants to go home", or nothing.
-func _get_tired(vessel: Vessel) -> String:
-	return vessel.fleet.agency.describe_tired(vessel) if vessel.fleet and vessel.fleet.agency else ""
+func _get_exposed(vessel: Vessel) -> String:
+	return vessel.fleet.agency.describe_exposed(vessel) if vessel.fleet and vessel.fleet.agency else ""
 
 
 ## When and where to launch, to come into the plane of the ship that we want to meet. Empty: no matter.

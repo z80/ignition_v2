@@ -1,4 +1,4 @@
-"""Makes the two quiet pieces of music: game/menu/sounds/{title,space}.wav.
+"""Makes the two quiet pieces of music, game/menu/sounds/{title,space}.wav, and the tick of a Geiger counter.
 
 Run with: uv run --with numpy tools/music.py
 
@@ -74,7 +74,22 @@ def play(name: str, chords: list[list[int]], length: float, bells: list[int], ra
     piece.store(name)
 
 
+def tick() -> None:
+    """A dry click with a little ring: game/world/residents/tick.wav."""
+    rate = 44100
+    t = np.arange(int(rate * 0.03)) / rate
+    noise = np.random.default_rng(3).uniform(-1.0, 1.0, t.size)
+    sound = noise * np.exp(-t * 1500.0) + 0.8 * np.sin(2 * np.pi * 2900.0 * t) * np.exp(-t * 420.0) + 0.4 * np.sin(2 * np.pi * 1300.0 * t) * np.exp(-t * 300.0)
+    sound *= np.clip((t[-1] - t) / 0.005, 0.0, 1.0)
+    with wave.open(str(FOLDER.parents[1] / "world" / "residents" / "tick.wav"), "wb") as file:
+        file.setnchannels(1)
+        file.setsampwidth(2)
+        file.setframerate(rate)
+        file.writeframes((sound / np.abs(sound).max() * 24000).astype(np.int16).tobytes())
+
+
 def main() -> None:
+    tick()
     # Hopeful: D, Bm, G, A with added tones.
     play("title.wav", [[38, 57, 62, 66, 69], [35, 59, 62, 66, 69], [31, 55, 59, 62, 66], [33, 57, 59, 64, 69]], 10.0, [74, 76, 78, 81, 83, 86], 2.3, 5)
     # Wide and still.

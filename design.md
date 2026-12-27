@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 25**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 26**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -987,7 +987,7 @@ A rough calculation for Mars and back (one stage per burn, 15 % dry mass, 46 day
 
 So the game gives two reasons, both agreed:
 
-1. **Long flights need crew quarters.** A capsule is enough for the Moon.
+1. **Long flights need crew quarters**, because of the radiation. A capsule is enough for the Moon.
 2. **An efficient engine that only works well in space**, too weak to land or to take off.
 
 What it needs:
@@ -1047,9 +1047,30 @@ The way to Mars and back, calculated from the orbits: 46 days there, 81 days of 
 | Osprey engine | 20 kN, exhaust 7,000 m/s in space, 0.9 t | A ship of 10 t gets 0.2 g: enough in an orbit, far too weak on the ground. In the air of Earth it has a tenth of its thrust |
 | *Stork* | 31 t on the pad, 10 t in orbit, 2,700 m/s | Goes to Mars and back, with a lander at one of its ports |
 
-**The rule for beds** (`Agency.live`): every astronaut counts his own time without a bed. After ten days he wants to go home: the guide plans nothing else, except the way to a chosen target ship. By hand everything stays possible, and nobody dies or falls asleep, so no ship is ever lost by it. In a bed he recovers four times as fast. Beds count for the whole docked ship. The planner for other planets will ask `Agency.get_patience()` before it leaves.
+**The rule: radiation** (`Agency`). It replaces an earlier one, by which everybody without a bed wanted to go home after ten days. Every astronaut has a dose of his own, from 0 to the limit:
 
-*Assumptions, to be judged by playing:* ten days, three beds, and the numbers of the engine.
+\[ \text{dose per day} = \frac{\text{place} \times \text{walls}}{20\ \text{days}} \]
+
+| Place | Factor |
+|---|---|
+| Earth, and up to one radius of Earth above it (200 km) | 0: air and magnetic field |
+| Between the planets | 1 |
+| Near another body | The part of the sky that its ground does not hide: 0.5 on the Moon |
+| In the air of Mars | The same, times 0.6: 0.3 on the ground |
+
+- **Walls:** 0.05 in a bed of crew quarters, 1 in a capsule, a lander or a suit. Beds count for the whole docked ship, and those with the highest dose get them.
+- **What it means:** the Moon and back 8 %, Mars in a capsule more than twice the limit, Mars and back in crew quarters at most 43 %. On foot or in a lander, somebody can stay on Mars for 67 days.
+- **Before the flight** the hangar and the planner show the expected dose. The guide does not leave for another planet if the limit would be reached on the way; by hand it is possible.
+- **On the way** a bar below each face; the clock slows down at 75 % and at 95 %.
+- **At the limit** (`_bring_home`) only this person is at home at once, hurt, glowing blue and ticking (`residents/glow.gd`), and skips one flight. The others fly on, and the player continues as one of them. A ship without anybody flies on too, and another crew can take it over.
+- **At home** the dose goes back to 0. In space nobody recovers.
+- Glow and ticks exist only at the base: on a long flight they would be a nuisance. The crowd keeps three metres away.
+
+![Too much radiation](docs/images/radiation.jpg)
+
+**This is a game.** Really, such a flight raises the risk of cancer and kills nobody at once, walls help little against cosmic rays, and Cherenkov light needs something like water. *Later:* storms on the Sun, with a warning some hours before; belts of radiation around Earth; a dose for a whole life, as a part of the story.
+
+*Assumptions, to be judged by playing:* twenty days, the 5 % behind the walls, three beds, and the numbers of the engine.
 
 Order: thrusters and docking over Earth, fuel transfer, the Moon as a dress rehearsal, crew quarters and the engine for space, the planner, and Mars: all done.
 
@@ -1107,6 +1128,7 @@ control can point any axis of the ship (`Controls::pointer`).
 | Landed on Earth, on ground or water | *Finish the mission*: ship and people go home, with a short report. The player stands at the base |
 | Left behind on Earth | Mission control brings them home |
 | Stuck on another planet | Another ship has to come |
+| Too much radiation | Only this person comes home, hurt and glowing, and skips one flight. The ship goes on (section 6.17) |
 | Crash, anywhere | The crew of this ship comes home **hurt** and skips `Agency.SKIPS` flights (1). A flight counts when something has lifted off after the accident and a mission has ended since, well or badly |
 
 Everything is free as long as there is no economy (section 9.6). The report is the place where rewards will appear.
@@ -1552,13 +1574,14 @@ Practices that make this reliable:
 | 22 | Who is the player? | **The agency**: he can take over any astronaut |
 | 23 | Burns, landings and docking of unattended ships | **Only with AP on**, then completely |
 | 24 | What are stations for? | **Ships assembled in orbit for other planets, with a detachable lander** (6.17) |
-| 25 | Reasons to split a ship | **Crew quarters for long flights; an efficient engine for space only** |
+| 25 | Reasons to split a ship | **Crew quarters against radiation on long flights; an efficient engine for space only** |
 | 26 | Names of the planets | **The real ones: Earth, Moon, Mars.** Inside the program the codes stay `home`, `moon` and `rust`, because save games refer to them |
 | 27 | Craters | **From engines and crashes, forever.** Not at the launch pad |
 | 28 | Exhaust and people | **Nobody is ever hurt.** They are blown away, get up and cheer |
 | 29 | Which ship does the player steer? | **The one in which his person sits** |
 | 30 | After a crash | **Home, hurt, and one flight at rest** (`Agency.SKIPS`) |
 | 31 | Launch pad | **Empty**, until the player brings a rocket. Only the main menu shows one |
+| 32 | Radiation | **A dose for everybody; at the limit home, glowing blue.** No storms for now; glow and ticks only at the base |
 
 Still open, none of them blocks M0:
 

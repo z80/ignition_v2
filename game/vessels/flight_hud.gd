@@ -137,24 +137,23 @@ func _draw() -> void:
 	_text(Vector2(22 * s, 57 * s), "%s slower   %s faster" % [Actions.label(&"time_slower"), Actions.label(&"time_faster")], 13 * s, DIM)
 
 	if _crew != "":
-		_text(Vector2(22 * s, 78 * s), _crew, 13 * s, ORANGE if pilot.vessel.fleet.agency.get_patience(pilot.vessel) <= 0.0 else DIM)
+		_text(Vector2(22 * s, 78 * s), _crew, 13 * s, ORANGE if pilot.vessel.fleet.agency.get_worst(pilot.vessel) >= Agency.WARNINGS[0] else DIM)
 
 	_draw_stages(s, core)
 	_draw_target(s)
 
 
-## How long the crew has been sitting, as soon as it matters.
+## How much radiation there was, and how long it can go on like this. Nothing near Earth.
 func _describe_crew() -> String:
 	var vessel := pilot.vessel
 	var agency := vessel.fleet.agency if vessel.fleet else null
 	if agency == null or vessel.crew.is_empty():
 		return ""
-	if vessel.get_beds() >= vessel.crew.size():
-		return "A bed for everybody"
-	var patience := agency.get_patience(vessel)
-	if patience <= 0.0:
-		return agency.describe_tired(vessel)
-	return "Without a bed: %s left" % time(patience) if patience < Agency.ENOUGH - 43200.0 else ""
+	var dose := agency.get_worst(vessel)
+	var left := agency.get_time_left(vessel)
+	if dose < 0.005 and not is_finite(left):
+		return ""
+	return "Radiation %d %%" % floori(dose * 100.0) + (", %s left" % time(left) if is_finite(left) else "")
 
 
 func _get_crew_height() -> float:

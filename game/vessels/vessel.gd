@@ -916,6 +916,17 @@ func move_person(who: String, to: int) -> bool:
 	return true
 
 
+## Somebody is suddenly not on board any more.
+func lose(who: String) -> void:
+	crew.erase(who)
+	for ship in ships.values():
+		ship["crew"].erase(who)
+	if captain == who:
+		captain = ""
+	if crew.is_empty() and own_pilot:
+		own_pilot.autopilot = false # Nobody is there who could switch it on.
+
+
 ## Somebody gets in from outside, where a seat is free. False: there is none.
 func take_in(who: String) -> bool:
 	if ships.is_empty():

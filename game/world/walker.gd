@@ -46,6 +46,7 @@ var _lamp: SpotLight3D ## Shines by itself in the dark.
 var _flies := false
 var _tumble: Tumble ## Not null while he is blown away.
 var is_hurt := false ## Limps, see [Injuries]. Has an effect when he enters.
+var glows := false ## Blue, after too much radiation. The same.
 var _needs_room := false ## Has just arrived, and may stand inside something.
 var _keeps_running := false ## For players who do not want to hold a key.
 
@@ -135,6 +136,8 @@ func _put_on_the_right_figure() -> void:
 	_model.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(_model)
 	_player = Figure.get_player(_model)
+	if glows:
+		preload("res://world/residents/glow.gd").put_on(_model, true)
 
 
 func _on_origin_moved(offset: Vector3) -> void:

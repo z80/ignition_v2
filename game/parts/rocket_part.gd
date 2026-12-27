@@ -26,7 +26,7 @@ enum Category { COMMAND, TANKS, ENGINES, CONNECT, AIR, LANDING }
 ## Separates from the part it is attached to, with everything below it.
 @export var is_decoupler := false
 @export var seats := 0 ## For people who can steer.
-@export var beds := 0 ## With a bed, somebody can stay in space for as long as he likes.
+@export var beds := 0 ## Places behind thick walls that keep the radiation out, see [Agency].
 
 @export_group("Building")
 ## Is put onto the wall of another part. Its +X axis points away from the wall.

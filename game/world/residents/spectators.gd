@@ -12,6 +12,7 @@ const MONUMENT := Vector3(-13.0, 0.0, 29.0) ## Of the node with this name, see [
 const MONUMENT_SIZE := 3.0 ## m around its middle where nobody walks.
 const GUEST := "Braun" ## He belongs to nobody's crew, and is proud of the monument.
 const GUEST_NAME := "Wernher von Braun"
+const RESPECT := 3.0 ## m between somebody who glows and all others.
 const FAR := 105.0 ## m. Nobody walks farther away from the pad.
 const FRONT := 0.75 ## From the pad to the middle of the crowd, radians from the road to the east. The tower is not in the way there.
 ## Where the groups stand: radians beside the middle, and metres from the pad. The first ones are right in front of
@@ -80,6 +81,7 @@ func _process(delta: float) -> void:
 	for someone in people:
 		var here := is_near and someone.who != away and agency.is_at_home(someone.who)
 		someone.is_hurt = agency.is_hurt(someone.who)
+		someone.glows = agency.is_glowing(someone.who)
 		if someone.visible != here:
 			someone.visible = here
 			someone.process_mode = Node.PROCESS_MODE_INHERIT if here else Node.PROCESS_MODE_DISABLED
@@ -219,6 +221,34 @@ func keep_apart(me: Spectator) -> Vector3:
 		if way.length() < 0.8 and way.length() > 0.01:
 			out += way.normalized() * (0.8 - way.length()) * 8.0
 	return out
+
+
+## Where those are who glow, without the one who asks.
+func _get_glowing(besides: Spectator) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	for other in people:
+		if other.glows and other.visible and other != besides:
+			out.append(other.position)
+	if has_player and agency.is_glowing(away):
+		out.append(player_place)
+	return out
+
+
+## The direction away from the nearest one who glows. ZERO: nobody is so close, or he glows himself.
+func get_way_from_glow(me: Spectator, reach: float) -> Vector3:
+	var out := Vector3.ZERO
+	if me.glows:
+		return out
+	for place in _get_glowing(me):
+		var way := Vector3(me.position.x - place.x, 0.0, me.position.z - place.z)
+		if way.length() < reach:
+			reach = way.length()
+			out = way.normalized() if reach > 0.01 else Vector3.RIGHT
+	return out
+
+
+func is_near_glow(place: Vector3, me: Spectator) -> bool:
+	return not me.glows and _get_glowing(me).any(func(other: Vector3) -> bool: return Vector2(place.x - other.x, place.z - other.z).length() < RESPECT + 1.5)
 
 
 ## The next stop on a walk around something: never through it.

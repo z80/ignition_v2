@@ -201,8 +201,12 @@ Osprey engine.
 
 - **Osprey** goes more than twice as far with the same fuel, but only pushes with 20 kN, and does almost nothing in air. Leaving
   an orbit takes several pushes, always at the same place; the autopilot plans and flies them. Period makes the time pass up to 4x during a push.
-- **Beds:** whoever has none has had enough after ten days. From then on he only flies home, or to a ship that you choose
-  as a target. Nothing worse happens. In a bed, and at home, people recover. Docked ships share their beds.
+- **Radiation:** far from Earth everybody collects it. In a capsule the limit comes after 20 days, on Mars after 67. Behind the walls of crew
+  quarters it is twenty times less, for as many people as there are beds; docked ships share them. The Moon is no problem in a capsule.
+- **Too much of it:** this person is back at the launch pad at once, limps, glows blue, ticks, and skips one flight. The ship flies on, even without
+  anybody. Earth and low orbits up to 200 km are safe, and at home the dose goes back to zero.
+
+![Too much radiation](docs/images/radiation.jpg)
 
 ### To Mars
 

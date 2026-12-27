@@ -265,12 +265,13 @@ func _forget_the_lost() -> void:
 func describe(vessel: Vessel) -> String:
 	var i := vessel.core.get_instruments(world)
 	var body := FlightGuide.call_body(vessel, i["body"])
+	var exposed := agency.describe_exposed(vessel) if agency else ""
+	var more := ". " + exposed if exposed != "" else ""
 	if vessel.state != Vessel.State.FLYING:
-		return "on the launch pad" if is_on_pad(vessel) else "landed on %s" % body
+		return "on the launch pad" if is_on_pad(vessel) else "landed on %s" % body + more
 	var def := vessel.get_body_def()
 	var top := def.air.thickness_km * 1000.0 if def and def.air else 0.0
-	var tired := agency.describe_tired(vessel) if agency else ""
-	return "%s %s, %s high" % ["in orbit around" if i["periapsis"] > top else "above", body, FlightHud.length(i["height"])] + (". " + tired if tired != "" else "")
+	return "%s %s, %s high" % ["in orbit around" if i["periapsis"] > top else "above", body, FlightHud.length(i["height"])] + more
 
 
 ## "Swift", or "Swift, docked with Swift 2".

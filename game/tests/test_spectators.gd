@@ -233,3 +233,40 @@ func test_the_man_at_the_monument() -> void:
 	check(guest.tumble == null and guest.basis.y.y > 0.9, "on his feet again")
 	scene.shows_monument = false
 	check(not monument.visible and people.find(Spectators.GUEST) == null, "and gone again")
+
+
+## Blue and ticking: the others keep a respectful distance, whatever happens.
+func test_nobody_stands_beside_somebody_who_glows() -> void:
+	scene.new_game()
+	Engine.time_scale = 4.0
+	var hot := people.find("Ravi")
+	scene.agency.hurt("Ravi", true)
+	for i in 5:
+		await tree.process_frame
+	check(hot.visible and hot.glows and hot.is_hurt and hot._figure.has_node("Glow"), "he glows")
+	for k in 6: # In the middle of a group.
+		people.people[k].position = hot.position + Vector3(1.0, 0.0, 0.0).rotated(Vector3.UP, k)
+	var closest := func() -> float: return people.people.reduce(func(least: float, one: Spectator) -> float:
+		return minf(least, one.position.distance_to(hot.position)) if one != hot and one.visible else least, INF)
+	for i in 400:
+		await tree.process_frame
+	check(closest.call() > 2.2, "nobody within %.1f m" % closest.call())
+	hot.soot = 0.5
+	for i in 3:
+		await tree.process_frame
+	check(hot._skin.material_overlay == hot._dirt and hot._dirt.next_pass != null, "black and blue")
+	hot.soot = 0.0
+	for i in 3:
+		await tree.process_frame
+	check(hot._skin.material_overlay != null, "still blue")
+	# A rocket on the pad: they want to stand in groups, but not with him.
+	scene.start_again(false)
+	people.gather()
+	for i in 900:
+		await tree.process_frame
+	check(closest.call() > 2.2, "nobody within %.1f m while they watch" % closest.call())
+	scene.agency.lift_off()
+	scene.agency.end_mission()
+	for i in 3:
+		await tree.process_frame
+	check(not hot.glows and hot._skin.material_overlay == null and not hot._figure.has_node("Glow"), "well again")

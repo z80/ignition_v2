@@ -79,6 +79,9 @@ func _ready() -> void:
 	agency.world = world
 	agency.fleet = fleet
 	fleet.agency = agency
+	agency.get_walker = func() -> Array: return [_person, String(world.get_reference())] if is_playing and player.is_active() else []
+	agency.exposed.connect(_on_exposed)
+	agency.overexposed.connect(_on_overexposed)
 	add_child(agency)
 	fleet.news.connect(func(words: String) -> void: _say(words, 6.0))
 	fleet.needs_player.connect(_ask_for_player)
@@ -500,6 +503,9 @@ func _report(ship: Vessel, who: Array[String]) -> String:
 		out += "\nLanded on: %s" % ", ".join(landed)
 	if not visited.is_empty():
 		out += "\nFlew around: %s" % ", ".join(visited)
+	var dose := who.reduce(func(most: float, one: String) -> float: return maxf(most, agency.get_dose(one)), 0.0) as float
+	if dose > 0.01:
+		out += "\nRadiation: %d %% of the limit" % roundi(dose * 100.0)
 	return out
 
 
@@ -531,6 +537,7 @@ func _go_to_base(who: String) -> void:
 		tower.set_height(0.0)
 	player.who = _person
 	player.is_hurt = agency.is_hurt(_person)
+	player.glows = agency.is_glowing(_person)
 	player.enter(BASE, -BASE.normalized())
 
 
@@ -572,6 +579,7 @@ func _next_person() -> void:
 		_person = who
 		player.who = who
 		player.is_hurt = agency.is_hurt(who)
+		player.glows = agency.is_glowing(who)
 		player.enter(player.global_position, Vector3.FORWARD)
 		player.set_heading(heading)
 		_say("%s%s" % [who, ": has to skip a flight" if player.is_hurt else ""], 2.5)
@@ -619,6 +627,7 @@ func walk_as(who: String) -> void:
 
 func _walk_at(place: Dictionary) -> void:
 	player.is_hurt = agency.is_hurt(_person)
+	player.glows = agency.is_glowing(_person)
 	world.place(StringName(place["body"]), place["latitude"], place["longitude"], 0.0)
 	player.who = _person
 	player.enter(Vector3.ZERO, Vector3.FORWARD)
@@ -626,11 +635,15 @@ func _walk_at(place: Dictionary) -> void:
 
 
 func _ask_for_player(other: Vessel, words: String) -> void:
+	_ask_to_go({"vessel": other.id}, words)
+
+
+func _ask_to_go(key: Dictionary, words: String) -> void:
 	if not is_playing or _question.visible:
 		return
 	_stop_warp()
 	_question.ask(words, [
-		["Go there", _go_to_mission.bind({"vessel": other.id}), _why_not_leave()],
+		["Go there", _go_to_mission.bind(key), _why_not_leave()],
 		["Let it happen", func() -> void: pass, ""],
 	])
 
@@ -857,6 +870,7 @@ func start_again(in_vessel := true) -> void:
 		var foot := Vector3(17.0, 0.0, 30.0)
 		player.who = _person
 		player.is_hurt = false
+		player.glows = false
 		player.enter(foot, (Vector3(0.0, 0.0, 0.0) - foot).normalized())
 
 
@@ -926,6 +940,7 @@ func _leave_hangar() -> void:
 		_person = agency.get_free()
 	player.who = _person
 	player.is_hurt = agency.is_hurt(_person)
+	player.glows = agency.is_glowing(_person)
 	player.enter(door, -hangar.global_basis.z)
 
 
@@ -1009,6 +1024,7 @@ func get_out() -> void:
 	var far := 3.2 if vessel.core.has_engines() else 2.0
 	player.who = _person
 	player.is_hurt = false
+	player.glows = false
 	player.enter(vessel.to_global(vessel.center_of_mass) + side * far, -side)
 
 
@@ -1055,6 +1071,45 @@ func _on_crashed(speed: float, which: Vessel) -> void:
 			FlightHud.speed(speed), _person, Actions.label(&"leave_vessel"), Actions.label(&"menu")]
 
 
+## Time to think about the way home.
+func _on_exposed(who: String, ship: Vessel, level: float) -> void:
+	if not is_playing:
+		return
+	var is_here := pilot.active and ship == vessel or player.is_active() and who == _person
+	var words := "%s has had %d %% of the radiation that a person can stand." % [who, roundi(level * 100.0)]
+	if is_here:
+		_stop_warp()
+		_say(words, 8.0)
+	elif level < Agency.WARNINGS[-1]:
+		_say(words, 6.0)
+	else:
+		_ask_to_go({"vessel": ship.id} if ship else {"person": who}, "%s\n%s" % [words, ship.vessel_name if ship else "On foot"])
+
+
+## They are at the launch pad already. If the player is one of them, he goes on as somebody who is still on board, or at home.
+func _on_overexposed(victims: Array[String], ship: Vessel) -> void:
+	if not is_playing:
+		return
+	var words := "Too much radiation for %s: back at the launch pad, glowing blue, and one flight to skip." % " and ".join(victims)
+	if ship and ship.crew.is_empty():
+		words += " %s flies on without anybody." % ship.vessel_name if ship.state == Vessel.State.FLYING else " %s stays where it is." % ship.vessel_name
+	if not _person in victims:
+		_say(words, 8.0)
+		return
+	_stop_warp()
+	if pilot.active and is_instance_valid(vessel) and not vessel.crew.is_empty():
+		var here: Array = vessel.ships[vessel.id]["crew"] if vessel.ships.has(vessel.id) else vessel.crew
+		_become(here[0] if not here.is_empty() else vessel.crew[0])
+		_say("%s You are %s now." % [words, _person], 8.0)
+		return
+	pilot.autopilot = false
+	_go_to_base(_person)
+	_saves.save_soon()
+	_said_left = 0.0
+	_report_words = words
+	_report_in = 0.8
+
+
 ## Every landing is worth a save game.
 func _on_state_changed(changed: Vessel) -> void:
 	if changed != vessel:
@@ -1084,6 +1139,7 @@ func _process(delta: float) -> void:
 	_hud.is_covered = _map.is_planning()
 	var dark := Night.darkness(world) if world.get_reference() == &"home" else 0.0
 	world.lamplight = 0.35 if hangar.is_open() else 0.0
+	preload("res://world/residents/glow.gd").darkness = dark
 	hangar.dim(0.0 if hangar.is_open() else dark)
 	if tower.is_visible_in_tree():
 		tower.shine(dark)
@@ -1231,7 +1287,7 @@ func _write() -> Dictionary:
 		"mode": "foot" if player.is_active() else ("hangar" if hangar.is_open() else ("base" if is_lost else "vessel")),
 		"person": _person,
 		"standing": agency.write(),
-		"weary": agency.write_weariness(),
+		"radiation": agency.write_doses(),
 		"hurt": agency.write_hurt(),
 		"vessels": fleet.write(),
 		"changes": world.get_changes(),
@@ -1268,7 +1324,7 @@ func _read(data: Dictionary) -> void:
 	if saved_design:
 		design = saved_design
 	agency.read(data.get("standing", {}))
-	agency.read_weariness(data.get("weary", {}))
+	agency.read_doses(data.get("radiation", {}))
 	agency.read_hurt(data.get("hurt", {}))
 	_person = data.get("person", "Lin")
 	for saved: Dictionary in data["vessels"]:

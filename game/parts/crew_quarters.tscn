@@ -11,7 +11,7 @@ radius = 1.25
 [node name="CrewQuarters" type="Node3D"]
 script = ExtResource("1")
 title = "Crew quarters"
-description = "Beds for three, a kitchen and a small greenhouse. Without a bed, nobody stays in space for more than ten days."
+description = "Beds for three, a kitchen and a small greenhouse. Thick walls keep the radiation out: far from Earth, nobody stands more than twenty days without them."
 category = 0
 price = 1800.0
 beds = 3

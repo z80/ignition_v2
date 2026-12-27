@@ -127,11 +127,15 @@ func get_goals() -> Array:
 	elif design.destination == &"moon":
 		out.append(["Landing legs", design.has(&"legs")])
 	var beds := _sum(&"beds")
-	if design.destination == &"rust" and beds == 0:
-		out.append(["Beds: the way takes 46 days", false])
-	elif beds > 0:
-		var seats := _sum(&"seats")
-		out.append(["For long flights: beds for %d, seats for %d" % [beds, seats], true])
+	var seats := _sum(&"seats")
+	if design.destination != &"":
+		var dose := Agency.expect(1, beds, Agency.MARS_DAYS if design.destination == &"rust" else Agency.MOON_DAYS)
+		if dose < 1.0:
+			out.append(["Radiation: %d %% of the limit" % roundi(dose * 100.0), true])
+		else:
+			out.append(["Radiation: the limit comes after %d of %d days" % [roundi(Agency.LIMIT_DAYS), roundi(Agency.MARS_DAYS)], false])
+	if beds > 0:
+		out.append(["Crew quarters: %d beds, %d seats" % [beds, seats], true])
 	if design.is_lander():
 		out.append(["Meets the ship that takes the crew home: docking port, cold gas", design.has(&"has_jets") and design.has(&"gas")])
 	else:
@@ -203,7 +207,7 @@ func get_advice() -> String:
 	if design.destination == &"moon" and not design.has(&"legs"):
 		return "It needs landing legs around the lowest tank of the lander."
 	if design.destination == &"rust" and not design.has(&"beds"):
-		return "The way to Mars takes 46 days: it needs crew quarters, above the tank of the last stage."
+		return "Too much radiation on the way to Mars: it needs crew quarters with thick walls, above the tank of the last stage."
 	if design.destination == &"rust" and not _has(&"is_port"):
 		return "It needs a docking port, so that a lander can come along."
 	if lift < 1.15:

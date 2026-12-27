@@ -217,8 +217,8 @@ func _describe() -> void:
 		"To leave: %d m/s.  %s" % [roundi(_chosen["leave"]), "To stay there: %d m/s" % roundi(_chosen["stay"]) if _chosen["stay"] > 0.0 else "The air of Earth does the braking"],
 		"This ship has %d m/s%s" % [roundi(has), "" if has > needs * 1.05 else ": too little"],
 	]
-	var patience: float = vessel.fleet.agency.get_patience(vessel) if vessel.fleet and vessel.fleet.agency else INF
-	lines.append("A bed for everybody" if patience == INF else "Not enough beds for the crew")
+	var dose := vessel.fleet.agency.forecast(vessel, lasts) if vessel.fleet and vessel.fleet.agency else 0.0
+	lines.append("Radiation on arrival: %d %% of the limit%s" % [roundi(dose * 100.0), "" if dose < 1.0 else ". Too much without crew quarters"])
 	_facts.text = "\n".join(lines)
 	var in_orbit: bool = vessel.state == Vessel.State.FLYING and vessel.instruments["body"] == String(_get_from()) and vessel.instruments["periapsis"] > vessel._top_of_air() - 500.0 and is_finite(vessel.instruments["apoapsis"])
 	_go.disabled = not in_orbit or wait < FlightGuide.LEAD

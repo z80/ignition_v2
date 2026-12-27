@@ -219,39 +219,131 @@ func test_a_port_at_the_side() -> void:
 	check_equal(vessel.get_seats_of(lander), 2, "and seats")
 
 
-func test_ten_days_without_a_bed_are_enough() -> void:
+const DAY := 86400.0
+
+
+## A path far above everything, where radiation is.
+func _put_far_away(which: Vessel, height := 3.0e6) -> void:
+	_put_into_orbit(which, 200000.0 + height)
+
+
+func test_where_radiation_is() -> void:
+	var agency: Agency = scene.agency
+	var full := 1.0 / (Agency.LIMIT_DAYS * DAY)
+	check_equal(agency.get_rate("home", 0.0), 0.0, "not on Earth")
+	check_equal(agency.get_rate("home", 100000.0), 0.0, "not in a low orbit")
+	check_near(agency.get_rate("home", 5.0e6) / full, 1.0, 0.02, "far above")
+	check_near(agency.get_rate("sun", 4.0e9) / full, 1.0, 0.02, "between the planets")
+	check_near(agency.get_rate("moon", 0.0) / full, 0.5, 0.01, "on the Moon the ground hides half the sky")
+	check_near(agency.get_rate("rust", 0.0) / full, 0.3, 0.01, "on Mars the air helps too")
+	check(agency.get_rate("rust", 40000.0) > agency.get_rate("rust", 0.0) * 2.0, "more in an orbit around it")
+	# What it means for the flights.
+	check(Agency.expect(1, 0, Agency.MOON_DAYS) < 0.1, "a capsule is enough for the Moon")
+	check(Agency.expect(1, 0, 46.0) > 2.0, "but not for Mars")
+	check(Agency.expect(3, 3, Agency.MARS_DAYS) < 0.5, "with crew quarters it is")
+	check_near(Agency.expect(2, 1, 20.0), 0.525, 0.03, "two share one bed")
+
+
+func test_radiation_in_a_capsule() -> void:
 	scene.design = ReadyMade.get_design(&"Heron")
 	scene.start_again()
 	var agency: Agency = scene.agency
 	var who := vessel.crew[0]
-	agency.live(20.0 * 86400.0)
-	check_equal(agency.get_weariness(who), 0.0, "on the ground at home nobody gets tired")
+	agency.live(20.0 * DAY)
+	check_equal(agency.get_dose(who), 0.0, "nothing on the launch pad")
 	_put_into_orbit(vessel)
-	check_near(agency.get_patience(vessel), Agency.ENOUGH, 1.0, "ten days")
-	agency.live(9.0 * 86400.0)
-	check(agency.get_tired(vessel).is_empty(), "nine are possible")
-	var guide: FlightGuide = scene.pilot.guide
-	var words := []
-	fleet.news.connect(func(text: String) -> void: words.append(text))
-	agency.live(1.5 * 86400.0)
-	check_equal(agency.get_tired(vessel), [who] as Array[String], "ten are enough")
-	check_equal(words.size(), 1, "and are told once")
+	agency.live(200.0 * DAY)
+	check_equal(agency.get_dose(who), 0.0, "nothing in a low orbit")
+	check_equal(agency.get_time_left(vessel), INF, "for as long as he likes")
+
+	_put_far_away(vessel)
+	var left := agency.get_time_left(vessel)
+	check(left > 19.0 * DAY and left < 21.0 * DAY, "%.1f days" % (left / DAY))
+	var warned := []
+	agency.exposed.connect(func(name: String, _ship: Vessel, level: float) -> void: warned.append([name, level]))
+	agency.live(14.0 * DAY)
+	check(agency.get_dose(who) > 0.68 and warned.is_empty() and agency.get_exposed(vessel).is_empty(), "%.2f, no reason to worry" % agency.get_dose(who))
+	agency.live(1.5 * DAY)
+	check_equal(warned, [[who, 0.75]], "a warning")
+	agency.live(0.1 * DAY)
+	check_equal(warned.size(), 1, "only once")
 	scene.pilot._process(0.0)
-	check("wants to go home" in guide.text, guide.text)
+	check("fly home" in scene.pilot.guide.text and who in scene.pilot.guide.text, scene.pilot.guide.text)
+	check(scene._hud._describe_crew().begins_with("Radiation 77 %"), scene._hud._describe_crew())
+
 	var saved: Dictionary = bytes_to_var(var_to_bytes(scene._write()))
+	var before := agency.get_dose(who)
 	scene._read(JSON.parse_string(JSON.stringify(saved, "", false, true)))
-	check_equal(agency.get_tired(vessel).size(), 1, "also after loading")
-	guide = scene.pilot.guide
-	check_equal(guide.next_step(vessel), "", "there is a next step")
-	check_equal(guide.goal, FlightGuide.Goal.RETURN, "home, not to the Moon")
+	check_near(agency.get_dose(who), before, 1e-6, "also after loading")
+	var guide: FlightGuide = scene.pilot.guide
+	check("crew quarters" in guide.fly_to_planet(vessel, &"rust"), "the guide does not fly to Mars like that")
+
+	# On foot the dose goes on, and at home it is forgotten.
+	agency.live(4.0 * DAY)
+	check(warned.size() == 2 and agency.get_dose(who) > 0.95, "the last warning")
+	_put_into_orbit(vessel)
+	fleet.remove(vessel)
+	scene._go_to_base(who)
+	agency.live(1.0)
+	check_equal(agency.get_dose(who), 0.0, "at home it is over")
+	check(not agency.is_glowing(who) and agency.can_fly(who), "and he can fly again at once")
 
 
-func _put_into_orbit(which: Vessel) -> void:
+## Whoever has had too much is home at once. The ship flies on.
+func test_too_much_radiation() -> void:
+	scene.design = ReadyMade.get_design(&"Heron")
+	scene.start_again()
+	var agency: Agency = scene.agency
+	var who := vessel.crew[0]
+	var ship := vessel
+	_put_far_away(ship)
+	agency.live(21.0 * DAY)
+	check(player.is_active() and world.get_reference() == &"home" and player.who == who, "at the launch pad")
+	check(agency.is_hurt(who) and agency.is_glowing(who) and not agency.can_fly(who), "hurt, and glowing")
+	check(player.is_hurt and player.glows and player._model.has_node("Glow"), "one can see it")
+	check(ship in fleet.get_ships() and ship.crew.is_empty(), "the empty ship flies on")
+	check(who in scene._report_words and ship.vessel_name in scene._report_words, scene._report_words)
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(agency.write_hurt()))
+	agency.read_hurt({})
+	check(not agency.is_glowing(who), "a new game")
+	agency.read_hurt(saved)
+	check(agency.is_glowing(who), "he still glows after loading")
+	agency.lift_off()
+	agency.end_mission()
+	check(not agency.is_glowing(who) and agency.can_fly(who), "well again after one flight")
+
+
+## Only one of two has had too much: the player goes on as the other one.
+func test_only_one_goes_home() -> void:
+	scene.design = ReadyMade.get_design(&"Albatross")
+	scene.start_again()
+	var agency: Agency = scene.agency
+	check_equal(vessel.crew.size(), 2, "two on board")
+	var me: String = scene._person
+	var other: String = vessel.crew.filter(func(who: String) -> bool: return who != me)[0]
+	_put_far_away(vessel)
+	agency.read_doses({me: 0.99, other: 0.2})
+	agency.live(1.0 * DAY)
+	check(agency.is_glowing(me) and not agency.is_hurt(other), "only one")
+	check(scene.pilot.active and scene._person == other and vessel.crew == [other], "the player is %s now" % scene._person)
+	scene._process(0.0)
+	check(other in scene._said, scene._said)
+	# And then the last one, who is not on board but walks on Mars.
+	agency.leave_standing("Otto", {"body": "rust", "latitude": 9.0, "longitude": 21.0, "heading": 0.0})
+	agency.live(10.0 * DAY)
+	check_near(agency.get_dose("Otto"), 0.15, 0.01, "Mars protects a little")
+	agency.live(6.0 * DAY)
+	check(agency.get_standing() == ["Otto"] and not scene.pilot.active, "%s is home as well" % other)
+	agency.live(52.0 * DAY)
+	check(agency.get_standing().is_empty() and agency.is_glowing("Otto"), "and at last Otto")
+
+
+func _put_into_orbit(which: Vessel, far := 260000.0) -> void:
 	var data := which.write()
 	data["state"] = "flying"
 	data["reference"] = 1
-	data["place"] = [260000.0, 0.0, 0.0]
-	data["velocity"] = [0.0, 0.0, -sqrt(9.81 * 200000.0 * 200000.0 / 260000.0)]
+	data["place"] = [far, 0.0, 0.0]
+	data["velocity"] = [0.0, 0.0, -sqrt(9.81 * 200000.0 * 200000.0 / far)]
 	data["momentum"] = [0.0, 0.0, 0.0]
 	which.read(data)
 	which._process(0.0)
@@ -274,9 +366,7 @@ func test_the_long_distance_ship() -> void:
 	var stages := vessel.core.get_stages()
 	var left: float = stages.reduce(func(sum: float, stage: Dictionary) -> float: return sum + stage["speed_change"], 0.0)
 	check(left > 2600.0, "a long way is left: %.0f m/s" % left)
-	scene.agency.live(50.0 * 86400.0)
-	check_equal(scene.agency.get_patience(vessel), INF, "nobody gets tired")
-	check(scene.agency.get_tired(vessel).is_empty(), "really not")
+	check(scene.agency.forecast(vessel, Agency.MARS_DAYS * DAY) < 0.5, "thick walls: %.2f" % scene.agency.forecast(vessel, Agency.MARS_DAYS * DAY))
 
 	# As a trial to the Moon, although nobody can land there.
 	vessel.destination = &"moon"
@@ -335,7 +425,7 @@ func test_to_mars_and_back() -> void:
 
 	scene._steer(mother)
 	var agency: Agency = scene.agency
-	check_equal(agency.get_patience(vessel), INF, "a bed for everybody")
+	check(vessel.get_beds() >= vessel.crew.size(), "a bed for everybody")
 	var guide: FlightGuide = scene.pilot.guide
 	check_equal(guide.next_step(vessel), "", "a way to Mars")
 	check(guide.departs > vessel.core.get_time() and guide.arrives > guide.departs + 30.0 * 86400.0, "leaves in %.0f days, flies %.0f" % [(guide.departs - vessel.core.get_time()) / 86400.0, (guide.arrives - guide.departs) / 86400.0])
@@ -373,7 +463,7 @@ func test_to_mars_and_back() -> void:
 	check_equal(vessel.crew.size(), 2, "both are there")
 	await _fly(4.0e7, func() -> bool: return guide.goal == FlightGuide.Goal.RETURN, "home")
 	check_equal(vessel.instruments["body"], "home", "at Earth")
-	check(agency.get_tired(vessel).is_empty(), "and nobody is tired")
+	check(agency.get_worst(vessel) > 0.05 and agency.get_exposed(vessel).is_empty(), "with %.0f %% of the radiation" % (agency.get_worst(vessel) * 100.0))
 	await _fly(100000.0, func() -> bool: return vessel.state == Vessel.State.TOUCHING, "through the air")
 	check(vessel.instruments["surface_speed"] < 10.5, "with its parachutes: %.1f m/s" % vessel.instruments["surface_speed"])
 
