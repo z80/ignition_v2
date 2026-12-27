@@ -748,7 +748,7 @@ func _touch_down(vessel: Vessel, i: Dictionary) -> void:
 	var g: float = i["gravity"]
 	# First over the place, then down.
 	var wanted_down := clampf(height * 0.13, 1.0, 9.0)
-	if way.length() > 6.0 + height * 0.2:
+	if way.length() > 1.5 + height * 0.25: # Below, the exhaust digs: nobody should move on from there.
 		wanted_down = clampf((height - 18.0) * 0.13, 0.0, 9.0)
 	var wanted_side := way * 0.16
 	wanted_side = wanted_side.limit_length(7.0) if height > 2.0 else Vector3.ZERO

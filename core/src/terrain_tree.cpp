@@ -59,10 +59,13 @@ void TerrainTree::change(std::shared_ptr<const Terrain> terrain_, const std::vec
 
 void TerrainTree::mark(TerrainNode &node, const std::vector<Area> &areas) {
 	const double half_diagonal = 0.8660254 * node.size, r = node.center.length();
-	bool touched = r < half_diagonal;
-	for (const Area &area : areas) {
-		// Seen from the centre of the planet, so that the height does not matter.
-		touched = touched || (node.center * (terrain->radius / std::max(r, 1.0)) - area.center).length() < area.reach + half_diagonal * std::max(terrain->radius / std::max(r, 1.0), 1.0) * 1.1;
+	bool touched = r < half_diagonal * 1.02;
+	if (!touched) {
+		// Seen from the centre of the planet, so that the height does not matter. The ball around the cube
+		// covers this angle, and on the sphere a circle of this radius.
+		const double sine = half_diagonal * 1.02 / r, chord = terrain->radius * std::sqrt(2.0 - 2.0 * std::sqrt(1.0 - sine * sine));
+		const Vec3 on_sphere = node.center * (terrain->radius / r);
+		touched = std::any_of(areas.begin(), areas.end(), [&](const Area &area) { return (on_sphere - area.center).length() < area.reach + chord; });
 	}
 	if (!touched) {
 		return;

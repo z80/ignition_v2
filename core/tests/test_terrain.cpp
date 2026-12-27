@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <map>
 #include <set>
+#include <thread>
 
 #include "ign/noise.hpp"
 #include "ign/terrain_tree.hpp"
@@ -381,4 +382,96 @@ TEST_CASE("an empty cube may take finished ones with it") {
 		}
 	}
 	CHECK(lost > 0); // Otherwise this test has shown nothing.
+}
+
+TEST_CASE("craters that are dug during the game") {
+	Terrain t;
+	t.radius = 54540.0;
+	TerrainLayer hills;
+	hills.height = 300.0;
+	hills.wavelength = 9000.0;
+	t.layers.push_back(hills);
+	t.finish();
+	const Vec3 middle = Vec3(1.0, 0.3, -0.2).normalized(), side = middle.any_perpendicular().normalized();
+	TerrainStamp crater;
+	crater.kind = TerrainStamp::Kind::Crater;
+	crater.direction = middle;
+	crater.size = 5.0;
+	crater.height = 1.5;
+	crater.roughness = 0.0;
+	crater.soot = 0.9;
+	crater.keeps_free = true;
+	const std::shared_ptr<const Terrain> dug = t.with_dug({ crater });
+	const auto at = [&](double metres) { return (middle * t.radius + side * metres).normalized(); };
+	CHECK(dug->ground(at(0.0)) - t.ground(at(0.0)) == doctest::Approx(-1.5).epsilon(0.02));
+	CHECK(dug->ground(at(5.0)) > t.ground(at(5.0)) + 0.2); // The rim.
+	CHECK(dug->ground(at(11.0)) == doctest::Approx(t.ground(at(11.0))).epsilon(1e-9)); // And nothing beyond.
+	CHECK(dug->is_kept_free(at(4.0)));
+	CHECK(!dug->is_kept_free(at(7.0)));
+	CHECK(dug->lowest() <= t.lowest());
+	const Terrain::Region region = dug->collect(middle * t.radius, 20.0, 0.25);
+	CHECK(dug->soot(region, at(0.0)) > 0.85);
+	CHECK(dug->soot(region, at(12.0)) == 0.0);
+	// Without them again, everything is as before.
+	CHECK(dug->with_dug({})->ground(at(0.0)) == t.ground(at(0.0)));
+	const TerrainMesh mesh = build_terrain_mesh(*dug, middle * (t.radius + t.ground(middle)), 16.0);
+	REQUIRE(mesh.soot.size() == mesh.heights.size());
+	CHECK(*std::max_element(mesh.soot.begin(), mesh.soot.end()) > 0.8);
+	CHECK(build_terrain_mesh(t, middle * (t.radius + t.ground(middle)), 16.0).soot.empty());
+}
+
+TEST_CASE("a new crater is drawn everywhere on the planet") {
+	Terrain bare;
+	bare.radius = 54540.0;
+	TerrainLayer hills;
+	hills.height = 300.0;
+	hills.wavelength = 9000.0;
+	bare.layers.push_back(hills);
+	bare.finish();
+	auto workers = std::make_shared<Workers>();
+	Random random(17);
+	for (int i = 0; i < 40; ++i) {
+		const Vec3 place = Vec3(random.next() - 0.5, random.next() - 0.5, random.next() - 0.5).normalized();
+		CAPTURE(place.x);
+		CAPTURE(place.y);
+		CAPTURE(place.z);
+		const auto terrain = std::make_shared<const Terrain>(bare);
+		TerrainTree tree(terrain, workers);
+		TerrainTree::View view;
+		view.eye = place * (bare.radius + bare.ground(place) + 8.0);
+		view.pixels_per_cell = 60.0;
+		const auto build = [&] {
+			for (int k = 0; k < 20000; ++k) {
+				tree.update(view);
+				for (std::vector<TerrainNode *> done = tree.finished(); !done.empty(); done = tree.finished()) {
+					tree.set_ready(done.front());
+				}
+				if (tree.complete()) {
+					return;
+				}
+				std::this_thread::sleep_for(std::chrono::microseconds(200));
+			}
+		};
+		build();
+		REQUIRE(tree.complete());
+		TerrainStamp crater;
+		crater.kind = TerrainStamp::Kind::Crater;
+		crater.direction = place;
+		crater.size = 2.0;
+		crater.height = 0.3;
+		crater.soot = 0.8;
+		const auto dug = terrain->with_dug({ crater });
+		tree.change(dug, { { place * bare.radius, 4.3 } });
+		// The cube that lies around the place must be built again.
+		bool found = false;
+		const Vec3 at = place * (bare.radius + bare.ground(place));
+		for (const TerrainNode *node : tree.update(view)) {
+			const Vec3 d = at - node->center;
+			if (std::max({ std::abs(d.x), std::abs(d.y), std::abs(d.z) }) <= 0.5 * node->size) {
+				found = true;
+				CHECK(node->stale);
+			}
+		}
+		CHECK(found);
+	}
 }

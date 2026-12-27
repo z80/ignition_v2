@@ -60,6 +60,13 @@ def hiss() -> np.ndarray:
     return out / np.abs(out).max()
 
 
+def beep(frequency: float, length: float) -> np.ndarray:
+    """A clean tone, soft at both ends."""
+    t = np.arange(int(RATE * length)) / RATE
+    tone = np.sin(2 * np.pi * frequency * t) + 0.25 * np.sin(4 * np.pi * frequency * t)
+    return tone * np.minimum(t * 250.0, 1.0) * np.minimum((length - t) * 60.0, 1.0)
+
+
 def main() -> None:
     store("hangar/put.wav", hit([(180, 1.0, 22), (410, 0.6, 26), (1130, 0.25, 34), (1790, 0.12, 45)], 1.3, 0.28, 1))
     store("hangar/take.wav", hit([(520, 0.7, 40), (880, 0.5, 48)], 0.5, 0.14, 2))
@@ -69,6 +76,8 @@ def main() -> None:
     store("vessels/separate.wav", hit([(95, 1.0, 16), (240, 0.5, 24), (610, 0.3, 30)], 3.0, 0.45, 6))
     store("vessels/boom.wav", boom())
     store("vessels/gas.wav", hiss())
+    store("vessels/beep.wav", beep(740.0, 0.11))
+    store("vessels/beep_now.wav", beep(1175.0, 0.42))
     store("vessels/dock.wav", hit([(62, 1.0, 9), (148, 0.7, 13), (371, 0.35, 20), (905, 0.12, 30)], 2.0, 0.8, 8))
 
 

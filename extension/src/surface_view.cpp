@@ -130,6 +130,41 @@ void SurfaceView::set_rules(const TypedArray<IgnSurfaceRule> &defs, std::shared_
 	}
 }
 
+void SurfaceView::set_terrain(std::shared_ptr<const ign::Terrain> value, const std::vector<ign::TerrainTree::Area> &areas) {
+	const std::shared_ptr<const ign::Terrain> before = terrain;
+	terrain = std::move(value);
+	if (!before || areas.empty()) {
+		return;
+	}
+	const auto touches = [&](const ign::Vec3 &place, double more) {
+		const ign::Vec3 on_sphere = place.normalized() * terrain->radius;
+		return std::any_of(areas.begin(), areas.end(), [&](const ign::TerrainTree::Area &area) { return (on_sphere - area.center).length() < area.reach + more; });
+	};
+	for (auto &entry : cells) {
+		Cell &cell = entry.second;
+		const ign::SurfaceRule &rule = rules[entry.first.first].core;
+		if (cell.generation != 0 && touches(ign::center_of(rule, entry.first.second), 0.87 * rule.cell)) {
+			if (cell.job) {
+				cell.job->cancelled = true;
+				cell.job.reset();
+			}
+			cell.generation = UINT64_MAX; // Is filled again; until then the old things stay visible.
+		}
+	}
+	for (auto &entry : changes) {
+		ign::SurfaceObject &object = entry.second;
+		if (touches(object.place, 0.0)) {
+			const ign::Vec3 up = object.place.normalized();
+			object.place = object.place + up * (terrain->ground(up) - before->ground(up));
+		}
+	}
+	for (auto &entry : solids) {
+		free_solid(entry.second);
+	}
+	solids.clear();
+	solids_outdated = true;
+}
+
 void SurfaceView::set_material_value(const StringName &name, const Variant &value) {
 	material_values[name] = value;
 	for (Rule &rule : rules) {

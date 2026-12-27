@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "ign/math.hpp"
@@ -46,6 +47,7 @@ struct TerrainStamp {
 	double roughness = 0.2;
 	uint32_t seed = 1;
 	bool keeps_free = false; // Nothing grows or lies on its inner part.
+	double soot = 0.0; // How black the ground is in the middle, 0 to 1.
 };
 
 // Many stamps, placed at random by a rule. They are never stored.
@@ -65,10 +67,17 @@ public:
 	std::vector<TerrainLayer> layers;
 	std::vector<TerrainScatter> scatters;
 	std::vector<TerrainStamp> stamps; // In this order.
+	std::vector<TerrainStamp> dug; // After them: craters that came into being during the game.
 
 	// Call once after filling in the lists. From then on, all functions may be used by many
 	// threads at the same time.
 	void finish();
+
+	// The same terrain with other craters. Much quicker than finish().
+	std::shared_ptr<const Terrain> with_dug(std::vector<TerrainStamp> craters) const;
+	// How black the ground is here, 0 to 1.
+	struct Region;
+	double soot(const Region &region, const Vec3 &direction) const;
 
 	// What matters in one part of space.
 	struct Region {
@@ -106,9 +115,11 @@ public:
 
 private:
 	Region::Placed prepare(const TerrainStamp &stamp) const;
+	void add_dug();
 
 	std::vector<Region::Placed> prepared;
 	double low = 0.0, high = 0.0;
+	double low_before = 0.0, high_before = 0.0; // Without the craters of the game.
 };
 
 } // namespace ign

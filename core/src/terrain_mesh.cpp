@@ -233,12 +233,16 @@ TerrainMesh build_terrain_mesh(const Terrain &terrain, const Vec3 &center, doubl
 	out.positions.reserve(positions.size() * 3);
 	out.normals.reserve(positions.size() * 3);
 	out.heights.reserve(positions.size());
+	const bool burnt = std::any_of(region.placed.begin(), region.placed.end(), [](const Terrain::Region::Placed &p) { return p.stamp.soot > 0.0; });
 	for (size_t i = 0; i < positions.size(); ++i) {
 		const Vec3 &p = positions[i], &n = normals[i];
 		out.positions.insert(out.positions.end(), { static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z) });
 		out.normals.insert(out.normals.end(), { static_cast<float>(n.x), static_cast<float>(n.y), static_cast<float>(n.z) });
 		const double height = (center + p).length() - terrain.radius;
 		out.heights.push_back(static_cast<float>(height));
+		if (burnt) {
+			out.soot.push_back(static_cast<float>(terrain.soot(region, (center + p).normalized())));
+		}
 		if (i < out.surface_points) {
 			out.lowest = i == 0 ? height : std::min(out.lowest, height);
 			out.highest = i == 0 ? height : std::max(out.highest, height);

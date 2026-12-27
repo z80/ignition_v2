@@ -305,11 +305,12 @@ func _physics_process(delta: float) -> void:
 
 	# A hit changes the speed much more than all forces can within one step.
 	var jolt := (linear_velocity - _last_velocity).length()
+	var fast := _last_velocity.length()
 	_last_velocity = linear_velocity + push[0] / mass * delta
 	if _just_changed > 0:
 		_just_changed -= 1
 	elif jolt > crash_speed:
-		destroy(jolt)
+		destroy(maxf(jolt, fast))
 		return
 
 	var moves := linear_velocity.length() > 0.15 or angular_velocity.length() > 0.06
@@ -388,6 +389,23 @@ func is_ship() -> bool:
 
 func get_seats() -> int:
 	return _parts.values().reduce(func(sum: int, part: RocketPart) -> int: return sum + part.get_seats(), 0)
+
+
+## Of all tanks and boosters, kg.
+func get_fuel() -> float:
+	var out := 0.0
+	for part_name in _parts:
+		out += core.get_part_state(part_name).get("fuel", 0.0)
+	return out
+
+
+## No parachute brakes, and none is about to.
+func chute_is_closed() -> bool:
+	for part_name in _parts:
+		var about := core.get_part_state(part_name)
+		if about.get("chute_open", 0.0) > 0.0 or about.get("chute_armed", false):
+			return false
+	return true
 
 
 func has_legs() -> bool:
@@ -984,7 +1002,7 @@ func destroy(speed: float) -> void:
 	hide()
 	if _is_near:
 		var boom := Explosion.new()
-		boom.size = clampf(mass / 900.0, 1.2, 5.0)
+		boom.size = clampf(Blast.get_crater_size(Blast.get_energy(mass, speed, get_fuel())) * 0.75, 1.2, 8.0)
 		get_parent().add_child(boom)
 		boom.global_position = to_global(center_of_mass)
 	crashed.emit(speed)

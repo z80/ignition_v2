@@ -14,6 +14,8 @@ public:
 
 	// Shows another terrain; only what differs is built again.
 	void change(std::shared_ptr<const ign::Terrain> terrain);
+	// What differs between two terrains. False: everything.
+	static bool find_changes(const ign::Terrain &before, const ign::Terrain &after, std::vector<ign::TerrainTree::Area> &areas);
 	const ign::Terrain &get_terrain() const { return *terrain; }
 	const std::shared_ptr<const ign::Terrain> &share_terrain() const { return terrain; }
 	const std::shared_ptr<ign::Workers> &share_workers() const { return workers; }

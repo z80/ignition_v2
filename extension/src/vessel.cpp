@@ -1200,6 +1200,36 @@ double IgnVessel::get_braking_throttle(IgnWorldView *world, double stop_height) 
 	return vessel.braking_throttle(world->system_core(), [&](const ign::Flight &f) { return world->height_over_ground(f); }, stop_height);
 }
 
+Dictionary IgnVessel::get_place(IgnWorldView *world) const {
+	Dictionary d;
+	ERR_FAIL_NULL_V(world, d);
+	const ign::System &system = world->system_core();
+	const ign::Flight &f = vessel.flight;
+	const ign::Vec3 p = system.orientation(f.reference, f.time).conjugate() * f.motion.r.normalized();
+	d["body"] = String::utf8(system.body(f.reference).id.c_str());
+	d["latitude"] = Math::rad_to_deg(std::asin(std::clamp(p.y, -1.0, 1.0)));
+	d["longitude"] = Math::rad_to_deg(std::atan2(-p.z, p.x));
+	d["height"] = world->height_over_ground(f);
+	return d;
+}
+
+Dictionary IgnVessel::get_last_burn(IgnWorldView *world, double reserve, double horizon) const {
+	Dictionary d;
+	ERR_FAIL_NULL_V(world, d);
+	const ign::Vessel::LastBurn burn = vessel.last_burn(world->system_core(), [&](const ign::Flight &f) { return world->air_at(f); },
+			[&](const ign::Flight &f) { return world->height_over_ground(f); }, reserve, horizon);
+	d["falls"] = burn.falls;
+	d["possible"] = burn.possible;
+	d["has_fuel"] = burn.has_fuel;
+	d["is_strong"] = burn.is_strong;
+	d["wait"] = burn.wait;
+	d["lasts"] = burn.lasts;
+	d["impact"] = burn.impact;
+	d["speed"] = burn.speed;
+	d["height"] = burn.height;
+	return d;
+}
+
 Dictionary IgnVessel::get_way_to_daylight(IgnWorldView *world, double brake_to) const {
 	ERR_FAIL_NULL_V(world, Dictionary());
 	const ign::System &system = world->system_core();
@@ -1372,6 +1402,8 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_burn_left_as_plan"), &IgnVessel::get_burn_left_as_plan);
 	ClassDB::bind_method(D_METHOD("get_burn_time", "speed_change"), &IgnVessel::get_burn_time);
 	ClassDB::bind_method(D_METHOD("get_braking_throttle", "world", "stop_height"), &IgnVessel::get_braking_throttle);
+	ClassDB::bind_method(D_METHOD("get_place", "world"), &IgnVessel::get_place);
+	ClassDB::bind_method(D_METHOD("get_last_burn", "world", "reserve", "horizon"), &IgnVessel::get_last_burn);
 	ClassDB::bind_method(D_METHOD("get_way_to_daylight", "world", "brake_to"), &IgnVessel::get_way_to_daylight);
 	ClassDB::bind_method(D_METHOD("get_air_center"), &IgnVessel::get_air_center);
 	ClassDB::bind_method(D_METHOD("next_stage_is_due"), &IgnVessel::next_stage_is_due);

@@ -179,6 +179,9 @@ public:
 
 	// Landing without air: thrust to come to a stop at this height above the ground. Above 1: too late.
 	double get_braking_throttle(IgnWorldView *world, double stop_height) const;
+	// "body", "latitude", "longitude" (degrees), "height" above the ground, m.
+	godot::Dictionary get_place(IgnWorldView *world) const;
+	godot::Dictionary get_last_burn(IgnWorldView *world, double reserve, double horizon) const; // See ign::Vessel::LastBurn.
 	// The next moment to brake down to `brake_to`, so that it lands in daylight: "brake_in" and the
 	// values of get_landing().
 	godot::Dictionary get_way_to_daylight(IgnWorldView *world, double brake_to) const;

@@ -714,3 +714,72 @@ TEST_CASE("a stage that carries a ship lets it live") {
 	CHECK(fallen[0].current_stage() == 1);
 	CHECK(v.members.size() == 1);
 }
+
+TEST_CASE("the last moment for full thrust") {
+	const System s = home();
+	const double g = 1.62, r = s.body(2).radius;
+	Vessel v;
+	VesselPart cabin = part("cabin", -1, 3.0, 1.5, 0.9, 1000.0);
+	v.parts.push_back(cabin);
+	VesselPart tank = part("tank", 0, 1.5, 1.0, 0.9, 100.0);
+	tank.fuel = tank.capacity = 900.0;
+	v.parts.push_back(tank);
+	VesselPart engine = part("engine", 1, 0.5, 0.9, 0.5, 170.0);
+	engine.thrust = 20000.0;
+	engine.exhaust_space = engine.exhaust_ground = 3150.0;
+	engine.running = true;
+	v.parts.push_back(engine);
+	const auto space = [](const Flight &) { return AirState(); };
+	const auto ground = [&](const Flight &f) { return f.motion.r.length() - r; };
+	const auto put = [&](double height, double down, double sideways) {
+		v.flight = { 2, 0.0, { Vec3(r + height, 0, 0), Vec3(-down, 0, sideways) } };
+	};
+	for (const double sideways : { 0.0, 120.0 }) {
+		CAPTURE(sideways);
+		put(3000.0, 40.0, sideways);
+		const Vessel::LastBurn burn = v.last_burn(s, space, ground, 2.0, 600.0);
+		REQUIRE(burn.falls);
+		REQUIRE(burn.possible);
+		CHECK(burn.wait > 10.0);
+		CHECK(burn.impact > burn.wait);
+		// Done exactly like that: it stops just above the ground.
+		Vessel flown = v;
+		flown.flight = fly(s, v.flight, burn.wait);
+		Controls full;
+		full.throttle = 1.0;
+		double lowest = 1e9, speed = 0.0;
+		for (int i = 0; i < 4000; ++i) {
+			const Vec3 way = flown.flight.motion.v;
+			speed = way.length();
+			if (way.dot(flown.flight.motion.r) > 0.0 || speed < 0.4 || ground(flown.flight) < 0.0) {
+				break;
+			}
+			// The nose always exactly against the motion.
+			const Vec3 up = way.normalized() * -1.0, axis = Vec3(0, 1, 0).cross(up);
+			flown.q = axis.length() > 1e-9 ? Quat::from_axis_angle(axis.normalized(), std::acos(std::clamp(up.y, -1.0, 1.0))) : Quat();
+			flown.set_spin(Vec3());
+			full.hold = Controls::Hold::Off;
+			flown.advance(s, space, full, 0.02);
+			lowest = std::min(lowest, ground(flown.flight));
+		}
+		CHECK(speed < 1.0);
+		CHECK(lowest > 0.0);
+		CHECK(lowest < 6.0);
+		// A little later is too late, and it says how bad it will be.
+		v.flight = fly(s, v.flight, burn.wait + 1.5);
+		const Vessel::LastBurn late = v.last_burn(s, space, ground, 2.0, 600.0);
+		CHECK(!late.possible);
+		CHECK(late.has_fuel);
+		CHECK(late.speed > 5.0);
+	}
+	put(3000.0, 40.0, 0.0);
+	v.parts[1].fuel = 20.0;
+	CHECK(!v.last_burn(s, space, ground, 2.0, 600.0).has_fuel);
+	v.parts[1].fuel = 900.0;
+	v.parts[2].thrust = 3000.0;
+	CHECK(!v.last_burn(s, space, ground, 2.0, 600.0).is_strong);
+	v.parts[2].thrust = 20000.0;
+	// Round and round: nothing to say.
+	v.flight = { 2, 0.0, { Vec3(r + 20000.0, 0, 0), Vec3(0, 0, std::sqrt(g * r * r / (r + 20000.0))) } };
+	CHECK(!v.last_burn(s, space, ground, 2.0, 600.0).falls);
+}

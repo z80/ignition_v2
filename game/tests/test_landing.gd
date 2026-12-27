@@ -1,0 +1,209 @@
+extends TestCase
+## Coming down: the countdown for the last possible burn, and what engines and crashes do to the ground.
+
+var scene: Node
+var world: IgnWorldView
+var player: Walker
+var fleet: Fleet
+var vessel: Vessel:
+	get:
+		return scene.vessel
+
+
+func before() -> void:
+	scene = preload("res://world/first_flight.tscn").instantiate()
+	world = scene.get_node("World")
+	world.pixels_per_cell = 30.0
+	player = scene.get_node("Player")
+	fleet = scene.fleet
+	tree.root.add_child(scene)
+
+
+func after() -> void:
+	Engine.time_scale = 1.0
+	tree.paused = false
+	if player.is_active():
+		player.leave()
+	scene.free()
+	Actions.activate(Actions.Set.MAP)
+
+
+## The lander alone, above a place of a body. `down`, `along`: m/s over the ground.
+func _above(reference: int, up: Vector3, height: float, down: float, along: float) -> Vessel:
+	scene.design = ReadyMade.get_design(&"Robin")
+	scene.start_again()
+	for i in 2:
+		await tree.physics_frame
+	var data := vessel.write()
+	var body: IgnBodyDef = world.system.bodies[reference]
+	var far := body.radius_km * 1000.0 + height
+	up = up.normalized()
+	var east := Vector3.UP.cross(up).normalized()
+	var spin := TAU / (body.rotation_period_hours * 3600.0) * far * sqrt(1.0 - up.y * up.y)
+	var speed := up * -down + east * (along + spin)
+	data["state"] = "flying"
+	data["reference"] = reference
+	data["place"] = [up.x * far, up.y * far, up.z * far]
+	data["velocity"] = [speed.x, speed.y, speed.z]
+	data["momentum"] = [0.0, 0.0, 0.0]
+	var turn := Quaternion(Vector3.UP, up) if up.dot(Vector3.UP) > -0.999 else Quaternion(Vector3.RIGHT, PI)
+	data["turn"] = [turn.w, turn.x, turn.y, turn.z]
+	vessel.read(data)
+	vessel._process(0.0)
+	for k in 3:
+		vessel.activate_stage()
+	vessel.core.throttle = 0.0
+	for stage in fleet.get_stages():
+		fleet.remove(stage)
+	return vessel
+
+
+func test_full_thrust_at_the_last_moment() -> void:
+	for where: Array in [[2, 4000.0, 30.0, 90.0, "Moon"], [3, 9000.0, 120.0, 260.0, "Mars"]]:
+		await _above(where[0], Vector3(1.0, 0.2, 0.3), where[1], where[2], where[3])
+		vessel.set_process(false)
+		scene.pilot.set_process(false)
+		var countdown: BurnCountdown = scene._hud._countdown
+		countdown.set_process(false)
+		scene.pilot.autopilot = false
+		scene.pilot.aim = Pilot.Aim.BACKWARD
+		scene.pilot.holds = true
+		var first := -1.0
+		var began := -1.0
+		var time := 0.0
+		var slowest := 0
+		while time < 400.0 and vessel.state == Vessel.State.FLYING:
+			var delta := 0.02
+			time += delta
+			scene.pilot._process(delta)
+			var i := vessel.instruments
+			if BurnCountdown._matters(vessel) or began > 0.0:
+				var before_ := Time.get_ticks_usec()
+				countdown.look(vessel)
+				slowest = maxi(slowest, Time.get_ticks_usec() - before_)
+				if began < 0.0 and not countdown.burn.is_empty() and countdown.burn["possible"]:
+					if first < 0.0 and time > 8.0: # The nose has turned by now.
+						first = time + countdown.wait
+					if countdown.wait <= delta:
+						began = time
+						vessel.core.throttle = 1.0
+			vessel._process(delta)
+			if began > 0.0 and (i["vertical_speed"] > -1.0 or i["surface_speed"] < 1.5):
+				break
+		var feet: float = vessel.center_of_mass.y - vessel.lowest.y
+		var above: float = vessel.instruments["ground_height"] - feet
+		check(began > 0.0, "%s: the moment comes" % where[4])
+		check(absf(began - first) < 1.5, "%s: at the time that was said long before: %.1f and %.1f s" % [where[4], first, began])
+		check(vessel.state != Vessel.State.DESTROYED and above > -0.5 and above < 60.0, "%s: stops %.1f m above the ground, state %d, %.1f m/s" % [where[4], above, vessel.state, vessel.instruments["surface_speed"]])
+		check(slowest < 30000, "%s: calculated in %.1f ms" % [where[4], slowest / 1000.0])
+		vessel.core.throttle = 0.0
+
+
+func test_it_says_when_it_is_too_late() -> void:
+	await _above(2, Vector3(1.0, 0.2, 0.3), 1200.0, 260.0, 0.0)
+	var countdown: BurnCountdown = scene._hud._countdown
+	countdown.set_process(false)
+	countdown.look(vessel)
+	check(not countdown.burn["possible"] and countdown.burn["speed"] > 20.0, "too late: %s" % countdown.burn)
+	check("Too late" in countdown.describe()[0], countdown.describe()[0])
+	var data := vessel.write()
+	for part: Dictionary in data["parts"]:
+		part["fuel"] = minf(part["fuel"], 30.0)
+	data["place"] = data["place"].map(func(x: float) -> float: return x * 1.2)
+	vessel.read(data)
+	vessel._process(0.0)
+	countdown.look(vessel)
+	check("fuel" in countdown.describe()[0], countdown.describe()[0])
+
+
+func _wait(condition: Callable, frames: int) -> void:
+	for i in frames:
+		if condition.call():
+			return
+		await tree.physics_frame
+
+
+func test_engines_dig_and_the_lander_stands_in_it() -> void:
+	await _above(2, Vector3(1.0, 0.2, 0.3), 1500.0, 20.0, 0.0)
+	var guide: FlightGuide = scene.pilot.guide
+	guide.set_goal(FlightGuide.Goal.LAND)
+	guide._landing = FlightGuide.Landing.FALL
+	vessel.legs_out = true
+	scene.pilot.autopilot = true
+	Engine.time_scale = 4.0
+	await _wait(func() -> bool: return vessel.state in [Vessel.State.RESTING, Vessel.State.DESTROYED], 6000)
+	check_equal(vessel.state, Vessel.State.RESTING, "stands on the Moon")
+	var craters: Array = world.get_craters(&"moon")
+	check_equal(craters.size(), 1, "one crater: %s" % [craters])
+	if craters.is_empty():
+		return
+	var size: float = craters[0][2]
+	check(size > 1.2 and size < 6.0, "of a sensible size: %.1f m" % size)
+	var beside := world.get_point(craters[0][0], craters[0][1]).distance_to(world.get_ground(vessel.global_position))
+	check(beside < 1.5, "right below the ship: %.1f m beside it" % beside)
+	check(vessel.global_basis.y.dot(world.get_vertical(vessel.global_position)) > 0.97, "the ship stands upright in it")
+	for i in 60:
+		await tree.physics_frame
+	var feet := vessel.to_global(vessel.lowest)
+	check(absf((feet - world.get_ground(feet)).dot(world.get_vertical(feet))) < 0.5, "and on its new ground: %.2f m" % (feet - world.get_ground(feet)).length())
+	check(vessel.state == Vessel.State.RESTING, "without sinking in")
+
+	# The start makes it larger.
+	scene.pilot.autopilot = false
+	vessel.core.throttle = 1.0
+	await _wait(func() -> bool: return vessel.instruments["ground_height"] > 40.0, 1500)
+	Engine.time_scale = 1.0
+	craters = world.get_craters(&"moon")
+	check_equal(craters.size(), 1, "still one")
+	check(craters[0][2] > size * 1.02, "but larger: %.2f m instead of %.2f" % [craters[0][2], size])
+
+	# Saved, and forgotten in a new game.
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(world.get_changes(), "", false, true))
+	world.set_changes({})
+	check_equal(world.get_craters(&"moon").size(), 0, "a new world has none")
+	world.set_changes(saved)
+	check_near(world.get_craters(&"moon")[0][2], craters[0][2], 1.0e-6, "loaded again")
+
+
+func test_crashes() -> void:
+	check(Blast.get_crater_size(Blast.get_energy(1000.0, 30.0, 0.0)) < 1.0, "an empty capsule only leaves a mark")
+	var full := Blast.get_crater_size(Blast.get_energy(3000.0, 300.0, 1500.0))
+	check(full > 7.0 and full < 13.0, "a full lander: %.1f m" % full)
+	await _above(2, Vector3(1.0, 0.2, 0.3), 700.0, 150.0, 0.0)
+	Engine.time_scale = 4.0
+	scene.pilot.autopilot = false
+	await _wait(func() -> bool: return vessel.state == Vessel.State.DESTROYED, 3000)
+	Engine.time_scale = 1.0
+	check_equal(vessel.state, Vessel.State.DESTROYED, "it falls onto the Moon")
+	var craters: Array = world.get_craters(&"moon")
+	check_equal(craters.size(), 1, "and leaves a crater")
+	if craters.is_empty():
+		return
+	check(craters[0][2] > 5.0 and craters[0][3] > 2.0, "%.1f m wide, %.1f m deep" % [craters[0][2], craters[0][3]])
+	# The hole is really there, solid too.
+	var place := Vector2(craters[0][0], craters[0][1])
+	var middle := world.get_point(place.x, place.y)
+	var rim := world.get_point(place.x, place.y + rad_to_deg(craters[0][2] / 54540.0 / cos(deg_to_rad(place.x))))
+	var up := world.get_vertical(middle)
+	check((rim - middle).dot(up) > 1.5, "the rim is higher: %.1f m" % (rim - middle).dot(up))
+
+
+func test_the_launch_site_stays_whole() -> void:
+	var blast: Blast = scene.blast
+	var pad: Vector2 = scene.PAD
+	check(not blast.dig(&"home", pad, 10.0, 3.0, 1.0), "not on the pad")
+	check(not blast.dig(&"home", pad + Vector2(-100.0, 0.0) / 3490.66, 10.0, 3.0, 1.0), "not in the hall")
+	check(blast.dig(&"home", pad + Vector2(60.0, 0.0) / 3490.66, 40.0, 12.0, 1.0), "beside the pad")
+	var crater: Array = world.get_craters(&"home")[0]
+	check(crater[2] * 1.3 < 60.0 - 21.0, "but only as large as there is room: %.1f m" % crater[2])
+	check(blast.dig(&"home", pad + Vector2(400.0, 300.0) / 3490.66, 20.0, 7.0, 1.0), "far away as large as it likes")
+	check_near(world.get_craters(&"home")[1][2], 20.0, 0.01, "20 m")
+	check(not blast.dig(&"home", Vector2(7.2145, -177.60), 5.0, 1.0, 1.0), "not in the sea")
+
+
+func test_a_storm_around_the_engine() -> void:
+	var blast: Blast = scene.blast
+	blast._jets.assign([{"at": Vector3.ZERO, "up": Vector3.UP, "thrust": 800000.0}])
+	check(blast.get_storm(Vector3(60.0, 1.0, 0.0)).x > 12.0, "strong at 60 m: %.0f m/s" % blast.get_storm(Vector3(60.0, 1.0, 0.0)).x)
+	check(blast.get_storm(Vector3(300.0, 1.0, 0.0)).length() < 5.0, "a breeze at 300 m")
+	check(blast.get_storm(Vector3(0.0, 0.0, -50.0)).z < 0.0, "away from it")

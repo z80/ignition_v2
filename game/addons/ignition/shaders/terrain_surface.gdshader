@@ -22,9 +22,11 @@ uniform float snow_height = 100000.0;
 varying float ground_height;
 varying vec3 pattern; // Position that repeats every 4096 m.
 varying vec3 place;
+varying float burnt; // Black from an engine or an explosion, 0 to 1.
 
 void vertex() {
 	ground_height = UV.x;
+	burnt = 1.0 - COLOR.r;
 	pattern = VERTEX + vec3(UV.y, UV2.x, UV2.y);
 	if (draws_water && ground_height < 0.0) {
 		vec3 center = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz + origin_up * (radius + origin_height);
@@ -133,6 +135,8 @@ void fragment() {
 		m.slope = mix(m.slope, other_one.slope, t);
 	}
 	surface *= (0.85 + 0.3 * close) * (1.0 + 0.4 * grain);
+	// Soot lies on top, thinner on the stones that stick out.
+	surface = mix(surface, vec3(dot(surface, vec3(0.3, 0.6, 0.1))) * vec3(0.16, 0.145, 0.13), clamp(burnt * (1.25 - 0.5 * m.height) + 0.25 * burnt * grain, 0.0, 0.93));
 	if (sea) {
 		surface = mix(surface * vec3(0.45, 0.5, 0.5), surface, smoothstep(-0.5, 0.7, ground_height + grain)); // Wet.
 	}

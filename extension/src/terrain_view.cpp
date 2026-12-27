@@ -35,7 +35,7 @@ bool same(const ign::TerrainScatter &a, const ign::TerrainScatter &b) {
 }
 bool same(const ign::TerrainStamp &a, const ign::TerrainStamp &b) {
 	return a.kind == b.kind && (a.direction - b.direction).length_squared() == 0.0 && a.size == b.size && a.height == b.height &&
-			a.raise == b.raise && a.turn == b.turn && a.roughness == b.roughness && a.seed == b.seed && a.keeps_free == b.keeps_free;
+			a.raise == b.raise && a.turn == b.turn && a.roughness == b.roughness && a.seed == b.seed && a.keeps_free == b.keeps_free && a.soot == b.soot;
 }
 template <typename T>
 bool same(const std::vector<T> &a, const std::vector<T> &b) {
@@ -59,21 +59,30 @@ void TerrainView::make_tree() {
 	is_complete = false;
 }
 
+bool TerrainView::find_changes(const ign::Terrain &before, const ign::Terrain &after, std::vector<ign::TerrainTree::Area> &areas) {
+	if (before.radius != after.radius || !same(before.layers, after.layers) || !same(before.scatters, after.scatters)) {
+		return false;
+	}
+	// Only the objects that differ. Their order matters only among themselves.
+	const auto collect = [&](const std::vector<ign::TerrainStamp> &from, const std::vector<ign::TerrainStamp> &other) {
+		for (size_t i = 0; i < from.size(); ++i) {
+			if (i >= other.size() || !same(from[i], other[i])) {
+				areas.push_back({ from[i].direction * after.radius, 2.0 * from[i].size + std::abs(from[i].height) });
+			}
+		}
+	};
+	collect(before.stamps, after.stamps);
+	collect(after.stamps, before.stamps);
+	collect(before.dug, after.dug);
+	collect(after.dug, before.dug);
+	return true;
+}
+
 void TerrainView::change(std::shared_ptr<const ign::Terrain> value) {
 	const std::shared_ptr<const ign::Terrain> before = terrain;
 	terrain = std::move(value);
 	std::vector<ign::TerrainTree::Area> areas;
-	if (same(before->layers, terrain->layers) && same(before->scatters, terrain->scatters)) {
-		// Only the objects that differ. Their order matters only among themselves.
-		const auto collect = [&](const std::vector<ign::TerrainStamp> &from, const std::vector<ign::TerrainStamp> &other) {
-			for (size_t i = 0; i < from.size(); ++i) {
-				if (i >= other.size() || !same(from[i], other[i])) {
-					areas.push_back({ from[i].direction * terrain->radius, 2.0 * from[i].size + std::abs(from[i].height) });
-				}
-			}
-		};
-		collect(before->stamps, terrain->stamps);
-		collect(terrain->stamps, before->stamps);
+	if (find_changes(*before, *terrain, areas)) {
 		if (areas.empty()) {
 			return;
 		}
@@ -131,6 +140,17 @@ void TerrainView::take_over(ign::TerrainNode *node) {
 		arrays[Mesh::ARRAY_TEX_UV] = uv;
 		arrays[Mesh::ARRAY_TEX_UV2] = uv2;
 		arrays[Mesh::ARRAY_INDEX] = indices;
+		if (!mesh.soot.empty()) {
+			// Without colours a mesh is white, so black means burnt.
+			PackedColorArray colors;
+			colors.resize(count);
+			Color *c = colors.ptrw();
+			for (int i = 0; i < count; ++i) {
+				const float clean = 1.0f - mesh.soot[i];
+				c[i] = Color(clean, clean, clean);
+			}
+			arrays[Mesh::ARRAY_COLOR] = colors;
+		}
 		RenderingServer *server = RenderingServer::get_singleton();
 		Cube cube;
 		cube.mesh = server->mesh_create();

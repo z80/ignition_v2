@@ -7,6 +7,7 @@
 #include <tuple>
 #include <vector>
 
+#include "ign/terrain_tree.hpp"
 #include "ign/workers.hpp"
 #include "surface_def.hpp"
 
@@ -22,6 +23,8 @@ public:
 
 	// `far`: factor for the distances up to which things are drawn.
 	void set_rules(const godot::TypedArray<IgnSurfaceRule> &rules, std::shared_ptr<const ign::Terrain> terrain, double far = 1.0);
+	// The ground has changed in these areas. What grows there is chosen anew, what lies there sinks along.
+	void set_terrain(std::shared_ptr<const ign::Terrain> terrain, const std::vector<ign::TerrainTree::Area> &areas);
 	// For all materials of this planet that have such a value.
 	void set_material_value(const godot::StringName &name, const godot::Variant &value);
 

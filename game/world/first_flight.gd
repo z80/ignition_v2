@@ -40,6 +40,7 @@ var _said := ""
 var _said_left := 0.0
 var _crash := "" ## Stays until the next flight.
 var _smoke := GroundSmoke.new()
+var blast := Blast.new()
 var _trail := SmokeTrail.new()
 var _question := Question.new()
 var _person := "Lin" ## Who the player is at the moment.
@@ -55,6 +56,11 @@ func _ready() -> void:
 	add_child(pilot)
 	fleet.world = world
 	add_child(fleet)
+	blast.world = world
+	blast.fleet = fleet
+	fleet.blast = blast
+	add_child(blast)
+	_protect_launch_site()
 	agency.world = world
 	agency.fleet = fleet
 	fleet.agency = agency
@@ -729,6 +735,16 @@ func get_out() -> void:
 	var far := 3.2 if vessel.core.has_engines() else 2.0
 	player.who = _person
 	player.enter(vessel.to_global(vessel.center_of_mass) + side * far, -side)
+
+
+## Pad, road and hangar stay as they are, whatever happens around them.
+func _protect_launch_site() -> void:
+	const METRES := 200000.0 * PI / 180.0 # In one degree.
+	var at := func(x: float, z: float) -> Vector2: return PAD + Vector2(-z, x / cos(deg_to_rad(PAD.x))) / METRES # -Z is north.
+	blast.protect(&"home", PAD, 21.0)
+	blast.protect(&"home", at.call(0.0, 100.0), 27.0)
+	for z in range(24, 90, 6):
+		blast.protect(&"home", at.call(0.0, float(z)), 7.0)
 
 
 func _on_crashed(speed: float, which: Vessel) -> void:

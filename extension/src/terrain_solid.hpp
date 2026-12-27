@@ -36,6 +36,7 @@ private:
 		std::shared_ptr<Job> job;
 		godot::RID body, shape;
 		bool done = false;
+		bool stale = false; // The ground has changed: the old one stays solid until the new one is there.
 		uint64_t round = 0;
 	};
 	template <typename F>

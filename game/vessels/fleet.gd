@@ -16,6 +16,7 @@ const FORGET_AT := 4.0 ## Times the orbit of the outermost planet.
 
 var world: IgnWorldView
 var agency: Agency
+var blast: Blast
 var vessels: Array[Vessel] = []
 
 var contacts := Contacts.new()
@@ -67,6 +68,8 @@ func add(vessel: Vessel) -> void:
 		contacts.separated(vessel, rest, away))
 	vessel.crashed.connect(_on_crashed.bind(vessel))
 	vessel.landed.connect(_on_landed.bind(vessel))
+	if blast:
+		blast.watch(vessel)
 	if not vessel.is_ship():
 		vessel.add_to_group(&"debris")
 		_limit()

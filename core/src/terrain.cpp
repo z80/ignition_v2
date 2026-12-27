@@ -161,6 +161,50 @@ void Terrain::finish() {
 	}
 	high += up;
 	low -= down;
+	low_before = low;
+	high_before = high;
+	add_dug();
+}
+
+void Terrain::add_dug() {
+	prepared.resize(stamps.size());
+	low = low_before;
+	high = high_before;
+	for (const TerrainStamp &s : dug) {
+		Region::Placed placed;
+		placed.stamp = s;
+		placed.stamp.direction = s.direction.normalized();
+		placed.reach = reach_of(s);
+		placed.base = 0.0;
+		prepared.push_back(placed);
+		high = std::max(high, high_before + std::abs(s.height));
+		low = std::min(low, low_before - 1.3 * std::abs(s.height));
+	}
+}
+
+std::shared_ptr<const Terrain> Terrain::with_dug(std::vector<TerrainStamp> craters) const {
+	auto out = std::make_shared<Terrain>(*this);
+	out->dug = std::move(craters);
+	out->add_dug();
+	return out;
+}
+
+double Terrain::soot(const Region &region, const Vec3 &direction) const {
+	double clean = 1.0;
+	for (const Region::Placed &placed : region.placed) {
+		const TerrainStamp &s = placed.stamp;
+		if (s.soot <= 0.0) {
+			continue;
+		}
+		double u = (direction - s.direction).length() * radius / s.size;
+		if (u >= 2.0) {
+			continue;
+		}
+		// Black in the middle, with ragged rays to the outside.
+		u *= 1.0 + 0.35 * noise(direction * (radius * 2.2 / s.size), s.seed + 7u);
+		clean *= 1.0 - s.soot * smooth(1.85, 0.6, u);
+	}
+	return 1.0 - clean;
 }
 
 Terrain::Region Terrain::collect(const Vec3 &center, double reach, double detail) const {
@@ -222,6 +266,9 @@ Terrain::Region Terrain::collect(const Vec3 &center, double reach, double detail
 		}
 	}
 	for (const Region::Placed &p : prepared) {
+		if (p.stamp.soot > 0.0 && p.stamp.size < 1.5 * detail) {
+			continue; // A small crater of the game, seen from far away.
+		}
 		if (reach >= radius || (p.stamp.direction * radius - on_ground).length() <= wide + p.reach) {
 			region.placed.push_back(p);
 		}
@@ -308,7 +355,8 @@ bool Terrain::has_overhangs(const Vec3 &center, double reach) const {
 
 bool Terrain::is_kept_free(const Vec3 &direction) const {
 	for (const Region::Placed &p : prepared) {
-		if (p.stamp.keeps_free && (p.stamp.direction - direction).length() * radius < 0.7 * p.stamp.size) {
+		const bool is_dug = &p - prepared.data() >= static_cast<std::ptrdiff_t>(stamps.size());
+		if (p.stamp.keeps_free && (p.stamp.direction - direction).length() * radius < (is_dug ? 1.1 : 0.7) * p.stamp.size) {
 			return true;
 		}
 	}

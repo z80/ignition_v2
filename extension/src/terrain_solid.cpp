@@ -1,5 +1,7 @@
 #include "terrain_solid.hpp"
 
+#include "terrain_view.hpp"
+
 #include <godot_cpp/classes/physics_server3d.hpp>
 #include <godot_cpp/classes/time.hpp>
 
@@ -70,7 +72,7 @@ bool TerrainSolid::is_ready(const Point &point) const {
 	bool ready = true;
 	for_each_cube(point, 1.0, [&](const Key &key) {
 		const auto found = cubes.find(key);
-		ready = ready && found != cubes.end() && found->second.done;
+		ready = ready && found != cubes.end() && (found->second.done || found->second.stale);
 	});
 	return ready;
 }
@@ -78,7 +80,27 @@ bool TerrainSolid::is_ready(const Point &point) const {
 void TerrainSolid::update(const std::shared_ptr<const ign::Terrain> &terrain_, const std::vector<Point> &points, const ign::Vec3 &origin,
 		const ign::Quat &to_world, const RID &space, uint64_t owner) {
 	if (terrain != terrain_) {
-		clear();
+		std::vector<ign::TerrainTree::Area> areas;
+		if (!terrain || !TerrainView::find_changes(*terrain, *terrain_, areas)) {
+			clear();
+		}
+		// Whoever stands there must not fall through: only what is new replaces what is old.
+		for (auto &entry : cubes) {
+			const ign::Vec3 center = center_of(entry.first);
+			const ign::Vec3 on_sphere = center * (terrain_->radius / std::max(center.length(), 1.0));
+			for (const ign::TerrainTree::Area &area : areas) {
+				if ((on_sphere - area.center).length() < area.reach + 0.8660254 * cube_size * 1.1) {
+					Cube &cube = entry.second;
+					if (cube.job) {
+						cube.job->cancelled = true;
+						cube.job.reset();
+					}
+					cube.stale = cube.stale || cube.done;
+					cube.done = false;
+					break;
+				}
+			}
+		}
 		terrain = terrain_;
 	}
 	++round;
@@ -92,7 +114,9 @@ void TerrainSolid::update(const std::shared_ptr<const ign::Terrain> &terrain_, c
 			const double half_diagonal = 0.8660254 * cube_size;
 			if (!terrain->has_overhangs(center, half_diagonal) &&
 					std::abs(terrain->value(terrain->collect(center, 0.0, 0.25), center)) > 2.5 * half_diagonal) {
-				cube.done = true; // Only rock or only air.
+				remove(cube); // Only rock or only air.
+				cube.done = true;
+				cube.stale = false;
 				return;
 			}
 			cube.job = std::make_shared<Job>();
@@ -127,7 +151,10 @@ void TerrainSolid::update(const std::shared_ptr<const ign::Terrain> &terrain_, c
 		}
 		const ign::Vec3 center = center_of(entry->first);
 		if (cube.job && cube.job->done && Time::get_singleton()->get_ticks_usec() - start < longest_time) {
-			const ign::TerrainMesh &mesh = cube.job->mesh;
+			const std::shared_ptr<Job> job = cube.job;
+			const ign::TerrainMesh &mesh = job->mesh;
+			cube.job.reset();
+			remove(cube); // The ground before the change.
 			if (mesh.surface_indices > 0) {
 				PackedVector3Array faces;
 				faces.resize(static_cast<int64_t>(mesh.surface_indices)); // Without the skirt.
@@ -149,8 +176,8 @@ void TerrainSolid::update(const std::shared_ptr<const ign::Terrain> &terrain_, c
 				server->body_set_state(cube.body, PhysicsServer3D::BODY_STATE_TRANSFORM, transform_of(center, origin, to_world));
 				server->body_set_space(cube.body, space);
 			}
-			cube.job.reset();
 			cube.done = true;
+			cube.stale = false;
 		} else if (moved && cube.body.is_valid()) {
 			server->body_set_state(cube.body, PhysicsServer3D::BODY_STATE_TRANSFORM, transform_of(center, origin, to_world));
 		}

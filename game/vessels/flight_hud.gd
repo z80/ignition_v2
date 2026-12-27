@@ -14,6 +14,7 @@ var message := "" ## Shown instead of the guide's words.
 var _ball: ColorRect
 var _lamps := ControlLamps.new()
 var _tanks := TankPanel.new()
+var _countdown := BurnCountdown.new()
 var _font: Font
 var _stages := []
 var _stages_age := 1.0
@@ -44,6 +45,8 @@ func _ready() -> void:
 	add_child(_lamps)
 	_tanks.pilot = pilot
 	add_child(_tanks)
+	_countdown.pilot = pilot
+	add_child(_countdown)
 	process_priority = 70
 
 

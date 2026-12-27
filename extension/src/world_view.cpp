@@ -201,6 +201,12 @@ void IgnWorldView::rebuild() {
 					return material;
 				};
 				auto shape = std::make_shared<const ign::Terrain>(terrain->to_core(b.radius));
+				for (const Drawn &old : before) {
+					if (old.id == b.id && !old.dug.empty()) {
+						d.dug = old.dug;
+						shape = shape->with_dug(d.dug);
+					}
+				}
 				// Keep what is already built.
 				for (Drawn &old : before) {
 					if (old.terrain && old.id == b.id && old.terrain->get_terrain().radius == b.radius) {
@@ -351,14 +357,100 @@ bool IgnWorldView::push(const RID &body, const Vector3 &at, const Vector3 &veloc
 	return surface.push(body, at, way * std::min(faster * mass, strongest));
 }
 
+void IgnWorldView::apply_dug(Drawn &d) {
+	if (!d.terrain) {
+		return;
+	}
+	const std::shared_ptr<const ign::Terrain> before = d.terrain->share_terrain(), after = before->with_dug(d.dug);
+	std::vector<ign::TerrainTree::Area> areas;
+	TerrainView::find_changes(*before, *after, areas);
+	d.terrain->change(after);
+	if (d.surface) {
+		d.surface->set_terrain(after, areas);
+	}
+}
+
+bool IgnWorldView::dig(const StringName &body_id, double latitude_deg, double longitude_deg, double size, double depth, double soot) {
+	const int index = index_of(body_id);
+	if (index < 0 || !bodies[index].terrain || size <= 0.0) {
+		return false;
+	}
+	Drawn &d = bodies[index];
+	const double lat = latitude_deg * degree, lon = longitude_deg * degree, radius = star_system->core().body(index).radius;
+	const ign::Vec3 direction(std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon));
+	if (d.sea && d.terrain->get_terrain().ground(direction) < 0.0) {
+		return false;
+	}
+	ign::TerrainStamp fresh;
+	fresh.kind = ign::TerrainStamp::Kind::Crater;
+	fresh.direction = direction;
+	fresh.size = size;
+	fresh.height = depth;
+	fresh.roughness = 0.35;
+	fresh.soot = std::clamp(soot, 0.0, 1.0);
+	fresh.keeps_free = true;
+	fresh.seed = static_cast<uint32_t>(d.dug.size()) * 7919u + 13u;
+	ign::TerrainStamp *near = nullptr;
+	double nearest = 1e30;
+	for (ign::TerrainStamp &old : d.dug) {
+		const double away = (old.direction - direction).length() * radius;
+		if (away < 0.75 * std::max(old.size, size) && away < nearest) {
+			nearest = away;
+			near = &old;
+		}
+	}
+	if (!near) {
+		d.dug.push_back(fresh);
+	} else {
+		// The volumes add up. A crater cannot become deeper than a hole in sand can be.
+		const auto volume = [](const ign::TerrainStamp &s) { return s.size * s.size * s.height; };
+		const double before = volume(*near), more = volume(fresh), all = before + more;
+		const ign::TerrainStamp old = *near;
+		near->soot = std::max(old.soot, fresh.soot);
+		if (all > 0.0) {
+			const double steep = (old.height / old.size * before + depth / size * more) / all;
+			near->size = std::max(std::cbrt(all / std::max(steep, 0.05)), 1.0);
+			near->height = near->size * steep;
+			near->direction = (old.direction * before + direction * more).normalized();
+		} else {
+			near->size = std::max(old.size, size);
+		}
+		if (std::abs(near->size - old.size) < 0.004 * old.size && near->soot - old.soot < 0.05) {
+			return false; // Nobody would see it.
+		}
+	}
+	apply_dug(d);
+	return true;
+}
+
+Array IgnWorldView::get_craters(const StringName &body_id) const {
+	Array out;
+	const int index = index_of(body_id);
+	if (index >= 0) {
+		for (const ign::TerrainStamp &s : bodies[index].dug) {
+			const ign::Vec3 p = s.direction;
+			out.push_back(Array::make(std::asin(std::clamp(p.y, -1.0, 1.0)) / degree, std::atan2(-p.z, p.x) / degree, s.size, s.height, s.soot));
+		}
+	}
+	return out;
+}
+
 Dictionary IgnWorldView::get_changes() const {
 	Dictionary out;
 	for (const Drawn &d : bodies) {
+		Dictionary changes;
 		if (d.surface) {
-			const Dictionary changes = d.surface->get_changes();
-			if (!changes.is_empty()) {
-				out[String::utf8(d.id.c_str())] = changes;
+			changes = d.surface->get_changes();
+		}
+		if (!d.dug.empty()) {
+			Array craters;
+			for (const ign::TerrainStamp &s : d.dug) {
+				craters.push_back(Array::make(s.direction.x, s.direction.y, s.direction.z, s.size, s.height, s.soot, static_cast<int64_t>(s.seed)));
 			}
+			changes["craters"] = craters;
+		}
+		if (!changes.is_empty()) {
+			out[String::utf8(d.id.c_str())] = changes;
 		}
 	}
 	return out;
@@ -366,8 +458,32 @@ Dictionary IgnWorldView::get_changes() const {
 
 void IgnWorldView::set_changes(const Dictionary &value) {
 	for (Drawn &d : bodies) {
+		Dictionary changes = Dictionary(value.get(String::utf8(d.id.c_str()), Dictionary())).duplicate();
+		const Array craters = changes.get("craters", Array());
+		changes.erase("craters");
+		std::vector<ign::TerrainStamp> dug;
+		for (int i = 0; i < craters.size(); ++i) {
+			const Array c = craters[i];
+			if (c.size() < 7) {
+				continue;
+			}
+			ign::TerrainStamp s;
+			s.kind = ign::TerrainStamp::Kind::Crater;
+			s.direction = ign::Vec3(c[0], c[1], c[2]).normalized();
+			s.size = c[3];
+			s.height = c[4];
+			s.soot = c[5];
+			s.seed = static_cast<uint32_t>(static_cast<int64_t>(c[6]));
+			s.roughness = 0.35;
+			s.keeps_free = true;
+			dug.push_back(s);
+		}
+		if (!dug.empty() || !d.dug.empty()) {
+			d.dug = std::move(dug);
+			apply_dug(d);
+		}
 		if (d.surface) {
-			d.surface->set_changes(value.get(String::utf8(d.id.c_str()), Dictionary()));
+			d.surface->set_changes(changes);
 		}
 	}
 }
@@ -1043,6 +1159,8 @@ void IgnWorldView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_time_seconds"), &IgnWorldView::get_time_seconds);
 	ClassDB::bind_method(D_METHOD("get_place_transform", "latitude", "longitude", "height", "heading"), &IgnWorldView::get_place_transform);
 	ClassDB::bind_method(D_METHOD("push", "body", "at", "velocity", "strongest"), &IgnWorldView::push);
+	ClassDB::bind_method(D_METHOD("dig", "body", "latitude", "longitude", "size", "depth", "soot"), &IgnWorldView::dig);
+	ClassDB::bind_method(D_METHOD("get_craters", "body"), &IgnWorldView::get_craters);
 	ClassDB::bind_method(D_METHOD("get_changes"), &IgnWorldView::get_changes);
 	ClassDB::bind_method(D_METHOD("set_changes", "changes"), &IgnWorldView::set_changes);
 	ClassDB::bind_method(D_METHOD("get_things_near", "point", "reach"), &IgnWorldView::get_things_near);

@@ -422,6 +422,123 @@ double Vessel::braking_throttle(const System &system, const std::function<double
 	return high;
 }
 
+Vessel::LastBurn Vessel::last_burn(const System &system, const Air &air, const std::function<double(const Flight &)> &ground, double reserve, double horizon) const {
+	LastBurn out;
+	const double heavy = mass().mass, fuel = fuel_of_engines();
+	const double area = wind.empty() ? 0.0 : std::abs(wind.at(Vec3(0, 1, 0)).force.y);
+	const Vec3 turning = system.spin(flight.reference);
+	const auto thrust_at = [&](const AirState &now, double &flow) {
+		double thrust = 0.0;
+		flow = 0.0;
+		for (const VesselPart &p : parts) {
+			if (p.running && p.thrust > 0.0) {
+				const double full = p.thrust / p.exhaust_space;
+				flow += full;
+				thrust += std::max(full * (p.exhaust_space + (p.exhaust_ground - p.exhaust_space) * std::min(now.pressure, 1.5)), 0.0);
+			}
+		}
+		return thrust;
+	};
+	// Against the motion over the ground: drag, and the engines.
+	const auto step = [&](const Flight &f, double dt, double m, double engines, const AirState &now) {
+		return fly_step(system, f, dt, [&](const Flight &at) {
+			const Vec3 v = at.motion.v - turning.cross(at.motion.r);
+			const double fast = std::max(v.length(), 1e-6);
+			const double drag = 0.5 * now.density * fast * fast * area * mach_factor(fast / std::max(now.sound, 1.0)) / m;
+			return v * (-(drag + engines) / fast);
+		});
+	};
+	const auto speed_of = [&](const Flight &f) { return (f.motion.v - turning.cross(f.motion.r)).length(); };
+
+	// The fall without engines.
+	std::vector<Flight> fall = { flight };
+	for (int i = 0; i < 700; ++i) {
+		const Flight &f = fall.back();
+		const double height = ground(f);
+		if (height <= 0.0) {
+			out.falls = true;
+			break;
+		}
+		if (f.time - flight.time > horizon) {
+			return out;
+		}
+		const double dt = std::clamp(0.12 * height / std::max(speed_of(f), 1.0), 0.05, 5.0);
+		fall.push_back(step(f, dt, heavy, 0.0, air(f)));
+	}
+	if (!out.falls || fall.size() < 2) {
+		return out;
+	}
+	out.impact = fall.back().time - flight.time;
+
+	struct Stop {
+		bool stops = false, empty = false;
+		double height = 0.0, speed = 0.0, lasts = 0.0;
+	};
+	const auto brake_from = [&](Flight f) {
+		Stop s;
+		double m = heavy, left = fuel;
+		for (int i = 0; i < 900; ++i) {
+			s.height = ground(f);
+			s.speed = speed_of(f);
+			if (s.height <= 0.0) {
+				return s;
+			}
+			const Vec3 v = f.motion.v - turning.cross(f.motion.r);
+			if (s.speed < 0.5 || v.dot(f.motion.r) > 0.0) {
+				s.stops = true;
+				return s;
+			}
+			const AirState now = air(f);
+			double flow;
+			const double thrust = thrust_at(now, flow);
+			const double a = left > 0.0 ? thrust / m : 0.0;
+			s.empty = s.empty || left <= 0.0;
+			const double g = system.body(f.reference).mu / f.motion.r.length_squared();
+			// Short steps at the end: there every metre counts.
+			const double dt = std::clamp(0.08 * s.speed / std::max(a, g), 0.02, 1.0);
+			f = step(f, dt, m, a, now);
+			m -= flow * dt;
+			left -= flow * dt;
+			s.lasts += dt;
+		}
+		return s;
+	};
+	const AirState low = air(fall.back());
+	double flow;
+	out.is_strong = thrust_at(low, flow) / heavy > 1.02 * system.body(flight.reference).mu / fall.back().motion.r.length_squared();
+	const Stop at_once = brake_from(flight);
+	out.speed = at_once.stops ? 0.0 : at_once.speed;
+	out.height = at_once.stops ? at_once.height : 0.0;
+	out.lasts = at_once.lasts;
+	const auto works = [&](const Stop &s) { return s.stops && s.height >= reserve; };
+	// From the end backwards: whoever brakes too early may run out of fuel, although later would do.
+	int latest = -1;
+	for (int i = static_cast<int>(fall.size()) - 2; i >= 0; --i) {
+		const Stop s = i == 0 ? at_once : brake_from(fall[i]);
+		if (works(s)) {
+			latest = i;
+			out.lasts = s.lasts;
+			break;
+		}
+		if (s.empty) {
+			out.has_fuel = false;
+			break; // Even longer burns earlier.
+		}
+	}
+	if (latest < 0) {
+		return out;
+	}
+	out.possible = out.has_fuel = true;
+	double early = fall[latest].time, late = fall[latest + 1].time;
+	for (int i = 0; i < 9 && late - early > 0.02; ++i) {
+		const double middle = 0.5 * (early + late);
+		const Stop s = brake_from(step(fall[latest], middle - fall[latest].time, heavy, 0.0, air(fall[latest])));
+		(works(s) ? early : late) = middle;
+	}
+	out.wait = early - flight.time;
+	return out;
+}
+
 constexpr double blunt_drag = 1.04; // Of a capsule with its heat shield first.
 
 Vessel::Landing Vessel::landing(const System &system, const Air &air, const std::function<double(const Flight &)> &ground, double top, double brake_to) const {

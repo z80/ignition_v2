@@ -206,6 +206,20 @@ public:
 	// Thrust with which it stops at this height. More than 1: too late.
 	double braking_throttle(const System &system, const std::function<double(const Flight &)> &ground, double stop_height) const;
 
+	// The last moment for braking with full thrust, engines first, so that it stops `reserve` metres above the
+	// ground. With the drag of the air.
+	struct LastBurn {
+		bool falls = false; // Hits the ground within `horizon`; otherwise nothing of this matters.
+		bool possible = false; // Can still be stopped.
+		bool has_fuel = true, is_strong = true; // Why not: too little of it, or an engine weaker than the weight.
+		double wait = 0.0; // s until then.
+		double lasts = 0.0; // s
+		double impact = 0.0; // s until it hits the ground without engines.
+		double speed = 0.0; // At the ground with full thrust from now on, if that is too late, m/s.
+		double height = 0.0; // Where full thrust from now on would stop it, m.
+	};
+	LastBurn last_burn(const System &system, const Air &air, const std::function<double(const Flight &)> &ground, double reserve, double horizon) const;
+
 	Vec3 pushed; // Sum of all changes of speed by the engines, fixed axes, m/s.
 
 	void forget_held_attitude() { holding = false; }

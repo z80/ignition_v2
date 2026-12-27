@@ -81,6 +81,11 @@ public:
 	// Everything that is not where it was generated, by body. For save games.
 	godot::Dictionary get_changes() const;
 	void set_changes(const godot::Dictionary &value);
+	// A crater, or only burnt ground if `depth` is 0. `size`: radius, m. Close to another one, that one grows.
+	// Not in the water. Stays until set_changes(). False if nothing has changed.
+	bool dig(const godot::StringName &body_id, double latitude_deg, double longitude_deg, double size, double depth, double soot);
+	// Of a body: latitude, longitude, radius, depth, soot for each.
+	godot::Array get_craters(const godot::StringName &body_id) const;
 	godot::Array get_things_near(const godot::Vector3 &point, double reach) const;
 	int get_thing_count() const;
 	int get_loose_count() const;
@@ -156,9 +161,11 @@ private:
 		std::unique_ptr<TerrainView> terrain;
 		std::unique_ptr<SurfaceView> surface;
 		bool terrain_shown = false;
+		std::vector<ign::TerrainStamp> dug;
 	};
 
 	void definition_changed();
+	void apply_dug(Drawn &d);
 	void rebuild();
 	void refresh();
 	void place_again();
