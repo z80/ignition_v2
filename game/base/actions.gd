@@ -16,6 +16,7 @@ const NOT_YET: Array[Set] = [Set.SPACE_WALK] ## The menu does not show them.
 const LIST := {
 	&"menu": [Set.ALWAYS, "Menu", "key:Escape", "joy:6"],
 	&"map": [Set.ALWAYS, "Map", "key:M", "joy:4"],
+	&"finish_mission": [Set.ALWAYS, "Finish the mission", "key:Enter", ""],
 	&"quick_save": [Set.ALWAYS, "Quick save", "key:F5", ""],
 	&"quick_load": [Set.ALWAYS, "Quick load", "key:F9", ""],
 	&"screenshot": [Set.ALWAYS, "Screenshot", "key:F12", ""],
@@ -29,6 +30,7 @@ const LIST := {
 	&"jump": [Set.ON_FOOT, "Jump, jetpack", "key:Space", "joy:0"],
 	&"sprint": [Set.ON_FOOT, "Run", "key:Shift", "joy:7"],
 	&"use": [Set.ON_FOOT, "Use, enter", "key:F", "joy:2"],
+	&"next_person": [Set.ON_FOOT, "Continue as somebody else", "key:C", ""],
 	&"change_view": [Set.ON_FOOT, "Through the eyes, from behind", "key:V", "joy:9"],
 	&"camera_closer": [Set.ON_FOOT, "Camera closer", "mouse:4", ""],
 	&"camera_farther": [Set.ON_FOOT, "Camera farther away", "mouse:5", ""],

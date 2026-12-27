@@ -1026,6 +1026,31 @@ def get_up(k):
     return pose, (0, -.235*squat, -.05*squat)
 
 
+def limp(phase):
+    """Hurt: one arm in plaster across the belly, the other one with a crutch. Short steps, the body leans on it."""
+    s, c = np.sin(2*np.pi*phase), np.cos(2*np.pi*phase)
+    knee = lambda p: 6 + 30*np.clip(np.sin(2*np.pi*p + 1.15), 0, 1)**1.5
+    pose = {
+        "hips": [(Z, 4*c - 3), (Y_, 3*s)], "spine": [(Z, -3*c - 2), (X, 5)], "chest": [(X, 5), (Z, -2)],
+        "head": [(X, -3), (Z, 3*c + 4)],
+        "thighL": [(X, -17*s - 5)], "thighR": [(X, 10*s - 3)], "shinL": [(X, knee(phase))], "shinR": [(X, 7)],
+        "footL": [(X, 7*s)], "footR": [(X, -4)],
+        **PLASTER, "upperarmR": [(X, -17*s - 4), (Z, 26)], "forearmR": [(X, -20), (Z, 6)],
+    }
+    return pose, (0, .014*np.cos(4*np.pi*phase + .4) - .008, 0)
+
+
+def limp_idle(k):
+    s = np.sin(2*np.pi*k)
+    pose = {
+        "hips": [(Z, -4)], "spine": [(Z, -2), (X, 3)], "chest": [(X, 4 + 1.2*s)], "head": [(X, -2), (Z, 6), (Y_, 7*np.sin(2*np.pi*k + 1))],
+        "thighL": [(X, -8)], "shinL": [(X, 14)], "footL": [(X, -5)],
+        **PLASTER, "upperarmR": [(X, -4), (Z, 26)], "forearmR": [(X, -20), (Z, 6)],
+    }
+    return pose, (0, .003*s - .004, 0)
+
+
+PLASTER = {"upperarmL": [(X, 6), (Z, -28)], "forearmL": [(Y_, -62), (X, -80), (Z, -36)]}
 DOWN_L = {"upperarmL": [(Z, -30)], "forearmL": [(X, -14), (Z, -8)]}
 DOWN_R = {"upperarmR": [(Z, 30)], "forearmR": [(X, -14), (Z, 8)]}
 
@@ -1234,6 +1259,8 @@ def make(task):
         "tumble": (0.8, [tumble(k / 12) for k in range(13)]),
         "lie": (2.4, [lie(k / 12) for k in range(13)]),
         "get_up": (1.3, [get_up(k / 16) for k in range(17)]),
+        "limp": (1.3, [limp(k / 16) for k in range(17)]),
+        "limp_idle": (3.0, [limp_idle(k / 12) for k in range(13)]),
     }
     write_glb(file, person, mesh, clips)
     return f"{file} {len(mesh['f'])} triangles"

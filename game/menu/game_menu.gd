@@ -7,6 +7,7 @@ signal wants_load(save_name: String)
 signal wants_save(save_name: String)
 signal wants_rocket(design: VesselDesign) ## Null: the same one again.
 signal wants_hangar
+signal wants_finish ## Of the mission: the ship has landed at home.
 signal wants_undo ## Back to the moment before the launch.
 signal wants_morning
 signal wants_mission(line: Dictionary) ## Of mission control.
@@ -20,6 +21,7 @@ var can_save := func() -> String: return "" ## Why not, or nothing.
 var get_suggestion := func() -> String: return "" ## Name for a new save game.
 var in_hangar := func() -> bool: return false
 var why_not_leave := func() -> String: return "" ## Why the vessel cannot be left alone now.
+var can_finish := func() -> bool: return false
 var can_undo := func() -> bool: return false
 var can_wait_for_morning := func() -> bool: return false
 
@@ -129,6 +131,8 @@ func _make_buttons() -> void:
 		_add("Load", _show_saves.bind(false)).disabled = infos.is_empty()
 	else:
 		_add("Continue", close)
+		if can_finish.call():
+			_add("Finish the mission", func() -> void: _leave_with(wants_finish.emit), "Everybody who has landed here goes home.")
 		var problem: String = can_save.call()
 		var save_button := _add("Save", _show_saves.bind(true), problem)
 		save_button.disabled = problem != ""

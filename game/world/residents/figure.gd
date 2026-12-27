@@ -2,7 +2,7 @@ class_name Figure
 ## Residents as they are seen in the game: with or without space suit, standing and breathing.
 
 const FOLDER := "res://world/residents/"
-const CLIPS: Array[StringName] = [&"idle", &"walk", &"run", &"fall", &"wave", &"cheer", &"look_up", &"brace", &"tumble", &"lie"]
+const CLIPS: Array[StringName] = [&"idle", &"walk", &"run", &"fall", &"wave", &"cheer", &"look_up", &"brace", &"tumble", &"lie", &"limp", &"limp_idle"]
 ## Simpler figures for the people who watch a launch, see [Spectators].
 const CROWD: Array[String] = ["Nina", "Karl", "Tess", "Omar", "Zoe", "Finn", "Priya", "Theo", "Olga", "Sam", "Ines", "Yuki",
 	"Lena", "Hugo", "Amara", "Ben", "Sofia", "Igor", "Mei", "Leo", "Ruth", "Kofi", "Elsa", "Dan", "Aisha", "Paul", "Vera", "Raj", "Judy", "Tom", "Noor", "Max", "Rosa", "Emil"]
@@ -10,8 +10,8 @@ const CROWD: Array[String] = ["Nina", "Karl", "Tess", "Omar", "Zoe", "Finn", "Pr
 const VOLUNTEERS := 12
 
 
-## `who`: name of a resident, for example "Ada".
-static func make(who: String, needs_suit: bool) -> Node3D:
+## `who`: name of a resident, for example "Ada". `is_hurt`: see [Injuries].
+static func make(who: String, needs_suit: bool, is_hurt := false) -> Node3D:
 	var path := FOLDER + who.to_lower() + ("_suit.glb" if needs_suit else ".glb")
 	if who in CROWD:
 		path = FOLDER + "crowd/" + who.to_lower() + ("_suit.glb" if needs_suit else ".glb")
@@ -26,6 +26,8 @@ static func make(who: String, needs_suit: bool) -> Node3D:
 	if needs_suit:
 		_add_helmet(skeleton)
 	_let_hair_swing(skeleton)
+	if is_hurt:
+		Injuries.put_on(out)
 	return out
 
 

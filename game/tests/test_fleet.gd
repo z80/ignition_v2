@@ -106,7 +106,7 @@ func test_everything_is_saved_and_loaded() -> void:
 	var height: float = ship.instruments["height"]
 	check_equal(scene._saves.save("fleet", null), OK, "saved")
 	scene.new_game()
-	check_equal(fleet.vessels.size(), 1, "a new world is empty")
+	check_equal(fleet.vessels.size(), 0, "a new world is empty")
 	scene.load_game("fleet")
 	check_equal(fleet.get_ships().size(), 2, "both are there again")
 	check_equal(vessel.vessel_name, "Sparrow", "in the one on the pad")
@@ -415,7 +415,9 @@ func test_the_autopilot_flies_to_the_moon_alone() -> void:
 	check_equal(scene.agency.get_standing(), ["Lin"] as Array[String], "also after loading")
 	scene.walk_as("Lin")
 	check(player.is_active() and world.get_reference() == &"moon", "back on the Moon")
-	check(scene._find_boardable() != null, "beside the lander")
+	for k in 3:
+		await tree.process_frame
+	check(scene._find_boardable() == fleet.get_ships()[0], "beside the lander")
 
 
 func test_a_launch_that_never_happened() -> void:

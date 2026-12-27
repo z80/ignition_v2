@@ -48,6 +48,8 @@ var warp := 1.0 ## What really happens; less than chosen when something is near.
 var instruments := {}
 var ground_velocity := Vector3.ZERO
 var air_density := 0.0
+## For the report at the end: "began" (s of the world), "highest" (m above Earth), "landed" and "visited" (names of bodies).
+var story := {"began": -1.0, "highest": 0.0, "landed": [], "visited": []}
 var home := Vector2(7.215, -177.36) ## Latitude and longitude of the place it returns to.
 var legs_out := false
 var plan := PackedFloat64Array() ## Burns: time, then change of speed forward, sideways, outward for each.
@@ -745,6 +747,13 @@ func dock(other: Vessel, port: StringName, other_port: StringName) -> void:
 	other._parts.clear()
 	ships.merge(other.ships)
 	crew.append_array(other.crew)
+	if other.story["began"] >= 0.0:
+		story["began"] = other.story["began"] if story["began"] < 0.0 else minf(story["began"], other.story["began"])
+	story["highest"] = maxf(story["highest"], other.story["highest"])
+	for kind: String in ["landed", "visited"]:
+		for body: String in other.story[kind]:
+			if not body in story[kind]:
+				story[kind].append(body)
 	target_id = 0
 	_refresh_after_docking()
 
@@ -786,6 +795,7 @@ func undock(port: StringName) -> Vessel:
 	if rest._parts.has(port):
 		away = -away
 	rest.vessel_name = "Part of " + vessel_name
+	rest.story = story.duplicate(true)
 	_share_ships(rest)
 	rest.legs_out = legs_out
 	rest.global_transform = global_transform * (left["moved"] as Transform3D).affine_inverse()
@@ -1019,6 +1029,7 @@ func write() -> Dictionary:
 	out["crew"] = crew
 	out["target"] = target_id
 	out["mother"] = mother_id
+	out["story"] = story.duplicate(true)
 	if not ships.is_empty():
 		out["ships"] = {}
 		for number in ships:
@@ -1055,6 +1066,7 @@ func read(data: Dictionary) -> void:
 		get_pilot().read(data["pilot"])
 	target_id = int(data.get("target", 0))
 	mother_id = int(data.get("mother", 0))
+	story.merge(data.get("story", {}), true)
 	ships.clear()
 	for number: String in data.get("ships", {}):
 		ships[number.to_int()] = data["ships"][number]

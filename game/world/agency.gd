@@ -12,6 +12,7 @@ const PEOPLE: Array[String] = ["Lin", "Ada", "Edwin", "Maya", "Ravi", "Otto"]
 
 const ENOUGH := 10.0 * 86400.0 ## s without a bed.
 const RECOVERS := 4.0 ## Times as fast as he gets tired.
+const SKIPS := 1 ## So many flights somebody stays at home after a crash.
 
 var world: IgnWorldView
 var fleet: Fleet
@@ -21,6 +22,8 @@ var _standing: Dictionary[String, Dictionary] = {}
 var _figures: Dictionary[String, Placed] = {}
 var _weary: Dictionary[String, float] = {} ## s without a bed, of everybody in space.
 var _seen_at := NAN
+var _hurt: Dictionary[String, int] = {} ## Flights that he still has to skip.
+var _has_lifted := false ## Something has left the launch pad since the last mission has ended.
 
 
 func get_standing() -> Array[String]:
@@ -35,12 +38,60 @@ func is_at_home(who: String) -> bool:
 	return not _standing.has(who) and fleet.find_crew(who) == null
 
 
-## Somebody who can start now. The agency never runs out of people.
+# --- After a crash. Nobody dies: he limps around for a while.
+
+func is_hurt(who: String) -> bool:
+	return _hurt.has(who)
+
+
+func can_fly(who: String) -> bool:
+	return is_at_home(who) and not is_hurt(who)
+
+
+func hurt(who: String) -> void:
+	_hurt[who] = SKIPS
+
+
+## Something has left the launch pad.
+func lift_off() -> void:
+	_has_lifted = true
+
+
+## A mission is over, well or badly. One flight less to skip for everybody who has not been part of it.
+func end_mission() -> void:
+	if not _has_lifted:
+		return
+	_has_lifted = false
+	for who: String in _hurt.keys():
+		_hurt[who] -= 1
+		if _hurt[who] <= 0:
+			_hurt.erase(who)
+
+
+func write_hurt() -> Dictionary:
+	return {"people": _hurt.duplicate(), "lifted": _has_lifted}
+
+
+func read_hurt(data: Dictionary) -> void:
+	_hurt.clear()
+	for who: String in data.get("people", {}):
+		_hurt[who] = int(data["people"][who])
+	_has_lifted = data.get("lifted", false)
+
+
+## All who may be asked to fly, the best ones first.
+static func get_everybody() -> Array[String]:
+	var out: Array[String] = PEOPLE.duplicate()
+	out.append_array(Figure.CROWD.slice(0, Figure.VOLUNTEERS))
+	return out
+
+
+## Somebody who can start now. The agency never runs out of people: volunteers come from the crowd.
 func get_free(wish := "") -> String:
-	if wish != "" and is_at_home(wish):
+	if wish != "" and can_fly(wish):
 		return wish
-	for who in PEOPLE:
-		if is_at_home(who):
+	for who in get_everybody():
+		if can_fly(who):
 			return who
 	var number := 1
 	while not is_at_home("Recruit %d" % number):
@@ -50,8 +101,8 @@ func get_free(wish := "") -> String:
 
 ## Somebody else who is at home.
 func get_free_besides(those: Array[String]) -> String:
-	for who in PEOPLE:
-		if is_at_home(who) and not who in those:
+	for who in get_everybody():
+		if can_fly(who) and not who in those:
 			return who
 	var number := 1
 	while not is_at_home("Recruit %d" % number) or "Recruit %d" % number in those:

@@ -100,7 +100,7 @@ func test_from_the_main_menu_into_the_game_and_back() -> void:
 
 func test_saves_with_a_name() -> void:
 	_click("New game")
-	scene.board()
+	scene.start_again()
 	_key(KEY_ESCAPE)
 	_click("Save")
 	check_equal(menu._saves._name.text, "Sparrow 1", "a name is suggested")
@@ -194,7 +194,7 @@ func _save_and_load() -> void:
 
 func test_saves_on_the_pad_and_while_lifting_off() -> void:
 	_click("New game")
-	scene.board()
+	scene.start_again()
 	scene.played = 100.0
 	await _wait_until(func() -> bool: return world.is_solid_near(vessel) or vessel.state == Vessel.State.RESTING, 600, "solid ground")
 	_save_and_load()
@@ -292,7 +292,7 @@ func test_saves_by_itself() -> void:
 		scene._saves._process(0.2)
 		await tree.create_timer(0.02).timeout
 	check_equal(Saves.get_names().size(), 3, "never more than three")
-	scene.board()
+	scene.start_again()
 	vessel.destroy(50.0)
 	check(scene._why_not_save() != "", "not when destroyed")
 	var newest: float = Saves.get_infos(&"flight")[0]["saved_unix"]

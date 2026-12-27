@@ -13,6 +13,14 @@ var stand: Vector3 ## Where he likes to watch from.
 var group: Vector3 ## The middle of those with whom he came.
 var tumble: Tumble
 var soot := 0.0 ## 0 to 1
+var is_hurt := false:
+	set(value):
+		if value != is_hurt:
+			is_hurt = value
+			if value:
+				Injuries.put_on(_figure)
+			else:
+				Injuries.take_off(_figure)
 
 var _figure: Node3D
 var _clips: AnimationPlayer
@@ -60,6 +68,15 @@ func go_to_stand() -> void:
 	Figure.still_hair(_figure)
 
 
+## Whom the player has just been.
+func take_place(place: Vector3) -> void:
+	position = place
+	tumble = null
+	_is_going = false
+	_wait = 5.0
+	Figure.still_hair(_figure)
+
+
 func live(delta: float) -> void:
 	_fade(delta)
 	var here := to_parent_place(position)
@@ -92,8 +109,12 @@ func live(delta: float) -> void:
 			_facing = step.normalized()
 			clip = &"run" if step.length() > 2.2 else &"walk"
 			tempo = step.length() / (3.2 if clip == &"run" else 1.05)
+			if is_hurt:
+				clip = &"limp"
+				tempo = 1.0
+				step = step.limit_length(0.75)
 		else:
-			clip = _mood
+			clip = &"limp_idle" if is_hurt and _mood == &"idle" else _mood
 	step += _pushed + crowd.keep_apart(self)
 	if step != Vector3.ZERO:
 		position += step * delta

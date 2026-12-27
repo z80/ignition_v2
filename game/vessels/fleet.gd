@@ -153,7 +153,7 @@ func _on_crashed(speed: float, vessel: Vessel) -> void:
 	if vessel.is_followed:
 		return
 	if not vessel.crew.is_empty():
-		news.emit("%s is lost: it came down with %s. %s was thrown clear and is on the way home." % [vessel.vessel_name, FlightHud.speed(speed), " and ".join(vessel.crew)])
+		news.emit("%s is lost: it came down with %s. %s: hurt, and back at the launch pad." % [vessel.vessel_name, FlightHud.speed(speed), " and ".join(vessel.crew)])
 	vessels.erase(vessel) # It frees itself.
 	_dangers.erase(vessel.id)
 
@@ -174,6 +174,7 @@ func _process(delta: float) -> void:
 		_look_ahead()
 	var now := world.get_time_seconds()
 	for vessel in get_ships():
+		_write_story(vessel, now)
 		_miss_burns(vessel, now)
 		if _dangers.has(vessel.id) and _dangers[vessel.id]["time"] - now < WARNING and _accepted.get(vessel.id, -INF) < now and vessel.state == Vessel.State.FLYING:
 			var danger := _dangers[vessel.id]
@@ -232,6 +233,22 @@ func get_fastest() -> float:
 
 
 ## Whatever leaves the Sun for good is gone, unless somebody is on board.
+func _write_story(vessel: Vessel, now: float) -> void:
+	if vessel.instruments.is_empty() or vessel.state == Vessel.State.DESTROYED:
+		return
+	var story := vessel.story
+	var body: String = vessel.instruments["body"]
+	if vessel.state != Vessel.State.RESTING:
+		if story["began"] < 0.0:
+			story["began"] = now
+		if body == "home":
+			story["highest"] = maxf(story["highest"], vessel.instruments["height"])
+		elif body != "sun" and not body in story["visited"]:
+			story["visited"].append(body)
+	elif body != "home" and not body in story["landed"]:
+		story["landed"].append(body)
+
+
 func _forget_the_lost() -> void:
 	var edge := 0.0
 	for def in world.system.bodies:

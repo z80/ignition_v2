@@ -114,6 +114,7 @@ func test_cold_gas_moves_a_ship_sideways() -> void:
 
 func test_the_arrow_keys_push_as_seen_on_the_screen() -> void:
 	var two := _pair(100.0)
+	scene._camera.make_current() # Not that of the launch pad.
 	var ship := two[1]
 	scene._camera._process(0.05)
 	var right: Vector3 = scene._camera.global_basis.x

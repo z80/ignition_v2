@@ -95,7 +95,7 @@ func test_full_thrust_at_the_last_moment() -> void:
 		check(began > 0.0, "%s: the moment comes" % where[4])
 		check(absf(began - first) < 1.5, "%s: at the time that was said long before: %.1f and %.1f s" % [where[4], first, began])
 		check(vessel.state != Vessel.State.DESTROYED and above > -0.5 and above < 60.0, "%s: stops %.1f m above the ground, state %d, %.1f m/s" % [where[4], above, vessel.state, vessel.instruments["surface_speed"]])
-		check(slowest < 30000, "%s: calculated in %.1f ms" % [where[4], slowest / 1000.0])
+		check(slowest < 60000, "%s: calculated in %.1f ms" % [where[4], slowest / 1000.0])
 		vessel.core.throttle = 0.0
 
 

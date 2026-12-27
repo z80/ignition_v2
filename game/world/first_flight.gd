@@ -5,6 +5,8 @@ extends Node3D
 const PAD := Vector2(7.215, -177.36) ## Latitude and longitude.
 const HOLDERS := 1.85 ## Height above the foot of the pad at which the rocket stands, m.
 const LOWEST := 0.60 ## No nozzle comes closer to the pad, m.
+const BASE := Vector3(8.0, 0.0, 62.0) ## Between the hall and the launch pad: here everybody comes home.
+const NEAR := 500.0 ## m. Who stands so close to a ship that has landed, goes home with it.
 const MORNING := Vector2(28.0, 60.0) ## Height of the sun, degrees.
 const EARLY := Vector2(7.0, 11.0) ## Long shadows behind the main menu.
 
@@ -39,6 +41,9 @@ var _begin_days := 0.0
 var _hint: Label
 var _said := ""
 var _said_left := 0.0
+var _report_words := "" ## Shown as soon as the base can be seen.
+var _report_in := 0.0
+var _is_wrecked := false ## The ship of the player is lost, and he still looks at the crater.
 var _crash := "" ## Stays until the next flight.
 var _smoke := GroundSmoke.new()
 var blast := Blast.new()
@@ -145,6 +150,9 @@ func _connect_menu() -> void:
 	_menu.missions.get_lines = _get_mission_lines
 	_menu.missions.removed.connect(func(line: Dictionary) -> void: _remove_mission(line["key"]))
 	_menu.wants_mission.connect(func(line: Dictionary) -> void: _go_to_mission(line["key"]))
+	_menu.can_finish = can_finish
+	_menu.wants_finish.connect(finish_mission)
+	_menu.missions.fetched.connect(func(line: Dictionary) -> void: _fetch(line["key"]))
 	_menu.wants_undo.connect(undo_launch)
 	_menu.wants_morning.connect(func() -> void: _waits_for_morning = true)
 	_menu.wants_new_game.connect(new_game)
@@ -196,7 +204,7 @@ func show_main_menu(words := "") -> void:
 	_menu.say(words)
 
 
-## Everything from the beginning, on foot beside the first rocket.
+## Everything from the beginning, on foot between the hangar and an empty launch pad.
 func new_game() -> void:
 	design = ReadyMade.get_design(&"Sparrow")
 	drawing = null
@@ -206,8 +214,9 @@ func new_game() -> void:
 	world.set_changes({})
 	world.time_days = _begin_days
 	_go_to_pad()
+	agency.read_hurt({})
 	_wait_for_sun(MORNING)
-	start_again(false)
+	_go_to_base("Lin")
 
 
 func load_game(save_name: String) -> void:
@@ -290,8 +299,10 @@ func _empty_world() -> void:
 	_set_vessel(null)
 	fleet.clear()
 	agency.clear()
+	_is_wrecked = false
 	_before_launch = {}
 	_crash = ""
+	_report_words = ""
 	_warp_index = 0
 	_waits_for_morning = false
 
@@ -339,6 +350,7 @@ func _leave() -> void:
 	fleet.hand_over_all()
 	_map.hide()
 	_crash = ""
+	_is_wrecked = false
 	_warp_index = 0
 	_waits_for_morning = false
 	world.time_warp = 1.0
@@ -371,14 +383,15 @@ func _get_mission_lines() -> Array:
 			"next": "" if here else fleet.describe_next(ship),
 			"problem": stays if stays != "" else ("Nobody is on board." if ship.crew.is_empty() else ""),
 			"here": here,
-			"can_remove": ship.crew.is_empty() and not here,
+			"can_remove": ship.crew.is_empty() and not here and not _can_be_fetched(ship),
+			"can_fetch": _can_be_fetched(ship) and not here,
 			"key": {"vessel": ship.id},
 		})
 	for who in agency.get_standing():
 		var body: String = agency.get_place(who)["body"]
 		for def in world.system.bodies:
 			if String(def.id) == body:
-				out.append({"title": who, "place": "On foot, %s" % def.display_name, "problem": stays, "key": {"person": who}})
+				out.append({"title": who, "place": "On foot, %s" % def.display_name, "problem": stays, "can_fetch": body == "home", "key": {"person": who}})
 	var stages := fleet.get_stages().size()
 	if stages > 0:
 		out.append({"title": "%d old stage%s" % [stages, "" if stages == 1 else "s"], "place": "They fly on until they burn up or hit the ground.", "can_remove": true, "key": {"stages": true}})
@@ -391,6 +404,157 @@ func _remove_mission(key: Dictionary) -> void:
 			fleet.remove(stage)
 	elif fleet.find(key.get("vessel", -1)):
 		fleet.remove(fleet.find(key["vessel"]))
+
+
+# --- The end of a mission
+
+## On the ground of Earth, but not on the launch pad.
+func _can_be_fetched(ship: Vessel) -> bool:
+	return ship.state == Vessel.State.RESTING and ship.is_ship() and ship.instruments.get("body", "") == "home" and not fleet.is_on_pad(ship)
+
+
+## The ship with which the player has come down, or null.
+func _get_landed_here() -> Vessel:
+	if pilot.active:
+		return vessel if is_instance_valid(vessel) and _can_be_fetched(vessel) else null
+	var out: Vessel = null
+	var nearest := NEAR
+	for ship in fleet.get_ships():
+		var away := player.global_position.distance_to(ship.global_position)
+		if _can_be_fetched(ship) and away < nearest:
+			nearest = away
+			out = ship
+	return out
+
+
+func can_finish() -> bool:
+	if not is_playing or hangar.is_open() or world.get_reference() != &"home":
+		return false
+	return _get_landed_here() != null or player.is_active() and not _is_at_home_base()
+
+
+## Everybody who has come down here goes home, and the ship into the hall.
+func finish_mission() -> void:
+	if not can_finish():
+		return
+	var ship := _get_landed_here()
+	var here := player.global_position if player.is_active() else vessel.global_position
+	var people_: Array[String] = [_person]
+	if ship:
+		for who in ship.crew:
+			if not who in people_:
+				people_.append(who)
+	for who in agency.get_standing():
+		var place := agency.get_place(who)
+		if place["body"] == "home" and world.get_point(place["latitude"], place["longitude"]).distance_to(here) < NEAR * 2.0:
+			agency.pick_up(who)
+			if not who in people_:
+				people_.append(who)
+	var words := _report(ship, people_)
+	if ship:
+		if pilot.active:
+			pilot.let_go()
+		_set_vessel(null)
+		fleet.remove(ship)
+	agency.end_mission()
+	_go_to_base(_person)
+	_saves.save_soon()
+	_report_words = words
+	_report_in = 0.8
+
+
+func _report(ship: Vessel, who: Array[String]) -> String:
+	var names := " and ".join(who) if who.size() < 3 else ", ".join(who.slice(0, -1)) + " and " + who[-1]
+	if ship == null:
+		return "%s %s home again." % [names, "is" if who.size() == 1 else "are"]
+	var out := "%s: mission finished.\n%s %s home again." % [ship.vessel_name, names, "is" if who.size() == 1 else "are"]
+	var story := ship.story
+	if story["began"] >= 0.0:
+		out += "\n\nDuration: %s" % FlightHud.time(world.get_time_seconds() - story["began"])
+	var landed: Array = story["landed"].map(_name_of_body)
+	var visited: Array = story["visited"].filter(func(body: String) -> bool: return not body in story["landed"]).map(_name_of_body)
+	if landed.is_empty() and visited.is_empty():
+		out += "\nHighest point: %s" % FlightHud.length(story["highest"])
+	if not landed.is_empty():
+		out += "\nLanded on: %s" % ", ".join(landed)
+	if not visited.is_empty():
+		out += "\nFlew around: %s" % ", ".join(visited)
+	return out
+
+
+func _name_of_body(id: String) -> String:
+	for def in world.system.bodies:
+		if String(def.id) == id:
+			return def.display_name
+	return id
+
+
+## Brings home whoever was left somewhere on Earth.
+func _fetch(key: Dictionary) -> void:
+	if key.has("person"):
+		agency.pick_up(key["person"])
+	elif fleet.find(key["vessel"]):
+		fleet.remove(fleet.find(key["vessel"]))
+		agency.end_mission()
+
+
+## On foot between the hall and the launch pad, whatever stands on it.
+func _go_to_base(who: String) -> void:
+	_leave_quietly()
+	is_playing = true
+	_person = who
+	_go_to_pad()
+	var on_pad := fleet.get_ships().filter(fleet.is_on_pad)
+	_set_vessel(on_pad[0] if not on_pad.is_empty() else null)
+	if on_pad.is_empty():
+		tower.set_height(0.0)
+	player.who = _person
+	player.is_hurt = agency.is_hurt(_person)
+	player.enter(BASE, -BASE.normalized())
+
+
+## Like [method _leave], but nobody is left behind.
+func _leave_quietly() -> void:
+	if player.is_active():
+		player.leave()
+	_leave()
+
+
+## After a crash.
+func _limp_home() -> void:
+	fleet.remove(vessel)
+	pilot.let_go()
+	_set_vessel(null)
+	_go_to_base(_person)
+	_saves.save_soon()
+
+
+## At home the player can continue as anybody who is there.
+func _next_person() -> void:
+	if not _is_at_home_base():
+		return
+	var all := Agency.get_everybody()
+	var at := all.find(_person)
+	for k in range(1, all.size()):
+		var who := all[(at + k) % all.size()]
+		# The people of the agency, and volunteers only if all of those have to stay at home.
+		if not agency.is_at_home(who) or not who in Agency.PEOPLE and Agency.PEOPLE.any(agency.can_fly):
+			continue
+		var place := player.global_position
+		var heading := player.get_heading()
+		var other := people.find(who)
+		var me := people.find(_person)
+		if other and other.visible:
+			player.global_position = other.global_position
+		if me:
+			me.take_place(people.to_local(place))
+		_person = who
+		player.who = who
+		player.is_hurt = agency.is_hurt(who)
+		player.enter(player.global_position, Vector3.FORWARD)
+		player.set_heading(heading)
+		_say("%s%s" % [who, ": has to skip a flight" if player.is_hurt else ""], 2.5)
+		return
 
 
 func _go_to_mission(key: Dictionary) -> void:
@@ -433,6 +597,7 @@ func walk_as(who: String) -> void:
 
 
 func _walk_at(place: Dictionary) -> void:
+	player.is_hurt = agency.is_hurt(_person)
 	world.place(StringName(place["body"]), place["latitude"], place["longitude"], 0.0)
 	player.who = _person
 	player.enter(Vector3.ZERO, Vector3.FORWARD)
@@ -550,6 +715,8 @@ func _on_wakes(which: Vessel) -> void:
 	if which == vessel and pilot.active and fleet.is_on_pad(which):
 		_before_launch = {}
 		_before_launch = bytes_to_var(var_to_bytes(_write()))
+	if fleet.is_on_pad(which):
+		agency.lift_off()
 
 
 # --- Time
@@ -601,6 +768,7 @@ func start_again(in_vessel := true) -> void:
 	else:
 		var foot := Vector3(17.0, 0.0, 30.0)
 		player.who = _person
+		player.is_hurt = false
 		player.enter(foot, (Vector3(0.0, 0.0, 0.0) - foot).normalized())
 
 
@@ -662,13 +830,14 @@ func enter_hangar() -> void:
 func _leave_hangar() -> void:
 	drawing = hangar.desk.design.duplicate()
 	var on_pad := fleet.get_ships().filter(fleet.is_on_pad)
+	_set_vessel(on_pad[0] if not on_pad.is_empty() else null)
 	if on_pad.is_empty():
-		_put_on_pad(design)
-	else:
-		_set_vessel(on_pad[0])
+		tower.set_height(0.0)
 	var door := hangar.global_transform * Vector3(4.0, 0.0, -17.0)
-	_person = agency.get_free(_person)
+	if not agency.is_at_home(_person):
+		_person = agency.get_free()
 	player.who = _person
+	player.is_hurt = agency.is_hurt(_person)
 	player.enter(door, -hangar.global_basis.z)
 
 
@@ -744,6 +913,7 @@ func get_out() -> void:
 		side = -tower.global_basis.z.rotated(up, 0.6) # Away from the tower.
 	var far := 3.2 if vessel.core.has_engines() else 2.0
 	player.who = _person
+	player.is_hurt = false
 	player.enter(vessel.to_global(vessel.center_of_mass) + side * far, -side)
 
 
@@ -770,10 +940,16 @@ func _protect_launch_site() -> void:
 		blast.protect(&"home", at.call(0.0, float(z)), 7.0)
 
 
+## Nobody dies. But whoever was on board has had enough for a while.
 func _on_crashed(speed: float, which: Vessel) -> void:
+	if not which.crew.is_empty():
+		agency.end_mission()
+		for who in which.crew:
+			agency.hurt(who)
 	if which == vessel and pilot.active:
-		_crash = "Crashed with %s, but %s was thrown clear. %s: back to before the launch, or to the hangar." % [
-			FlightHud.speed(speed), _person, Actions.label(&"menu")]
+		_is_wrecked = true
+		_crash = "Crashed with %s. %s is hurt, but will be fine. %s: home. %s: back to before the launch." % [
+			FlightHud.speed(speed), _person, Actions.label(&"leave_vessel"), Actions.label(&"menu")]
 
 
 ## Every landing is worth a save game.
@@ -791,7 +967,12 @@ func _process(delta: float) -> void:
 		played += delta
 		_update_clock()
 	_said_left -= delta
-	if _launch_view.current and pilot.active and _launch_view.has_seen_enough():
+	if _report_words != "" and not _menu.visible:
+		_report_in -= delta
+		if _report_in < 0.0:
+			_question.ask(_report_words, [["Go on", func() -> void: pass, ""]])
+			_report_words = ""
+	if _launch_view.current and pilot.active and (_launch_view.has_seen_enough() or world.get_reference() != &"home" or _launch_view.global_position.length() > 6000.0):
 		_camera.make_current()
 	_update_words()
 	_update_music()
@@ -814,9 +995,11 @@ func _update_words() -> void:
 	_hint.offset_top = -90.0 * s
 	_hint.offset_bottom = -58.0 * s
 	_hud.message = _said if _said_left > 0.0 else _crash
+	if _hud.message == "" and pilot.active and can_finish():
+		_hud.message = "Back on Earth! %s: finish the mission. %s: get out." % [Actions.label(&"finish_mission"), Actions.label(&"leave_vessel")]
 	_hint.text = ""
 	_hud.only_words = _launch_view.current and pilot.active
-	if is_playing and _hud.only_words and not _map.visible:
+	if is_playing and _hud.only_words and not _map.visible and not _is_wrecked:
 		_hint.text = "%s: look at the rocket   %s: autopilot" % [Actions.label(&"switch_camera"), Actions.label(&"autopilot")]
 	if not is_playing or pilot.active:
 		return
@@ -828,10 +1011,14 @@ func _update_words() -> void:
 		var ship := _find_boardable()
 		if hangar.is_near(player.global_position):
 			_hint.text = "%s: build a rocket" % Actions.label(&"use")
+		elif ship and agency.is_hurt(_person):
+			_hint.text = "%s has to skip a flight. %s: continue as somebody else" % [_person, Actions.label(&"next_person")]
 		elif ship and ship.crew.size() >= ship.get_seats():
 			_hint.text = "%s is on board" % " and ".join(ship.crew)
 		elif ship:
 			_hint.text = "%s: get in" % Actions.label(&"use")
+		if can_finish():
+			_hint.text += ("   " if _hint.text != "" else "") + "%s: finish the mission" % Actions.label(&"finish_mission")
 
 
 ## Quietly in space. In the air the engines and the wind are enough.
@@ -874,13 +1061,22 @@ func _unhandled_input(event: InputEvent) -> void:
 		var ship := _find_boardable()
 		if hangar.is_near(player.global_position):
 			enter_hangar()
+		elif ship and agency.is_hurt(_person):
+			_say("%s has to skip a flight." % _person)
 		elif ship and ship.crew.size() < ship.get_seats():
 			board(ship)
 			_saves.save_soon()
 	elif event.is_action_pressed(&"switch_camera") and pilot.active and not _map.visible:
 		_switch_camera()
+	elif event.is_action_pressed(&"finish_mission") and can_finish():
+		finish_mission()
+	elif event.is_action_pressed(&"next_person") and player.is_active():
+		_next_person()
 	elif event.is_action_pressed(&"leave_vessel") and pilot.active:
-		get_out()
+		if _is_wrecked:
+			_limp_home()
+		else:
+			get_out()
 	elif event.is_action_pressed(&"undock") and pilot.active:
 		_ask_docked()
 
@@ -917,10 +1113,11 @@ func _say(text: String, seconds := 2.0) -> void:
 func _write() -> Dictionary:
 	var is_lost := pilot.active and (not is_instance_valid(vessel) or vessel.state == Vessel.State.DESTROYED)
 	var out := {
-		"mode": "foot" if player.is_active() else ("hangar" if hangar.is_open() or is_lost else "vessel"),
+		"mode": "foot" if player.is_active() else ("hangar" if hangar.is_open() else ("base" if is_lost else "vessel")),
 		"person": _person,
 		"standing": agency.write(),
 		"weary": agency.write_weariness(),
+		"hurt": agency.write_hurt(),
 		"vessels": fleet.write(),
 		"changes": world.get_changes(),
 		"design": design.to_dictionary(),
@@ -957,6 +1154,7 @@ func _read(data: Dictionary) -> void:
 		design = saved_design
 	agency.read(data.get("standing", {}))
 	agency.read_weariness(data.get("weary", {}))
+	agency.read_hurt(data.get("hurt", {}))
 	_person = data.get("person", "Lin")
 	for saved: Dictionary in data["vessels"]:
 		var blueprint := VesselDesign.from_dictionary(saved["design"])
@@ -976,6 +1174,8 @@ func _read(data: Dictionary) -> void:
 			var is_new := current.crew.is_empty()
 			current.crew = [_person] if is_new else current.crew
 			take_over(current)
+		"base":
+			_go_to_base(_person)
 		_:
 			enter_hangar()
 

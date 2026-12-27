@@ -74,7 +74,8 @@ func _process(delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	var is_near := is_visible_in_tree() and camera != null and camera.global_position.distance_to(global_position) < 1200.0
 	for someone in people:
-		var here := is_near and (not someone.who in Agency.PEOPLE or (someone.who != away and agency.is_at_home(someone.who)))
+		var here := is_near and someone.who != away and agency.is_at_home(someone.who)
+		someone.is_hurt = agency.is_hurt(someone.who)
 		if someone.visible != here:
 			someone.visible = here
 			someone.process_mode = Node.PROCESS_MODE_INHERIT if here else Node.PROCESS_MODE_DISABLED
@@ -89,6 +90,13 @@ func _process(delta: float) -> void:
 	for someone in people:
 		if someone.visible:
 			someone.live(delta)
+
+
+func find(who: String) -> Spectator:
+	for someone in people:
+		if someone.who == who:
+			return someone
+	return null
 
 
 ## Everybody at his place at once: when nobody has seen how he got there.

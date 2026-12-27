@@ -45,6 +45,7 @@ var _swims := false
 var _lamp: SpotLight3D ## Shines by itself in the dark.
 var _flies := false
 var _tumble: Tumble ## Not null while he is blown away.
+var is_hurt := false ## Limps, see [Injuries]. Has an effect when he enters.
 var _needs_room := false ## Has just arrived, and may stand inside something.
 var _keeps_running := false ## For players who do not want to hold a key.
 
@@ -129,7 +130,7 @@ func is_active() -> bool:
 func _put_on_the_right_figure() -> void:
 	if _model:
 		_model.queue_free()
-	_model = Figure.make(who, Figure.needs_suit(world.get_body_def()))
+	_model = Figure.make(who, Figure.needs_suit(world.get_body_def()), is_hurt)
 	_model.top_level = true
 	_model.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(_model)
@@ -186,9 +187,9 @@ func _physics_process(delta: float) -> void:
 		_in_the_air = 0.0
 		_jumped = false
 		var runs := Input.is_action_pressed(&"sprint") if Settings.get_value("access", "hold_to_run") else _keeps_running
-		level = way * (run_speed if runs else walk_speed)
+		level = way * (walk_speed * 0.55 if is_hurt else (run_speed if runs else walk_speed))
 		rising = 0.0
-		if Input.is_action_just_pressed(&"jump"):
+		if Input.is_action_just_pressed(&"jump") and not is_hurt:
 			rising = sqrt(2.0 * 9.81 * jump_height)
 			_jumped = true
 	else:
@@ -197,7 +198,7 @@ func _physics_process(delta: float) -> void:
 		if Input.is_action_just_pressed(&"jump") and _in_the_air < 0.12 and not _jumped:
 			rising = sqrt(2.0 * 9.81 * jump_height) # Just past an edge.
 			_jumped = true
-		elif Input.is_action_pressed(&"jump") and _in_the_air > 0.35:
+		elif Input.is_action_pressed(&"jump") and _in_the_air > 0.35 and not is_hurt:
 			_flies = true
 			rising = minf(rising + (gravity + jetpack_thrust) * delta, maxf(jetpack_speed, rising))
 		var steering := 9.0 if _flies else 4.0
@@ -353,6 +354,9 @@ func _animate(speed: float) -> void:
 	elif speed > 0.2:
 		clip = &"walk"
 		tempo = speed / 1.25
+	if is_hurt and clip in [&"idle", &"walk", &"run"]:
+		clip = &"limp_idle" if clip == &"idle" else &"limp"
+		tempo = 1.0
 	if _player.current_animation != clip:
 		_player.play(clip)
 	_player.speed_scale = tempo

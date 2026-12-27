@@ -444,7 +444,7 @@ func test_from_the_hangar_to_orbit() -> void:
 	check_equal(desk.design.parts.size(), 17, "with the whole rocket")
 	hangar.close()
 	scene._leave_hangar()
-	check(player.is_active() and vessel != null, "on foot, the rocket is on the pad")
+	check(player.is_active() and scene.fleet.get_ships().filter(scene.fleet.is_on_pad).is_empty(), "on foot, the pad is empty")
 
 
 func test_hits_the_ground_hard() -> void:
