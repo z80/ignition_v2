@@ -1023,6 +1023,7 @@ func _protect_launch_site() -> void:
 	var at := func(x: float, z: float) -> Vector2: return PAD + Vector2(-z, x / cos(deg_to_rad(PAD.x))) / METRES # -Z is north.
 	blast.protect(&"home", PAD, 21.0)
 	blast.protect(&"home", at.call(0.0, 100.0), 27.0)
+	blast.protect(&"home", at.call(Spectators.MONUMENT.x, Spectators.MONUMENT.z), 4.0)
 	for z in range(24, 90, 6):
 		blast.protect(&"home", at.call(0.0, float(z)), 7.0)
 
@@ -1105,6 +1106,8 @@ func _update_words() -> void:
 			_hint.text = "%s is on board" % " and ".join(ship.crew)
 		elif ship:
 			_hint.text = "%s: get in" % Actions.label(&"use")
+		if _hint.text == "" and people.has_player:
+			_hint.text = people.get_name_near(people.player_place)
 		if can_finish():
 			_hint.text += ("   " if _hint.text != "" else "") + "%s: finish the mission" % Actions.label(&"finish_mission")
 

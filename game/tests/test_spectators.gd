@@ -109,7 +109,7 @@ func test_the_crowd_looks_at_the_rocket() -> void:
 	var looking := 0
 	for one: Spectator in there:
 		var flat := Vector3(one.position.x, 0.0, one.position.z)
-		check(flat.length() > 30.0 and flat.length() < 66.0, "%s stands %.0f m away" % [one.who, flat.length()])
+		check(flat.length() > (26.0 if one.who == Spectators.GUEST else 30.0) and flat.length() < 66.0, "%s stands %.0f m away" % [one.who, flat.length()])
 		looking += int(one.basis.z.dot(-flat.normalized()) > 0.8)
 	check(looking > there.size() * 0.6, "%d of %d look at the rocket" % [looking, there.size()])
 
@@ -176,3 +176,51 @@ func test_the_player_too() -> void:
 	for i in 30:
 		await tree.physics_frame
 	check(player.is_on_floor(), "on his feet")
+
+
+## He walks around the monument, never through it, and gets up again like everybody else.
+func test_the_man_at_the_monument() -> void:
+	scene.new_game()
+	var monument: Monument = scene.get_node("LaunchSite/Monument")
+	check(monument.position.distance_to(Spectators.MONUMENT) < 0.01, "the crowd knows where it stands")
+	var guest := people.find(Spectators.GUEST)
+	check(guest != null and not Spectators.GUEST in Agency.get_everybody(), "a guest, who never flies")
+	Engine.time_scale = 5.0
+	var quarters := {}
+	var nearest := INF
+	var farthest := 0.0
+	for i in 6000:
+		await tree.process_frame
+		var beside := guest.position - Spectators.MONUMENT
+		beside.y = 0.0
+		nearest = minf(nearest, beside.length())
+		farthest = maxf(farthest, beside.length())
+		quarters[int(floorf(atan2(beside.z, beside.x) / (PI / 2.0)))] = true
+		if quarters.size() == 4 and i > 500:
+			break
+	check_equal(quarters.size(), 4, "all the way around")
+	check(nearest > Spectators.MONUMENT_SIZE - 0.1 and farthest < 7.5, "close to it, but not in it: %.1f to %.1f m" % [nearest, farthest])
+	# It is solid, and nothing digs it out.
+	for i in 5:
+		await tree.physics_frame
+	var from := monument.global_position + monument.global_basis.y * 1.0 + monument.global_basis.x * 12.0
+	var ray := PhysicsRayQueryParameters3D.create(from, monument.global_position + monument.global_basis.y * 1.0)
+	check_equal(monument.get_world_3d().direct_space_state.intersect_ray(ray).get("collider"), monument, "solid")
+	var place: Vector2 = scene.world.get_place(monument.global_position)
+	check(not scene.blast.dig(&"home", place, 8.0, 2.0, 1.0), "no crater below it")
+	# His name, for whoever comes close.
+	player.global_position = guest.global_position + guest.global_basis.x * 1.5
+	for i in 3:
+		await tree.process_frame
+	scene._update_words()
+	check_equal(scene._hint.text, Spectators.GUEST_NAME, "his name")
+	scene.start_again()
+	for i in 5:
+		await tree.process_frame
+	check(guest.position.distance_to(guest.stand) < 0.6, "watches the launch from beside it")
+	guest.blow_away(Vector3(-8.0, 5.0, 0.0))
+	for i in 3000:
+		await tree.process_frame
+		if guest.tumble == null:
+			break
+	check(guest.tumble == null and guest.basis.y.y > 0.9, "on his feet again")

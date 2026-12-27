@@ -11,6 +11,7 @@ var who := ""
 var crowd: Spectators
 var stand: Vector3 ## Where he likes to watch from.
 var group: Vector3 ## The middle of those with whom he came.
+var haunt := Vector3.INF ## Something around which he always walks, if he has nothing else to do.
 var tumble: Tumble
 var soot := 0.0 ## 0 to 1
 var is_hurt := false:
@@ -51,7 +52,7 @@ func setup(new_who: String, new_crowd: Spectators, number: int) -> void:
 	_clips = Figure.get_player(_figure)
 	_skin = _figure.find_children("*", "MeshInstance3D", true, false)[0]
 	_skin.visibility_range_end = 900.0
-	position = crowd.find_free_place(_own)
+	position = _find_way()
 	_facing = -Vector3(position.x, 0.0, position.z).normalized()
 	_wait = _own.randf_range(0.0, 6.0)
 	_play(&"idle")
@@ -127,6 +128,10 @@ func live(delta: float) -> void:
 	basis = basis.orthonormalized().slerp(wanted, 1.0 - exp(-7.0 * delta))
 
 
+func _find_way() -> Vector3:
+	return crowd.find_place_around(haunt, position, _own) if haunt.is_finite() else crowd.find_free_place(_own)
+
+
 func to_parent_place(place: Vector3) -> Vector3:
 	return place + Vector3.UP * 0.8
 
@@ -190,13 +195,18 @@ func _think(delta: float) -> Vector3:
 			_is_going = false
 			_wait = _own.randf_range(4.0, 14.0)
 			_mood = [&"idle", &"idle", &"idle", &"look_up"][_own.randi() % 4]
+			if haunt.is_finite():
+				# Proud, or with a critical eye.
+				_mood = &"look_up" if _own.randf() < 0.55 else &"idle"
+				_facing = Vector3(haunt.x - position.x, 0.0, haunt.z - position.z).normalized()
+				return Vector3.ZERO
 			_facing = to_pad if _own.randf() < 0.6 else _facing.rotated(Vector3.UP, _own.randf_range(-1.5, 1.5))
 			return Vector3.ZERO
 		return crowd.around(position, way.normalized()) * WALK
 	if _wait < 0.0:
 		_is_going = true
 		_wait = 0.0
-		_target = crowd.find_free_place(_own)
+		_target = _find_way()
 	return Vector3.ZERO
 
 

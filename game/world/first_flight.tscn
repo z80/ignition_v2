@@ -11,6 +11,7 @@
 [ext_resource type="Script" path="res://world/launch_tower.gd" id="11"]
 [ext_resource type="Script" path="res://world/solid_mesh.gd" id="12"]
 [ext_resource type="PackedScene" path="res://hangar/hangar.tscn" id="13"]
+[ext_resource type="Script" path="res://world/monument/monument.gd" id="20"]
 [ext_resource type="ArrayMesh" path="res://parts/models/road.res" id="14"]
 
 [sub_resource type="ShaderMaterial" id="sky_material"]
@@ -102,6 +103,10 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 100)
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 52)
 mesh = ExtResource("14")
 script = ExtResource("12")
+
+[node name="Monument" type="StaticBody3D" parent="LaunchSite"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -13, 0, 29)
+script = ExtResource("20")
 
 [node name="People" type="Node3D" parent="LaunchSite"]
 script = ExtResource("7")

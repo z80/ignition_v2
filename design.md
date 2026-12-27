@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 22**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 23**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -838,6 +838,8 @@ Implemented in `world/residents/spectators.gd` (the crowd), `spectator.gd` (one 
 - The wind is that of section 6.19, but people feel 1.9 times as much of it, and never fly faster than 17 m/s. Otherwise either nothing happens or they fly out of sight.
 - They live in the coordinates of the launch site, with their own small physics. So nothing goes wrong when the ground moves away below a flying rocket.
 - Measured: 0.12 ms per picture for all scripts of the crowd, and still 60 pictures per second during a launch.
+- **The monument** (`world/monument`): a stylised Saturn V, carved in stone, 11.7 m high, on a rectangular base with its name and years. It stands on carved smoke, so that nobody takes it for a rocket. Made by `tools/monument/make_monument.py` from smooth shapes, like the people; solid, and safe from craters.
+- **Wernher von Braun** walks around it (`Spectators.GUEST`), in the dark suit of the Apollo years, with a badge. He bears his real name, is no part of any crew, and is blown away like all others. **Decided against:** a uniform, the V2, and an alarm lever with a march; the first two are no matter for jokes, and the music would need licences.
 - **The view from the crowd** (`world/launch_camera.gd`): a launch begins behind their backs, 64 m from the pad, beside the tower and with the sun in the back. It stands still, shakes with thrust and distance, and hands over to the rocket 3 s after the lift-off (`LASTS`).
 - They are not saved. A loaded game has new places for everybody.
 
@@ -850,7 +852,7 @@ Implemented in `world/residents/spectators.gd` (the crowd), `spectator.gd` (one 
 - They watch launches, cheer, and are blown away.
 - They give the *hints* of section 9.6: the professor who saw strange lights over the southern crater.
 
-The generator is `tools/residents/generate_residents.py`; it makes all 58 files in about half a minute. The faces for the panel come from `tools/residents/make_faces.gd`. A new person is one line in its list.
+The generator is `tools/residents/generate_residents.py`; it makes all 59 files in about half a minute. The faces for the panel come from `tools/residents/make_faces.gd`. A new person is one line in its list.
 
 ### 6.12 Controls
 

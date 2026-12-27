@@ -8,6 +8,10 @@ enum Event {NOTHING, WAITS, READY, LAUNCH} ## Empty; a rocket on the pad; with s
 const PAD := 20.0 ## m around the middle of the pad where nobody walks.
 const HALL := Vector3(0.0, 0.0, 100.0)
 const HALL_SIZE := Vector2(17.0, 22.0) ## Half of it, with some room around, m.
+const MONUMENT := Vector3(-13.0, 0.0, 29.0) ## Of the node with this name, see [Monument].
+const MONUMENT_SIZE := 3.0 ## m around its middle where nobody walks.
+const GUEST := "Braun" ## He belongs to nobody's crew, and is proud of the monument.
+const GUEST_NAME := "Wernher von Braun"
 const FAR := 105.0 ## m. Nobody walks farther away from the pad.
 const FRONT := 0.75 ## From the pad to the middle of the crowd, radians from the road to the east. The tower is not in the way there.
 ## Where the groups stand: radians beside the middle, and metres from the pad. The first ones are right in front of
@@ -66,6 +70,13 @@ func setup(new_world: IgnWorldView, new_fleet: Fleet, new_blast: Blast, new_agen
 			someone.stand.x = 6.0 * (1.0 if k % 2 else -1.0) # The road stays free.
 		someone.setup(names[k], self, k)
 		people.append(someone)
+	var guest := Spectator.new()
+	add_child(guest)
+	guest.haunt = MONUMENT
+	guest.group = MONUMENT
+	guest.stand = MONUMENT + Vector3(3.4, 0.0, -3.2) # From here he sees the pad.
+	guest.setup(GUEST, self, names.size())
+	people.append(guest)
 
 
 func _process(delta: float) -> void:
@@ -161,21 +172,25 @@ func keep_out(place: Vector3) -> Vector3:
 		else:
 			beside.y = HALL_SIZE.y * (1.0 if beside.y >= 0.0 else -1.0)
 		flat = Vector2(HALL.x, HALL.z) + beside
+	var stone := flat - Vector2(MONUMENT.x, MONUMENT.z)
+	if stone.length() < MONUMENT_SIZE and place.y < 12.0:
+		flat += (stone.normalized() if stone.length() > 0.1 else Vector2.RIGHT) * (MONUMENT_SIZE - stone.length())
 	return Vector3(flat.x, place.y, flat.y)
 
 
 ## Around the pad and the hall instead of through them.
 func around(place: Vector3, way: Vector3) -> Vector3:
-	for thing: Array in [[Vector3.ZERO, PAD], [HALL, 27.0]]:
+	for thing: Array in [[Vector3.ZERO, PAD, 5.0], [HALL, 27.0, 5.0], [MONUMENT, MONUMENT_SIZE, 1.2]]:
 		var middle: Vector3 = thing[0]
 		var beside := Vector3(place.x - middle.x, 0.0, place.z - middle.z)
 		var gap: float = beside.length() - float(thing[1])
-		if gap < 5.0 and way.dot(beside) < 0.0:
+		var room: float = thing[2]
+		if gap < room and way.dot(beside) < 0.0:
 			var out := beside.normalized()
 			var along := way - out * way.dot(out)
 			if along.length() < 0.2:
 				along = out.cross(Vector3.UP)
-			way = way.lerp(along.normalized() + out * maxf(-gap, 0.0) * 0.2, clampf(1.0 - gap / 5.0, 0.0, 1.0)).normalized()
+			way = way.lerp(along.normalized() + out * maxf(-gap, 0.0) * 0.2, clampf(1.0 - gap / room, 0.0, 1.0)).normalized()
 	return way
 
 
@@ -195,6 +210,25 @@ func keep_apart(me: Spectator) -> Vector3:
 		if way.length() < 0.8 and way.length() > 0.01:
 			out += way.normalized() * (0.8 - way.length()) * 8.0
 	return out
+
+
+## The next stop on a walk around something: never through it.
+func find_place_around(middle: Vector3, now: Vector3, from: RandomNumberGenerator) -> Vector3:
+	var beside := Vector3(now.x - middle.x, 0.0, now.z - middle.z)
+	if beside.length() < 0.5:
+		beside = Vector3.RIGHT
+	var step := from.randf_range(0.7, 1.4)
+	if beside.length() > 9.0:
+		step = 0.0 # He comes back from farther away.
+	var out := middle + beside.normalized().rotated(Vector3.UP, step) * from.randf_range(MONUMENT_SIZE + 1.2, MONUMENT_SIZE + 2.4)
+	out.y = get_ground(out)
+	return out
+
+
+## Whom somebody has right in front of him, if he has a name that everybody should know. Otherwise empty.
+func get_name_near(place: Vector3) -> String:
+	var guest := find(GUEST)
+	return GUEST_NAME if guest and guest.visible and guest.position.distance_to(place) < 3.5 else ""
 
 
 func find_free_place(from: RandomNumberGenerator) -> Vector3:

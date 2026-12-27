@@ -271,6 +271,11 @@ About forty people walk around while the launch pad is empty. They wave when you
 there, wave when somebody gets in, and cheer when it starts. Whoever stands too close is blown away, rolls over the sand, gets up black with soot, and cheers again. **Nobody is ever
 hurt.** It can happen to you too.
 
+![The monument](docs/images/monument.jpg)
+
+Between the hangar and the launch pad stands a Saturn V, carved in stone. **Wernher von Braun** walks around it, admires it, and watches the
+launches from there. He is not part of the agency and never flies, except with the exhaust.
+
 ## On the first planet
 
 ![From the beach to far away](docs/images/nature.jpg)

@@ -247,6 +247,10 @@ class Person:
             skull = ell(p, (0, hc + .025, -.005), (.208, .205, .200))
             chin = ell(p, (0, hc - .095, .022), (.150 + .025*jaw, .120 + .012*jaw, .150 + .012*jaw))
             d = smin(skull, chin, k=.09)
+            if o.get("jaw"):
+                for s in (1, -1):
+                    d = smin(d, ell(p, (s*.098, hc - .135, .030), (.070, .062, .095)), k=.05)
+                d = smin(d, ell(p, (0, hc - .180, .118), (.052, .034, .040)), k=.035)
             n = o.get("nose", 1.0)
             d = smin(d, ell(p, (0, hc - .035, .205), (.022*n, .026*n, .034*n)), k=.022)
             for s in (1, -1):
@@ -371,6 +375,17 @@ class Person:
                 for t in np.linspace(0, 1, 6):
                     a_ = V(-.105 + .03*t, hc + .195 - .02*t, .11 - .16*t)
                     d = smin(d, cap(p, a_, a_ + V(.20, .035 - .05*t, .045 - .03*t), .045, .020), k=.018)
+                return d
+            if style == "combed":
+                # Straight back from a high forehead, in one full wave with the traces of a comb, short at the sides.
+                d = shell(p, .012, .118, .03)
+                lean = p[..., 0] + .22*(p[..., 2] - .10)
+                comb = .0045*np.cos(lean*88) + .0035*np.cos(lean*47 + 1)
+                wave = ell(p, (.006, hc + .088, -.020), (.206, .186, .208)) + comb
+                front = (p[..., 2] - .118 + 1.3*(p[..., 0] - .02)**2)*.85 + (hc + .150 - p[..., 1])*.50
+                d = smin(d, smax(smax(wave, front, k=.035), hc + .055 - p[..., 1] - .25*np.maximum(-p[..., 2], 0), k=.05), k=.035)
+                for s in (1, -1):
+                    d = smin(d, cap(p, (s*.200, hc + .070, .050), (s*.206, hc + .030, -.090), .020, .028), k=.04)
                 return d
             if style == "curls":
                 d = shell(p, .012, .085)
@@ -606,17 +621,42 @@ class Person:
                 y = p[..., 1]
                 t = np.clip((.66 - y)/.36, 0, 1)
                 flare = (np.hypot(p[..., 0], p[..., 2]*1.12) - (.128*wide + (.075 if not fem else .098)*t))*.85
-                low_ = smax(smax(flare, y - .69, k=.03), .325 - y, k=.012)
+                hem = o.get("coat_low", .325)
+                low_ = smax(smax(flare, y - .69, k=.03), hem - y, k=.012)
                 d = smin(smin(self.torso(p, fem, wide, .020), a_, k=.03), low_, k=.05)
                 gap = .030 + np.maximum(y - .74, 0)*.42 + np.maximum(.62 - y, 0)*.18
+                if o.get("buttoned"):
+                    # Closed over the belly: a deep V above it, and a small one below.
+                    gap = np.maximum(y - .690, -.03)*.44 + np.maximum(.575 - y, 0)*.40
                 opening = np.maximum(np.abs(p[..., 0]) - gap, -(p[..., 2] - .01))
                 d = smax(d, -opening, k=.008)
                 neck = np.linalg.norm((p - V(0, .985, 0))/V(1, .9, 1), axis=-1) - .088
                 return smax(d, -neck, k=.012)
             self.add(lab, (-.46, .30, -.24), (.46, 1.0, .25), .0095, srgb(coat), upper + ["thighL", "thighR"], .8)
+            if o.get("buttoned"):
+                # Lapels, two buttons, a white handkerchief, and the badge of the launch site.
+                fine = srgb(coat)*1.5 + .012
+                def lapels(p):
+                    y = p[..., 1]
+                    edge = np.maximum(y - .690, -.03)*.44
+                    broad = .012 + .052*np.clip((y - .70)/.12, 0, 1) - .030*np.clip((y - .865)/.05, 0, 1)
+                    return np.maximum.reduce([np.abs(np.abs(p[..., 0]) - edge - broad/2) - broad/2, .700 - y, y - .955, -p[..., 2]])*.9
+                self.paint(lab, lapels, fine, (-.20, .68, .0), (.20, .98, .20), .0062, ["chest", "spine"], .8, .006)
+                for y in (.665, .612):
+                    self.add(lambda p, y=y: ell(p, (0, y, surface_z(lab, 0, y) + .002), (.011, .011, .007)), (-.03, y - .03, .04), (.03, y + .03, .22), .0045, V(.02, .02, .025), ["spine"], .4)
+                fold = surface_z(lab, .088, .855)
+                self.add(lambda p: union(cap(p, (.074, .852, fold + .004), (.086, .874, fold + .001), .011, .004), cap(p, (.090, .852, fold + .003), (.103, .870, fold - .003), .010, .004)),
+                         (.05, .82, fold - .05), (.13, .90, fold + .05), .0045, V(.92, .92, .90), ["chest"], .7)
+                card = surface_z(lab, -.092, .800) + .006
+                def tilted(p, half, up=0.0, out=0.0):
+                    return box(p, (-.092, .800 + up, card + out), (half[0], half[1], .0045), .002)
+                self.add(lambda p: tilted(p, (.027, .036)), (-.14, .74, card - .03), (-.05, .86, card + .03), .0045, V(.93, .94, .95), ["chest"], .35)
+                self.add(lambda p: tilted(p, (.022, .007), .024, .003), (-.13, .80, card - .03), (-.05, .85, card + .03), .0040, srgb("#1f4fa8"), ["chest"], .35)
+                self.add(lambda p: tilted(p, (.013, .014), -.002, .003), (-.13, .77, card - .03), (-.05, .83, card + .03), .0040, srgb("#c99a76"), ["chest"], .35)
             def pens(p):
                 return union(*[cap(p, (x, .800, .118*max(wide, .97) + (.010 if fem else .003)), (x, .862, .112*max(wide, .97) + (.010 if fem else .003)), .0065) for x in (.082, .100)])
-            self.add(pens, (.06, .77, .05), (.13, .89, .18), .0055, lambda p, n: np.where(p[:, :1] < .091, srgb("#2456b8"), srgb("#c33232")), ["chest"], .15)
+            if not o.get("buttoned"):
+                self.add(pens, (.06, .77, .05), (.13, .89, .18), .0055, lambda p, n: np.where(p[:, :1] < .091, srgb("#2456b8"), srgb("#c33232")), ["chest"], .15)
         chest_z = .108*wide + (.004 if not fem else .0)
         if o.get("tie") == "bow":
             def bow(p):
@@ -1191,6 +1231,10 @@ STYLES = [
 ]
 
 
+# Walks around his monument. As in photographs of the 1960s: dark suit, dark red tie, white handkerchief.
+GUEST = dict(name="Braun", sex="m", skin="#efc3a2", hair="#8d8a85", style="combed", jaw=True, shirt="#f3f4f6", bottom="#1c2338", accent="#7d1626", tie="tie",
+             coat="#1c2338", coat_low=.455, buttoned=True, wide=1.17, nose=1.3, brow=1.15, lid=.42, smile=.9, smirk=.5, iris="#4d7ea8", shoe="#17130f", seed=2)
+
 # People who come to see a launch: seen from farther away, and many at once.
 CROWD = [
     dict(name="Nina", sex="f", skin="#f4d0b4", hair="#e0b45c", style="waves", shape="hourglass", glasses="round", frame="#3a6ea5", shirt="#4f9d69", bottom="#34456b", accent="#ffffff", iris="#3f6f9c", shoe="#f0f0f0", smile=1.4),
@@ -1275,6 +1319,7 @@ def main():
     for look, style in zip(CAST, STYLES):
         for suffix in ("", "_suit"):
             tasks.append((look, style, suffix, 18000, folder / f"{look['name'].lower()}{suffix}.glb"))
+    tasks.append((GUEST, {"sway": 1.6, "swing": 15, "lean": 1, "nod": -2}, "", 20000, folder / "braun.glb"))
     helmets = {"waves": "two_buns", "waist": "bob", "braid": "bun", "ponytail": "bun"}
     for number, look in enumerate(CROWD + more_people(22)):
         style = STYLES[number*2 % 6 + (1 if look["sex"] == "f" else 0)]
