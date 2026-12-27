@@ -6,6 +6,7 @@ extends EditorPlugin
 const KINDS: PackedStringArray = ["Hill", "Mesa", "Crater", "Flat", "Canyon", "Cave", "Arch"]
 const HANDLE_SIZE := 9.0
 
+var export_module: EditorExportPlugin = preload("export_module.gd").new()
 var world: IgnWorldView
 var bar: HBoxContainer
 var kind_button: OptionButton
@@ -18,6 +19,7 @@ var changed_systems: Array[IgnSystemDef] = []
 
 
 func _enter_tree() -> void:
+	add_export_plugin(export_module)
 	bar = HBoxContainer.new()
 	bar.add_child(VSeparator.new())
 	kind_button = OptionButton.new()
@@ -37,6 +39,7 @@ func _enter_tree() -> void:
 
 
 func _exit_tree() -> void:
+	remove_export_plugin(export_module)
 	remove_control_from_container(CONTAINER_SPATIAL_EDITOR_MENU, bar)
 	bar.queue_free()
 

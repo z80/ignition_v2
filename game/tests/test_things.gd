@@ -140,6 +140,84 @@ func test_stones_do_not_throw_him_up() -> void:
 		check(highest < 1.0, "%s: at most %.2f m above the ground" % [where[0], highest])
 
 
+## Above the ground, in the size of the stone.
+func _get_height(stone: Dictionary) -> float:
+	var place: Vector3 = stone["place"]
+	return (place - world.get_ground(place)).dot(world.get_vertical(place)) / float(stone["scale"])
+
+
+func _find_again(near: Vector3, scale: float) -> Dictionary:
+	for thing: Dictionary in world.get_things_near(near, 14.0):
+		if thing["movable"] and is_equal_approx(thing["scale"], scale):
+			return thing
+	return {}
+
+
+## They lie half in the ground, and somebody steps on them. They must not fall through it.
+func test_kicked_stones_never_go_under_ground() -> void:
+	for where: Array in [[&"rust", 9.0, 21.0], [&"home", 7.45, -177.2]]:
+		await _stand(where[0], where[1], where[2])
+		var used := {}
+		var kicked := 0
+		var under := 0
+		for attempt in 24:
+			if used.size() == 7:
+				break
+			var stones: Array = world.get_things_near(player.global_position, 25.0).filter(func(thing: Dictionary) -> bool:
+				return thing["movable"] and thing["body"].is_valid() and thing["scale"] < 0.32 and not used.has(thing["scale"]))
+			if stones.is_empty():
+				player.global_position = world.get_ground(player.global_position + Vector3(15.0, 0.0, 9.0)) + Vector3.UP * 0.1
+				for i in 40:
+					await tree.physics_frame
+				continue
+			var scale: float = stones[0]["scale"]
+			used[scale] = true
+			var at_rest: Vector3 = stones[0]["place"]
+			for turn in 2: # The second time it lies on the ground, not in it.
+				var way := Vector3.FORWARD.rotated(Vector3.UP, attempt * 1.3 + turn * 2.0)
+				player.global_position = world.get_ground(at_rest - way * 1.4) + Vector3.UP * 0.05
+				player._forward = way
+				var lowest := 10.0
+				Input.action_press(&"walk_forward")
+				for i in 160:
+					await tree.physics_frame
+					if i == 60:
+						Input.action_release(&"walk_forward")
+					var now := _find_again(at_rest, scale)
+					if not now.is_empty():
+						lowest = minf(lowest, _get_height(now))
+				kicked += int(world.get_loose_count() > 0)
+				under += int(lowest < -0.3)
+				var now := _find_again(at_rest, scale)
+				if now.is_empty():
+					break # Rolled away.
+				at_rest = now["place"]
+		check(used.size() >= 5 and kicked >= 5, "%s: %d stones, %d kicks" % [where[0], used.size(), kicked])
+		check_equal(under, 0, "%s: none goes under" % where[0])
+
+
+## Older versions lost some: they come up again with the save game.
+func test_stones_lost_in_the_ground_come_back() -> void:
+	await _stand(&"rust", 9.0, 21.0)
+	var stone: Dictionary = await _stone()
+	check(world.push(stone["body"], stone["place"], Vector3(1.0, 0.5, 0.0), 1.0e6), "it moves")
+	var changes := world.get_changes()
+	for rule: String in changes["rust"]:
+		var things: Dictionary = changes["rust"][rule]
+		for key: String in things:
+			var data: Array = things[key]
+			var place := Vector3(data[0], data[1], data[2])
+			var deeper := place * (1.0 - 1.4 / place.length())
+			data[0] = deeper.x
+			data[1] = deeper.y
+			data[2] = deeper.z
+	world.set_changes(changes)
+	var found := _find_again(stone["place"], stone["scale"])
+	check(not found.is_empty(), "still there")
+	if not found.is_empty():
+		check(absf(_get_height(found)) < 0.3, "at the surface: %.2f" % _get_height(found))
+
+
 func test_heavy_stones_and_trees_do_not_move() -> void:
 	await _stand(&"home", 8.0, -177.0)
 	var solid: Array = world.get_things_near(player.global_position, 9.0).filter(func(thing: Dictionary) -> bool: return thing["body"].is_valid() and not thing["movable"])

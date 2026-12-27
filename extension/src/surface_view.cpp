@@ -527,13 +527,21 @@ bool SurfaceView::push(const RID &body, const Vector3 &at, const Vector3 &impuls
 		solids.erase(id);
 		Loose made;
 		made.object = object;
+		// It lies half in the ground. The physics would push it out at the wrong side, and down it falls.
+		find_ground(made, true);
+		made.rise = std::max(get_depth(std::get<0>(id), made) + 0.01, 0.0);
+		made.object.place = made.object.place + made.normal * made.rise;
 		made.mass = std::max(rule.mass * object.scale * object.scale * object.scale, 0.05);
-		made.solid = make_solid(id, object, true);
+		made.solid = make_solid(id, made.object, true);
 		server->body_set_param(made.solid.body, PhysicsServer3D::BODY_PARAM_MASS, made.mass);
 		server->body_set_param(made.solid.body, PhysicsServer3D::BODY_PARAM_GRAVITY_SCALE, 0.0); // Towards the planet instead.
 		server->body_set_param(made.solid.body, PhysicsServer3D::BODY_PARAM_ANGULAR_DAMP, 1.2); // Rough ground.
 		server->body_set_param(made.solid.body, PhysicsServer3D::BODY_PARAM_LINEAR_DAMP, 0.08);
-		made.group = make_group(rule, false, object.variant, { &object }, object.place);
+		// Its turn comes with the body, therefore not in the group as well.
+		ign::SurfaceObject upright = object;
+		upright.turn = ign::Quat();
+		made.group = make_group(rule, false, object.variant, { &upright }, object.place);
+		RenderingServer::get_singleton()->instance_set_transform(made.group.instance, to_world(object.place, object.turn)); // Where it lay.
 		rolling = loose.emplace(id, made).first;
 		redraw_at(id, object.place);
 	}
@@ -582,6 +590,38 @@ void SurfaceView::settle(const Id &id) {
 	RenderingServer::get_singleton()->free_rid(stone.group.data);
 }
 
+void SurfaceView::find_ground(Loose &stone, bool always) const {
+	const ign::Vec3 p = stone.object.place;
+	if (!always && (p - stone.known_at).length() < std::max(0.1, 0.4 * std::abs(stone.distance))) {
+		return;
+	}
+	constexpr double e = 0.1;
+	const ign::Terrain::Region region = terrain->collect(p, 1.0, 0.0);
+	const double here = terrain->value(region, p);
+	const ign::Vec3 slope(
+			terrain->value(region, p + ign::Vec3(e, 0, 0)) - terrain->value(region, p - ign::Vec3(e, 0, 0)),
+			terrain->value(region, p + ign::Vec3(0, e, 0)) - terrain->value(region, p - ign::Vec3(0, e, 0)),
+			terrain->value(region, p + ign::Vec3(0, 0, e)) - terrain->value(region, p - ign::Vec3(0, 0, e)));
+	const double steep = slope.length() / (2.0 * e);
+	stone.known_at = p;
+	stone.normal = steep > 0.2 ? slope.normalized() : p.normalized();
+	stone.distance = here / std::max(steep, 0.2);
+	stone.ground = p - stone.normal * stone.distance;
+}
+
+double SurfaceView::get_depth(int rule, const Loose &stone) const {
+	const std::vector<PackedVector3Array> &hulls = rules[rule].hulls;
+	double lowest = 0.0;
+	if (!hulls.empty()) {
+		const ign::Vec3 down = stone.object.turn.conjugate() * stone.normal; // Turned back instead of all points.
+		const Vector3 side(static_cast<real_t>(down.x), static_cast<real_t>(down.y), static_cast<real_t>(down.z));
+		for (const Vector3 &point : hulls[std::min<size_t>(stone.object.variant, hulls.size() - 1)]) {
+			lowest = std::min(lowest, static_cast<double>(point.dot(side)));
+		}
+	}
+	return -((stone.object.place - stone.ground).dot(stone.normal) + lowest * stone.object.scale);
+}
+
 void SurfaceView::physics(double delta) {
 	if (loose.empty()) {
 		return;
@@ -598,17 +638,28 @@ void SurfaceView::physics(double delta) {
 		stone.object.turn = (to_planet * ign::Quat(q.w, q.x, q.y, q.z)).normalized();
 		const ign::Vec3 up = stone.object.place.normalized();
 		server->body_apply_central_force(body, to_godot(frame.to_world * up) * -frame.gravity * stone.mass);
-		RenderingServer::get_singleton()->instance_set_transform(stone.group.instance, Transform3D(now.basis, now.origin));
 
-		const Vector3 speed = server->body_get_state(body, PhysicsServer3D::BODY_STATE_LINEAR_VELOCITY);
+		Vector3 speed = server->body_get_state(body, PhysicsServer3D::BODY_STATE_LINEAR_VELOCITY);
+		// Somebody who steps on a stone can press it through the thin skin of solid ground. The rock below it is not
+		// thin: it stops here, whatever presses.
+		find_ground(stone, false);
+		const double depth = get_depth(std::get<0>(entry.first), stone);
+		Vector3 place = now.origin;
+		if (depth > 0.04 + 0.15 * stone.object.scale) {
+			stone.object.place = stone.object.place + stone.normal * depth;
+			stone.rise += depth;
+			const Vector3 away = to_godot(frame.to_world * stone.normal);
+			place += away * static_cast<real_t>(depth);
+			speed -= away * std::min(speed.dot(away), static_cast<real_t>(0.0));
+			server->body_set_state(body, PhysicsServer3D::BODY_STATE_TRANSFORM, Transform3D(now.basis, place));
+			server->body_set_state(body, PhysicsServer3D::BODY_STATE_LINEAR_VELOCITY, speed);
+		}
+		stone.rise *= std::exp(-delta / 0.06);
+		const Vector3 lower = to_godot(frame.to_world * stone.normal) * static_cast<real_t>(stone.rise);
+		RenderingServer::get_singleton()->instance_set_transform(stone.group.instance, Transform3D(now.basis, place - lower));
 		const Vector3 spin = server->body_get_state(body, PhysicsServer3D::BODY_STATE_ANGULAR_VELOCITY);
 		stone.still = speed.length() < 0.12 && spin.length() < 0.25 ? stone.still + delta : 0.0;
 		stone.age += delta;
-		const double ground = terrain->radius + terrain->ground(up);
-		if (stone.object.place.length() < ground - 1.5 * stone.object.scale - 1.0 && !terrain->has_overhangs(stone.object.place, 5.0)) {
-			stone.object.place = up * (ground + 0.2 * stone.object.scale); // Never lost below the ground.
-			stone.still = 10.0;
-		}
 		if (stone.still > 1.0 || stone.age > 120.0 || (stone.object.place - frame.eye).length() > rules[std::get<0>(entry.first)].reach) {
 			resting.push_back(entry.first);
 		}
@@ -725,6 +776,12 @@ void SurfaceView::set_changes(const Dictionary &value) {
 			o.scale = v[7];
 			o.variant = v[8];
 			o.tint = v[9];
+			if (terrain && terrain->value(o.place) < -1.2 * o.scale) { // Older versions lost stones in the ground.
+				Loose lost;
+				lost.object = o;
+				find_ground(lost, true);
+				o.place = lost.ground;
+			}
 			remember(Id(index, { static_cast<int32_t>(parts[0].to_int()), static_cast<int32_t>(parts[1].to_int()), static_cast<int32_t>(parts[2].to_int()) }, o.number), o);
 		}
 	}

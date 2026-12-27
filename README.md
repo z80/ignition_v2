@@ -32,10 +32,14 @@ Open the folder `game` in Godot. F5 starts the game with its main menu, F6 the o
 
 | Command | Effect |
 |---|---|
-| `uv run tools/check.py` | Builds everything and runs all tests |
+| `uv run tools/check.py` | Builds everything, runs all tests, and starts an exported game |
 | `uv run tools/check.py --core` | Only the simulation core, a few seconds |
 | `uv run scons` | Builds the extension; an open editor takes it over |
 | `uv run scons target=template_release` | Extension for exported games |
+
+**To export the game:** *Project, Export, Windows Desktop, Export Project*, without *Export With Debug*. The extension for exported games is
+built first by itself. The three files in `.export` belong together: the program, the `.pck` with all pictures and
+sounds, and the `.dll`.
 
 ## Menus
 

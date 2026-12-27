@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 24**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 25**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -632,6 +632,7 @@ It costs up to about 1.5 ms more than plain colours, at full HD on a GeForce RTX
 - Things are drawn in groups with `MultiMesh`. Trees beyond 170 m are pictures taken from eight sides, which are lit like real ones.
 - Grass takes the colour of the ground below it and grows only where the ground shader shows grass.
 - About 90,000 to 140,000 things around the player in a forest: 7 to 8 ms for the whole picture at full HD on a GeForce RTX 4070, slowest frame 18.1 ms while running or flying at a limit of 60 pictures per second.
+- **A kicked stone cannot fall through the ground.** Stones lie half buried, and for the physics the ground is only a thin skin: without help, almost half of them were pushed out at the wrong side. Now a stone is lifted out of its hole when it comes loose, and is compared with the exact shape of the ground at every step.
 - All shapes are made by code: `tools/surface_assets` draws the leaves, builds stones and plants, and takes the pictures of distant trees.
 
 Still missing: predefined things at fixed places (hangar, ruins), trees that fall, sounds.
@@ -1399,6 +1400,7 @@ Result: 30 tests of the core and 17 inside Godot. The small Solar System and the
 Learned, and to be kept in mind:
 
 - **Hot reload works**, but signals must be connected by method name (`Callable(this, "name")`). With `callable_mp` the editor crashes when it takes over a new build.
+- The editor and exported games use two different builds of the extension. An outdated one makes an exported game crash at once. Therefore every export builds it first (`addons/ignition/editor/export_module.gd`), and `tools/check.py` exports the game and starts it.
 - Godot crashes at the end of the *first* command-line import of a project with an extension ([#111645](https://github.com/godotengine/godot/issues/111645)). `tools/check.py` avoids it.
 - With Vulkan, the vertical axis of `PROJECTION_MATRIX` is flipped. Size calculations in shaders need `abs()`.
 - **A far limit can be avoided completely.** Bodies and orbit lines calculate their own depth (`no_far_limit.gdshaderinc`) and are never left out because of their distance. This works with any camera, also that of the editor, and nearer things still cover farther ones. Section 6.4 uses the same for whole planets.

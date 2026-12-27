@@ -104,6 +104,10 @@ private:
 		Solid solid;
 		Group group;
 		double mass = 1.0, still = 0.0, age = 0.0;
+		// The ground below it as a plane, exact near `known_at`.
+		ign::Vec3 known_at, ground, normal;
+		double distance = -1.0; // From `known_at` to the ground; below 0 in the rock.
+		double rise = 0.0; // It is drawn this much lower: nobody sees it jump out of its hole.
 	};
 
 	void select(int rule_index, const Frame &frame);
@@ -119,6 +123,9 @@ private:
 	void free_solid(Solid &solid);
 	void update_solids(const std::vector<ign::Vec3> &heavy);
 	void settle(const Id &id);
+	void find_ground(Loose &stone, bool always) const;
+	// How far its lowest point is below the ground, m.
+	double get_depth(int rule, const Loose &stone) const;
 	godot::Transform3D to_world(const ign::Vec3 &place, const ign::Quat &turn) const;
 
 	godot::RID scenario;
