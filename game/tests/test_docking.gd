@@ -302,9 +302,11 @@ func test_the_autopilot_finds_a_ship_in_another_orbit() -> void:
 	scene.pilot.set_target(a)
 	scene.pilot.autopilot = true
 	var closest := [INF]
+	var other := a.id # It is gone once both are one ship.
 	await _fly([a], 30000.0, func() -> bool:
-		if is_instance_valid(a) and not a.is_queued_for_deletion():
-			closest[0] = minf(closest[0], b.core.get_relative(world, a.core)["distance"])
+		var there := fleet.find(other)
+		if there and there != b:
+			closest[0] = minf(closest[0], b.core.get_relative(world, there.core)["distance"])
 		return b.ships.size() == 2 or not scene.pilot.autopilot, 0.05)
 	check_equal(b.ships.size(), 2, "found and docked: %s, closest %.0f m, gas %.1f m/s" % [scene.pilot.guide.text, closest[0], b.core.get_gas_speed()])
 	check(fuel - b.core.get_mass() < 700.0, "cheaply")

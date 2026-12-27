@@ -46,6 +46,7 @@ var _way := {} ## See IgnVessel.get_way_to().
 var _way_from := 0.0
 var _brakes := false
 var _corrections := 0
+var _stuck_since := 0.0 ## s. Still around the planet that it wanted to leave.
 var _next_correction := 0.0
 var _needed := 0.0 ## Thrust for braking.
 var _needed_at := -1.0 ## s
@@ -587,6 +588,27 @@ func _travel(vessel: Vessel, i: Dictionary, to: StringName) -> void:
 		return
 	if vessel.path.is_empty():
 		text = "On the way %s." % title
+		return
+	if is_far and not here in [&"sun", to] and is_finite(i["apoapsis"]) and arrival.is_empty() and vessel.path.size() < 2:
+		# The pushes were not enough: it still flies around the planet that it wanted to leave.
+		if _stuck_since <= 0.0:
+			_stuck_since = now
+		if now - _stuck_since < 90.0: # The path in the picture may still be the old one.
+			waits = 0.0
+			text = "On the way %s." % title
+			return
+		_stuck_since = 0.0
+		if _corrections < 20:
+			_corrections = 20
+			var burns := core.plan_transfer(vessel.world, to, wanted, now + LEAD, arrives)
+			if not burns.is_empty():
+				vessel.set_plan(burns)
+				_pushes = burns
+				text = "Not fast enough to leave. Once more."
+				return
+		var problem := fly_to_planet(vessel, to) # At the next good moment.
+		text = problem if problem != "" else "Not fast enough to leave. At the next good moment once more."
+		is_idle = problem != ""
 		return
 	var begins: float = arrival.get("begins", arrives if is_far else now)
 	# Far away nobody can aim to the metre: 3 cm/s make a difference of a hundred kilometres after a month.

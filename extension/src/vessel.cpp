@@ -333,7 +333,7 @@ PackedFloat64Array IgnVessel::plan_meeting(IgnWorldView *world, const Ref<IgnVes
 	const ign::Flight &f = vessel.flight;
 	const double lowest = system.body(f.reference).radius + world->top_of_air(f.reference) + 1000.0, r = f.motion.r.length();
 	const double period = 2.0 * ign::pi * std::sqrt(r * r * r / system.body(f.reference).mu);
-	const ign::Meeting m = arrives > 0.0 ? ign::correct_meeting(system, f, other->vessel.flight, f.time + 50.0, arrives, behind) :
+	const ign::Meeting m = arrives > 0.0 ? ign::correct_meeting(system, f, other->vessel.flight, f.time + 50.0, arrives, behind, lowest) :
 											 ign::plan_meeting(system, f, other->vessel.flight, f.time + 60.0, 3.0 * period, behind, lowest);
 	if (m.found) {
 		for (const ign::Burn &b : m.burns) {

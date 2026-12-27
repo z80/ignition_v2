@@ -40,7 +40,7 @@ func _exit_tree() -> void:
 
 func _process(delta: float) -> void:
 	_age += delta
-	var vessel := pilot.vessel if pilot and pilot.active else null
+	var vessel: Vessel = pilot.vessel if pilot and pilot.active and is_instance_valid(pilot.vessel) else null
 	if not _matters(vessel):
 		burn = {}
 		_beeped = 99
@@ -56,7 +56,7 @@ func _process(delta: float) -> void:
 
 ## Only while it falls towards the ground with an engine that could do something about it.
 static func _matters(vessel: Vessel) -> bool:
-	if vessel == null or not is_instance_valid(vessel) or vessel.instruments.is_empty() or not vessel.state in [Vessel.State.FLYING, Vessel.State.TOUCHING]:
+	if vessel == null or vessel.instruments.is_empty() or not vessel.state in [Vessel.State.FLYING, Vessel.State.TOUCHING]:
 		return false
 	var i := vessel.instruments
 	if i["vertical_speed"] > -3.0 or i["surface_speed"] < 9.0 or not vessel.core.has_thrust() or i["periapsis"] > 9000.0:

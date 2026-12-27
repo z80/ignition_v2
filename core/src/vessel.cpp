@@ -1,6 +1,7 @@
 #include "ign/vessel.hpp"
 
 #include <algorithm>
+#include <array>
 #include <map>
 
 namespace ign {
@@ -422,11 +423,34 @@ double Vessel::braking_throttle(const System &system, const std::function<double
 	return high;
 }
 
-Vessel::LastBurn Vessel::last_burn(const System &system, const Air &air, const std::function<double(const Flight &)> &ground, double reserve, double horizon) const {
+Vessel::LastBurn Vessel::last_burn(const System &system, const Air &real_air, const std::function<double(const Flight &)> &ground, double reserve, double horizon) const {
 	LastBurn out;
 	const double heavy = mass().mass, fuel = fuel_of_engines();
 	const double area = wind.empty() ? 0.0 : std::abs(wind.at(Vec3(0, 1, 0)).force.y);
 	const Vec3 turning = system.spin(flight.reference);
+	const double mu = system.body(flight.reference).mu;
+	// The air by height, once: it is asked for thousands of times.
+	const double top = flight.motion.r.length(), bottom = top - std::max(ground(flight), 1.0) - 3000.0;
+	constexpr int layers = 160;
+	std::array<AirState, layers + 1> table;
+	for (int i = 0; i <= layers; ++i) {
+		Flight there = flight;
+		there.motion.r = flight.motion.r * ((bottom + (top - bottom) * i / layers) / top);
+		table[static_cast<size_t>(i)] = real_air(there);
+	}
+	const auto air = [&](const Flight &f) {
+		const double at = (f.motion.r.length() - bottom) / (top - bottom) * layers;
+		if (at < 0.0 || at >= layers) {
+			return real_air(f);
+		}
+		const size_t k = static_cast<size_t>(at);
+		const double t = at - static_cast<double>(k);
+		AirState now = table[k];
+		now.density += (table[k + 1].density - now.density) * t;
+		now.pressure += (table[k + 1].pressure - now.pressure) * t;
+		now.sound += (table[k + 1].sound - now.sound) * t;
+		return now;
+	};
 	const auto thrust_at = [&](const AirState &now, double &flow) {
 		double thrust = 0.0;
 		flow = 0.0;
@@ -441,12 +465,23 @@ Vessel::LastBurn Vessel::last_burn(const System &system, const Air &air, const s
 	};
 	// Against the motion over the ground: drag, and the engines.
 	const auto step = [&](const Flight &f, double dt, double m, double engines, const AirState &now) {
-		return fly_step(system, f, dt, [&](const Flight &at) {
-			const Vec3 v = at.motion.v - turning.cross(at.motion.r);
-			const double fast = std::max(v.length(), 1e-6);
-			const double drag = 0.5 * now.density * fast * fast * area * mach_factor(fast / std::max(now.sound, 1.0)) / m;
-			return v * (-(drag + engines) / fast);
-		});
+		// Only the pull of this body: the others do nothing that matters within minutes, but cost most of the time.
+		const auto change = [&](const Vec3 &r, const Vec3 &velocity) {
+			const Vec3 v = velocity - turning.cross(r);
+			const double fast = std::max(v.length(), 1e-6), away = r.length();
+			const double drag = now.density > 0.0 ? 0.5 * now.density * fast * fast * area * mach_factor(fast / std::max(now.sound, 1.0)) / m : 0.0;
+			return v * (-(drag + engines) / fast) - r * (mu / (away * away * away));
+		};
+		const Vec3 r = f.motion.r, v = f.motion.v;
+		const Vec3 a1 = change(r, v), v2 = v + a1 * (0.5 * dt);
+		const Vec3 a2 = change(r + v * (0.5 * dt), v2), v3 = v + a2 * (0.5 * dt);
+		const Vec3 a3 = change(r + v2 * (0.5 * dt), v3), v4 = v + a3 * dt;
+		const Vec3 a4 = change(r + v3 * dt, v4);
+		Flight out_ = f;
+		out_.time += dt;
+		out_.motion.r = r + (v + v2 * 2.0 + v3 * 2.0 + v4) * (dt / 6.0);
+		out_.motion.v = v + (a1 + a2 * 2.0 + a3 * 2.0 + a4) * (dt / 6.0);
+		return out_;
 	};
 	const auto speed_of = [&](const Flight &f) { return (f.motion.v - turning.cross(f.motion.r)).length(); };
 
@@ -477,15 +512,26 @@ Vessel::LastBurn Vessel::last_burn(const System &system, const Air &air, const s
 	const auto brake_from = [&](Flight f) {
 		Stop s;
 		double m = heavy, left = fuel;
+		// Asking for the ground is slow. It cannot come closer than by twice the way flown since the last answer.
+		double known = ground(f), flown = 0.0;
 		for (int i = 0; i < 900; ++i) {
-			s.height = ground(f);
 			s.speed = speed_of(f);
-			if (s.height <= 0.0) {
+			const auto ask = [&] {
+				known = ground(f);
+				flown = 0.0;
+			};
+			if (known - 2.0 * flown <= 0.0) {
+				ask();
+			}
+			s.height = known - flown;
+			if (known <= 0.0) {
 				return s;
 			}
 			const Vec3 v = f.motion.v - turning.cross(f.motion.r);
 			if (s.speed < 0.5 || v.dot(f.motion.r) > 0.0) {
-				s.stops = true;
+				ask();
+				s.height = known;
+				s.stops = known > 0.0;
 				return s;
 			}
 			const AirState now = air(f);
@@ -497,6 +543,7 @@ Vessel::LastBurn Vessel::last_burn(const System &system, const Air &air, const s
 			// Short steps at the end: there every metre counts.
 			const double dt = std::clamp(0.08 * s.speed / std::max(a, g), 0.02, 1.0);
 			f = step(f, dt, m, a, now);
+			flown += s.speed * dt;
 			m -= flow * dt;
 			left -= flow * dt;
 			s.lasts += dt;

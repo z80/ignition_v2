@@ -118,7 +118,7 @@ func _on_crashed(speed: float, vessel: Vessel) -> void:
 	var energy := get_energy(vessel.mass, speed, vessel.get_fuel())
 	var size := get_crater_size(energy)
 	if vessel._is_near:
-		exploded.emit(vessel.global_position, energy)
+		exploded.emit(vessel.to_global(vessel.center_of_mass), energy)
 	if size < 1.0:
 		dig(StringName(place["body"]), Vector2(place["latitude"], place["longitude"]), 1.0 + size, 0.0, 0.85)
 	else:

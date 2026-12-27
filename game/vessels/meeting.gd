@@ -53,14 +53,28 @@ func correct(vessel: Vessel, target: Vessel) -> bool:
 		return false
 	_next_look = now + maxf(90.0, (arrives - now) * 0.35)
 	var closest := vessel.core.get_closest(vessel.world, target.core, arrives - now + 120.0)
-	if closest["found"] and closest["distance"] < BEHIND * 3.0 and absf(closest["time"] - arrives) < 60.0:
+	if closest["found"] and closest["distance"] < BEHIND * 3.0 and closest["distance"] > 50.0 and absf(closest["time"] - arrives) < 60.0:
 		return false
 	var burns := vessel.core.plan_meeting(vessel.world, target.core, BEHIND, arrives)
+	# To arrive at the same time as planned can be expensive, or lead through the air. Then all of it anew.
+	var last := Vector3(vessel.plan[-3], vessel.plan[-2], vessel.plan[-1]).length()
+	if burns.is_empty() or _get_cost(burns) > last + 4.0:
+		var anew := vessel.core.plan_meeting(vessel.world, target.core, BEHIND, 0.0)
+		if not anew.is_empty() and (burns.is_empty() or _get_cost(anew) < _get_cost(burns)):
+			burns = anew
 	if burns.size() != 8 or Vector3(burns[1], burns[2], burns[3]).length() < 0.1:
 		return false
 	_fixes += 1
 	vessel.set_plan(burns)
 	return true
+
+
+## m/s of all burns together.
+static func _get_cost(burns: PackedFloat64Array) -> float:
+	var out := 0.0
+	for k in range(0, burns.size(), 4):
+		out += Vector3(burns[k + 1], burns[k + 2], burns[k + 3]).length()
+	return out
 
 
 ## With cold gas, for the last kilometres.

@@ -2,12 +2,16 @@ class_name Figure
 ## Residents as they are seen in the game: with or without space suit, standing and breathing.
 
 const FOLDER := "res://world/residents/"
-const CLIPS: Array[StringName] = [&"idle", &"walk", &"run", &"fall"]
+const CLIPS: Array[StringName] = [&"idle", &"walk", &"run", &"fall", &"wave", &"cheer", &"look_up", &"brace", &"tumble", &"lie"]
+## Simpler figures for the people who watch a launch, see [Spectators].
+const CROWD: Array[String] = ["Nina", "Karl", "Tess", "Omar", "Zoe", "Finn", "Priya", "Theo", "Olga", "Sam", "Ines", "Yuki"]
 
 
 ## `who`: name of a resident, for example "Ada".
 static func make(who: String, needs_suit: bool) -> Node3D:
 	var path := FOLDER + who.to_lower() + ("_suit.glb" if needs_suit else ".glb")
+	if who in CROWD:
+		path = FOLDER + "crowd/" + who.to_lower() + ".glb"
 	if not ResourceLoader.exists(path):
 		path = FOLDER + ("lin_suit.glb" if needs_suit else "lin.glb")
 	var out: Node3D = (load(path) as PackedScene).instantiate()
@@ -15,8 +19,10 @@ static func make(who: String, needs_suit: bool) -> Node3D:
 	for clip in CLIPS:
 		player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 	player.playback_default_blend_time = 0.18
+	var skeleton: Skeleton3D = out.find_child("Skeleton3D")
 	if needs_suit:
-		_add_helmet(out.find_child("Skeleton3D"))
+		_add_helmet(skeleton)
+	_let_hair_swing(skeleton)
 	return out
 
 
@@ -27,6 +33,52 @@ static func get_player(figure: Node3D) -> AnimationPlayer:
 ## Can nobody breathe on this body? Null: in space.
 static func needs_suit(def: IgnBodyDef) -> bool:
 	return def == null or def.air == null or not def.air.breathable
+
+
+## Long hair hangs on bones that follow the head a little late.
+static func _let_hair_swing(skeleton: Skeleton3D) -> void:
+	var last := 0
+	while skeleton.find_bone("hair%d" % (last + 1)) >= 0:
+		last += 1
+	if last == 0:
+		return
+	var springs := SpringBoneSimulator3D.new()
+	springs.name = "Hair"
+	springs.setting_count = 1
+	springs.set_root_bone_name(0, "hair0")
+	springs.set_end_bone_name(0, "hair%d" % last)
+	springs.set_extend_end_bone(0, true)
+	springs.set_end_bone_direction(0, SkeletonModifier3D.BONE_DIRECTION_FROM_PARENT)
+	springs.set_end_bone_length(0, 0.12)
+	springs.set_stiffness(0, 3.6)
+	springs.set_drag(0, 0.42)
+	springs.set_radius(0, 0.03)
+	springs.set_gravity(0, 0.0) # It hangs already, and down is not the same direction everywhere.
+	skeleton.add_child(springs)
+	# It stays outside of back and hips.
+	springs.set_enable_all_child_collisions(0, true)
+	for place: Array in [["chest", Vector3(0.0, 0.03, 0.0), 0.10, 0.24], ["hips", Vector3(0.0, 0.03, 0.0), 0.125, 0.30]]:
+		var body := SpringBoneCollisionCapsule3D.new()
+		body.radius = place[2]
+		body.height = place[3]
+		springs.add_child(body)
+		body.bone_name = place[0]
+		body.position_offset = place[1]
+
+
+## The hair shall not feel how this node moves: below a flying rocket the whole ground does.
+static func ignore_motion_of(figure: Node3D, ground: Node3D) -> void:
+	var springs: SpringBoneSimulator3D = figure.find_child("Hair", true, false)
+	if springs:
+		springs.set_center_from(0, SpringBoneSimulator3D.CENTER_FROM_NODE)
+		springs.set_center_node(0, springs.get_path_to(ground))
+
+
+## Call it after the figure has been put somewhere else.
+static func still_hair(figure: Node3D) -> void:
+	var springs: SpringBoneSimulator3D = null if figure == null else figure.find_child("Hair", true, false)
+	if springs:
+		springs.reset()
 
 
 ## A glass bubble, so the face stays visible.

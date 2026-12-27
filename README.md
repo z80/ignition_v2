@@ -99,6 +99,23 @@ attitude in which you leave it. The AP lamp blinks when the autopilot switches i
 By hand: straight up until 700 m, then keep the nose on the ring. Engines off (X) when the guide
 says so, wait for the highest point, and burn again until the orbit is round.
 
+### Landing by hand
+
+![Countdown and crater](docs/images/landing.jpg)
+
+When you fall towards a surface, a countdown appears above the speed: **the last moment at which full thrust still stops you**,
+about two metres above the ground.
+
+1. Press **2**: the nose turns against the flight. Legs out with **L**.
+2. Wait. Beeps count the last seconds. At zero press **Z**.
+3. When you are almost still, X, and let the last metres go down gently with Shift and Ctrl.
+
+It includes the fuel that gets lighter, and the air. *Too late* tells the speed at which you will hit the ground. It also warns if
+the fuel is not enough or the engine is too weak.
+
+**Craters.** Engines dig into the ground at landings and launches; each one makes the same crater larger. Crashes leave bigger ones, by
+speed and by the fuel that was left. They stay forever and are saved. The launch pad, the road and the hall stay whole.
+
 ### Building a rocket
 
 ![The hangar](docs/images/hangar.jpg)
@@ -206,6 +223,16 @@ On the map (M), click the path to add a burn. Pull its arrows: green forward and
 sideways, blue outward and inward. The farther you pull, the faster it changes. Drag the burn itself
 to another moment, or type numbers. Buttons plan the way to the Moon, home, or a round orbit. Tab puts
 another body in the middle. During a burn the engines stop by themselves when it is done.
+
+## The people
+
+![The people of the agency](docs/images/residents.jpg)
+
+![Watching a launch](docs/images/spectators.jpg)
+
+About twenty people walk around the launch pad. They wave when you come close, gather when you get into a rocket, and cheer when it
+starts. Whoever stands too close is blown away, rolls over the sand, gets up black with soot, and cheers again. **Nobody is ever
+hurt.** It can happen to you too.
 
 ## On the first planet
 

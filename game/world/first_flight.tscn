@@ -4,9 +4,7 @@
 [ext_resource type="Script" path="res://world/first_flight.gd" id="2"]
 [ext_resource type="Shader" path="res://addons/ignition/shaders/space_sky.gdshader" id="3"]
 [ext_resource type="Texture2D" path="res://world/textures/starmap_2020_4k.jpg" id="4"]
-[ext_resource type="PackedScene" path="res://world/residents/ada.glb" id="5"]
-[ext_resource type="PackedScene" path="res://world/residents/edwin.glb" id="6"]
-[ext_resource type="Script" path="res://world/residents/idle.gd" id="7"]
+[ext_resource type="Script" path="res://world/residents/spectators.gd" id="7"]
 [ext_resource type="PackedScene" path="res://world/player.tscn" id="8"]
 [ext_resource type="Script" path="res://world/placed.gd" id="9"]
 [ext_resource type="ArrayMesh" path="res://parts/models/pad.res" id="10"]
@@ -106,11 +104,4 @@ mesh = ExtResource("14")
 script = ExtResource("12")
 
 [node name="People" type="Node3D" parent="LaunchSite"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 0, 26)
 script = ExtResource("7")
-
-[node name="Ada" parent="LaunchSite/People" instance=ExtResource("5")]
-transform = Transform3D(-0.88, 0, -0.475, 0, 1, 0, 0.475, 0, -0.88, 0, 0, 0)
-
-[node name="Edwin" parent="LaunchSite/People" instance=ExtResource("6")]
-transform = Transform3D(-0.92, 0, -0.39, 0, 1, 0, 0.39, 0, -0.92, 1.3, 0, 0.5)

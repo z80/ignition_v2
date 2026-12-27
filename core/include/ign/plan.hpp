@@ -104,7 +104,7 @@ struct Meeting {
 };
 Meeting plan_meeting(const System &system, const Flight &flight, const Flight &other, double first, double horizon, double behind, double lowest);
 // The same with a fixed time of arrival: corrects a flight that is already on its way.
-Meeting correct_meeting(const System &system, const Flight &flight, const Flight &other, double time, double arrives, double behind);
+Meeting correct_meeting(const System &system, const Flight &flight, const Flight &other, double time, double arrives, double behind, double lowest = 0.0);
 
 // Where two vessels come closest within `horizon` seconds, if the first one makes these burns.
 struct Closest {

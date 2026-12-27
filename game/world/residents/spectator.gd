@@ -1,0 +1,214 @@
+class_name Spectator
+extends Node3D
+## One of the people around the launch pad: walks about, watches rockets, and is blown away if he
+## stands too close. Lives in the coordinates of the launch site: Y is up, the pad is the origin.
+
+const WALK := 1.15 ## m/s
+const RUN := 3.4
+const SOOT_LASTS := 90.0 ## s
+
+var who := ""
+var crowd: Spectators
+var stand: Vector3 ## Where he likes to watch from.
+var tumble: Tumble
+var soot := 0.0 ## 0 to 1
+
+var _figure: Node3D
+var _clips: AnimationPlayer
+var _skin: MeshInstance3D
+var _dirt: StandardMaterial3D
+var _target: Vector3
+var _is_going := false
+var _wait := 0.0 ## s until he thinks of something new.
+var _mood := &"idle"
+var _facing := Vector3.BACK
+var _steady := 1.0 ## How much wind he can stand, compared to others.
+var _pushed := Vector3.ZERO
+var _joy := 0.0 ## s of cheering left.
+var _dizzy := 0.0
+var _greeted := 0.0
+var _own := RandomNumberGenerator.new()
+
+
+func setup(new_who: String, new_crowd: Spectators, number: int) -> void:
+	who = new_who
+	name = who
+	crowd = new_crowd
+	_own.seed = 77 + number * 13
+	_steady = _own.randf_range(0.85, 1.2)
+	_figure = Figure.make(who, false)
+	add_child(_figure)
+	Figure.ignore_motion_of(_figure, crowd)
+	_clips = Figure.get_player(_figure)
+	_skin = _figure.find_children("*", "MeshInstance3D", true, false)[0]
+	_skin.visibility_range_end = 900.0
+	position = crowd.find_free_place(_own)
+	_facing = -Vector3(position.x, 0.0, position.z).normalized()
+	_wait = _own.randf_range(0.0, 6.0)
+	_play(&"idle")
+	_clips.advance(_own.randf() * 3.0)
+
+
+func live(delta: float) -> void:
+	_fade(delta)
+	var here := to_parent_place(position)
+	var wind := crowd.get_wind(here)
+	if tumble:
+		_roll(delta, wind)
+		return
+	var strength := wind.length() / _steady
+	if strength > Tumble.LIFTS_OFF:
+		blow_away(wind * 0.25 + Vector3.UP * 2.0)
+		return
+	_dizzy -= delta
+	_joy -= delta
+	_greeted -= delta
+	var step := Vector3.ZERO
+	var clip := &"idle"
+	var tempo := 1.0
+	if strength > 4.5:
+		# Leans against it, and is pushed back.
+		_facing = -wind.normalized()
+		clip = &"brace"
+		tempo = 0.5 + strength * 0.08
+		if strength > 10.0:
+			_pushed = _pushed.lerp(wind.normalized() * (strength - 9.0) * 0.45, 1.0 - exp(-3.0 * delta))
+		_joy = 3.0
+	else:
+		_pushed = _pushed.lerp(Vector3.ZERO, 1.0 - exp(-4.0 * delta))
+		step = _think(delta)
+		if step.length() > 0.1:
+			_facing = step.normalized()
+			clip = &"run" if step.length() > 2.2 else &"walk"
+			tempo = step.length() / (3.2 if clip == &"run" else 1.05)
+		else:
+			clip = _mood
+	step += _pushed + crowd.keep_apart(self)
+	if step != Vector3.ZERO:
+		position += step * delta
+		position = crowd.keep_out(position)
+		position.y = crowd.get_ground(position)
+	_play(clip, tempo)
+	# Whoever leans has his feet in the wind and the head behind them.
+	var lean := deg_to_rad(clampf((strength - 4.0) * 3.0, 0.0, 34.0))
+	var wanted := Basis.looking_at(-_facing, Vector3.UP) * Basis(Vector3.RIGHT, lean)
+	basis = basis.orthonormalized().slerp(wanted, 1.0 - exp(-7.0 * delta))
+
+
+func to_parent_place(place: Vector3) -> Vector3:
+	return place + Vector3.UP * 0.8
+
+
+## What to do next. Returns where he walks, m/s.
+func _think(delta: float) -> Vector3:
+	_wait -= delta
+	var to_pad := -Vector3(position.x, 0.0, position.z).normalized()
+	if _dizzy > 0.0:
+		_mood = &"idle"
+		return Vector3.ZERO
+	match crowd.event:
+		Spectators.Event.LAUNCH:
+			var way := crowd.watched - position
+			_facing = Vector3(way.x, 0.0, way.z).normalized()
+			if way.y > Vector2(way.x, way.z).length() * 0.6 and _joy < 0.0:
+				_mood = &"look_up"
+				if _wait < 0.0:
+					_wait = _own.randf_range(3.0, 9.0)
+					_joy = _own.randf_range(1.5, 4.0)
+			elif _joy > 0.0:
+				_mood = &"cheer"
+			else:
+				_mood = &"cheer" if fmod(_own.seed * 0.37 + crowd.time * 0.2, 1.0) < 0.5 else &"wave"
+			_is_going = false
+			return Vector3.ZERO
+		Spectators.Event.READY:
+			var way := stand - position
+			way.y = 0.0
+			if way.length() > (0.6 if _is_going else 2.5):
+				_is_going = true
+				return crowd.around(position, way.normalized()) * (RUN if way.length() > 14.0 else WALK * 1.3)
+			_is_going = false
+			_facing = to_pad
+			if _wait < 0.0:
+				_wait = _own.randf_range(2.0, 6.0)
+				_mood = [&"idle", &"idle", &"wave", &"look_up"][_own.randi() % 4]
+			return Vector3.ZERO
+	if _joy > 0.0:
+		_mood = &"cheer"
+		return Vector3.ZERO
+	# Nothing special: a walk around the place.
+	if crowd.has_player and _greeted < 0.0 and not _is_going:
+		var way := crowd.player_place - position
+		if Vector2(way.x, way.z).length() < 7.0:
+			_greeted = _own.randf_range(25.0, 50.0)
+			_wait = 3.2
+			_mood = &"wave"
+			_facing = Vector3(way.x, 0.0, way.z).normalized()
+	if _is_going:
+		var way := _target - position
+		way.y = 0.0
+		if way.length() < 0.8 or _wait < -40.0:
+			_is_going = false
+			_wait = _own.randf_range(4.0, 14.0)
+			_mood = [&"idle", &"idle", &"idle", &"look_up"][_own.randi() % 4]
+			_facing = to_pad if _own.randf() < 0.6 else _facing.rotated(Vector3.UP, _own.randf_range(-1.5, 1.5))
+			return Vector3.ZERO
+		return crowd.around(position, way.normalized()) * WALK
+	if _wait < 0.0:
+		_is_going = true
+		_wait = 0.0
+		_target = crowd.find_free_place(_own)
+	return Vector3.ZERO
+
+
+func blow_away(kick: Vector3) -> void:
+	if tumble and tumble.phase == Tumble.Phase.FLIES:
+		tumble.velocity += kick
+		return
+	tumble = Tumble.new(position, basis, kick)
+	_pushed = Vector3.ZERO
+
+
+func _roll(delta: float, wind: Vector3) -> void:
+	var before := tumble.place
+	var ground := Vector3(before.x, crowd.get_ground(before), before.z)
+	# Small steps, so that nobody bounces off the ground at random.
+	var count := ceili(delta / 0.012)
+	for i in count:
+		tumble.step(delta / count, ground, Vector3.UP, 9.81, wind)
+	var free := crowd.keep_out(tumble.place)
+	if free != tumble.place:
+		var wall := (free - tumble.place).normalized()
+		tumble.velocity -= wall * minf(tumble.velocity.dot(wall), 0.0) * 1.4
+		tumble.place = free
+	transform = tumble.get_transform()
+	soot = minf(soot + delta * 0.25, 0.85) if tumble.phase == Tumble.Phase.FLIES else soot
+	_play(tumble.get_clip(), 1.0 if tumble.phase != Tumble.Phase.FLIES else clampf(tumble.velocity.length() * 0.12, 0.6, 1.8))
+	if tumble.phase == Tumble.Phase.DONE:
+		tumble = null
+		_facing = basis.z
+		position.y = crowd.get_ground(position)
+		_dizzy = _own.randf_range(0.4, 1.5)
+		_joy = _dizzy + _own.randf_range(2.5, 6.0)
+
+
+func _play(clip: StringName, tempo := 1.0) -> void:
+	if _clips.current_animation != clip and not (clip == &"get_up" and _clips.assigned_animation == clip):
+		_clips.play(clip)
+	_clips.speed_scale = tempo
+
+
+## Black faces, for a while.
+func _fade(delta: float) -> void:
+	soot = maxf(soot - delta / SOOT_LASTS * 0.85, 0.0)
+	if soot <= 0.0:
+		if _dirt:
+			_skin.material_overlay = null
+			_dirt = null
+		return
+	if _dirt == null:
+		_dirt = StandardMaterial3D.new()
+		_dirt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_dirt.roughness = 1.0
+		_skin.material_overlay = _dirt
+	_dirt.albedo_color = Color(0.05, 0.045, 0.04, soot * 0.75)

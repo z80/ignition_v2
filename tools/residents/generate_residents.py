@@ -1,17 +1,20 @@
-"""Prototype generator for the residents of Ignition.
+"""Generator for the residents of Ignition.
 
 Builds people from smooth shapes (signed distance functions), turns them into meshes,
 binds them to a skeleton and writes glTF files with walk, run, fall, idle and wave animations.
 
-    uv run --with numpy tools/residents/generate_residents.py OUTPUT_FOLDER
+    uv run --with numpy --with fast-simplification tools/residents/generate_residents.py OUTPUT_FOLDER [NAME ...]
 
-Prototype quality: colours are stored per vertex, and there are no facial animations yet.
+Colours are stored per vertex, and there are no facial animations yet. Women have long hair with its own bones
+when they wear clothes, and short hair or buns inside the helmet.
 """
 import json
+import multiprocessing
 import struct
 import sys
 from pathlib import Path
 
+import fast_simplification
 import numpy as np
 
 
@@ -117,6 +120,13 @@ def gradient(fn, p, h=1e-3):
     return g/np.maximum(np.linalg.norm(g, axis=-1, keepdims=True), 1e-9)
 
 
+def surface_z(fn, x, y):
+    """How far the front of a shape reaches at x, y."""
+    z = np.linspace(.40, .0, 500)
+    inside = np.nonzero(fn(np.stack([np.full(500, x), np.full(500, y), z], -1)) < 0)[0]
+    return z[inside[0]] if len(inside) else 0.0
+
+
 def srgb(h):
     h = h.lstrip("#")
     c = np.array([int(h[i:i+2], 16) for i in (0, 2, 4)])/255
@@ -157,14 +167,73 @@ LIMBS = {
 }
 
 
+# Female figures, relative to the usual one: shoulders, bust, waist, hips, thighs.
+SHAPES = {
+    "slim": dict(shoulder=.96, bust=.88, waist=.95, hip=.92, thigh=.90),
+    "hourglass": dict(shoulder=1.0, bust=1.05, waist=.98, hip=.98, thigh=.95),
+    "curvy": dict(shoulder=1.02, bust=1.02, waist=1.08, hip=1.03, thigh=1.02),
+}
+
+# Long hair hangs down the back on a chain of bones: the joints from top to bottom.
+HAIR_PATHS = {
+    "waist": [(0, 1.10, -.190), (0, .96, -.170), (0, .82, -.155), (0, .69, -.150), (0, .58, -.165)],
+    "waves": [(0, 1.10, -.190), (0, .97, -.175), (0, .85, -.165), (0, .75, -.165)],
+    "braid": [(0, 1.09, -.215), (0, .95, -.200), (0, .81, -.185), (0, .67, -.195), (0, .53, -.235), (0, .385, -.255)],
+}
+
+
+def along(path, t):
+    """The point at t, 0 to 1, of the way through these points."""
+    path = np.array(path, float)
+    x = np.clip(t, 0, 1)*(len(path) - 1)
+    return np.array([np.interp(x, np.arange(len(path)), path[:, i]) for i in range(3)])
+
+
 class Person:
     def __init__(self, **o):
         self.o = o
+        if o.get("suit") and "helmet_style" in o:
+            o["style"] = o["helmet_style"]
+        self.shape = SHAPES[o.get("shape", "hourglass")]
+        self.bones = dict(BONES)
+        path = HAIR_PATHS.get(o["style"], [])
+        self.hair_bones = [f"hair{i}" for i in range(len(path) - 1)]
+        for i, bone in enumerate(self.hair_bones):
+            self.bones[bone] = ("head" if i == 0 else f"hair{i - 1}", path[i], path[i + 1])
+        self.names = list(self.bones)
         self.pieces = []
         self.build()
 
-    def add(self, fn, low, high, cell, colour, bones, rough=0.6):
-        self.pieces.append(dict(fn=fn, low=low, high=high, cell=cell, colour=colour, bones=bones, rough=rough))
+    def add(self, fn, low, high, cell, colour, bones, rough=0.6, weigh=None):
+        self.pieces.append(dict(fn=fn, low=low, high=high, cell=cell, colour=colour, bones=bones, rough=rough, weigh=weigh))
+
+    def paint(self, base, region, colour, low, high, cell, bones, rough=.7, lift=.0025):
+        """A thin layer of another colour on a shape, with sharp borders."""
+        def layer(p):
+            d = base(p)
+            return smax(smax(d - lift*(2.6 if self.o.get("coarse") else 1.0), -d - .013, k=.002), region(p), k=.002)
+        self.add(layer, low, high, cell, colour, bones, rough)
+
+    def weigh_hair(self, v):
+        """The scalp follows the head, the rest hangs on its bones, and locks in front lie on the chest."""
+        path = np.array(HAIR_PATHS[self.o["style"]], float)
+        count = len(self.hair_bones)
+        out = np.zeros((len(v), count + 2))
+        # Position along the chain: -1 is the head, 0 the first bone.
+        at = np.interp(-v[:, 1], -path[:, 1], np.arange(count + 1)) - .5
+        at = np.where(v[:, 1] > path[0, 1], np.maximum(-.5 - (v[:, 1] - path[0, 1])/.07, -1), at)
+        at = np.clip(at, -1, count - 1)
+        below = np.floor(at).astype(int)
+        share = at - below
+        rows = np.arange(len(v))
+        out[rows, below + 1] += 1 - share
+        out[rows, np.minimum(below + 2, count)] += share
+        front = v[:, 2] > -.045
+        lies = np.clip((1.04 - v[:, 1])/.12, 0, 1)
+        out[front] = 0
+        out[front, 0] = 1 - lies[front]
+        out[front, count + 1] = lies[front]
+        return out
 
     def build(self):
         o = self.o
@@ -228,7 +297,7 @@ class Person:
                 out[q_[:, 1] > lid] = skin*.80
                 return out
 
-            self.add(eye, c0 - .08, c0 + .08, .0042, eye_colour, ["head"], .15)
+            self.add(eye, c0 - .08, c0 + .08, .0062, eye_colour, ["head"], .15)
             if fem:
                 def lashes(p, s=s, c0=c0):
                     pts = [(c0[0] + s*er*1.05*np.sin(t), c0[1] + er*1.05*np.cos(t)*.95, c0[2] + er*.62*np.cos((t - .1)*.75)) for t in np.linspace(-.9, 1.25, 9)]
@@ -350,6 +419,64 @@ class Person:
                     d = smin(d, *[np.linalg.norm(p - V(s*.105, hc + .02 - i*.07, -.165 + .015*np.sin(i*2)), axis=-1) - .083 for i in range(5)], k=.04)
                     d = smin(d, cap(p, (s*.01, hc + .225, .085), (s*.155, hc + .095, .125), .038, .026), k=.02)
                 return d
+            if style == "two_buns":
+                d = shell(p, .018, .100, -.05)
+                for s in (1, -1):
+                    d = smin(d, np.linalg.norm(p - V(s*.150, hc + .200, -.045), axis=-1) - .074, k=.018)
+                    d = smin(d, cap(p, (s*.02, hc + .215, .100), (s*.165, hc + .090, .110), .036, .022), k=.02)
+                    d = smin(d, tube(p, [(s*.195, hc + .05, .075), (s*.214, hc - .02, .070), (s*.200, hc - .080, .080)], .012), k=.012)
+                return d
+            if style == "waist":
+                # Straight and heavy, with a fringe.
+                d = shell(p, .026, .105, -.02)
+                for x in np.linspace(-.13, .13, 6):
+                    d = smin(d, cap(p, (x*.7, hc + .215, .09), (x, hc + .125 - abs(x)*.12, .200 - x*x*2.2), .034, .020), k=.012)
+                back = HAIR_PATHS["waist"]
+                for i, x in enumerate(np.linspace(-1, 1, 8)):
+                    end = .97 - .05*abs(x) + .03*(i % 2)
+                    pts = [V(x*.165, hc + .04, -.115 - .055*(1 - x*x))]
+                    for t in np.linspace(0, end, 6):
+                        pts.append(along(back, t) + V(x*(.150 - .045*t), 0, .040*x*x))
+                    for j in range(len(pts) - 1):
+                        d = smin(d, cap(p, pts[j], pts[j + 1], (.050, .036, .034, .033, .031, .027)[j], (.036, .034, .033, .031, .027, .012)[j]), k=.016)
+                for s in (1, -1):
+                    pts = [(s*.205, hc + .06, -.02), (s*.206, hc - .06, .015), (s*.180, hc - .20, .055), (s*.128, .890, .112), (s*.112, .800, .128)]
+                    for j in range(4):
+                        d = smin(d, cap(p, pts[j], pts[j + 1], (.040, .036, .029, .024)[j], (.036, .029, .024, .008)[j]), k=.02)
+                return d
+            if style == "waves":
+                # A big mane that gets wider downwards.
+                d = shell(p, .030, .110, -.05)
+                for s in (1, -1):
+                    d = smin(d, cap(p, (s*.01, hc + .225, .085), (s*.155, hc + .095, .125), .038, .026), k=.02)
+                    d = smin(d, *[np.linalg.norm(p - V(s*(.208 + .024*np.sin(i*2.1 + s)), hc + .07 - i*.060, -.025 + .020*np.cos(i*1.7)), axis=-1) - (.058 - .002*i) for i in range(5)], k=.03)
+                    # Forwards over the shoulder.
+                    front = [(s*.200, 1.00, .020), (s*.165, .94, .078), (s*.145, .885, .108), (s*.128, .835, .122), (s*.122, .79, .118)]
+                    d = smin(d, *[np.linalg.norm(p - V(c[0] + .010*(-1)**i, c[1], c[2]), axis=-1) - (.046, .040, .036, .031, .020)[i] for i, c in enumerate(front)], k=.028)
+                back = HAIR_PATHS["waves"]
+                for i, x in enumerate(np.linspace(-1, 1, 6)):
+                    for j in range(9):
+                        t = j/8
+                        c = along(back, t) + V(x*(.165 + .010*np.sin(j*1.9 + i*2.4)), .020*(i % 2) + .030*(1 - x*x)*(-1), .030*x*x + .012*np.cos(j*1.9 + i*2.4))
+                        d = smin(d, np.linalg.norm(p - c, axis=-1) - (.058 - .020*t*t), k=.028)
+                d = smin(d, ell(p, (0, hc - .06, -.130), (.185, .150, .085)), k=.05)
+                return d
+            if style == "braid":
+                d = shell(p, .022, .100, -.05)
+                for s in (1, -1):
+                    d = smin(d, cap(p, (s*.03, hc + .205, .110), (s*.170, hc + .085, .105), .036, .022), k=.02)
+                    d = smin(d, tube(p, [(s*.195, hc + .05, .075), (s*.214, hc - .03, .070), (s*.196, hc - .110, .085)], .012), k=.012)
+                    d = smin(d, cap(p, (s*.16, hc + .02, -.10), (0, hc - .10, -.205), .055, .046), k=.04)
+                back = HAIR_PATHS["braid"]
+                count = 17
+                for i in range(count):
+                    t = i/(count - 1)*.93
+                    side = (-1)**i
+                    a_, b_ = along(back, t), along(back, min(t + .075, 1))
+                    r = .043 - .014*t
+                    d = smin(d, cap(p, a_ + V(side*r*.95, .012, 0), b_ + V(-side*r*.35, 0, -.006), r*.88, r*.62), k=.008)
+                end = along(back, .985)
+                return smin(d, cap(p, end, end + V(0, -.055, .002), .025, .006), k=.01)
             return shell(p)
         curls = []
         for _ in range(170):
@@ -358,10 +485,27 @@ class Person:
             c = V(0, hc + .035, -.018) + u*V(.222, .232, .222)
             if (c[2] - .03)*.8 - (c[1] - hc - .10)*.6 < 0 and c[1] > hc - .01:
                 curls.append((c, rnd.uniform(.030, .047)))
-        self.add(hair_fn, (-.33, hc - .36, -.44), (.33, hc + .37, .30), .0095, hair, ["head"] , .75)
+        if self.hair_bones:
+            lowest = HAIR_PATHS[style][-1][1] - .10
+            self.add(hair_fn, (-.33, lowest, -.44), (.33, hc + .37, .30), .0095, hair, ["head"] + self.hair_bones + ["chest"], .6, self.weigh_hair)
+        else:
+            self.add(hair_fn, (-.33, hc - .36, -.44), (.33, hc + .37, .30), .0095, hair, ["head"], .75)
+        if style == "braid":
+            knot = along(HAIR_PATHS["braid"], .955)
+            self.add(lambda p: ell(p, knot, (.034, .020, .034)), knot - .06, knot + .06, .0055, srgb(o["accent"]), [self.hair_bones[-1]], .4)
+        if style == "two_buns":
+            def bands(p):
+                out = []
+                for s in (1, -1):
+                    q_ = p - V(s*.122, hc + .165, -.035)
+                    way = V(s*.60, .78, -.15)/np.linalg.norm(V(s*.60, .78, -.15))
+                    h = q_ @ way
+                    out.append(np.hypot(np.linalg.norm(q_ - h[..., None]*way, axis=-1) - .052, h) - .014)
+                return union(*out)
+            self.add(bands, (-.24, hc + .06, -.14), (.24, hc + .28, .08), .0055, srgb(o.get("band", "#e0527c")), ["head"], .4)
         if style == "bun":
             self.add(lambda p: cap(p, (-.13, hc + .235, -.060), (.115, hc + .315, -.090), .0075), (-.16, hc + .2, -.12), (.15, hc + .35, -.03), .0045,
-                     lambda p, n: np.where((p[:, :1] > .092), srgb("#e58a8a"), np.where(p[:, :1] < -.115, srgb("#e8cfa0"), srgb("#f0b323"))), ["head"])
+                     lambda p, n: np.where((p[:, :1] > .092), srgb("#e58a8a"), np.where(p[:, :1] < -.115, srgb("#e8cfa0"), srgb("#f0b323"))), ["head"], .15)
         if style == "ponytail":
             self.add(lambda p: np.hypot(np.hypot(p[..., 0], p[..., 1] - hc - .165) - .046, p[..., 2] + .222) - .014, (-.08, hc + .08, -.26), (.08, hc + .25, -.18), .0055, srgb(o.get("accent", "#d04a6a")), ["head"])
 
@@ -369,19 +513,29 @@ class Person:
 
     def limbs(self, p, arm, leg, wide=1.0):
         out_a, out_l = [], []
+        fem = self.o["sex"] == "f"
         for s in (1, -1):
-            a0, a1, a2 = (s*.140, .895, 0), (s*.265, .755, 0), (s*.355, .632, .01)
+            a0, a1, a2 = (s*(.122*self.shape["shoulder"] if fem else .140), .895, 0), (s*.265, .755, 0), (s*.355, .632, .01)
             out_a.append(smin(cap(p, a0, a1, arm*1.12, arm), cap(p, a1, a2, arm, arm*.92), k=.02))
+            if fem:
+                full = leg*1.62*self.shape["thigh"]
+                thigh = smin(cap(p, (s*.083, .49, -.004), (s*.090, .285, 0), full, leg*.96), ell(p, (s*.092, .455, .004), (full, .095, full*1.05)), k=.03)
+                calf = smin(cap(p, (s*.09, .28, 0), (s*.09, .085, 0), leg*.94, leg*.76), ell(p, (s*.091, .205, -.010), (leg*1.04, .070, leg*1.06)), k=.02)
+                out_l.append(smin(thigh, calf, k=.02))
+                continue
             out_l.append(smin(cap(p, (s*.080, .50, 0), (s*.09, .28, 0), leg*1.22, leg), cap(p, (s*.09, .28, 0), (s*.09, .085, 0), leg, leg*.92), k=.02))
         return union(*out_a), union(*out_l)
 
     def torso(self, p, fem, wide, grow=0.0):
         if fem:
-            d = smin(ell(p, (0, .845, 0), (.128*wide + grow, .125 + grow, .092*wide + grow)),
-                     ell(p, (0, .700, 0), (.098*wide + grow, .130 + grow, .078*wide + grow)),
-                     ell(p, (0, .555, 0), (.142*wide + grow, .098 + grow, .108*wide + grow)), k=.05)
+            f = self.shape
+            d = smin(ell(p, (0, .850, -.004), (.116*f["shoulder"]*wide + grow, .118 + grow, .084*wide + grow)),
+                     ell(p, (0, .705, 0), (.077*f["waist"]*wide + grow, .130 + grow, .064*f["waist"]*wide + grow)),
+                     ell(p, (0, .550, -.004), (.152*f["hip"]*wide + grow, .098 + grow, .106*f["hip"]*wide + grow)), k=.045)
             for s in (1, -1):
-                d = smin(d, ell(p, (s*.050, .838, .058), (.052 + grow, .050 + grow, .045 + grow)), k=.04)
+                b = .060*f["bust"]
+                d = smin(d, ell(p, (s*.054, .832, .064), (b + grow, b*.98 + grow, b*.95 + grow)), k=.034)
+                d = smin(d, ell(p, (s*.062, .530, -.052*f["hip"]), (.078*f["hip"] + grow, .078 + grow, .074*f["hip"] + grow)), k=.035)
             return d
         return smin(ell(p, (0, .850, 0), (.150*wide + grow, .118 + grow, .100*wide + grow)),
                     ell(p, (0, .690, .008*wide), (.128*wide + grow, .150 + grow, .100*wide + grow)),
@@ -416,32 +570,36 @@ class Person:
             return smin(d, cap(p, (0, .93, -.005), (0, .972, -.003), .068 if fem else .074), k=.02)
         def top_colour(p, n):
             c = np.tile(shirt, (len(p), 1))
-            pattern = o.get("pattern")
-            if pattern == "check":
-                line = (np.abs((p[:, 0]*22) % 1 - .5) < .13) | (np.abs((p[:, 1]*22) % 1 - .5) < .13)
-                c[line] = accent*.9 + .05
-            if pattern == "stripes":
-                c[(p[:, 1]*17) % 1 < .42] = accent
-            if pattern == "vest":
-                inner = (np.abs(p[:, 0]) < .155*wide) & ~((p[:, 2] > 0) & (np.abs(p[:, 0]) < (p[:, 1] - .79)*.55))
-                c[inner & (p[:, 1] < .93)] = accent
-            c[p[:, 1] < .545] = bottom
+            c[p[:, 1] < .605] = bottom
             return c
         self.add(top, (-.46, .44, -.19), (.46, 1.03, .20), .0095, top_colour, upper, .8)
+        if o.get("pattern") == "stripes":
+            self.paint(top, lambda p: np.maximum(np.abs((p[..., 1]*17) % 1 - .5)/17 - .0125, .575 - p[..., 1]), accent, (-.46, .56, -.19), (.46, .96, .20), .0062, upper, .8)
+        if o.get("pattern") == "vest":
+            def vest(p):
+                neck = np.maximum(-p[..., 2], np.abs(p[..., 0]) - (p[..., 1] - .79)*.55)*.87
+                return np.maximum.reduce([np.abs(p[..., 0]) - .155*wide, p[..., 1] - .93, -neck])
+            self.paint(top, vest, accent, (-.24, .53, -.19), (.24, .96, .20), .0078, ["hips", "spine", "chest"], .8, .005)
         if o.get("skirt"):
             def skirt(p):
                 y = p[..., 1]
                 t = np.clip((.615 - y)/.30, 0, 1)
                 fold = 1 + .035*t*np.cos(np.arctan2(p[..., 2], p[..., 0])*12)
-                r = (.118*wide + .135*t**.9)*fold
-                d = (np.hypot(p[..., 0], p[..., 2]*1.18) - r)*.80
-                return smax(smax(d, y - .628, k=.02), .315 - y, k=.02)
-            self.add(skirt, (-.30, .29, -.27), (.30, .65, .27), .0095, bottom, ["hips", "thighL", "thighR"], .8)
+                r = (.090*wide + .170*t**.85)*fold
+                d = (np.hypot(p[..., 0], p[..., 2]*1.12) - r)*.80
+                d = smin(d, self.torso(p, fem, wide, .010), k=.03)
+                return smax(smax(d, y - .672, k=.012), o.get("hem", .315) - y, k=.02)
+            belt = srgb(o.get("belt", "#2b2430"))
+            self.add(skirt, (-.31, .27, -.29), (.31, .69, .29), .0095, bottom, ["hips", "thighL", "thighR"], .8)
+            self.paint(skirt, lambda p: .645 - p[..., 1], belt, (-.20, .63, -.20), (.20, .69, .20), .0065, ["hips"], .4, .004)
             tights = srgb(o.get("tights", "#2a2733"))
             self.add(lambda p: self.limbs(p, .03, .043)[1], (-.17, .05, -.09), (.17, .58, .09), .0085, tights, lower, .7)
         else:
-            self.add(lambda p: smin(self.limbs(p, .03, .052 if fem else .058)[1], ell(p, (0, .535, 0), (.128*wide if not fem else .140*wide, .075, .100*wide)), k=.04),
-                     (-.21, .05, -.15), (.21, .63, .16), .0095, bottom, lower, .85)
+            self.add(lambda p: smin(self.limbs(p, .03, .052 if fem else .058)[1], self.torso(p, fem, wide, .007) if fem else ell(p, (0, .535, 0), (.128*wide, .075, .100*wide)), k=.04),
+                     (-.21, .05, -.18), (.21, .60 if fem else .63, .17), .0095, bottom, lower, .85)
+            at = .600 if fem else .618
+            self.paint(lambda p: union(top(p) - .001, self.torso(p, fem, wide, .007 if fem else .004)), lambda p: np.abs(p[..., 1] - at) - .014, srgb(o.get("belt", "#2e2320")),
+                       (-.23, at - .03, -.20), (.23, at + .03, .20), .0065, ["hips"], .4, .005)
         if coat:
             def lab(p):
                 a_, _ = self.limbs(p, arm + .012, .05)
@@ -458,7 +616,7 @@ class Person:
             self.add(lab, (-.46, .30, -.24), (.46, 1.0, .25), .0095, srgb(coat), upper + ["thighL", "thighR"], .8)
             def pens(p):
                 return union(*[cap(p, (x, .800, .118*max(wide, .97) + (.010 if fem else .003)), (x, .862, .112*max(wide, .97) + (.010 if fem else .003)), .0065) for x in (.082, .100)])
-            self.add(pens, (.06, .77, .05), (.13, .89, .18), .0045, lambda p, n: np.where(p[:, :1] < .091, srgb("#2456b8"), srgb("#c33232")), ["chest"])
+            self.add(pens, (.06, .77, .05), (.13, .89, .18), .0055, lambda p, n: np.where(p[:, :1] < .091, srgb("#2456b8"), srgb("#c33232")), ["chest"], .15)
         chest_z = .108*wide + (.004 if not fem else .0)
         if o.get("tie") == "bow":
             def bow(p):
@@ -476,65 +634,22 @@ class Person:
         body = ["hips", "spine", "chest", "upperarmL", "upperarmR", "forearmL", "forearmR", "thighL", "thighR", "shinL", "shinR"]
         main, accent = srgb("#e8772e"), srgb(o["accent"])
         def suit(p):
-            a_, l_ = self.limbs(p, .049 if fem else .054, .064 if fem else .070)
-            return smin(self.torso(p, fem, wide, .024), a_, l_, k=.035)
-        def colour(p, n):
-            c = np.tile(main, (len(p), 1))
-            c[(np.abs(p[:, 1] - .625) < .017) & (np.abs(p[:, 0]) < .19)] = V(.05, .05, .06)
-            out = np.abs(p[:, 0])
-            c[(out > .285) & (out < .305)] = V(.75, .75, .78)
-            c[(np.abs(p[:, 1] - .20) < .014)] = V(.75, .75, .78)
-            badge = (p[:, 2] > .05) & (np.hypot(p[:, 0] - .068, p[:, 1] - .860) < .026)
-            c[badge] = accent
-            return c
-        self.add(suit, (-.47, .06, -.20), (.47, 1.0, .22), .0098, colour, body, .7)
+            a_, l_ = self.limbs(p, .046 if fem else .054, .055 if fem else .070)
+            return smin(self.torso(p, fem, wide, .009 if fem else .024), a_, l_, k=.030 if fem else .035)
+        self.add(suit, (-.47, .06, -.20), (.47, 1.0, .22), .0098, main, body, .7)
+        waist = .675 if fem else .625
+        self.paint(suit, lambda p: np.maximum(np.abs(p[..., 1] - waist) - .016, np.abs(p[..., 0]) - .19), V(.05, .05, .06), (-.22, waist - .03, -.20), (.22, waist + .03, .20), .0065, ["hips", "spine", "chest"], .4, .005)
+        for s, side in ((1, "L"), (-1, "R")):
+            self.paint(suit, lambda p, s=s: np.abs(s*p[..., 0]*.60 - (p[..., 1] - .70)*.80 - .172) - .011, V(.75, .75, .78), (min(s*.22, s*.40), .60, -.08), (max(s*.22, s*.40), .82, .09), .0065, [f"upperarm{side}", f"forearm{side}"], .5)
+            self.paint(suit, lambda p, s=s: np.maximum(np.abs(p[..., 1] - .20) - .013, -s*p[..., 0]), V(.75, .75, .78), (min(0, s*.19), .17, -.10), (max(0, s*.19), .23, .10), .0065, [f"thigh{side}", f"shin{side}"], .5)
+        self.paint(suit, lambda p: np.maximum(np.hypot(p[..., 0] - .068, p[..., 1] - .860) - .025, .03 - p[..., 2]), accent, (.03, .82, .03), (.11, .90, .20), .0060, ["chest"], .5, .004)
         self.add(lambda p: np.hypot(np.hypot(p[..., 0], p[..., 2]) - .118, (p[..., 1] - .958)*1.0) - .024, (-.16, .92, -.16), (.16, 1.0, .16), .0075, V(.68, .70, .74), ["chest"], .25)
         self.add(lambda p: box(p, (0, .775, -.170), (.115, .150, .060), .035), (-.14, .60, -.26), (.14, .95, -.09), .0095, V(.78, .79, .82), ["chest"], .4)
-        self.add(lambda p: union(box(p, (0, .755, .132*wide + (.012 if fem else 0)), (.050, .030, .022), .010)), (-.07, .71, .08), (.07, .80, .19), .0065,
-                 lambda p, n: np.where((np.abs(p[:, :1]) < .030) & (np.abs(p[:, 1:2] - .757) < .014), srgb("#37c2c9"), V(.16, .17, .20)), ["chest"], .3)
+        by = .735 if fem else .755
+        bz = surface_z(suit, 0, by) + .008 if fem else .132*wide
+        self.add(lambda p: union(box(p, (0, by, bz), (.050, .030, .022), .010)), (-.07, by - .045, bz - .05), (.07, by + .045, bz + .06), .0065, V(.16, .17, .20), ["chest"], .3)
+        self.add(lambda p: box(p, (0, by + .002, bz + .018), (.032, .015, .008), .004), (-.05, by - .03, bz - .01), (.05, by + .03, bz + .04), .0050, srgb("#37c2c9"), ["chest"], .2)
         self.hands_shoes(None, V(.22, .23, .26), fem, glove=V(.72, .73, .76))
-
-    def mesh(self, scale=1.0):
-        verts, faces, normals, colours, joints, weights, rough = [], [], [], [], [], [], []
-        base = 0
-        seg = {n: (V(*BONES[n][1]), V(*BONES[n][2])) for n in NAMES}
-        for piece in self.pieces:
-            v, f_ = surface_nets(piece["fn"], piece["low"], piece["high"], piece["cell"]*scale)
-            for _ in range(2):
-                v = v - np.clip(piece["fn"](v), -.005, .005)[:, None]*gradient(piece["fn"], v)
-            n = gradient(piece["fn"], v)
-            c = piece["colour"](v, n) if callable(piece["colour"]) else np.tile(piece["colour"], (len(v), 1))
-            dist = np.stack([cap(v, *seg[b], 0.0) for b in piece["bones"]], -1)
-            for i, b in enumerate(piece["bones"]):       # left must not follow right
-                if b[-1] in "LR" and len(piece["bones"]) > 1:
-                    dist[:, i] += np.where(v[:, 0]*(1 if b[-1] == "L" else -1) < -.004, .5, 0)
-            w_ = 1/np.maximum(dist, .004)**5
-            order_ = np.argsort(-w_, 1)[:, :4]
-            w4 = np.take_along_axis(w_, order_, 1)
-            w4 = w4/w4.sum(1, keepdims=True)
-            j4 = np.array([NAMES.index(b) for b in piece["bones"]])[order_]
-            pad = 4 - w4.shape[1]
-            verts.append(v)
-            normals.append(n)
-            colours.append(np.broadcast_to(c, (len(v), 3)))
-            joints.append(np.pad(j4, ((0, 0), (0, pad))))
-            weights.append(np.pad(w4, ((0, 0), (0, pad))))
-            rough.append(np.full(len(v), piece["rough"]))
-            faces.append(f_ + base)
-            base += len(v)
-        m = dict(v=np.concatenate(verts), n=np.concatenate(normals), c=np.concatenate(colours), f=np.concatenate(faces),
-                 j=np.concatenate(joints), w=np.concatenate(weights), rough=np.concatenate(rough))
-        ao = np.ones(len(m["v"]))
-        for h in (.02, .05, .10):
-            q_ = m["v"] + m["n"]*h
-            d = np.full(len(q_), 9.0)
-            for piece in self.pieces:
-                near = ((q_ > V(*piece["low"]) - .02) & (q_ < V(*piece["high"]) + .02)).all(1)
-                if near.any():
-                    d[near] = np.minimum(d[near], piece["fn"](q_[near]))
-            ao -= np.clip((h - d)/h, 0, 1)*(.30, .24, .20)[(.02, .05, .10).index(h)]
-        m["ao"] = np.clip(ao, .25, 1)
-        return m
 
 
 plain_clothes = Person.clothes
@@ -553,18 +668,18 @@ def clothes_with_jacket(self, o, fem, wide, skin):
     def jacket(p):
         a_, _ = self.limbs(p, .046, .05)
         y = p[..., 1]
-        t = np.clip((.66 - y)/.22, 0, 1)
-        flare = (np.hypot(p[..., 0], p[..., 2]*1.12) - (.132*wide + .115*t))*.80
+        t = np.clip((.70 - y)/.24, 0, 1)
+        flare = (np.hypot(p[..., 0], p[..., 2]*1.08) - (.098*wide + .160*t**.9))*.80
         low_ = smax(smax(flare, y - .69, k=.03), .475 - y, k=.014)
-        d = smin(smin(self.torso(p, fem, wide, .020), a_, k=.03), low_, k=.04)
+        d = smin(smin(self.torso(p, fem, wide, .016), a_, k=.03), low_, k=.03)
         d = smax(d, .475 - y, k=.014)
         gap = .030 + np.maximum(y - .74, 0)*.42 + np.maximum(.66 - y, 0)*.35
         d = smax(d, -np.maximum(np.abs(p[..., 0]) - gap, -(p[..., 2] - .01)), k=.008)
         return smax(d, -(np.linalg.norm((p - V(0, .985, 0))/V(1, .9, 1), axis=-1) - .088), k=.012)
 
     self.add(jacket, (-.46, .44, -.26), (.46, 1.0, .27), .0095, srgb(coat), upper, .8)
-    self.add(lambda p: union(*[cap(p, (x, .800, .128), (x, .862, .120), .0065) for x in (.082, .100)]), (.06, .77, .05), (.13, .89, .18), .0045,
-             lambda p, n: np.where(p[:, :1] < .091, srgb("#2456b8"), srgb("#c33232")), ["chest"])
+    self.add(lambda p: union(*[cap(p, (x, .845, surface_z(jacket, x, .845) + .003), (x, .895, surface_z(jacket, x, .895) + .003), .0065) for x in (.078, .096)]), (.05, .81, .03), (.13, .92, .22), .0055,
+             lambda p, n: np.where(p[:, :1] < .087, srgb("#2456b8"), srgb("#c33232")), ["chest"], .15)
 
 
 def basic_body_weights(person, piece, v):
@@ -606,21 +721,50 @@ def body_weights(person, piece, v):
     return w_
 
 
-def mesh_with_weights(self, scale=1.0, big=None):
-    seg = {n: (V(*BONES[n][1]), V(*BONES[n][2])) for n in NAMES}
+def soft_colour(piece, v, n, cell):
+    """Colours with borders that are blurred over one triangle instead of ragged."""
+    if not callable(piece["colour"]):
+        return np.tile(piece["colour"], (len(v), 1))
+    side = np.cross(n, V(.31, .52, .79))
+    side /= np.maximum(np.linalg.norm(side, axis=1, keepdims=True), 1e-9)
+    other = np.cross(n, side)
+    return sum(piece["colour"](v + (side*a + other*b)*cell*.45, n) for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1), (0, 0)))/5
+
+
+def simplify(piece, v, f_, share):
+    """Fewer triangles where the surface is flat, back on the exact surface afterwards."""
+    if share >= 1 or len(f_) < 80 or piece["rough"] == .15:
+        return v, f_
+    v, f_ = fast_simplification.simplify(v.astype(np.float32), f_.astype(np.int32), target_reduction=1 - share, agg=4)
+    v = v.astype(float)
+    v = v - np.clip(piece["fn"](v), -piece["cell"]/2, piece["cell"]/2)[:, None]*gradient(piece["fn"], v)
+    return v, f_.astype(int)
+
+
+def mesh_with_weights(self, triangles=20000):
+    """Built from small cells first, then reduced to about this many triangles."""
+    seg = {n: (V(*b[1]), V(*b[2])) for n, b in self.bones.items()}
     rows = {k: [] for k in ("v", "n", "c", "f", "j", "w", "rough", "piece")}
     base = 0
+    if self.o.get("coarse"):
+        for piece in self.pieces:
+            if piece["rough"] == .15:
+                piece["cell"] *= 2.0
+    raw = [surface_nets(piece["fn"], piece["low"], piece["high"], piece["cell"]) for piece in self.pieces]
+    # Faces and glasses keep more of their triangles than coats: they are small and looked at.
+    care = [min(.0095/piece["cell"], 2.0)**.5 for piece in self.pieces]
+    share = triangles/sum(len(f_)*c for (_, f_), c in zip(raw, care))
     for number, piece in enumerate(self.pieces):
-        cell = piece["cell"]*(scale if (big is None or piece["cell"] < .0082) else big)
-        if scale == 1.0 and "chest" in piece["bones"] and piece["cell"] > .009:
-            cell = .0066
-        v, f_ = surface_nets(piece["fn"], piece["low"], piece["high"], cell)
+        cell = piece["cell"]
+        v, f_ = simplify(piece, *raw[number], share*care[number])
         for _ in range(2):
             v = v - np.clip(piece["fn"](v), -cell/2, cell/2)[:, None]*gradient(piece["fn"], v)
         n = gradient(piece["fn"], v)
-        c = piece["colour"](v, n) if callable(piece["colour"]) else np.tile(piece["colour"], (len(v), 1))
+        c = soft_colour(piece, v, n, cell)
         bones = piece["bones"]
-        if any(b in LIMBS for b in bones) and "footL" not in bones:
+        if piece["weigh"]:
+            w_ = piece["weigh"](v)
+        elif any(b in LIMBS for b in bones) and "footL" not in bones:
             w_ = body_weights(self, piece, v)
         else:
             dist = np.stack([cap(v, *seg[b], 0.0) + (np.where(v[:, 0]*(1 if b[-1] == "L" else -1) < 0, .5, 0) if b[-1] in "LR" else 0) for b in bones], -1)
@@ -628,7 +772,7 @@ def mesh_with_weights(self, scale=1.0, big=None):
         order_ = np.argsort(-w_, 1)[:, :4]
         w4 = np.take_along_axis(w_, order_, 1)
         w4 = w4/w4.sum(1, keepdims=True)
-        j4 = np.array([NAMES.index(b) for b in bones])[order_]
+        j4 = np.array([self.names.index(b) for b in bones])[order_]
         pad = 4 - w4.shape[1]
         for k, value in (("v", v), ("n", n), ("c", np.broadcast_to(c, (len(v), 3))), ("f", f_ + base),
                          ("j", np.pad(j4, ((0, 0), (0, pad)))), ("w", np.pad(w4, ((0, 0), (0, pad)))),
@@ -704,20 +848,21 @@ def write_glb(file, person, m, animations):
         "WEIGHTS_0": put(m["w"].astype(np.float32), "VEC4", 5126, 34962),
     }
     indices = put(m["f"].astype(np.uint32).ravel(), "SCALAR", 5125, 34963)
-    nodes, joint_at = [], {n: V(*BONES[n][1]) for n in NAMES}
-    for name in NAMES:
-        parent = BONES[name][0]
+    names, bones = person.names, person.bones
+    nodes, joint_at = [], {n: V(*bones[n][1]) for n in names}
+    for name in names:
+        parent = bones[name][0]
         offset = joint_at[name] - (joint_at[parent] if parent else 0)
-        nodes.append({"name": name, "translation": offset.tolist(), "children": [NAMES.index(c) for c in NAMES if BONES[c][0] == name]})
+        nodes.append({"name": name, "translation": offset.tolist(), "children": [names.index(c) for c in names if bones[c][0] == name]})
     for node in nodes:
         if not node["children"]:
             del node["children"]
-    inverse = np.tile(np.eye(4), (len(NAMES), 1, 1))
-    for i, name in enumerate(NAMES):
+    inverse = np.tile(np.eye(4), (len(names), 1, 1))
+    for i, name in enumerate(names):
         inverse[i, :3, 3] = -joint_at[name]
     bind = put(inverse.transpose(0, 2, 1).astype(np.float32), "MAT4", 5126)
     nodes.append({"name": "Body", "mesh": 0, "skin": 0})
-    nodes.append({"name": person.o["name"], "children": [0, len(NAMES)]})
+    nodes.append({"name": person.o["name"], "children": [0, len(names)]})
     clips = []
     for title, (duration, keys) in animations.items():
         times_ = put(np.linspace(0, duration, len(keys)).astype(np.float32), "SCALAR", 5126, None, True)
@@ -739,10 +884,10 @@ def write_glb(file, person, m, animations):
         blob.append(0)
     scene_ = {
         "asset": {"version": "2.0", "generator": "Ignition resident prototype"}, "scene": 0,
-        "scenes": [{"nodes": [len(NAMES) + 1]}], "nodes": nodes,
+        "scenes": [{"nodes": [len(names) + 1]}], "nodes": nodes,
         "meshes": [{"primitives": [{"attributes": attributes, "indices": indices, "material": 0}]}],
         "materials": [{"name": "Resident", "pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": .65}}],
-        "skins": [{"joints": list(range(len(NAMES))), "inverseBindMatrices": bind, "skeleton": 0}],
+        "skins": [{"joints": list(range(len(names))), "inverseBindMatrices": bind, "skeleton": 0}],
         "animations": clips, "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(blob)}],
     }
     text_ = json.dumps(scene_).encode()
@@ -806,6 +951,81 @@ def wave_(k):
     return {**DOWN_R, "upperarmL": [(Z, 50)], "forearmL": [(Z, 62 + 18*s)], "head": [(Z, -6 + 2*s)]}, (0, 0, 0)
 
 
+def cheer(k):
+    """Hops with both arms in the air."""
+    s, c = np.sin(2*np.pi*k), np.cos(2*np.pi*k)
+    up = max(s, 0)
+    bent = max(-s, 0)
+    pose = {
+        "chest": [(X, -6)], "head": [(X, -12), (Z, 4*c)],
+        "upperarmL": [(X, -10), (Z, 88 + 14*s)], "upperarmR": [(X, -10), (Z, -88 - 14*s)],
+        "forearmL": [(Z, 18 + 22*c)], "forearmR": [(Z, -18 - 22*c)],
+        "thighL": [(X, -30*bent - 10*up)], "thighR": [(X, -30*bent + 6*up)], "shinL": [(X, 55*bent + 30*up)], "shinR": [(X, 55*bent + 12*up)],
+        "footL": [(X, -25*bent + 25*up)], "footR": [(X, -25*bent + 25*up)],
+    }
+    return pose, (0, .13*up - .035*bent, 0)
+
+
+def look_up(k):
+    """Follows a rocket with the eyes, one hand above them."""
+    s = np.sin(2*np.pi*k)
+    pose = {
+        **DOWN_R, "spine": [(X, -4)], "chest": [(X, -6 + s)], "head": [(X, -24 - 2*s), (Y_, 4*s)],
+        "upperarmL": [(X, -52), (Z, 34)], "forearmL": [(X, -30), (Z, 118)],
+    }
+    return pose, (0, .002*s, 0)
+
+
+def brace(k):
+    """Against a strong wind that comes from the front; the whole body leans, which the game does."""
+    s, c = np.sin(2*np.pi*k), np.cos(2*np.pi*k)
+    pose = {
+        "spine": [(X, 10)], "chest": [(X, 8 + 2*s)], "head": [(X, 12 + 3*c), (Y_, 14)],
+        "thighL": [(X, -34)], "shinL": [(X, 40 + 3*s)], "thighR": [(X, 16)], "shinR": [(X, 14 + 3*c)],
+        "upperarmL": [(X, -78 + 4*s), (Z, 26)], "forearmL": [(X, -20), (Z, 86)],
+        "upperarmR": [(X, 26 + 9*c), (Z, 6)], "forearmR": [(X, -24 + 12*s)],
+    }
+    return pose, (0, -.035, 0)
+
+
+def tumble(k):
+    """Arms and legs in all directions."""
+    s, c = np.sin(2*np.pi*k), np.cos(2*np.pi*k)
+    pose = {
+        "spine": [(X, 10*s)], "chest": [(X, 10*s), (Z, 8*c)], "head": [(X, 12*c), (Z, 10*s)],
+        "upperarmL": [(X, 55*c), (Z, 35 + 45*s)], "upperarmR": [(X, -55*s), (Z, -35 - 45*c)],
+        "forearmL": [(X, -35 - 25*c)], "forearmR": [(X, -35 + 25*s)],
+        "thighL": [(X, -38 - 42*s), (Z, 14)], "thighR": [(X, -38 + 42*s), (Z, -14)],
+        "shinL": [(X, 55 + 35*c)], "shinR": [(X, 55 - 35*c)],
+    }
+    return pose, (0, 0, 0)
+
+
+def lie(k):
+    """Flat on the back, out of breath."""
+    s = np.sin(2*np.pi*k)
+    pose = {
+        "chest": [(X, 3*s)], "head": [(X, 8), (Y_, 18*s)],
+        "upperarmL": [(Z, 38)], "upperarmR": [(Z, -30)], "forearmL": [(Z, 14)], "forearmR": [(Z, -10)],
+        "thighL": [(Z, 12), (X, -4)], "thighR": [(Z, -10), (X, -14)], "shinR": [(X, 24)],
+    }
+    return pose, (0, 0, 0)
+
+
+def get_up(k):
+    """From lying over squatting to standing. The game turns the body at the same time."""
+    squat = np.sin(np.pi*np.clip(k, 0, 1))**.8
+    flat = np.clip(1 - 2.5*k, 0, 1)
+    pose = {
+        "spine": [(X, 22*squat)], "chest": [(X, 18*squat)], "head": [(X, -8*squat)],
+        "thighL": [(X, -88*squat), (Z, 12*flat + 6*squat)], "thighR": [(X, -72*squat), (Z, -10*flat - 6*squat)],
+        "shinL": [(X, 112*squat)], "shinR": [(X, 100*squat)], "footL": [(X, -22*squat)], "footR": [(X, -26*squat)],
+        "upperarmL": [(X, -24*squat), (Z, 38*flat - 30*(1 - flat))], "upperarmR": [(X, 10*squat), (Z, -30*flat + 30*(1 - flat))],
+        "forearmL": [(X, -40*squat - 14*(1 - flat))], "forearmR": [(X, -20*squat - 14*(1 - flat))],
+    }
+    return pose, (0, -.235*squat, -.05*squat)
+
+
 DOWN_L = {"upperarmL": [(Z, -30)], "forearmL": [(X, -14), (Z, -8)]}
 DOWN_R = {"upperarmR": [(Z, 30)], "forearmR": [(X, -14), (Z, 8)]}
 
@@ -836,7 +1056,9 @@ CAST = [
         'sex': 'f',
         'skin': '#f6d3bb',
         'hair': '#b5482a',
-        'style': 'bun',
+        'style': 'braid',
+        'helmet_style': 'bun',
+        'shape': 'hourglass',
         'glasses': 'round',
         'frame': '#8a4b2a',
         'shirt': '#f3e3c3',
@@ -874,7 +1096,11 @@ CAST = [
         'sex': 'f',
         'skin': '#7d4e33',
         'hair': '#1c1412',
-        'style': 'long',
+        'style': 'waves',
+        'helmet_style': 'two_buns',
+        'shape': 'curvy',
+        'hem': .345,
+        'belt': '#c23b6b',
         'glasses': 'cat',
         'frame': '#c23b6b',
         'shirt': '#f0b93a',
@@ -913,7 +1139,9 @@ CAST = [
         'sex': 'f',
         'skin': '#f3d2ad',
         'hair': '#1d1b22',
-        'style': 'bob',
+        'style': 'waist',
+        'helmet_style': 'bob',
+        'shape': 'slim',
         'glasses': 'square',
         'frame': '#2a5fb0',
         'shirt': '#eef3f7',
@@ -938,23 +1166,60 @@ STYLES = [
 ]
 
 
+# People who come to see a launch: seen from farther away, and many at once.
+CROWD = [
+    dict(name="Nina", sex="f", skin="#f4d0b4", hair="#e0b45c", style="waves", shape="hourglass", glasses="round", frame="#3a6ea5", shirt="#4f9d69", bottom="#34456b", accent="#ffffff", iris="#3f6f9c", shoe="#f0f0f0", smile=1.4),
+    dict(name="Tess", sex="f", skin="#f0c39e", hair="#6e4023", style="braid", shape="slim", glasses="cat", frame="#1f1f24", shirt="#e36b5a", bottom="#f0e2c0", accent="#3bb5b0", skirt=True, tights="#4a3a4a", belt="#6b3a2a", iris="#5a7a3a", shoe="#6b3a2a"),
+    dict(name="Priya", sex="f", skin="#a8714a", hair="#15100f", style="waist", shape="curvy", shirt="#d6457d", bottom="#e39a2d", accent="#ffd35c", skirt=True, hem=.20, tights="#7a4a2d", belt="#ffd35c", iris="#2f1a10", shoe="#a3602c", smile=1.2),
+    dict(name="Olga", sex="f", skin="#f7dac6", hair="#f0d58a", style="ponytail", shape="curvy", glasses="square", frame="#a03050", shirt="#f4f4f0", bottom="#a03050", accent="#e0457a", coat="#f4f6f8", skirt=True, tights="#33303c", iris="#5f8fb0", shoe="#a03050"),
+    dict(name="Zoe", sex="f", skin="#6b4029", hair="#1a1210", style="curls", shape="hourglass", glasses="round", frame="#e0a92e", shirt="#7e57c2", bottom="#e8e2d2", accent="#f0c03a", pattern="stripes", iris="#2a1810", shoe="#7e57c2", smile=1.5, seed=5),
+    dict(name="Ines", sex="f", skin="#e8b98f", hair="#4a2c1c", style="waves", shape="slim", shirt="#f2c14e", bottom="#c0503a", accent="#c0503a", skirt=True, hem=.36, tights="#f2e6d6", belt="#3b2a22", iris="#4a3018", shoe="#c0503a", seed=3),
+    dict(name="Karl", sex="m", skin="#f0c6aa", hair="#b8b4ac", style="professor", glasses="square", frame="#4a4a50", shirt="#f0ead8", bottom="#43506b", accent="#8c3b3b", pattern="vest", tie="tie", wide=1.2, nose=1.3, brow=1.2, iris="#54708a"),
+    dict(name="Theo", sex="m", skin="#f3cdb0", hair="#a34a22", style="curls", glasses="round", frame="#22222a", shirt="#6fae8f", bottom="#3c4256", accent="#f0f0e8", pattern="stripes", iris="#4d7a4a", smile=1.3, seed=11),
+    dict(name="Omar", sex="m", skin="#c08a5e", hair="#1b1512", style="sidepart", glasses="square", frame="#2a2a30", shirt="#e9eef5", bottom="#55432f", accent="#2f6f9f", tie="tie", nose=1.3, brow=1.3, iris="#3a2414", wide=1.05),
+    dict(name="Finn", sex="m", skin="#f7d8c0", hair="#e2bd6a", style="sidepart", glasses="round", frame="#8a8f98", shirt="#bcd7ea", bottom="#3b3f4c", accent="#d98a2b", tie="bow", coat="#f6f7f5", iris="#5b8fb5", smile=1.2),
+    dict(name="Sam", sex="m", skin="#5d3a26", hair="#120d0c", style="curls", glasses="square", frame="#c23b3b", shirt="#f0a33a", bottom="#2f3d52", accent="#2f3d52", iris="#24140c", smile=1.5, wide=.96, seed=8),
+    dict(name="Yuki", sex="m", skin="#f1cfa6", hair="#17161a", style="sidepart", glasses="round", frame="#1c1c22", shirt="#59728f", bottom="#d8cdb8", accent="#e8e4da", pattern="vest", iris="#2b1b12", wide=.94),
+]
+
+
+def make(task):
+    look, style, suffix, triangles, file = task
+    person = Person(**look, coarse=triangles < 10000, **({"suit": True} if suffix else {}))
+    mesh = person.mesh(triangles)
+    clips = {
+        "walk": (0.9, [walk(k / 16, style) for k in range(17)]),
+        "idle": (3.0, [breathe(k / 12) for k in range(13)]),
+        "run": (0.6, [run(k / 16, style) for k in range(17)]),
+        "fall": (1.2, [fall(k / 8) for k in range(9)]),
+        "wave": (1.6, [wave_(k / 16) for k in range(17)]),
+        "cheer": (0.7, [cheer(k / 14) for k in range(15)]),
+        "look_up": (3.0, [look_up(k / 12) for k in range(13)]),
+        "brace": (0.5, [brace(k / 8) for k in range(9)]),
+        "tumble": (0.8, [tumble(k / 12) for k in range(13)]),
+        "lie": (2.4, [lie(k / 12) for k in range(13)]),
+        "get_up": (1.3, [get_up(k / 16) for k in range(17)]),
+    }
+    write_glb(file, person, mesh, clips)
+    return f"{file} {len(mesh['f'])} triangles"
+
+
 def main():
     folder = Path(sys.argv[1] if len(sys.argv) > 1 else "residents")
     folder.mkdir(parents=True, exist_ok=True)
+    (folder / "crowd").mkdir(exist_ok=True)
+    wanted = [name.lower() for name in sys.argv[2:]]
+    tasks = []
     for look, style in zip(CAST, STYLES):
-        clips = {
-            "walk": (0.9, [walk(k / 16, style) for k in range(17)]),
-            "idle": (3.0, [breathe(k / 12) for k in range(13)]),
-            "run": (0.6, [run(k / 16, style) for k in range(17)]),
-            "fall": (1.2, [fall(k / 8) for k in range(9)]),
-            "wave": (1.6, [wave_(k / 16) for k in range(17)]),
-        }
-        for suffix, options in (("", {}), ("_suit", {"suit": True})):
-            person = Person(**{**look, **options})
-            mesh = person.mesh(1.5, 1.9)
-            file = folder / f"{look['name'].lower()}{suffix}.glb"
-            write_glb(file, person, mesh, clips)
-            print(file, len(mesh["f"]), "triangles")
+        for suffix in ("", "_suit"):
+            tasks.append((look, style, suffix, 18000, folder / f"{look['name'].lower()}{suffix}.glb"))
+    for number, look in enumerate(CROWD):
+        style = STYLES[number*2 % 6 + (1 if look["sex"] == "f" else 0)]
+        tasks.append((look, style, "", 3600, folder / "crowd" / f"{look['name'].lower()}.glb"))
+    tasks = [task for task in tasks if not wanted or task[0]["name"].lower() in wanted]
+    with multiprocessing.Pool(6) as pool:
+        for line in pool.imap(make, tasks):
+            print(line)
 
 
 if __name__ == "__main__":

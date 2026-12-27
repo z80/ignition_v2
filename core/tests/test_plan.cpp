@@ -232,6 +232,48 @@ TEST_CASE("a very weak engine pushes several times") {
 	}
 }
 
+TEST_CASE("clumsy pushes do not move the last one away from the lowest point") {
+	const System s = home_system();
+	const double lowest = s.body(3).radius + 40000.0, mu = s.body(1).mu;
+	const Pace pace = [](double speed) { return speed / 1.6; };
+	for (const double strength : { 0.95, 0.98, 1.02, 1.05 }) {
+		for (const double wait : { 0.0, 500.0, 1100.0 }) {
+			CAPTURE(strength);
+			CAPTURE(wait);
+			Flight f = low_orbit(s, 0.38, 1.9);
+			const Transfer t = best_transfer(s, 1, 3, f.time + 86400.0, f.time + 1.1 * transfer_rhythm(s, 1, 3), f.motion.r.length(), lowest, f.motion.r.cross(f.motion.v));
+			REQUIRE(t.found);
+			f = fly(s, f, t.departs - 60000.0 + wait);
+			const Plan go = plan_transfer(s, f, 3, lowest, t, pace);
+			REQUIRE(go.found);
+			std::vector<Burn> burns = go.before;
+			burns.push_back(go.burn);
+			REQUIRE(burns.size() > 1);
+			while (!burns.empty()) {
+				Burn burn = burns.front();
+				if (burns.size() > 1) {
+					burn.change = burn.change * strength;
+				} else {
+					const Flight there = fly(s, f, burn.time);
+					const Elements orbit = Elements::from_motion(there.motion, mu);
+					CHECK(there.motion.r.length() < 1.6 * orbit.periapsis());
+					CHECK(burn.change.length() < 520.0);
+				}
+				f = apply(s, f, burn);
+				burns.erase(burns.begin());
+				if (!burns.empty()) {
+					const Plan again = plan_again(s, f, burns, 3, lowest, pace, t.arrives);
+					REQUIRE(again.found);
+					burns = again.before;
+					burns.push_back(again.burn);
+				}
+			}
+			f = fly(s, f, f.time + 200000.0);
+			CHECK(f.reference == 0); // On its way, not in a circle around home.
+		}
+	}
+}
+
 TEST_CASE("to another planet and back") {
 	const System s = home_system();
 	const double around_mars = s.body(3).radius + 40000.0;

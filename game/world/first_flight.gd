@@ -12,7 +12,7 @@ const EARLY := Vector2(7.0, 11.0) ## Long shadows behind the main menu.
 @export var player: Walker
 @export var tower: LaunchTower
 @export var hangar: Hangar
-@export var people: Node3D ## Who stands beside the launch pad. The names are those of the agency.
+@export var people: Spectators ## Who walks around the launch pad.
 ## Begins with the main menu. Otherwise at once on foot beside the rocket, for trying things out.
 @export var shows_menu := false
 
@@ -68,6 +68,9 @@ func _ready() -> void:
 	fleet.news.connect(func(words: String) -> void: _say(words, 6.0))
 	fleet.needs_player.connect(_ask_for_player)
 	fleet.docking.joined.connect(_on_joined)
+	people.setup(world, fleet, blast, agency)
+	player.storm = blast.get_storm
+	blast.exploded.connect(player.feel_explosion)
 	_smoke.world = world
 	add_child(_smoke)
 	add_child(_camera)
@@ -777,8 +780,10 @@ func _process(delta: float) -> void:
 	hangar.dim(0.0 if hangar.is_open() else dark)
 	if tower.is_visible_in_tree():
 		tower.shine(dark)
-	for someone: Node3D in people.get_children():
-		someone.visible = agency.is_at_home(String(someone.name)) and not (player.is_active() and _person == String(someone.name))
+	people.has_player = player.is_active() and world.get_reference() == &"home"
+	people.away = _person if player.is_active() else ""
+	if people.has_player:
+		people.player_place = people.to_local(player.global_position)
 
 
 func _update_words() -> void:

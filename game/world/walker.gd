@@ -25,6 +25,9 @@ extends CharacterBody3D
 ## The scene moves back to the origin after this way, so positions stay exact.
 const FAR_FROM_ORIGIN := 1000.0
 
+## Wind at a point, m/s, see [method Blast.get_storm].
+var storm := func(_point: Vector3) -> Vector3: return Vector3.ZERO
+
 var camera: Camera3D
 var through_the_eyes := false
 
@@ -39,6 +42,7 @@ var _jumped := false
 var _swims := false
 var _lamp: SpotLight3D ## Shines by itself in the dark.
 var _flies := false
+var _tumble: Tumble ## Not null while he is blown away.
 var _keeps_running := false ## For players who do not want to hold a key.
 
 
@@ -86,6 +90,7 @@ func enter(point: Vector3, look: Vector3) -> void:
 	global_position = world.get_ground(point) + world.get_vertical(point) * 0.1
 	reset_physics_interpolation()
 	velocity = Vector3.ZERO
+	_tumble = null
 	_forward = look
 	_facing = look
 	_put_on_the_right_figure()
@@ -125,7 +130,10 @@ func _put_on_the_right_figure() -> void:
 
 func _on_origin_moved(offset: Vector3) -> void:
 	global_position -= offset
+	if _tumble:
+		_tumble.move(-offset)
 	reset_physics_interpolation()
+	Figure.still_hair(_model)
 	_update_camera()
 
 
@@ -140,6 +148,12 @@ func _physics_process(delta: float) -> void:
 	global_basis = Basis(Quaternion(global_basis.y, up)) * global_basis
 	if not world.is_solid_near(self):
 		return # The ground is still being built.
+	var wind: Vector3 = storm.call(global_position + up * 0.8) * Tumble.COMIC
+	if _tumble or wind.length() > Tumble.LIFTS_OFF:
+		if _tumble == null:
+			blow_away(wind * 0.25 + up * 2.0)
+		_roll(delta, up, wind)
+		return
 
 	var wish := Input.get_vector(&"walk_left", &"walk_right", &"walk_forward", &"walk_back")
 	var ahead := (_forward - up * _forward.dot(up)).normalized()
@@ -180,6 +194,8 @@ func _physics_process(delta: float) -> void:
 		level = (level + way * steering * delta).limit_length(fastest)
 
 	velocity = level + up * rising
+	if wind.length() > 8.0:
+		velocity += wind.normalized() * (wind.length() - 7.0) * 0.4
 	var wanted := velocity
 	floor_snap_length = 0.35 if rising <= 0.0 and not _swims else 0.0
 	move_and_slide()
@@ -190,6 +206,51 @@ func _physics_process(delta: float) -> void:
 	_animate(level.length())
 	if global_position.length() > FAR_FROM_ORIGIN:
 		world.move_origin(global_position)
+
+
+## Nobody is hurt, see [Tumble].
+func blow_away(kick: Vector3) -> void:
+	if _tumble and _tumble.phase == Tumble.Phase.FLIES:
+		_tumble.velocity += kick
+	else:
+		_tumble = Tumble.new(global_position, _model.global_basis, velocity + kick)
+
+
+func feel_explosion(place: Vector3, energy: float) -> void:
+	if is_active():
+		var kick := Tumble.get_kick(place, energy, global_position, up_direction)
+		if kick.length() > 3.4:
+			blow_away(kick)
+
+
+func is_tumbling() -> bool:
+	return _tumble != null
+
+
+func _roll(delta: float, up: Vector3, wind: Vector3) -> void:
+	var before := _tumble.place
+	var ground := world.get_ground(before)
+	for i in 2:
+		_tumble.step(delta * 0.5, ground, up, _gravity(), wind)
+	# Walls and rockets stop him, the ground is known already.
+	var feet := _tumble.place - up * Tumble.MIDDLE
+	global_position = before - up * (Tumble.MIDDLE - 0.25)
+	var hit := move_and_collide(feet - (before - up * Tumble.MIDDLE), true)
+	if hit and absf(hit.get_normal().dot(up)) < 0.6:
+		var wall := hit.get_normal()
+		_tumble.velocity -= wall * minf(_tumble.velocity.dot(wall), 0.0) * 1.4
+		_tumble.move(before - _tumble.place)
+		feet = _tumble.place - up * Tumble.MIDDLE
+	global_position = feet
+	velocity = _tumble.velocity if _tumble.phase == Tumble.Phase.FLIES else Vector3.ZERO
+	_player.play(_tumble.get_clip())
+	_player.speed_scale = 1.0
+	if _tumble.phase == Tumble.Phase.DONE:
+		_facing = _tumble.body.z
+		_model.global_basis = _tumble.body
+		global_position = ground + up * 0.03
+		_tumble = null
+		reset_physics_interpolation()
 
 
 ## A body that is moved by command pushes nothing by itself.
@@ -257,8 +318,13 @@ func _process(delta: float) -> void:
 	var facing := (_facing - up * _facing.dot(up)).normalized()
 	var place := get_global_transform_interpolated().origin if is_physics_interpolated_and_enabled() else global_position
 	var wanted := Basis.looking_at(-facing, up) # The figures look along +Z.
-	_model.global_basis = _model.global_basis.orthonormalized().slerp(wanted, 1.0 - exp(-14.0 * delta))
-	_model.global_position = place
+	if _tumble:
+		var lies := _tumble.get_transform()
+		_model.global_basis = _model.global_basis.orthonormalized().slerp(lies.basis, 1.0 - exp(-40.0 * delta))
+		_model.global_position = place + up * Tumble.MIDDLE - _model.global_basis.y * Tumble.MIDDLE
+	else:
+		_model.global_basis = _model.global_basis.orthonormalized().slerp(wanted, 1.0 - exp(-14.0 * delta))
+		_model.global_position = place
 	_model.visible = not through_the_eyes
 	_update_camera()
 	var dark := Night.darkness(world)

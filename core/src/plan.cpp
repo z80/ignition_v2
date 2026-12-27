@@ -583,26 +583,67 @@ Plan plan_again(const System &system, const Flight &flight, const std::vector<Bu
 	}
 	Flight now = flight;
 	double gained = 0.0;
+	// All these pushes belong to the lowest point of the orbit. The last one has made it a little longer or
+	// shorter than planned, and after some hours that is half a revolution.
+	const auto at_lowest = [&](const Flight &f, double planned, double lasts) {
+		const double mu = system.body(f.reference).mu;
+		const Elements orbit = Elements::from_motion(f.motion, mu);
+		if (!orbit.is_closed()) {
+			return planned;
+		}
+		const double period = orbit.period(mu);
+		double when = f.time + orbit.time_to_periapsis(mu);
+		when += std::max(std::round((planned - when) / period), 0.0) * period;
+		if (when < f.time + 0.6 * lasts + 30.0) {
+			when += period;
+		}
+		const Flight close = fly(system, f, std::max(when - 0.3 * period, f.time)); // With the pull of all bodies.
+		return close.reference == f.reference ? close.time + Elements::from_motion(close.motion, mu).time_to_periapsis(mu) : when;
+	};
 	for (size_t i = 0; i + 1 < burns.size(); ++i) {
 		Burn burn = burns[i];
 		const double speed = burn.change.length();
 		burn.lasts = pace(gained + speed) - pace(gained);
+		burn.time = at_lowest(now, burn.time, burn.lasts);
 		gained += speed;
 		now = apply(system, now, burn);
 		out.before.push_back(burn);
 	}
 	const Pace rest = later(pace, gained);
-	const double time = burns.back().time, lasts = rest(burns.back().change.length());
-	const Flight before = fly(system, now, std::max(time - 0.7 * lasts, now.time));
+	const double planned = burns.back().time, lasts = rest(burns.back().change.length());
+	const double low = at_lowest(now, planned, lasts), period = Elements::from_motion(now.motion, system.body(now.reference).mu).period(system.body(now.reference).mu);
 	double least = HUGE_VAL;
-	for (const double side : { 1.0, -1.0 }) {
-		Burn burn = burns.back();
-		if (refine(system, before, time, burn.change, target, lowest, side, 200.0, 12.0, rest, arrives) && burn.change.length() + against_rotation(side, arrives) < least) {
-			least = burn.change.length() + against_rotation(side, arrives);
-			burn.lasts = rest(burn.change.length());
-			out.found = true;
-			out.burn = burn;
+	std::vector<double> times = { low };
+	if (std::isfinite(period)) {
+		for (const double shift : { -0.03, 0.03 }) {
+			times.push_back(low + shift * std::min(period, 7200.0));
 		}
+	}
+	if (std::abs(planned - low) < 0.05 * period) {
+		times.push_back(planned);
+	}
+	for (const double time : times) {
+		if (time < now.time + 0.6 * lasts) {
+			continue;
+		}
+		const Flight before = fly(system, now, std::max(time - 0.7 * lasts, now.time));
+		for (const double side : { 1.0, -1.0 }) {
+			Burn burn = burns.back();
+			burn.time = time;
+			if (refine(system, before, time, burn.change, target, lowest, side, 200.0, 12.0, rest, arrives) && burn.change.length() + against_rotation(side, arrives) < least) {
+				least = burn.change.length() + against_rotation(side, arrives);
+				burn.lasts = rest(burn.change.length());
+				out.found = true;
+				out.burn = burn;
+			}
+		}
+	}
+	if (!out.found) {
+		// At least at the right place. The path is corrected later.
+		out.found = true;
+		out.burn = burns.back();
+		out.burn.time = low;
+		out.burn.lasts = lasts;
 	}
 	return out;
 }
@@ -1003,7 +1044,7 @@ Meeting plan_meeting(const System &system, const Flight &flight, const Flight &o
 	return make_meeting(from, leave, to, arrive);
 }
 
-Meeting correct_meeting(const System &system, const Flight &flight, const Flight &other, double time, double arrives, double behind) {
+Meeting correct_meeting(const System &system, const Flight &flight, const Flight &other, double time, double arrives, double behind, double lowest) {
 	const Flight from = fly(system, flight, std::max(time, flight.time)), to = fly(system, other, std::max(arrives, other.time));
 	Meeting best;
 	if (from.reference != to.reference || to.time < from.time + 20.0) {
@@ -1015,6 +1056,9 @@ Meeting correct_meeting(const System &system, const Flight &flight, const Flight
 		for (const bool higher : { false, true }) {
 			Vec3 leave, arrive;
 			if (!(turns == 0 && higher) && shoot(system, from, to, behind, leave, arrive, turns, higher)) {
+				if (Elements::from_motion({ from.motion.r, from.motion.v + leave }, system.body(from.reference).mu).periapsis() < lowest) {
+					continue;
+				}
 				const Meeting m = make_meeting(from, leave, to, arrive);
 				if (!best.found || m.speed_change < best.speed_change) {
 					best = m;

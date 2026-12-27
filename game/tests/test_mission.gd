@@ -59,6 +59,12 @@ func _fly(time: float, stop: Callable, what: String) -> void:
 			await tree.process_frame
 	check(stop.call(), "%s: %s, %s, %.0f km, %.0f m/s, %d burns, state %d, %s" % [what, vessel.vessel_name, scene.pilot.guide.text, vessel.instruments["height"] / 1000.0,
 		vessel.instruments["orbit_speed"], vessel.get_burn_count(), vessel.state, scene.pilot.message])
+	if vessel.state == Vessel.State.DESTROYED:
+		var around := []
+		for other in fleet.vessels:
+			var way := other.to_global(other.center_of_mass) - vessel.to_global(vessel.center_of_mass)
+			around.append("%s, state %d, %.1f m away, %.1f m/s, radius %.1f" % [other.vessel_name, other.state, way.length(), (other.ground_velocity - vessel.ground_velocity).length(), other.radius])
+		check(false, "destroyed with %.1f m/s over the ground, %.1f m above it, near %s" % [vessel.ground_velocity.length(), vessel.instruments["ground_height"], around])
 
 
 func _wait(condition: Callable, frames: int) -> void:
@@ -165,6 +171,7 @@ func test_the_launch_pad_does_not_come_along() -> void:
 	data["momentum"] = [0.0, 0.0, 0.0]
 	vessel.read(data)
 	for i in 5:
+		await tree.process_frame # A slow picture can contain several steps of the physics.
 		await tree.physics_frame
 	check_equal(world.get_reference(), &"rust", "on Mars")
 	question.transform = vessel.global_transform
