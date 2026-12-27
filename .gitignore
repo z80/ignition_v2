@@ -17,3 +17,5 @@ game/addons/ignition/bin/
 godot.local
 
 __pycache__/
+
+.export
