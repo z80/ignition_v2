@@ -9,6 +9,7 @@ var _floors: Array[MeshInstance3D] = []
 var _arm: MeshInstance3D
 var _swing: Tween
 var _lamps: Array[SpotLight3D] = []
+var _inside: CollisionShape3D ## Nobody belongs there, see [method Walker._find_room]. Stops nothing.
 
 
 ## At night two lamps show the rocket.
@@ -39,6 +40,17 @@ func set_height(bridge: float) -> void:
 		_floors.append(floor_)
 	for k in _floors.size():
 		_switch(_floors[k], k < count)
+	if _inside == null:
+		var body := StaticBody3D.new()
+		body.collision_layer = Walker.NO_PLACE
+		body.collision_mask = 0
+		_inside = CollisionShape3D.new()
+		_inside.shape = BoxShape3D.new()
+		body.add_child(_inside)
+		add_child(body)
+	var wide := _floors[0].mesh.get_aabb()
+	(_inside.shape as BoxShape3D).size = Vector3(wide.size.x + 0.4, count * STEP, wide.size.z + 0.4)
+	_inside.position = Vector3(wide.get_center().x, count * STEP * 0.5, wide.get_center().z)
 	if _arm == null:
 		_arm = _add(preload("res://parts/models/tower_arm.res"))
 	_arm.position.y = bridge

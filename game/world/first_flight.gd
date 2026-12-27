@@ -735,6 +735,8 @@ func get_out() -> void:
 	var up := world.get_vertical(vessel.global_position)
 	var side := vessel.global_basis.z
 	side = (side - up * side.dot(up)).normalized() if absf(side.dot(up)) < 0.95 else vessel.global_basis.x
+	if fleet.is_on_pad(vessel):
+		side = -tower.global_basis.z.rotated(up, 0.6) # Away from the tower.
 	var far := 3.2 if vessel.core.has_engines() else 2.0
 	player.who = _person
 	player.enter(vessel.to_global(vessel.center_of_mass) + side * far, -side)

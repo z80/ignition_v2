@@ -97,3 +97,36 @@ func test_swims() -> void:
 	for i in 900:
 		await tree.physics_frame
 	check_near(world.get_height_of(player.global_position), -1.05, 0.1, "the head stays above the water")
+
+
+## Out of the rocket on the launch pad: not into the tower.
+func test_gets_out_beside_the_tower() -> void:
+	var game: Node = preload("res://world/first_flight.tscn").instantiate()
+	game.get_node("World").pixels_per_cell = 30.0
+	tree.root.add_child(game)
+	for kind: StringName in [&"Sparrow", &"Albatross"]:
+		game.design = ReadyMade.get_design(kind)
+		game.start_again()
+		for i in 10:
+			await tree.physics_frame
+		game.get_out()
+		var walker: Walker = game.player
+		for i in 1500:
+			await tree.physics_frame
+			if walker.world.is_solid_near(walker) and walker.is_on_floor():
+				break
+		check(walker.is_on_floor(), "%s: stands" % kind)
+		var tower: Node3D = game.tower
+		var beside := tower.to_local(walker.global_position)
+		check(maxf(absf(beside.x), absf(beside.z)) > 1.3, "%s: not in the tower: %s" % [kind, beside])
+		# He can walk away.
+		var start := walker.global_position
+		var away := walker.global_position - tower.global_position
+		walker._forward = (away - walker.up_direction * away.dot(walker.up_direction)).normalized()
+		Input.action_press(&"walk_forward")
+		for i in 360:
+			await tree.physics_frame
+		Input.action_release(&"walk_forward")
+		check(walker.global_position.distance_to(start) > 4.0, "%s: walks away, %.1f m" % [kind, walker.global_position.distance_to(start)])
+	game.player.leave()
+	game.free()

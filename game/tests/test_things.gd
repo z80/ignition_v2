@@ -107,6 +107,39 @@ func test_a_kicked_stone_stays_where_it_stops() -> void:
 	check_equal(world.get_changes().get("rust", {}).values()[0].size(), 1, "still one change")
 
 
+## Running over loose stones must not throw him into the air.
+func test_stones_do_not_throw_him_up() -> void:
+	for where: Array in [[&"rust", 9.0, 21.0], [&"home", 7.45, -177.2]]:
+		await _stand(where[0], where[1], where[2])
+		var highest := 0.0
+		var count := 0
+		for attempt in 14:
+			var stones: Array = world.get_things_near(player.global_position, 25.0).filter(func(thing: Dictionary) -> bool:
+				return thing["movable"] and thing["body"].is_valid() and thing["scale"] < 0.3)
+			if stones.is_empty():
+				player.global_position = world.get_ground(player.global_position + Vector3(15.0, 0.0, 9.0)) + Vector3.UP * 0.1
+				for i in 40:
+					await tree.physics_frame
+				continue
+			var way := Vector3.FORWARD.rotated(Vector3.UP, attempt * 1.3)
+			player.global_position = world.get_ground(Vector3(stones[attempt % stones.size()]["place"]) - way * 1.6) + Vector3.UP * 0.05
+			player._forward = way
+			for i in 10:
+				await tree.physics_frame
+			Input.action_press(&"walk_forward")
+			if attempt % 2:
+				Input.action_press(&"sprint")
+			for i in 90:
+				await tree.physics_frame
+				var up := world.get_vertical(player.global_position)
+				highest = maxf(highest, (player.global_position - world.get_ground(player.global_position)).dot(up))
+			Input.action_release(&"walk_forward")
+			Input.action_release(&"sprint")
+			count += 1
+		check(count > 5, "%d stones" % count)
+		check(highest < 1.0, "%s: at most %.2f m above the ground" % [where[0], highest])
+
+
 func test_heavy_stones_and_trees_do_not_move() -> void:
 	await _stand(&"home", 8.0, -177.0)
 	var solid: Array = world.get_things_near(player.global_position, 9.0).filter(func(thing: Dictionary) -> bool: return thing["body"].is_valid() and not thing["movable"])

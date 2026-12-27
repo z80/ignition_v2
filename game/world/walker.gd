@@ -24,6 +24,8 @@ extends CharacterBody3D
 
 ## The scene moves back to the origin after this way, so positions stay exact.
 const FAR_FROM_ORIGIN := 1000.0
+## Layer of things that can be walked through, but where nobody shall appear.
+const NO_PLACE := 1 << 12
 
 ## Wind at a point, m/s, see [method Blast.get_storm].
 var storm := func(_point: Vector3) -> Vector3: return Vector3.ZERO
@@ -43,6 +45,7 @@ var _swims := false
 var _lamp: SpotLight3D ## Shines by itself in the dark.
 var _flies := false
 var _tumble: Tumble ## Not null while he is blown away.
+var _needs_room := false ## Has just arrived, and may stand inside something.
 var _keeps_running := false ## For players who do not want to hold a key.
 
 
@@ -74,6 +77,10 @@ func _init() -> void:
 	floor_max_angle = deg_to_rad(52.0)
 	floor_snap_length = 0.35
 	floor_constant_speed = true
+	# A stone that is kicked away while he stands on it does not take him along.
+	platform_floor_layers = 0
+	platform_wall_layers = 0
+	platform_on_leave = CharacterBody3D.PLATFORM_ON_LEAVE_DO_NOTHING
 
 
 func _ready() -> void:
@@ -91,6 +98,7 @@ func enter(point: Vector3, look: Vector3) -> void:
 	reset_physics_interpolation()
 	velocity = Vector3.ZERO
 	_tumble = null
+	_needs_room = true
 	_forward = look
 	_facing = look
 	_put_on_the_right_figure()
@@ -148,6 +156,9 @@ func _physics_process(delta: float) -> void:
 	global_basis = Basis(Quaternion(global_basis.y, up)) * global_basis
 	if not world.is_solid_near(self):
 		return # The ground is still being built.
+	if _needs_room:
+		_needs_room = false
+		_find_room(up)
 	var wind: Vector3 = storm.call(global_position + up * 0.8) * Tumble.COMIC
 	if _tumble or wind.length() > Tumble.LIFTS_OFF:
 		if _tumble == null:
@@ -199,6 +210,8 @@ func _physics_process(delta: float) -> void:
 	var wanted := velocity
 	floor_snap_length = 0.35 if rising <= 0.0 and not _swims else 0.0
 	move_and_slide()
+	# Nothing that he runs into can throw him up.
+	velocity -= up * maxf(velocity.dot(up) - maxf(rising, 0.0), 0.0)
 	_push_things(wanted, up, delta)
 	_keep_above_ground(up)
 	if way != Vector3.ZERO:
@@ -206,6 +219,39 @@ func _physics_process(delta: float) -> void:
 	_animate(level.length())
 	if global_position.length() > FAR_FROM_ORIGIN:
 		world.move_origin(global_position)
+
+
+## The nearest place around where he can stand and walk away: not inside of a tower or a ship.
+func _find_room(up: Vector3) -> void:
+	var question := PhysicsShapeQueryParameters3D.new()
+	var body := CapsuleShape3D.new()
+	body.radius = 0.27
+	body.height = 1.4
+	question.shape = body
+	question.exclude = [get_rid()]
+	var space := get_world_3d().direct_space_state
+	var side := up.cross(Vector3.RIGHT if absf(up.x) < 0.9 else Vector3.FORWARD).normalized()
+	for far: float in [0.0, 1.0, 2.0, 3.0, 4.5, 6.0, 8.0, 10.0]:
+		for k in (1 if far == 0.0 else 12):
+			var spot := global_position + side.rotated(up, TAU * k / 12.0) * far
+			var ray := PhysicsRayQueryParameters3D.create(spot + up * 1.6, spot - up * 3.0, 0xFFFFFFFF, [get_rid()])
+			var floor_ := space.intersect_ray(ray)
+			if floor_.is_empty() or (floor_["normal"] as Vector3).dot(up) < 0.75:
+				continue
+			spot = floor_["position"]
+			question.motion = Vector3.ZERO
+			question.transform = Transform3D(global_basis, spot + up * 1.02)
+			if not space.intersect_shape(question, 1).is_empty():
+				continue
+			var ways := 0
+			for m in 8:
+				question.motion = side.rotated(up, TAU * m / 8.0) * 3.0
+				ways += int(space.cast_motion(question)[0] >= 1.0)
+			if ways >= 3:
+				if spot.distance_to(global_position) > 0.3:
+					global_position = spot + up * 0.05
+					reset_physics_interpolation()
+				return
 
 
 ## Nobody is hurt, see [Tumble].
