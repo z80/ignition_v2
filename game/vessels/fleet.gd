@@ -7,6 +7,7 @@ extends Node
 
 signal needs_player(vessel: Vessel, words: String) ## The clock should stop now.
 signal news(text: String)
+signal added(vessel: Vessel)
 
 const MOST_STAGES := 100 ## The oldest ones disappear first.
 const WARNING := 60.0 ## s before something happens.
@@ -73,6 +74,7 @@ func add(vessel: Vessel) -> void:
 	if not vessel.is_ship():
 		vessel.add_to_group(&"debris")
 		_limit()
+	added.emit(vessel)
 
 
 ## Numbers that are used from now on.

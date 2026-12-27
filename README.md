@@ -93,8 +93,7 @@ The orange sentence at the top always says what comes next.
 | Right mouse button, wheel | Turn the camera, closer or farther away |
 | F | Get out, once the capsule stands still |
 | V | View from the crowd at the launch pad, or of the rocket |
-| C | Continue as the next person on board |
-| [ and ] | Previous and next ship or person nearby |
+| [ and ] | Previous and next person on board. Other crews: *Mission control*, or a click on the map |
 | Enter | Finish the mission, after a landing on Earth |
 | F5, F9 | Save, load, also in flight |
 | Escape | Pause menu: save, load, mission control, back to before the launch, another rocket, the hangar, settings |
@@ -120,7 +119,7 @@ changes the view at any time. *Settings, Game* can begin with the rocket instead
 - **On the Moon or Mars** nobody comes to fetch you. Fly home, or send another ship.
 - **After a crash**, wherever it was, the crew comes home hurt. They limp around with crutch and collar and have to skip one flight: it
   counts as soon as something has taken off and its mission has ended. Others fly meanwhile; if nobody is left, volunteers come from the crowd.
-  **C** at the base continues as somebody else. *Back to before the launch* undoes it all.
+  **]** at the base continues as somebody else. *Back to before the launch* undoes it all.
 
 ![After a crash](docs/images/hurt.jpg)
 
@@ -171,6 +170,14 @@ of the rocket. The rest of the rocket keeps its place until you let go.
 **Red parts** are built wrong: two parts are inside each other, or one hangs in the air. The orange sentence says which.
 It is a warning only, you can launch anyway.
 
+**People** shows who can fly: drag a face onto a green ball beside the rocket, or away from there again. You are on board already, behind
+thick walls if there are any; all other places stay empty until you fill them. Whoever is hurt or on a mission is not in the list, and volunteers move up.
+
+![Places, bars, somebody else, and two halves](docs/images/people.jpg)
+
+**Plan the flight ...** opens the planner for Mars: when to leave, how much speed that takes, and how much radiation everybody gets. The date goes
+along with the rocket.
+
 Stages are arranged automatically; the small arrows change the order. *Balance* shows the centre of mass
 (yellow) and where the air pushes (blue): the blue ball belongs below the yellow one.
 
@@ -196,13 +203,15 @@ The lander stays behind at the Moon.
 
 ![Stork](docs/images/stork.jpg)
 
-*Stork* is a ship for long distances: crew quarters with three beds, docking ports on the nose and at both sides, and the
+*Stork* is a ship for long distances: a capsule and crew quarters with three places each, docking ports on the nose and at both sides, and the
 Osprey engine.
 
 - **Osprey** goes more than twice as far with the same fuel, but only pushes with 20 kN, and does almost nothing in air. Leaving
   an orbit takes several pushes, always at the same place; the autopilot plans and flies them. Period makes the time pass up to 4x during a push.
-- **Radiation:** far from Earth everybody collects it. In a capsule the limit comes after 20 days, on Mars after 67. Behind the walls of crew
-  quarters it is twenty times less, for as many people as there are beds; docked ships share them. The Moon is no problem in a capsule.
+- **Radiation:** far from Earth everybody collects it, depending on where he sits. In a capsule the limit comes after 20 days, on Mars
+  after 67. Behind the walls of crew quarters it is twenty times less. The Moon is no problem in a capsule.
+- **Only the capsule lands.** The quarters are dropped before, with everybody who is still in them. Go over in time: click a free place in the
+  capsule. The faces in the list of stages show who would stay behind. Perhaps that is what you want: a small space station.
 - **Too much of it:** this person is back at the launch pad at once, limps, glows blue, ticks, and skips one flight. The ship flies on, even without
   anybody. Earth and low orbits up to 200 km are safe, and at home the dose goes back to zero.
 
@@ -236,9 +245,12 @@ one to choose it. Right: the same flight seen from above; pull the slider to see
 You are always one person. **The ship in which you sit is the one that you steer**: its name is orange, and only its engines and stages
 work. The panel on the left shows it as soon as there is a choice:
 
-- Click a face to continue as this person, or press **C**. If he sits in another docked ship, you steer that one.
-- Click an empty seat, and your person walks over there. That is how you get into the lander.
-- **F** lets the person out that you are at the moment. **[** and **]** go to other ships and people nearby.
+- Click a face to continue as this person, or press **[** and **]**. If he sits in another docked ship, you steer that one.
+- Click a free place, **+**, and your person goes there. Any other face can be dragged there. That is also how you get into the lander.
+- The bar shows the radiation: 100 % is what a person can stand.
+- **F** lets the person out that you are at the moment.
+- **When a ship comes apart**, everybody stays in his half, and you go along with yours. With a cabin on the lower stage somebody can land it
+  again, while the upper one flies on with its autopilot. *Mission control* takes you to the other half.
 - *Undock* parts the ships, *Fill* pumps fuel.
 
 ### Meeting another ship, and docking
@@ -312,7 +324,8 @@ Press Enter near the ground, and Enter again to fly.
 | W A S D, mouse | Walk, look around |
 | Shift | Run |
 | Space | Jump; hold it in the air for the jetpack |
-| C | At the base: continue as somebody else |
+| [ and ] | At the base: continue as somebody else. Or stand in front of him and press F |
+| Tab, held | The mouse pointer, for a click on a face |
 | V | Through the eyes, or from behind |
 | Mouse wheel | Camera closer or farther away |
 | Escape | Frees the mouse; click to take it back |

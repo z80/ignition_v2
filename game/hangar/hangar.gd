@@ -14,6 +14,8 @@ const SOUNDS := {
 var desk := BuildDesk.new()
 var camera := BuildCamera.new()
 var screen := BuildScreen.new()
+var planner := TransferPanel.new()
+var agency: Agency ## Who can fly. Null: this hall stands alone.
 
 var _layer := CanvasLayer.new()
 var _cable: MeshInstance3D
@@ -38,6 +40,8 @@ func _ready() -> void:
 	marks.desk = desk
 	_layer.add_child(marks) # Behind the lists at both sides.
 	_layer.add_child(screen)
+	screen.planner = planner
+	screen.add_child(planner)
 	_layer.layer = 2
 	_layer.hide()
 	add_child(_layer)
@@ -107,7 +111,14 @@ func is_near(place: Vector3) -> bool:
 	return absf(local.x) < 13.0 and local.z > -19.0 and local.z < 13.0 and absf(local.y) < 8.0
 
 
-func open(design: VesselDesign) -> void:
+## `who`: the player, who gets a place in the rocket by himself.
+func open(design: VesselDesign, who := "", world: IgnWorldView = null) -> void:
+	planner.world = world
+	planner.hide()
+	desk.player = who
+	if agency:
+		desk.can_fly = agency.can_fly
+		screen.get_candidates = agency.get_candidates
 	Actions.activate(Actions.Set.HANGAR)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	desk.show()

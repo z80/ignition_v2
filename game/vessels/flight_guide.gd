@@ -36,6 +36,7 @@ var close := {} ## Close to a docking port: "ahead", "beside", "lean", "closing"
 var meeting := Meeting.new()
 var waits := INF ## Seconds until something has to be done.
 var may_hurry := false ## Nothing to do for a while.
+var knows_arrival := false ## The path really leads to the destination.
 var is_idle := false ## Waits for a decision: next_step() goes on.
 
 var visited := false ## Has landed at the destination.
@@ -125,9 +126,13 @@ static func get_height_at(vessel: Vessel, body: StringName) -> float:
 	if body == &"home":
 		return BRAKE_TO - 500.0
 	for def in vessel.world.system.bodies:
-		if def.id == body and def.air:
-			return def.air.thickness_km * 1000.0 + 12000.0
+		if def.id == body:
+			return get_height_above(def)
 	return MOON_ORBIT
+
+
+static func get_height_above(def: IgnBodyDef) -> float:
+	return def.air.thickness_km * 1000.0 + 12000.0 if def.air else MOON_ORBIT
 
 
 static func is_planet(vessel: Vessel, body: StringName) -> bool:
@@ -141,16 +146,20 @@ func fly_to_planet(vessel: Vessel, to: StringName, when := 0.0, until := 0.0) ->
 	var here := StringName(vessel.instruments["body"])
 	var now := core.get_time()
 	var low := 0.0 if to == &"home" else get_height_at(vessel, to)
-	if when <= 0.0:
+	if when <= 0.0 and to != &"home" and not vessel.wish.is_empty() and vessel.wish[0] > now + LEAD * 1.1:
+		when = vessel.wish[0] # Chosen in the hangar.
+		until = vessel.wish[1]
+	elif when <= 0.0:
 		var best := core.find_transfer(vessel.world, here, to, low, now + LEAD * 1.1)
 		if not best.get("found", false):
 			return "No way found from here."
 		when = best["departs"]
 		until = best["arrives"]
 	var agency := vessel.fleet.agency if vessel.fleet else null
-	var dose := agency.forecast(vessel, until - when) if agency else 0.0
-	if to != &"home" and dose >= 1.0:
-		return "%s of flight: %d %% of the radiation that a person can stand. This ship needs crew quarters." % [FlightHud.time(until - when), roundi(dose * 100.0)]
+	# Only a word. Who sits where is up to the player.
+	var victims: Array = vessel.crew.filter(func(who: String) -> bool: return agency.forecast(who, vessel, until - when) >= 1.0) if agency else []
+	if not victims.is_empty():
+		vessel.fleet.news.emit("%s of flight: too much radiation for %s outside of crew quarters." % [FlightHud.time(until - when), " and ".join(victims)])
 	vessel.set_plan(PackedFloat64Array())
 	if to == &"home":
 		set_goal(Goal.GO_HOME)
@@ -190,10 +199,6 @@ func next_step(vessel: Vessel) -> String:
 	if vessel.state != Vessel.State.FLYING or i["periapsis"] < vessel._top_of_air() - 500.0 or not is_finite(i["apoapsis"]):
 		return "First reach an orbit."
 	var lander := vessel.get_lander()
-	var exposed := _get_exposed(vessel)
-	if exposed != "" and vessel.get_target() == null and not visited:
-		visited = true # Nothing else will be done any more: home.
-		vessel.fleet.news.emit("%s. Home!" % exposed)
 	if lander > 0 and not at_home and not visited:
 		if not vessel.start_lander(lander):
 			return "Nothing can be undocked here."
@@ -248,6 +253,7 @@ func update(vessel: Vessel) -> void:
 	port_aim = {}
 	waits = INF
 	may_hurry = false
+	knows_arrival = false
 	is_idle = false
 	if i.is_empty():
 		return
@@ -401,10 +407,7 @@ func _stay(vessel: Vessel, i: Dictionary, top: float) -> void:
 	var body := call_body(vessel, i["body"])
 	var target_ship := vessel.get_target()
 	var lander := vessel.get_lander()
-	var exposed := _get_exposed(vessel)
-	if exposed != "" and target_ship == null:
-		text = "%s. To fly home, press %s." % [exposed, next]
-	elif lander > 0 and i["body"] != "home" and not visited and _fill_lander(vessel, lander):
+	if lander > 0 and i["body"] != "home" and not visited and _fill_lander(vessel, lander):
 		pass
 	elif lander > 0 and i["body"] != "home" and not visited:
 		text = "In orbit around %s! To go down with %s, press %s. The rest waits here." % [body, vessel.ships[lander]["name"], next]
@@ -438,11 +441,6 @@ func _fill_lander(vessel: Vessel, lander: int) -> bool:
 	waits = 0.0
 	text = "Fill the tanks of %s first, on the left: %d of %d kg." % [vessel.ships[lander]["name"], roundi(small["fuel"]), roundi(small["capacity"])]
 	return true
-
-
-## "Lin wants to go home", or nothing.
-func _get_exposed(vessel: Vessel) -> String:
-	return vessel.fleet.agency.describe_exposed(vessel) if vessel.fleet and vessel.fleet.agency else ""
 
 
 ## When and where to launch, to come into the plane of the ship that we want to meet. Empty: no matter.
@@ -581,6 +579,7 @@ func _travel(vessel: Vessel, i: Dictionary, to: StringName) -> void:
 		if leg["body"] == String(to):
 			arrival = leg
 			break
+	knows_arrival = not arrival.is_empty() or here == to
 	if here == to and is_finite(i["apoapsis"]) and i["apoapsis"] < 200000.0 and not is_home:
 		_finish_orbit(vessel, i, wanted)
 		return

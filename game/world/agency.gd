@@ -2,8 +2,8 @@ class_name Agency
 extends Node3D
 ## The people of the space agency: who is at home, who is on board, and who stands around somewhere.
 ##
-## Far from Earth there is radiation. Everybody collects his own dose; crew quarters have thick walls, one place
-## behind them for each bed. Whoever has had too much is back at the launch pad at once, and glows for a while.
+## Far from Earth there is radiation. Everybody collects his own dose, depending on where he is: crew quarters
+## have thick walls. Whoever has had too much is back at the launch pad at once, and glows for a while.
 ## This is a game: nobody glows because of cosmic rays.
 ##
 ## Whoever is on board is known by his vessel (Vessel.crew). Here are only those who were left behind
@@ -54,6 +54,10 @@ func is_at_home(who: String) -> bool:
 
 func is_hurt(who: String) -> bool:
 	return _hurt.has(who)
+
+
+func get_skips(who: String) -> int:
+	return _hurt.get(who, 0)
 
 
 func can_fly(who: String) -> bool:
@@ -124,15 +128,6 @@ func get_free(wish := "") -> String:
 	return "Recruit %d" % number
 
 
-## Somebody else who is at home.
-func get_free_besides(those: Array[String]) -> String:
-	for who in get_everybody():
-		if can_fly(who) and not who in those:
-			return who
-	var number := 1
-	while not is_at_home("Recruit %d" % number) or "Recruit %d" % number in those:
-		number += 1
-	return "Recruit %d" % number
 
 
 # --- Radiation
@@ -154,11 +149,11 @@ func live(step: float) -> void:
 			_dose.erase(who)
 	for ship in fleet.get_ships():
 		if not ship.crew.is_empty():
-			_expose(ship.crew.duplicate(), ship.get_beds(), get_rate(ship.instruments.get("body", "home"), ship.instruments.get("height", 0.0)) * step, ship)
+			_expose(ship.crew.duplicate(), get_rate(ship.instruments.get("body", "home"), ship.instruments.get("height", 0.0)) * step, ship)
 	for who in get_standing():
-		_expose([who] as Array[String], 0, get_rate(_standing[who]["body"], 0.0) * step, null)
+		_expose([who] as Array[String], get_rate(_standing[who]["body"], 0.0) * step, null)
 	if is_out:
-		_expose([walker[0]] as Array[String], 0, get_rate(walker[1], 0.0) * step, null)
+		_expose([walker[0]] as Array[String], get_rate(walker[1], 0.0) * step, null)
 
 
 ## What somebody without protection collects at this place, in parts of the limit for each second.
@@ -177,32 +172,27 @@ func get_rate(body: String, height: float) -> float:
 	return 0.0
 
 
-func _expose(who: Array[String], beds: int, amount: float, ship: Vessel) -> void:
+func _expose(who: Array[String], amount: float, ship: Vessel) -> void:
 	if amount <= 0.0:
 		return
-	var doses: Array[float] = []
-	doses.assign(who.map(get_dose))
-	_share_out(doses, beds, amount)
 	var victims: Array[String] = []
-	for k in who.size():
-		var before := get_dose(who[k])
-		_dose[who[k]] = doses[k]
-		if doses[k] >= 1.0:
-			victims.append(who[k])
+	for one in who:
+		var before := get_dose(one)
+		var now := before + amount * get_share(one, ship)
+		_dose[one] = now
+		if now >= 1.0:
+			victims.append(one)
 			continue
 		for level in WARNINGS:
-			if before < level and doses[k] >= level:
-				exposed.emit(who[k], ship, level)
+			if before < level and now >= level:
+				exposed.emit(one, ship, level)
 	if not victims.is_empty():
 		_bring_home(victims, ship)
 
 
-## The beds are for those who have had the most.
-static func _share_out(doses: Array[float], beds: int, amount: float) -> void:
-	var order := range(doses.size())
-	order.sort_custom(func(a: int, b: int) -> bool: return doses[a] > doses[b])
-	for k in order.size():
-		doses[order[k]] += amount * (WALLS if k < beds else 1.0)
+## The part of the radiation that reaches somebody where he sits.
+func get_share(who: String, ship: Vessel) -> float:
+	return WALLS if ship and ship.is_sheltered(who) else 1.0
 
 
 ## Too much. Their ship flies on, also without anybody.
@@ -229,45 +219,42 @@ func get_worst(vessel: Vessel) -> float:
 	return vessel.crew.reduce(func(most: float, who: String) -> float: return maxf(most, get_dose(who)), 0.0)
 
 
-## The highest dose on board after so much time between the planets.
-func forecast(vessel: Vessel, seconds: float) -> float:
-	var doses: Array[float] = []
-	doses.assign(vessel.crew.map(get_dose))
-	return _expect(doses, vessel.get_beds(), seconds / 86400.0)
+## The dose of somebody on board after so much time between the planets, if he stays where he sits.
+func forecast(who: String, vessel: Vessel, seconds: float) -> float:
+	return get_dose(who) + seconds / 86400.0 / LIMIT_DAYS * get_share(who, vessel)
 
 
 ## The same for a rocket that is still a plan.
-static func expect(people: int, beds: int, days: float) -> float:
-	var doses: Array[float] = []
-	doses.resize(people)
-	doses.fill(0.0)
-	return _expect(doses, beds, days)
+static func expect(is_sheltered: bool, days: float) -> float:
+	return days / LIMIT_DAYS * (WALLS if is_sheltered else 1.0)
 
 
-static func _expect(doses: Array[float], beds: int, days: float) -> float:
-	if doses.is_empty():
-		return 0.0
-	const STEPS := 60 # In turns, if there are not enough beds.
-	for k in STEPS:
-		_share_out(doses, beds, days / LIMIT_DAYS / STEPS)
-	return doses.max()
-
-
-## s until the first one on board reaches the limit, if the ship stays where it is. INF: never.
-func get_time_left(vessel: Vessel) -> float:
+## Who on board reaches the limit first, and when, if everybody stays where he is: [name, s]. Empty: nobody.
+func get_next_victim(vessel: Vessel) -> Array:
 	var rate := get_rate(vessel.instruments.get("body", "home"), vessel.instruments.get("height", 0.0))
-	if rate <= 0.0 or vessel.crew.is_empty():
-		return INF
-	var beds := vessel.get_beds()
-	if beds == 0 or beds >= vessel.crew.size():
-		return (1.0 - get_worst(vessel)) / (rate * (WALLS if beds > 0 else 1.0))
-	var doses: Array[float] = []
-	doses.assign(vessel.crew.map(get_dose))
-	var amount := 0.0
-	while doses.max() < 1.0:
-		_share_out(doses, beds, 0.02)
-		amount += 0.02
-	return amount / rate
+	var out := []
+	if rate <= 0.0:
+		return out
+	for who in vessel.crew:
+		var left := (1.0 - get_dose(who)) / (rate * get_share(who, vessel))
+		if out.is_empty() or left < out[1]:
+			out = [who, left]
+	return out
+
+
+## Those who can start now, for lists: the astronauts first, then volunteers from the crowd until there are enough.
+func get_candidates(count: int, besides: Array = []) -> Array[String]:
+	var out: Array[String] = []
+	for who in get_everybody():
+		if out.size() < count and can_fly(who) and not who in besides:
+			out.append(who)
+	var number := 1
+	while out.size() < count:
+		var recruit := "Recruit %d" % number
+		if is_at_home(recruit) and not is_hurt(recruit) and not recruit in besides:
+			out.append(recruit)
+		number += 1
+	return out
 
 
 ## Those on board who should go home.

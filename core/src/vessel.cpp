@@ -1016,6 +1016,16 @@ double Vessel::pump(int into_root, double amount) {
 	return moves;
 }
 
+void Vessel::renumber(int from, int to) {
+	for (Member &m : members) {
+		m.id = m.id == from ? to : m.id;
+	}
+	for (VesselPart &p : parts) {
+		p.member = p.member == from ? to : p.member;
+	}
+	active = active == from ? to : active;
+}
+
 void Vessel::sort_members(const std::vector<Member> &all) {
 	members.clear();
 	for (const Member &m : all) {
@@ -1132,8 +1142,10 @@ std::vector<Vessel> Vessel::activate_stage() {
 				flight.motion.v += push * (1.0 / mass().mass);
 				lower.flight.motion.v -= push * (1.0 / lower.mass().mass);
 				const std::vector<Member> &stays = lower.members;
+				// Somebody can sit there: it stays a ship, with engines that can be used again.
+				const bool is_ship = stays.empty() && std::any_of(lower.parts.begin(), lower.parts.end(), [](const VesselPart &x) { return x.seats > 0; });
 				for (VesselPart &off : lower.parts) {
-					if (std::none_of(stays.begin(), stays.end(), [&](const Member &m) { return m.id == off.member; })) {
+					if (!is_ship && std::none_of(stays.begin(), stays.end(), [&](const Member &m) { return m.id == off.member; })) {
 						off.running = false;
 						off.stage = -1;
 					}

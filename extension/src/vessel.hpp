@@ -64,6 +64,7 @@ public:
 	godot::Transform3D control(int id);
 	// Ships that were docked in the hangar get numbers, from `next_id` on: "id" and "seat" (name of the part).
 	godot::Array name_ships(int own_id, int next_id);
+	void renumber(int from, int to) { vessel.renumber(from, to); }
 	godot::Transform3D get_moved() const; // Old axes in the new ones, for a part that fell off.
 	// Groups of tanks between docking ports: "key", "member", "fuel", "capacity".
 	godot::Array get_tanks() const;

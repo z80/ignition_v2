@@ -32,6 +32,7 @@ var _hurried := false
 var _was_flying := false
 var _message_left := 0.0
 var _last_aim := Aim.RING
+var _has_stopped := false ## The clock has slowed down for what comes next, and may run again.
 
 
 func take(new_vessel: Vessel) -> void:
@@ -145,7 +146,8 @@ func _process(delta: float) -> void:
 	if _message_left < 0.0:
 		message = ""
 	guide.update(vessel)
-	vessel.next_event = guide.waits
+	vessel.next_event = _get_next_event()
+	_forget_missed_burn()
 	var core := vessel.core
 	# Pitch around the right wing, yaw around the back, roll around the nose.
 	var turn := Vector3(
@@ -165,6 +167,37 @@ func _process(delta: float) -> void:
 		var change := Input.get_axis(&"throttle_down", &"throttle_up")
 		core.throttle = clampf(core.throttle + change * delta * 0.7, 0.0, 1.0)
 	_steer()
+
+
+## When the clock slows down, s from now. Without the autopilot only once: whoever makes the time pass again
+## does not want this burn. And never for a journey that has not begun.
+func _get_next_event() -> float:
+	if autopilot:
+		_has_stopped = false
+		return guide.waits
+	if vessel.get_burn_count() == 0 and guide.goal in [FlightGuide.Goal.TRAVEL, FlightGuide.Goal.GO_HOME] and not guide.knows_arrival:
+		return INF
+	if guide.waits > 12.0:
+		_has_stopped = false
+	elif vessel.warp_index == 0:
+		_has_stopped = true
+	return INF if _has_stopped else guide.waits
+
+
+## By hand: what was not done is not in the plan any more, and nothing else depends on it.
+func _forget_missed_burn() -> void:
+	var core := vessel.core
+	if autopilot or vessel.get_burn_count() == 0 or core.is_burning() or core.throttle > 0.0:
+		return
+	if core.get_time() < vessel.plan[0] + 45.0 + 0.5 * core.get_burn_time(core.get_burn_left(vessel.world).length()):
+		return
+	if guide.goal in [FlightGuide.Goal.TRAVEL, FlightGuide.Goal.GO_HOME, FlightGuide.Goal.MEET]:
+		vessel.set_plan(PackedFloat64Array())
+		guide.set_goal(FlightGuide.Goal.STAY)
+	else:
+		vessel.remove_burn(0)
+	message = "The burn was not made, so it is off the plan. %s plans again." % Actions.label(&"next_step")
+	_message_left = 6.0
 
 
 ## Gives the attitude control its target.

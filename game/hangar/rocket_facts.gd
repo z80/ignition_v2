@@ -107,14 +107,11 @@ func _has(property: StringName) -> bool:
 	return false
 
 
-func _sum(property: StringName) -> int:
-	return design.parts.reduce(func(sum: int, part: VesselDesign.Part) -> int: return sum + int(part.get_info().get(property)), 0)
-
-
 ## [text, is it all right] for each point that a flight needs.
 func get_goals() -> Array:
 	var out := []
-	out.append(["Crew on board", design.has(&"is_command")])
+	var people := design.get_people()
+	out.append(["On board: %s" % " and ".join(people) if not people.is_empty() else "A place for the crew", design.has(&"is_command")])
 	out.append(["Takes off: pushes %.1f times its weight" % lift, lift >= 1.15])
 	var target: String = {&"moon": "the Moon and back", &"rust": "Mars and back"}.get(design.destination, "orbit")
 	out.append(["For %s: %d of %d m/s" % [target, roundi(speed_change), roundi(get_needed_speed())], speed_change >= get_needed_speed()])
@@ -126,20 +123,54 @@ func get_goals() -> Array:
 		out.append(["A docking port for the lander", _has(&"is_port")])
 	elif design.destination == &"moon":
 		out.append(["Landing legs", design.has(&"legs")])
-	var beds := _sum(&"beds")
-	var seats := _sum(&"seats")
 	if design.destination != &"":
-		var dose := Agency.expect(1, beds, Agency.MARS_DAYS if design.destination == &"rust" else Agency.MOON_DAYS)
-		if dose < 1.0:
-			out.append(["Radiation: %d %% of the limit" % roundi(dose * 100.0), true])
-		else:
-			out.append(["Radiation: the limit comes after %d of %d days" % [roundi(Agency.LIMIT_DAYS), roundi(Agency.MARS_DAYS)], false])
-	if beds > 0:
-		out.append(["Crew quarters: %d beds, %d seats" % [beds, seats], true])
+		out.append_array(_get_radiation(people))
+	var can_land := _count_places_home()
+	if can_land > 0 and people.size() > can_land:
+		out.append(["%d on board, but only %d can land" % [people.size(), can_land], false])
 	if design.is_lander():
 		out.append(["Meets the ship that takes the crew home: docking port, cold gas", design.has(&"has_jets") and design.has(&"gas")])
 	else:
 		out.append(["Comes home: parachute, heat shield, decoupler", _comes_home()])
+	return out
+
+
+## For everybody where he sits. Without anybody: in the best place.
+func _get_radiation(people: Array[String]) -> Array:
+	var days := Agency.MARS_DAYS if design.destination == &"rust" else Agency.MOON_DAYS
+	var doses := PackedStringArray()
+	var victims := PackedStringArray()
+	for who in people:
+		var dose := Agency.expect(design.parts[design.find_person(who)].get_info().is_sheltered, days)
+		doses.append("%s %d %%" % [who, roundi(dose * 100.0)])
+		if dose >= 1.0:
+			victims.append(who)
+	if people.is_empty():
+		var dose := Agency.expect(design.has(&"is_sheltered"), days)
+		doses.append("%d %% of the limit" % roundi(dose * 100.0))
+		if dose >= 1.0:
+			victims.append("everybody")
+	if victims.is_empty():
+		return [["Radiation: %s" % ", ".join(doses), true]]
+	return [["Radiation: after %d of %d days too much for %s outside of crew quarters" % [roundi(Agency.LIMIT_DAYS), roundi(days), " and ".join(victims)], false]]
+
+
+## Places in what is left after all stages, without docked ships: only these come down with a parachute.
+func _count_places_home() -> int:
+	if design.is_lander() or not _comes_home():
+		return 0
+	var last := core.copy()
+	while last.get_stage() >= 0:
+		var stage := last.get_stage()
+		last.activate_stage()
+		if last.get_stage() == stage:
+			break
+	var names := last.get_part_names()
+	var ships := design.get_ships()
+	var out := 0
+	for k in design.parts.size():
+		if ships[k] == 0 and design.parts[k].name in names:
+			out += design.parts[k].get_info().seats
 	return out
 
 
@@ -206,7 +237,7 @@ func get_advice() -> String:
 		return "Still %d m/s missing: another stage below. First an interstage around the engine, then a bigger tank and engine." % missing
 	if design.destination == &"moon" and not design.has(&"legs"):
 		return "It needs landing legs around the lowest tank of the lander."
-	if design.destination == &"rust" and not design.has(&"beds"):
+	if design.destination == &"rust" and not design.has(&"is_sheltered"):
 		return "Too much radiation on the way to Mars: it needs crew quarters with thick walls, above the tank of the last stage."
 	if design.destination == &"rust" and not _has(&"is_port"):
 		return "It needs a docking port, so that a lander can come along."

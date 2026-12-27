@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 26**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 27**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -500,7 +500,7 @@ Tested by calculation with a 30 t ship and a 120 t station, both turning: moment
 
 - Tested with a spinning stack cut in two: if the shapes only touch, both halves move exactly as calculated. If they overlap by 5 cm, Jolt pushes them apart. So the two do not collide with each other until they are clear.
 - A decoupler adds a small push, equal and opposite on both sides.
-- Control stays with the half that holds the player. The other half becomes its own vessel, or debris if it has no command seat.
+- Control stays with the half in which the player sits. The other half becomes its own vessel, or debris if it has no place for people.
 - Both halves start in the same bubble and split later by the normal rule.
 - Debris in the atmosphere is removed when it leaves the bubble. In orbit it is kept, up to an adjustable number.
 
@@ -1026,7 +1026,7 @@ Tested without pictures: from the launch pad into the port of a ship in orbit, a
 | Fuel (`Vessel::tanks`, `pump`, `TankPanel`) | What lies between two ports shares its fuel. From one such group to another it is pumped, 40 kg/s |
 | Ports | On top, below, and at the side (`side_port`). In the hangar two ports fit in any direction |
 | Payloads (`VesselDesign.as_payload`, `get_ships`) | A whole ship hangs on the mouse by its free port. Every docked ship has a list of stages of its own. A port without a seat behind it is part of the same ship |
-| Crew | One astronaut for every ship that is docked from the start, as far as there are seats. With U they change places |
+| Crew | Only the player comes along by himself. Everybody else is placed in the hangar, or goes from ship to ship |
 | *Wren*, 1.5 t | Lander for two: 1,070 m/s; down, up and to the ship take about 830 |
 | *Albatross*, 22 t | Three seats, four boosters, 3,700 m/s with *Wren* on its nose |
 | The mission (`FlightGuide.next_step`) | Orbit, Moon, one goes over into the lander, away from the ship with cold gas, down, walk; up into the plane of the ship, dock, everybody over, leave the lander, home |
@@ -1043,7 +1043,7 @@ The way to Mars and back, calculated from the orbits: 46 days there, 81 days of 
 
 | Piece | Numbers | Why |
 |---|---|---|
-| Crew quarters | 2.5 t, 3 beds | Heavy enough that nobody wants to land them |
+| Crew quarters | 2.5 t, 3 places | Heavy enough that nobody wants to land them |
 | Osprey engine | 20 kN, exhaust 7,000 m/s in space, 0.9 t | A ship of 10 t gets 0.2 g: enough in an orbit, far too weak on the ground. In the air of Earth it has a tenth of its thrust |
 | *Stork* | 31 t on the pad, 10 t in orbit, 2,700 m/s | Goes to Mars and back, with a lander at one of its ports |
 
@@ -1058,9 +1058,9 @@ The way to Mars and back, calculated from the orbits: 46 days there, 81 days of 
 | Near another body | The part of the sky that its ground does not hide: 0.5 on the Moon |
 | In the air of Mars | The same, times 0.6: 0.3 on the ground |
 
-- **Walls:** 0.05 in a bed of crew quarters, 1 in a capsule, a lander or a suit. Beds count for the whole docked ship, and those with the highest dose get them.
+- **Walls:** 0.05 in crew quarters, 1 in a capsule, a lander or a suit. It depends only on where somebody sits.
 - **What it means:** the Moon and back 8 %, Mars in a capsule more than twice the limit, Mars and back in crew quarters at most 43 %. On foot or in a lander, somebody can stay on Mars for 67 days.
-- **Before the flight** the hangar and the planner show the expected dose. The guide does not leave for another planet if the limit would be reached on the way; by hand it is possible.
+- **Before the flight** the hangar and the planner show the dose of everybody where he sits. The guide says a word about it and flies: it helps with burns and directions, and does not look after people.
 - **On the way** a bar below each face; the clock slows down at 75 % and at 95 %.
 - **At the limit** (`_bring_home`) only this person is at home at once, hurt, glowing blue and ticking (`residents/glow.gd`), and skips one flight. The others fly on, and the player continues as one of them. A ship without anybody flies on too, and another crew can take it over.
 - **At home** the dose goes back to 0. In space nobody recovers.
@@ -1070,7 +1070,7 @@ The way to Mars and back, calculated from the orbits: 46 days there, 81 days of 
 
 **This is a game.** Really, such a flight raises the risk of cancer and kills nobody at once, walls help little against cosmic rays, and Cherenkov light needs something like water. *Later:* storms on the Sun, with a warning some hours before; belts of radiation around Earth; a dose for a whole life, as a part of the story.
 
-*Assumptions, to be judged by playing:* twenty days, the 5 % behind the walls, three beds, and the numbers of the engine.
+*Assumptions, to be judged by playing:* twenty days, the 5 % behind the walls, three places, and the numbers of the engine.
 
 Order: thrusters and docking over Earth, fuel transfer, the Moon as a dress rehearsal, crew quarters and the engine for space, the planner, and Mars: all done.
 
@@ -1086,6 +1086,7 @@ Order: thrusters and docking over Earth, fuel transfer, the Moon as a dress rehe
 
 | Piece | How it works |
 |---|---|
+| In the hangar | The same planner for the rocket on the desk (`TransferPanel.open_for`), with its speed and its people. The date goes along (`Vessel.wish`) |
 | Date (`best_transfer`) | The cheapest within one rhythm of both planets (138 days). A day of waiting is worth half a metre per second |
 | Leaving (`plan_transfer`) | Planned exactly one day before. Several pushes at the place of the orbit from which the last one points the right way. First roughly, until the path comes close to the planet (Newton's method for three numbers), then exactly, with the pull of all bodies and the real length of the burns |
 | On the way | A push that is 2 cm/s wrong misses by 70 km after a month. So the guide corrects three or four times, with less than 1 m/s in all. The path always leads along with the rotation of the planet, which makes landing and starting cheaper |
@@ -1116,6 +1117,24 @@ guide notices it and plans once more.
 **Decided:** the player is always one person, and steers the ship in which this person sits. Nothing else has to be chosen: getting into the lander is the
 same as steering it. The panel (`vessels/ship_panel.gd`) shows ships, faces and empty seats; a click makes the player that person, or lets him walk over.
 The autopilot follows the same rule: when it goes down with the lander, the player goes along.
+
+**Places** (`Vessel.get_places`, `move_to`). Seats and beds are the same: a part has places, and may have thick walls. The ship can be steered from each of them.
+
+| Where | How |
+|---|---|
+| Hangar, *People* | Six who can fly; whoever has a place, is hurt or away is replaced by a volunteer. Faces are dragged to places beside the rocket. They belong to one launch, never to the file of a rocket |
+| In flight | A click on **+** moves the player, a dragged face somebody else |
+| At the base | **[** and **]**, a click on a face, or **F** in front of somebody |
+| Keys in flight | Only people on board. Other crews: mission control |
+
+**When a ship comes apart** (`_divide_people`), everybody stays in his half. A half with places is a ship with engines, stages and a number of its own; the player
+goes along with his (`_go_along`), and the autopilot stays with the other one. Nobody is asked or moved: it may be on purpose, for a space
+station, or a pilot who lands the lower stage. The list of stages shows the faces of those who would go. *Later:* an autopilot that brings a stage back to the base.
+
+![Places, bars, somebody else, and two halves](docs/images/people.jpg)
+
+**The clock without autopilot.** It slows down once for a planned burn. Whoever makes the time pass again does not want this burn: a minute later it is off the
+plan, and so is the journey to which it belonged.
 
 **Docking ports.** Both can be chosen, by key, in the panel, or in the picture. Without a choice, the best pair is used: the port of the target that looks
 this way, and the own nose. With one, only this pair has magnets. For a port at the side it is not enough to point the nose somewhere; the attitude
@@ -1582,6 +1601,7 @@ Practices that make this reliable:
 | 30 | After a crash | **Home, hurt, and one flight at rest** (`Agency.SKIPS`) |
 | 31 | Launch pad | **Empty**, until the player brings a rocket. Only the main menu shows one |
 | 32 | Radiation | **A dose for everybody; at the limit home, glowing blue.** No storms for now; glow and ticks only at the base |
+| 33 | Who sits where | **The player decides, always.** Nothing moves people by itself, not even the autopilot |
 
 Still open, none of them blocks M0:
 

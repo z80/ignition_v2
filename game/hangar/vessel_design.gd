@@ -16,6 +16,7 @@ class Part:
 	var parent_point := &""
 	var stretch := 1.0
 	var ship := "" ## Only for the seat of a ship that is docked here from the start: its name.
+	var people: Array[String] = [] ## Who sits here at the launch. Never in the file of a rocket.
 
 	func get_info() -> PartInfo:
 		return PartCatalogue.get_info(id)
@@ -24,6 +25,7 @@ class Part:
 		var out := Part.new()
 		for key: String in ["id", "name", "parent", "at", "stage", "twins", "point", "parent_point", "stretch", "ship"]:
 			out.set(key, get(key))
+		out.people = people.duplicate()
 		return out
 
 const FORMAT := 1
@@ -41,6 +43,7 @@ var title := "My rocket"
 var destination := &""
 var parts: Array[Part] = []
 var own_stages := false ## The player has changed the order of the stages.
+var wish := PackedFloat64Array() ## Date of the flight to another planet: departure, arrival (s). Empty: the best one.
 
 
 # --- Building
@@ -50,6 +53,7 @@ func duplicate() -> VesselDesign:
 	out.title = title
 	out.destination = destination
 	out.own_stages = own_stages
+	out.wish = wish.duplicate()
 	for part in parts:
 		out.parts.append(part.copy())
 	return out
@@ -585,6 +589,66 @@ func has(property: StringName) -> bool:
 
 
 ## Built to land elsewhere and to come back to another ship: it has no way home through the air.
+# --- People
+
+## Everybody on board, in the order of the parts.
+func get_people() -> Array[String]:
+	var out: Array[String] = []
+	for part in parts:
+		out.append_array(part.people)
+	return out
+
+
+## Name of the part: the people in it. For [method Vessel.place_crew].
+func get_crew() -> Dictionary:
+	var out := {}
+	for part in parts:
+		if not part.people.is_empty():
+			out[StringName(part.name)] = part.people.duplicate()
+	return out
+
+
+## Number of the part in which somebody sits, or -1.
+func find_person(who: String) -> int:
+	return parts.find_custom(func(part: Part) -> bool: return who in part.people)
+
+
+func count_free_seats(index: int) -> int:
+	return parts[index].get_info().seats - parts[index].people.size()
+
+
+## A free place, behind thick walls if possible, and not in a docked ship if possible. -1: none.
+func find_free_seat() -> int:
+	var ships := get_ships()
+	var out := -1
+	var best := -1
+	for k in parts.size():
+		if count_free_seats(k) > 0:
+			var worth := (2 if ships[k] == 0 else 0) + int(parts[k].get_info().is_sheltered)
+			if worth > best:
+				best = worth
+				out = k
+	return out
+
+
+func seat(who: String, index: int) -> bool:
+	if count_free_seats(index) < 1:
+		return false
+	unseat(who)
+	parts[index].people.append(who)
+	return true
+
+
+func unseat(who: String) -> void:
+	for part in parts:
+		part.people.erase(who)
+
+
+func clear_people() -> void:
+	for part in parts:
+		part.people.clear()
+
+
 func is_lander() -> bool:
 	return has(&"legs") and has(&"is_port") and not has(&"chute")
 
@@ -681,10 +745,10 @@ func to_dictionary() -> Dictionary:
 		var numbers := [basis.x.x, basis.x.y, basis.x.z, basis.y.x, basis.y.y, basis.y.z, basis.z.x, basis.z.y, basis.z.z, origin.x, origin.y, origin.z]
 		list.append({
 			"id": String(part.id), "name": part.name, "parent": part.parent, "stage": part.stage, "twins": part.twins,
-			"point": String(part.point), "parent_point": String(part.parent_point), "stretch": part.stretch, "ship": part.ship,
+			"point": String(part.point), "parent_point": String(part.parent_point), "stretch": part.stretch, "ship": part.ship, "people": part.people.duplicate(),
 			"at": numbers.map(func(x: float) -> float: return snappedf(x, 1.0e-6)),
 		})
-	return {"format": FORMAT, "title": title, "destination": String(destination), "own_stages": own_stages, "parts": list}
+	return {"format": FORMAT, "title": title, "destination": String(destination), "own_stages": own_stages, "wish": Array(wish), "parts": list}
 
 
 ## Null if a part does not exist here, or if the text is not a rocket.
@@ -695,6 +759,7 @@ static func from_dictionary(data: Dictionary) -> VesselDesign:
 	out.title = data.get("title", "Rocket")
 	out.destination = StringName(data.get("destination", ""))
 	out.own_stages = data.get("own_stages", false)
+	out.wish = PackedFloat64Array(data.get("wish", []))
 	for about: Dictionary in data["parts"]:
 		var part := Part.new()
 		part.id = StringName(about["id"])
@@ -708,6 +773,7 @@ static func from_dictionary(data: Dictionary) -> VesselDesign:
 		part.parent_point = StringName(about["parent_point"])
 		part.stretch = about["stretch"]
 		part.ship = about.get("ship", "")
+		part.people.assign(about.get("people", []))
 		var n: Array = about["at"]
 		part.at = Transform3D(Basis(Vector3(n[0], n[1], n[2]), Vector3(n[3], n[4], n[5]), Vector3(n[6], n[7], n[8])).orthonormalized(), Vector3(n[9], n[10], n[11]))
 		out.parts.append(part)
@@ -723,7 +789,10 @@ func save() -> Error:
 	var file := FileAccess.open(path_of(title), FileAccess.WRITE)
 	if file == null:
 		return FileAccess.get_open_error()
-	file.store_string(JSON.stringify(to_dictionary(), "\t", false, true))
+	var plain := duplicate()
+	plain.clear_people() # Next time they may be on Mars.
+	plain.wish.clear()
+	file.store_string(JSON.stringify(plain.to_dictionary(), "\t", false, true))
 	return file.get_error()
 
 

@@ -25,7 +25,7 @@ var legs := false
 var fins := false
 var is_command := false
 var seats := 0
-var beds := 0
+var is_sheltered := false
 var is_decoupler := false
 var goes_on_walls := false
 var wall_distance := 0.0
@@ -41,7 +41,7 @@ func read(new_id: StringName, new_scene: PackedScene) -> bool:
 	id = new_id
 	scene = new_scene
 	for key: String in ["title", "description", "category", "price", "required_technology", "radius", "height", "dry_mass",
-			"is_decoupler", "goes_on_walls", "wall_distance", "has_walls", "can_stretch", "beds"]:
+			"is_decoupler", "goes_on_walls", "wall_distance", "has_walls", "can_stretch", "is_sheltered"]:
 		set(key, part.get(key))
 	is_command = part.get_seats() > 0
 	for point in part.get_points():

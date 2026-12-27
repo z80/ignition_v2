@@ -321,6 +321,10 @@ func get_heading() -> float:
 	return rad_to_deg(north.signed_angle_to(_forward, -world.get_vertical(global_position)))
 
 
+func get_forward() -> Vector3:
+	return _forward
+
+
 func set_heading(degrees: float) -> void:
 	_forward = _north().rotated(world.get_vertical(global_position), -deg_to_rad(degrees))
 	_facing = _forward
@@ -411,6 +415,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_forward = _forward.rotated(up, -way.x)
 		_pitch = clampf(_pitch - way.y, -1.45, 1.3)
 	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif event.is_action_pressed(&"pointer"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif event.is_action_released(&"pointer"):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif event.is_action_pressed(&"sprint"):
 		_keeps_running = not _keeps_running

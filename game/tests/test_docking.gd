@@ -451,6 +451,8 @@ func test_the_player_is_one_of_the_crew() -> void:
 	var wren := vessel.get_lander()
 	var me: String = scene._person
 	check_equal(vessel.captain, me, "the captain")
+	check_equal(vessel.crew, [me], "nobody else comes along by himself")
+	check(vessel.take_in("Ada"), "a second one")
 	var other: String = vessel.crew.filter(func(who: String) -> bool: return who != me)[0]
 	scene._become(other)
 	check_equal(scene._person, other, "somebody else")
@@ -473,7 +475,7 @@ func test_the_player_is_one_of_the_crew() -> void:
 			face.pressed.emit()
 	check_equal(vessel.id, wren, "a click on a face is enough")
 	var event := InputEventAction.new()
-	event.action = &"next_person"
+	event.action = &"next_ship"
 	event.pressed = true
 	scene._unhandled_input(event)
 	check_equal(scene._person, me, "or a key")
@@ -486,14 +488,12 @@ func test_the_player_is_one_of_the_crew() -> void:
 	check(scene.pilot.active and scene._person == me and vessel.crew.size() == 2, "and in again")
 
 
-func test_ships_nearby() -> void:
+## The keys never leave the own ship: other crews are a matter of mission control.
+func test_the_keys_stay_on_board() -> void:
 	var two := _pair(80.0)
-	check_equal(scene._get_nearby().size(), 2, "two ships")
 	var here := vessel
+	var me: String = scene._person
 	scene.pilot.autopilot = false
-	scene._next_nearby(1)
-	check(vessel != here and scene.pilot.active, "one key goes to the other one")
-	check_equal(scene._person, vessel.crew[0], "as its pilot")
-	scene._next_nearby(1)
-	check(vessel == here, "and back")
-	check(two.size() == 2, "")
+	scene._next_face(1)
+	check(vessel == here and scene._person == me and two.size() == 2, "nobody else is on board")
+	check("Mission control" in scene._said, scene._said)

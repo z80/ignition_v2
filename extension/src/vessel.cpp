@@ -1438,6 +1438,7 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("join", "other", "port", "other_port", "id", "other_id"), &IgnVessel::join);
 	ClassDB::bind_method(D_METHOD("get_members"), &IgnVessel::get_members);
 	ClassDB::bind_method(D_METHOD("get_active"), &IgnVessel::get_active);
+	ClassDB::bind_method(D_METHOD("renumber", "from", "to"), &IgnVessel::renumber);
 	ClassDB::bind_method(D_METHOD("get_member_of", "part"), &IgnVessel::get_member_of);
 	ClassDB::bind_method(D_METHOD("undock", "port"), &IgnVessel::undock);
 	ClassDB::bind_method(D_METHOD("control", "id"), &IgnVessel::control);

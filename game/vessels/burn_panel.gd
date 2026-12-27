@@ -120,6 +120,8 @@ func _on_number(_value: float) -> void:
 
 func _remove() -> void:
 	pilot.vessel.remove_burn(index)
+	if pilot.vessel.get_burn_count() == 0 and not pilot.autopilot and pilot.guide.goal == FlightGuide.Goal.TRAVEL and not pilot.guide.knows_arrival:
+		pilot.guide.set_goal(FlightGuide.Goal.STAY) # The journey is off as well.
 	choose(-1)
 
 

@@ -149,6 +149,8 @@ public:
 	// For a vessel that was built with docked ships: each one with a seat becomes a member. The one of the
 	// first part is steered and gets `own_id`, the others the numbers from `next_id` on.
 	void name_members(int own_id, int next_id);
+	// Another number for a member: both halves of a ship may have seats after a separation.
+	void renumber(int from, int to);
 
 	// --- Tanks. What lies between docking ports shares its fuel; from one such group to another it has to be pumped.
 	struct Tanks {

@@ -8,10 +8,12 @@ signal changed ## The design is different now.
 signal hand_changed
 signal said(text: String)
 signal did(what: StringName) ## put, take or no; for sounds.
+signal crew_changed ## Somebody has another place, or is in the hand.
 
 const LAYER := 1 << 15 ## Only for finding parts with the mouse.
 const REACH := 85.0 ## So close to a point the part snaps, in pixels of a screen with 900 lines.
 const LONGEST_HISTORY := 100
+const FACE := 34.0 ## Size of the faces beside the rocket, in pixels of a screen with 900 lines.
 
 var design := VesselDesign.new()
 var held: VesselDesign ## What hangs on the mouse; null: nothing.
@@ -19,6 +21,9 @@ var camera: Camera3D
 var symmetry := 1
 var hovered := -1 ## Part under the mouse.
 var is_active := false
+var person := "" ## Who hangs on the mouse. Empty: nobody.
+var player := "" ## Who the player is: he has a place in the rocket from the beginning.
+var can_fly := func(_who: String) -> bool: return true ## Asks the agency.
 var nodes: Array[RocketPart] = []
 
 ## Where the mouse is on the screen. A test can put its own hand here.
@@ -39,6 +44,7 @@ var _loose := _tint(Color(0.6, 0.8, 1.0, 0.22))
 var _bright := _tint(Color(1.0, 0.85, 0.4, 0.22))
 var _offset := 7.0
 var _wrong := {} ## Numbers of parts that are inside of others, or loose: red.
+var _player_is_out := false ## Taken off by hand: then he is not put back by himself.
 var _hangs := 7.0 ## Where the rocket hung when the hand took something.
 
 
@@ -59,6 +65,8 @@ static func _tint(color: Color) -> StandardMaterial3D:
 func set_design(new_design: VesselDesign) -> void:
 	drop()
 	design = new_design
+	person = ""
+	_player_is_out = false
 	_undo.clear()
 	_redo.clear()
 	_offset = _get_offset()
@@ -89,6 +97,7 @@ func _show() -> void:
 	for k in design.find_loose():
 		_wrong[k] = true
 	_paint_over({})
+	_check_people()
 	changed.emit()
 
 
@@ -229,7 +238,9 @@ func pick(index: int) -> void:
 func copy(index: int) -> void:
 	drop()
 	_before_pick = design.to_dictionary()
-	_hold(design.copy_branch(index))
+	var twin := design.copy_branch(index)
+	twin.clear_people()
+	_hold(twin)
 
 
 func _hold(branch: VesselDesign) -> void:
@@ -256,6 +267,8 @@ func drop() -> void:
 
 ## As if it had never been taken.
 func put_back() -> void:
+	if person != "":
+		put_person(Vector2(-1000.0, -1000.0))
 	if held == null:
 		return
 	held = null
@@ -277,6 +290,7 @@ func place(keep := false) -> bool:
 	var twins := design.new_twins() if _targets.size() > 1 else 0
 	for target in _targets:
 		design.put_in(held, target["parent"], target["at"], target["point"], target["parent_point"], twins, target["stretch"])
+		held.clear_people() # Nobody sits in two places.
 	design.update_stages()
 	did.emit(&"put")
 	var again := held
@@ -290,8 +304,87 @@ func place(keep := false) -> bool:
 	return true
 
 
+# --- People
+
+## Everybody has one place, can fly, and the player is on board.
+func _check_people() -> void:
+	var seen := {}
+	for part in design.parts:
+		part.people.assign(part.people.filter(func(who: String) -> bool: return not seen.has(who) and can_fly.call(who)))
+		part.people.resize(mini(part.people.size(), part.get_info().seats))
+		for who in part.people:
+			seen[who] = true
+	if player != "" and held == null and person == "" and not _player_is_out and not seen.has(player) and can_fly.call(player):
+		var free := design.find_free_seat()
+		if free >= 0:
+			design.seat(player, free)
+
+
+## From the list, or from his place in the rocket.
+func take_person(who: String) -> void:
+	drop()
+	if design.find_person(who) >= 0:
+		remember()
+		design.unseat(who)
+	_player_is_out = _player_is_out or who == player
+	person = who
+	did.emit(&"take")
+	crew_changed.emit()
+
+
+## Onto the place under the mouse; whoever sat there goes back into the list. Elsewhere: back into the list himself.
+func put_person(at: Vector2) -> void:
+	var who := person
+	person = ""
+	var seat := find_seat(at)
+	if not seat.is_empty():
+		remember()
+		if seat["who"] != "":
+			design.unseat(seat["who"])
+			_player_is_out = _player_is_out or seat["who"] == player
+		design.seat(who, seat["part"])
+		_player_is_out = _player_is_out and who != player
+		did.emit(&"put")
+	crew_changed.emit()
+
+
+## All places beside the rocket: "at" (on the screen), "part", "who" (empty: free).
+func get_seats() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if camera == null:
+		return out
+	var s := get_viewport().get_visible_rect().size.y / 900.0
+	for k in design.parts.size():
+		var part := design.parts[k]
+		var info := part.get_info()
+		if info.seats < 1:
+			continue
+		var middle: Vector3 = _shown.global_transform * (part.at * Vector3(0.0, info.height * 0.5, 0.0))
+		var wall := middle + camera.global_basis.x * (info.radius + 0.25)
+		if camera.is_position_behind(wall):
+			continue
+		var at := camera.unproject_position(wall) + Vector2(FACE * 0.7 * s, 0.0)
+		for number in info.seats:
+			out.append({"at": at + Vector2((FACE + 6.0) * s * number, 0.0), "part": k, "who": part.people[number] if number < part.people.size() else ""})
+	return out
+
+
+## The nearest place at this point of the screen, or nothing.
+func find_seat(at: Vector2, reach := 1.0) -> Dictionary:
+	var out := {}
+	var nearest := FACE * reach * get_viewport().get_visible_rect().size.y / 900.0
+	for seat in get_seats():
+		var away := at.distance_to(seat["at"])
+		if away < nearest:
+			nearest = away
+			out = seat
+	return out
+
+
 ## The mouse button goes up: a part that was dragged is put down.
 func release(at: Vector2) -> void:
+	if person != "" and _press != Vector2.INF and at.distance_to(_press) > 14.0:
+		put_person(at)
 	if held and _press != Vector2.INF and at.distance_to(_press) > 14.0:
 		find_targets(at)
 		place()
@@ -470,7 +563,8 @@ func _process(delta: float) -> void:
 			_targets.clear()
 		_show_ghosts(mouse)
 	else:
-		var hit := {} if over_panel else ray(mouse)
+		var over_face: bool = person != "" or find_seat(mouse, 0.55).get("who", "") != ""
+		var hit := {} if over_panel or over_face else ray(mouse)
 		_hover(hit["collider"].get_meta(&"part") if not hit.is_empty() else -1)
 
 
@@ -548,7 +642,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed(&"place_part"):
 		var at: Vector2 = get_mouse.call()
-		if held:
+		var seat := find_seat(at, 0.55)
+		if person != "":
+			put_person(at)
+		elif held == null and not seat.is_empty() and seat["who"] != "":
+			press_at(at)
+			take_person(seat["who"])
+		elif held:
 			find_targets(at)
 			if not place(Input.is_key_pressed(KEY_CTRL)) and _targets.is_empty():
 				said.emit("Move it to a green ball: a free docking port." if held.parts.size() > 1 and held.parts[0].get_info().is_port else "Move it to a green ball." if not held.parts[0].get_info().goes_on_walls else "Move it onto the wall of a tank.")
@@ -560,7 +660,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed(&"copy_part") and hovered >= 0:
 		copy(hovered)
 	elif event.is_action_pressed(&"delete_part"):
-		if held:
+		if person != "":
+			put_person(Vector2(-1000.0, -1000.0))
+		elif held:
 			drop()
 		elif hovered >= 0:
 			remove_part(hovered)

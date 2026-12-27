@@ -30,9 +30,9 @@ const LIST := {
 	&"jump": [Set.ON_FOOT, "Jump, jetpack", "key:Space", "joy:0"],
 	&"sprint": [Set.ON_FOOT, "Run", "key:Shift", "joy:7"],
 	&"use": [Set.ON_FOOT, "Use, enter", "key:F", "joy:2"],
-	&"next_person": [Set.ALWAYS, "Continue as somebody else", "key:C", ""],
-	&"next_ship": [Set.ALWAYS, "Next ship or person nearby", "key:BracketRight", ""],
-	&"last_ship": [Set.ALWAYS, "Previous ship or person nearby", "key:BracketLeft", ""],
+	&"next_ship": [Set.ALWAYS, "Next person on board or at the base", "key:BracketRight", ""],
+	&"last_ship": [Set.ALWAYS, "Previous person on board or at the base", "key:BracketLeft", ""],
+	&"pointer": [Set.ON_FOOT, "Mouse pointer, while held", "key:Tab", ""],
 	&"change_view": [Set.ON_FOOT, "Through the eyes, from behind", "key:V", "joy:9"],
 	&"camera_closer": [Set.ON_FOOT, "Camera closer", "mouse:4", ""],
 	&"camera_farther": [Set.ON_FOOT, "Camera farther away", "mouse:5", ""],
@@ -170,7 +170,9 @@ static func label_of(binding: String) -> String:
 		var layout_key := KEY_NONE
 		if DisplayServer.get_name() != "headless":
 			layout_key = DisplayServer.keyboard_get_keycode_from_physical(event.physical_keycode)
-		return OS.get_keycode_string(layout_key if layout_key != KEY_NONE else event.physical_keycode)
+		const SIGNS := {KEY_BRACKETLEFT: "[", KEY_BRACELEFT: "[", KEY_BRACKETRIGHT: "]", KEY_BRACERIGHT: "]"}
+		var key: Key = layout_key if layout_key != KEY_NONE else event.physical_keycode
+		return SIGNS.get(key, OS.get_keycode_string(key))
 	if event is InputEventMouseButton:
 		return BUTTONS.get(event.button_index, "Mouse button %d" % event.button_index)
 	if event is InputEventJoypadButton:

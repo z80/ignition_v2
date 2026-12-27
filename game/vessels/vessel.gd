@@ -66,6 +66,7 @@ var crew: Array[String] = []
 ## The ships that are docked here, by their numbers: "name", "crew", "destination", "pilot". Empty: only one.
 var ships: Dictionary[int, Dictionary] = {}
 var mother_id := 0 ## Number of the ship that waits for this lander.
+var wish := PackedFloat64Array() ## The date for the flight to another planet that was chosen in the hangar: departure, arrival. Empty: none.
 var pump_into := &"" ## Group of tanks that is being filled, see IgnVessel.get_tanks(); empty: none.
 var fleet: Fleet
 var own_port := &"" ## The docking port that shall be used. Empty: the best one.
@@ -81,6 +82,7 @@ var air_show := AirShow.new()
 var lowest := Vector3.ZERO ## Lower end, in the axes of the vessel.
 
 var _parts: Dictionary[StringName, RocketPart] = {}
+var _seat_of: Dictionary[String, StringName] = {} ## In which part everybody sits.
 var _shape_outdated := false
 var _path_age := INF
 var _path_body := &""
@@ -417,10 +419,6 @@ func has_legs() -> bool:
 	return _parts.values().any(func(part: RocketPart) -> bool: return part.get_modules().any(func(module: PartModule) -> bool: return module is LegModule))
 
 
-func get_beds() -> int:
-	return _parts.values().reduce(func(sum: int, part: RocketPart) -> int: return sum + part.beds, 0)
-
-
 ## The pilot who stays on board, or at least his notes.
 func get_pilot() -> Pilot:
 	if own_pilot == null:
@@ -636,6 +634,7 @@ func activate_stage() -> void:
 	if stage < 0 or state == State.DESTROYED:
 		return
 	wake()
+	_seat_everybody() # As long as everything is still in one piece.
 	var fallen := core.activate_stage()
 	for lower: IgnVessel in fallen:
 		var root := _parts[StringName(lower.get_part_names()[0])]
@@ -651,22 +650,56 @@ func activate_stage() -> void:
 	stage_activated.emit(stage)
 
 
-## What falls off flies on as a vessel without command.
+## What falls off flies on as a vessel without command, or as a ship of its own if there are places for people.
 func _drop(lower: IgnVessel) -> Vessel:
 	var rest := _split_off(lower, lower.get_moved())
 	rest.vessel_name = "Stage of " + vessel_name
 	rest.global_transform = global_transform * lower.get_moved().affine_inverse()
 	rest.crash_speed = 1.3 * BREAKS_AT
-	if lower.get_members().is_empty():
-		rest.add_to_group(&"debris")
+	if rest.is_ship():
+		rest.vessel_name = _name_lower_part()
+		rest.story = story.duplicate(true)
+		_divide_people(rest)
+		if not lower.get_members().is_empty():
+			_share_ships(rest)
 	else:
-		_share_ships(rest) # It carries somebody's seat.
+		rest.add_to_group(&"debris")
 	rest._change_state(state)
+	if rest.is_ship():
+		rest._update_instruments() # Somebody may look at them at once.
 	rest.add_collision_exception_with(self)
 	for other: Vessel in get_tree().get_nodes_in_group(&"debris"):
 		if other != rest:
 			rest.add_collision_exception_with(other)
 	return rest
+
+
+func _name_lower_part() -> String:
+	var out := "Lower part of " + vessel_name
+	return fleet.get_free_name(out) if fleet else out
+
+
+## After a separation: everybody stays in the part in which he sits. Both halves may have places of the same ship;
+## then the lower one gets a number of its own.
+func _divide_people(rest: Vessel) -> void:
+	var gone := _seat_of.keys().filter(func(who: String) -> bool: return rest._parts.has(_seat_of[who]))
+	if ships.is_empty():
+		for who: String in gone:
+			crew.erase(who)
+			rest.crew.append(who)
+	else:
+		for number in rest.core.get_members():
+			if not number in core.get_members():
+				continue
+			var fresh := fleet.get_next_id()
+			rest.core.renumber(number, fresh)
+			var theirs: Array = ships[number]["crew"].filter(func(who: String) -> bool: return who in gone)
+			ships[number]["crew"] = ships[number]["crew"].filter(func(who: String) -> bool: return not who in gone)
+			ships[fresh] = {"name": rest.vessel_name, "crew": theirs, "destination": "", "pilot": {}}
+			fleet.note_numbers(self)
+	for who: String in gone:
+		rest._seat_of[who] = _seat_of[who]
+		_seat_of.erase(who)
 
 
 ## A new vessel for these parts. `moved`: the axes of this one in those of the new one.
@@ -723,6 +756,8 @@ func _remember_ship() -> void:
 
 ## Becomes one with another vessel, which disappears. This one is steered.
 func dock(other: Vessel, port: StringName, other_port: StringName) -> void:
+	_seat_everybody()
+	other._seat_everybody()
 	_remember_ship()
 	other._remember_ship()
 	_flatten()
@@ -750,6 +785,7 @@ func dock(other: Vessel, port: StringName, other_port: StringName) -> void:
 	other._parts.clear()
 	ships.merge(other.ships)
 	crew.append_array(other.crew)
+	_seat_of.merge(other._seat_of)
 	if other.story["began"] >= 0.0:
 		story["began"] = other.story["began"] if story["began"] < 0.0 else minf(story["began"], other.story["began"])
 	story["highest"] = maxf(story["highest"], other.story["highest"])
@@ -768,6 +804,9 @@ func _rename(part_name: StringName, new_name: StringName) -> void:
 	_parts[new_name] = part
 	part.name = new_name
 	core.rename(part_name, new_name)
+	for who in _seat_of:
+		if _seat_of[who] == part_name:
+			_seat_of[who] = new_name
 	for one in design.parts:
 		if one.name == part_name:
 			one.name = new_name
@@ -787,6 +826,7 @@ func _refresh_after_docking() -> void:
 
 ## Separates at a port. Returns the part that leaves; this one is steered as before.
 func undock(port: StringName) -> Vessel:
+	_seat_everybody()
 	var names := _parts.keys()
 	var away := Vector3.UP
 	for module in _parts[port].get_modules():
@@ -800,6 +840,7 @@ func undock(port: StringName) -> Vessel:
 		away = -away
 	rest.vessel_name = "Part of " + vessel_name
 	rest.story = story.duplicate(true)
+	_divide_people(rest)
 	_share_ships(rest)
 	rest.legs_out = legs_out
 	rest.global_transform = global_transform * (left["moved"] as Transform3D).affine_inverse()
@@ -866,6 +907,120 @@ func set_crew(people: Array[String]) -> void:
 		_count_crew()
 
 
+## Everybody as he was placed in the hangar. `places`: name of the part and the people in it.
+func place_crew(places: Dictionary) -> void:
+	for part_name: StringName in places:
+		if not _parts.has(part_name):
+			continue
+		for who: String in places[part_name]:
+			_seat_of[who] = part_name
+			if ships.is_empty():
+				crew.append(who)
+			else:
+				ships[core.get_member_of(part_name)]["crew"].append(who)
+	_count_crew()
+
+
+# --- Places
+
+## All parts with places, those of the steered ship first: "part", "title", "seats", "sheltered", "ship" (its
+## number), "people".
+func get_places() -> Array[Dictionary]:
+	_seat_everybody()
+	var out: Array[Dictionary] = []
+	for part_name in _parts:
+		var part := _parts[part_name]
+		if part.get_seats() > 0:
+			var number := core.get_member_of(part_name) if not ships.is_empty() else id
+			out.append({
+				"part": part_name, "title": part.title, "seats": part.get_seats(), "sheltered": part.is_sheltered, "ship": number,
+				"people": crew.filter(func(who: String) -> bool: return _seat_of.get(who, &"") == part_name),
+			})
+	var numbers := ships.keys()
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if a["ship"] != b["ship"]:
+			return a["ship"] == id or b["ship"] != id and numbers.find(a["ship"]) < numbers.find(b["ship"])
+		return String(a["part"]) < String(b["part"]))
+	return out
+
+
+## Everybody on board, in the order in which the places are shown.
+func get_people() -> Array[String]:
+	var out: Array[String] = []
+	for place in get_places():
+		out.append_array(place["people"])
+	return out
+
+
+## The part in which somebody sits.
+func get_seat_of(who: String) -> StringName:
+	_seat_everybody()
+	return _seat_of.get(who, &"")
+
+
+func is_sheltered(who: String) -> bool:
+	var part_name := get_seat_of(who)
+	return _parts.has(part_name) and _parts[part_name].is_sheltered
+
+
+## Goes to another place, also in a docked ship. False: nothing is free there.
+func move_to(who: String, part_name: StringName) -> bool:
+	if not who in crew or not _parts.has(part_name) or get_seat_of(who) == part_name or _count_free(part_name) < 1:
+		return false
+	if not ships.is_empty():
+		ships[get_ship_of(who)]["crew"].erase(who)
+		ships[core.get_member_of(part_name)]["crew"].append(who)
+	_seat_of[who] = part_name
+	_count_crew()
+	return true
+
+
+func _count_free(part_name: StringName) -> int:
+	return _parts[part_name].get_seats() - crew.filter(func(who: String) -> bool: return _seat_of.get(who, &"") == part_name).size()
+
+
+## A free place in this ship, behind thick walls if possible. Empty: none.
+func _find_place(ship_id: int) -> StringName:
+	var out := &""
+	for part_name in _parts:
+		if _parts[part_name].get_seats() > 0 and (ships.is_empty() or core.get_member_of(part_name) == ship_id) and _count_free(part_name) > 0:
+			if out == &"" or _parts[part_name].is_sheltered and not _parts[out].is_sheltered:
+				out = part_name
+	return out
+
+
+## Whoever has no place yet, or has changed the ship, takes the best free one.
+func _seat_everybody() -> void:
+	for who: String in _seat_of.keys():
+		var part_name := _seat_of[who]
+		if not who in crew or not _parts.has(part_name) or not ships.is_empty() and core.get_member_of(part_name) != get_ship_of(who):
+			_seat_of.erase(who)
+	for who in crew:
+		if not _seat_of.has(who):
+			var place_ := _find_place(get_ship_of(who))
+			if place_ != &"":
+				_seat_of[who] = place_
+
+
+## The people who are in what falls off, for each stage that has not been used yet.
+func get_people_of_stages() -> Dictionary:
+	var out := {}
+	var places := get_places()
+	if places.size() < 2 or places.all(func(place: Dictionary) -> bool: return place["people"].is_empty()):
+		return out
+	var later := core.copy()
+	while later.get_stage() >= 0:
+		var stage := later.get_stage()
+		for lower: IgnVessel in later.activate_stage():
+			var names := lower.get_part_names()
+			for place in places:
+				if String(place["part"]) in names and not place["people"].is_empty():
+					out[stage] = out.get(stage, []) + place["people"]
+		if later.get_stage() == stage:
+			break
+	return out
+
+
 func get_seats_of(ship_id: int) -> int:
 	var out := 0
 	for part_name in _parts:
@@ -923,8 +1078,7 @@ func lose(who: String) -> void:
 		ship["crew"].erase(who)
 	if captain == who:
 		captain = ""
-	if crew.is_empty() and own_pilot:
-		own_pilot.autopilot = false # Nobody is there who could switch it on.
+	_seat_of.erase(who)
 
 
 ## Somebody gets in from outside, where a seat is free. False: there is none.
@@ -1109,6 +1263,9 @@ func write() -> Dictionary:
 	out["name"] = vessel_name
 	out["id"] = id
 	out["crew"] = crew
+	_seat_everybody()
+	out["seats"] = _seat_of.duplicate()
+	out["wish"] = wish
 	out["target"] = target_id
 	out["ports"] = [String(own_port), String(target_port)]
 	out["mother"] = mother_id
@@ -1155,6 +1312,10 @@ func read(data: Dictionary) -> void:
 	ships.clear()
 	for number: String in data.get("ships", {}):
 		ships[number.to_int()] = data["ships"][number]
+	wish = PackedFloat64Array(data.get("wish", []))
+	_seat_of.clear()
+	for who: String in data.get("seats", {}):
+		_seat_of[who] = StringName(data["seats"][who])
 	if is_followed:
 		world.follow(core)
 	global_transform = core.get_transform(world)

@@ -19,6 +19,7 @@ var _font: Font
 var _stages := []
 var _stages_age := 1.0
 var _crew := ""
+var _falling := {} ## See Vessel.get_people_of_stages().
 var hides_target := false ## While the map lies on the picture.
 var is_covered := false ## By a window that needs the whole place.
 var only_words := false ## Height and guide, and nothing in front of the people below.
@@ -63,6 +64,7 @@ func _process(delta: float) -> void:
 	if _stages_age > 0.25:
 		_stages_age = 0.0
 		_stages = pilot.vessel.core.get_stages()
+		_falling = pilot.vessel.get_people_of_stages()
 	var s := MenuLook.get_scale(get_viewport())
 	_lamps.place(Vector2(size.x * 0.5 - 338.0 * s, size.y - 212.0 * s), s)
 	_crew = _describe_crew()
@@ -143,17 +145,14 @@ func _draw() -> void:
 	_draw_target(s)
 
 
-## How much radiation there was, and how long it can go on like this. Nothing near Earth.
+## Who has to leave this place first because of the radiation. Nothing near Earth.
 func _describe_crew() -> String:
 	var vessel := pilot.vessel
 	var agency := vessel.fleet.agency if vessel.fleet else null
 	if agency == null or vessel.crew.is_empty():
 		return ""
-	var dose := agency.get_worst(vessel)
-	var left := agency.get_time_left(vessel)
-	if dose < 0.005 and not is_finite(left):
-		return ""
-	return "Radiation %d %%" % floori(dose * 100.0) + (", %s left" % time(left) if is_finite(left) else "")
+	var next := agency.get_next_victim(vessel)
+	return "Radiation: %s left for %s" % [time(next[1]), next[0]] if not next.is_empty() else ""
 
 
 func _get_crew_height() -> float:
@@ -411,6 +410,15 @@ func _draw_stages(s: float, core: IgnVessel) -> void:
 		var now: bool = row[1]
 		var name_ := "Burning" if now else ("Stage %d" % (int(stage["stage"]) + 1) if stage["speed_change"] > 1.0 else ("Parachute" if stage["stage"] == 0 else "Separate"))
 		_text(Vector2(22 * s, y), name_, 16 * s, ORANGE if now else PALE)
+		# Whoever sits in what falls off then. Perhaps on purpose, so nobody is asked.
+		var at := (268.0 if stage["speed_change"] > 1.0 else 112.0) * s
+		for who: String in _falling.get(int(stage["stage"]), []) if not now else []:
+			var picture := Figure.get_face(who)
+			if picture:
+				draw_circle(Vector2(at + 11 * s, y - 6 * s), 13 * s, Color(ORANGE, 0.9), true, -1.0, true)
+				draw_circle(Vector2(at + 11 * s, y - 6 * s), 11.5 * s, Color(0.30, 0.40, 0.52), true, -1.0, true)
+				draw_texture_rect(picture, Rect2(at + 1 * s, y - 16 * s, 20 * s, 20 * s), false)
+				at += 29 * s
 		if stage["speed_change"] > 1.0:
 			_text(Vector2(110 * s, y), "+%s" % speed(stage["speed_change"]), 16 * s, PALE, HORIZONTAL_ALIGNMENT_RIGHT, 150 * s)
 			if now:

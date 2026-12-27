@@ -10,10 +10,14 @@ const DIM := FlightHud.DIM
 const ORANGE := FlightHud.ORANGE
 const GREEN := Color(0.45, 0.95, 0.5)
 const RED := Color(1.0, 0.45, 0.35)
-const TITLES := ["Crew", "Tanks", "Engines", "Connect", "Air", "Landing"]
+const TITLES := ["Cabins", "Tanks", "Engines", "Connect", "Air", "Landing", "People"]
+const PEOPLE := 6 ## Not a category of parts: those who can fly.
+const LISTED := 6 ## So many faces are always in the list.
 
 var desk: BuildDesk
 var facts := RocketFacts.new()
+var get_candidates := func(_count: int, _besides: Array) -> Array[String]: return [] ## Asks the agency.
+var planner: TransferPanel ## For the flight to another planet.
 var thumbnails := Thumbnails.new()
 
 var _category := 0
@@ -24,6 +28,7 @@ var _about: RichTextLabel
 var _name: LineEdit
 var _goal: OptionButton
 var _goals: VBoxContainer
+var _plan: Button
 var _stages: VBoxContainer
 var _totals: Label
 var _advice: Label
@@ -50,6 +55,7 @@ func _ready() -> void:
 	_make_files()
 	desk.changed.connect(refresh)
 	desk.hand_changed.connect(_refresh_bar)
+	desk.crew_changed.connect(_refresh_crew)
 	desk.said.connect(say)
 
 
@@ -134,13 +140,42 @@ func _show_category(category: int) -> void:
 	for child in _shelf.get_children():
 		child.queue_free()
 	_cards.clear()
+	if category == PEOPLE:
+		_show_people()
+		return
 	for info in PartCatalogue.get_all():
 		if info.category == category and Progress.can_use(info):
 			_shelf.add_child(_make_card(info))
 	_describe(null)
 
 
+## Whoever sits in the rocket is not in the list, and somebody else moves up.
+func _show_people() -> void:
+	for who: String in get_candidates.call(LISTED, desk.design.get_people() + ([desk.person] if desk.person != "" else [])):
+		var card := _make_empty_card(who, Figure.get_face(who), func() -> void: desk.take_person(who))
+		card.tooltip_text = "This is you" if who == desk.player else ""
+		_shelf.add_child(card)
+	_about.text = "[b]People[/b]\n[color=#b8c4d6]Drag a face onto a green ball beside the rocket. Drag it away from there to free the place again.\n\nWithout crew quarters the radiation far from Earth is too much after twenty days. In parts that are dropped on the way, people stay on board.[/color]"
+
+
+## After somebody has moved. Not while he hangs on the mouse: his card still has to notice when the button goes up.
+func _refresh_crew() -> void:
+	if desk.person != "":
+		return
+	if _category == PEOPLE:
+		_show_category(PEOPLE)
+	_refresh_goals()
+	_refresh_bar()
+
+
 func _make_card(info: PartInfo) -> Button:
+	var card := _make_empty_card(info.title, thumbnails.get_picture(info.id), func() -> void: desk.take_new(info.id))
+	card.mouse_entered.connect(_describe.bind(info))
+	_cards[info.id] = card.get_child(0)
+	return card
+
+
+func _make_empty_card(words: String, look: Texture2D, take: Callable) -> Button:
 	var card := Button.new()
 	card.custom_minimum_size = Vector2(134, 138)
 	card.focus_mode = Control.FOCUS_NONE
@@ -149,20 +184,18 @@ func _make_card(info: PartInfo) -> Button:
 	card.add_theme_stylebox_override("pressed", _box(Color(0.35, 0.28, 0.16, 0.95), 4.0))
 	# Click and click again, or drag it into the hall.
 	card.button_down.connect(func() -> void:
-		desk.take_new(info.id)
-		desk.press_at(get_viewport().get_mouse_position()))
-	card.button_up.connect(func() -> void: desk.release(get_viewport().get_mouse_position()))
-	card.mouse_entered.connect(_describe.bind(info))
+		take.call()
+		desk.press_at(desk.get_mouse.call()))
+	card.button_up.connect(func() -> void: desk.release(desk.get_mouse.call()))
 	var picture := TextureRect.new()
-	picture.texture = thumbnails.get_picture(info.id)
+	picture.texture = look
 	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6)
 	picture.offset_bottom = -26.0
 	card.add_child(picture)
-	_cards[info.id] = picture
-	var title := _label(card, info.title, 13)
+	var title := _label(card, words, 13)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	title.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -188,8 +221,8 @@ func _describe(info: PartInfo) -> void:
 	if info.gas > 0.0:
 		mass += " + %d kg cold gas" % roundi(info.gas)
 	lines.append("Mass: " + mass)
-	if info.seats > 0 or info.beds > 0:
-		lines.append("Beds: %d" % info.beds if info.beds > 0 else "Seats: %d" % info.seats)
+	if info.seats > 0:
+		lines.append("Places: %d%s" % [info.seats, ", behind thick walls" if info.is_sheltered else ""])
 	if info.thrust > 0.0:
 		lines.append("Thrust: %d kN, on the ground %d" % [roundi(info.thrust / 1000.0), roundi(info.thrust_ground / 1000.0)])
 		lines.append("Exhaust: %d m/s" % roundi(info.exhaust_speed))
@@ -217,6 +250,7 @@ func _make_rocket_panel() -> void:
 		desk.design.destination = VesselDesign.DESTINATIONS.keys()[item]
 		refresh())
 	box.add_child(_goal)
+	_plan = _button(box, "Plan the flight ...", open_planner, "When to leave, how much speed that needs, and the radiation on the way")
 	_goals = VBoxContainer.new()
 	box.add_child(_goals)
 	box.add_child(HSeparator.new())
@@ -245,18 +279,34 @@ func refresh() -> void:
 	if not _name.has_focus():
 		_name.text = desk.design.title
 	_goal.select(maxi(VesselDesign.DESTINATIONS.keys().find(desk.design.destination), 0))
+	_refresh_goals()
+	_refresh_stages()
+	_totals.text = "%d parts    %.1f t    price %d" % [desk.design.parts.size(), facts.mass / 1000.0, roundi(facts.price)]
+	if facts.core.has_jets():
+		_totals.text += "\nCold gas for %.0f m/s" % facts.core.get_gas_speed()
+	if _category == PEOPLE and desk.person == "":
+		_show_category(PEOPLE)
+	_refresh_bar()
+
+
+func _refresh_goals() -> void:
+	_plan.visible = desk.design.destination == &"rust" and not desk.design.is_empty()
+	if not desk.design.wish.is_empty() and planner:
+		_plan.text = "Leaves in %d days ..." % maxi(roundi((desk.design.wish[0] - planner.get_time()) / 86400.0), 0)
+	else:
+		_plan.text = "Plan the flight ..."
 	for child in _goals.get_children():
 		child.queue_free()
 	for goal: Array in facts.get_goals():
 		var line := _label(_goals, "%s  %s" % ["✔" if goal[1] else "✖", goal[0]], 14, GREEN if goal[1] else RED)
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_refresh_stages()
-	_totals.text = "%d parts    %.1f t    price %d" % [desk.design.parts.size(), facts.mass / 1000.0, roundi(facts.price)]
-	if facts.core.has_jets():
-		_totals.text += "\nCold gas for %.0f m/s" % facts.core.get_gas_speed()
 	if _said <= 0.0:
 		_advice.text = facts.get_advice()
-	_refresh_bar()
+
+
+func open_planner() -> void:
+	if planner and not planner.open_for(self):
+		say("No flight found.")
 
 
 func _refresh_stages() -> void:

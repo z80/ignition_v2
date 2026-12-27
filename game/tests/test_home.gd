@@ -147,7 +147,7 @@ func test_after_a_crash() -> void:
 
 	# He cannot fly, but others can.
 	check(agency.get_free(victim) != victim, "somebody else has to fly")
-	_press(&"next_person")
+	_press(&"next_ship")
 	check(player.who != victim and not player.is_hurt, "continue as %s" % player.who)
 	for i in 5:
 		await tree.process_frame
@@ -232,3 +232,41 @@ func test_undo_brings_the_view_back() -> void:
 			if someone.visible:
 				check(absf(someone.position.y - scene.people.get_ground(someone.position)) < 0.5, "%s stands on the ground" % someone.who)
 	Settings.set_value("game", "launch_view", 0)
+
+
+## Three ways to somebody else at the base: a key, a click, and walking up to him.
+func test_somebody_else_at_the_base() -> void:
+	scene.new_game()
+	for i in 5:
+		await tree.process_frame
+	var me: String = scene._person
+	var panel: Control = scene._people_panel
+	check(panel.visible, "the faces are there")
+	check(scene._get_people_at_base().size() >= 6 and me in scene._get_people_at_base(), "%s" % [scene._get_people_at_base()])
+	_press(&"next_ship")
+	var second: String = scene._person
+	check(second != me and player.who == second, "a key: %s" % second)
+	_press(&"last_ship")
+	check_equal(scene._person, me, "and back")
+	for i in 3:
+		await tree.process_frame
+	var faces := panel.find_children("*", "Button", true, false)
+	check_equal(faces.size(), scene._get_people_at_base().size(), "a face for everybody")
+	for face: Button in faces:
+		if "Ravi" in face.tooltip_text:
+			face.pressed.emit()
+	check_equal(scene._person, "Ravi", "a click")
+	var maya: Spectator = scene.people.find("Maya")
+	maya.position = scene.people.to_local(player.global_position + player.get_forward() * 1.5)
+	check_equal(scene._find_person_ahead(), "Maya", "right in front of him")
+	scene._said_left = 0.0
+	scene._update_words()
+	check("Maya" in scene._hint.text, scene._hint.text)
+	_press(&"use")
+	check_equal(scene._person, "Maya", "face to face")
+	var ravi: Spectator = scene.people.find("Ravi")
+	for i in 2:
+		await tree.process_frame
+	check(ravi.visible, "he stays where he was")
+	agency.hurt("Maya", true)
+	check("Maya" in scene._get_people_at_base(), "also as somebody who is hurt")

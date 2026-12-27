@@ -25,8 +25,8 @@ enum Category { COMMAND, TANKS, ENGINES, CONNECT, AIR, LANDING }
 @export var ship_name := ""
 ## Separates from the part it is attached to, with everything below it.
 @export var is_decoupler := false
-@export var seats := 0 ## For people who can steer.
-@export var beds := 0 ## Places behind thick walls that keep the radiation out, see [Agency].
+@export var seats := 0 ## Places for people. The ship can be steered from each of them.
+@export var is_sheltered := false ## Thick walls keep the radiation out, see [Agency].
 
 @export_group("Building")
 ## Is put onto the wall of another part. Its +X axis points away from the wall.
@@ -77,7 +77,7 @@ func _get_configuration_warnings() -> PackedStringArray:
 
 ## For the crew it is a capsule with one seat, unless it says something else.
 func get_seats() -> int:
-	return seats if seats > 0 or beds > 0 or category != Category.COMMAND else 1
+	return seats if seats > 0 or category != Category.COMMAND else 1
 
 
 ## Modules of this part, not those of parts attached to it.

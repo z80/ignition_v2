@@ -238,10 +238,9 @@ func test_where_radiation_is() -> void:
 	check_near(agency.get_rate("rust", 0.0) / full, 0.3, 0.01, "on Mars the air helps too")
 	check(agency.get_rate("rust", 40000.0) > agency.get_rate("rust", 0.0) * 2.0, "more in an orbit around it")
 	# What it means for the flights.
-	check(Agency.expect(1, 0, Agency.MOON_DAYS) < 0.1, "a capsule is enough for the Moon")
-	check(Agency.expect(1, 0, 46.0) > 2.0, "but not for Mars")
-	check(Agency.expect(3, 3, Agency.MARS_DAYS) < 0.5, "with crew quarters it is")
-	check_near(Agency.expect(2, 1, 20.0), 0.525, 0.03, "two share one bed")
+	check(Agency.expect(false, Agency.MOON_DAYS) < 0.1, "a capsule is enough for the Moon")
+	check(Agency.expect(false, 46.0) > 2.0, "but not for Mars")
+	check(Agency.expect(true, Agency.MARS_DAYS) < 0.5, "crew quarters are")
 
 
 func test_radiation_in_a_capsule() -> void:
@@ -254,10 +253,11 @@ func test_radiation_in_a_capsule() -> void:
 	_put_into_orbit(vessel)
 	agency.live(200.0 * DAY)
 	check_equal(agency.get_dose(who), 0.0, "nothing in a low orbit")
-	check_equal(agency.get_time_left(vessel), INF, "for as long as he likes")
+	check_equal(agency.get_next_victim(vessel), [], "for as long as he likes")
 
 	_put_far_away(vessel)
-	var left := agency.get_time_left(vessel)
+	check_equal(agency.get_next_victim(vessel)[0], who, "it says who")
+	var left: float = agency.get_next_victim(vessel)[1]
 	check(left > 19.0 * DAY and left < 21.0 * DAY, "%.1f days" % (left / DAY))
 	var warned := []
 	agency.exposed.connect(func(name: String, _ship: Vessel, level: float) -> void: warned.append([name, level]))
@@ -267,16 +267,15 @@ func test_radiation_in_a_capsule() -> void:
 	check_equal(warned, [[who, 0.75]], "a warning")
 	agency.live(0.1 * DAY)
 	check_equal(warned.size(), 1, "only once")
-	scene.pilot._process(0.0)
-	check("fly home" in scene.pilot.guide.text and who in scene.pilot.guide.text, scene.pilot.guide.text)
-	check(scene._hud._describe_crew().begins_with("Radiation 77 %"), scene._hud._describe_crew())
+	check(who in scene._hud._describe_crew() and "left" in scene._hud._describe_crew(), scene._hud._describe_crew())
 
 	var saved: Dictionary = bytes_to_var(var_to_bytes(scene._write()))
 	var before := agency.get_dose(who)
 	scene._read(JSON.parse_string(JSON.stringify(saved, "", false, true)))
 	check_near(agency.get_dose(who), before, 1e-6, "also after loading")
 	var guide: FlightGuide = scene.pilot.guide
-	check("crew quarters" in guide.fly_to_planet(vessel, &"rust"), "the guide does not fly to Mars like that")
+	check_equal(guide.fly_to_planet(vessel, &"rust"), "", "the guide flies wherever the player wants")
+	check(who in scene._said and "crew quarters" in scene._said, "but says a word: " + scene._said)
 
 	# On foot the dose goes on, and at home it is forgotten.
 	agency.live(4.0 * DAY)
@@ -318,7 +317,7 @@ func test_only_one_goes_home() -> void:
 	scene.design = ReadyMade.get_design(&"Albatross")
 	scene.start_again()
 	var agency: Agency = scene.agency
-	check_equal(vessel.crew.size(), 2, "two on board")
+	check(vessel.take_in("Ada"), "two on board")
 	var me: String = scene._person
 	var other: String = vessel.crew.filter(func(who: String) -> bool: return who != me)[0]
 	_put_far_away(vessel)
@@ -355,8 +354,8 @@ func test_the_long_distance_ship() -> void:
 	scene.design = ReadyMade.get_design(&"Stork")
 	scene.start_again()
 	var guide: FlightGuide = scene.pilot.guide
-	check_equal(vessel.get_beds(), 3, "three beds")
-	check_equal(vessel.get_seats(), 3, "three seats")
+	check_equal(vessel.get_seats(), 6, "three places in the capsule and three in the quarters")
+	check(vessel.is_sheltered(scene._person), "the player begins behind thick walls")
 	scene.pilot.autopilot = true
 	Engine.time_scale = 4.0
 	await _wait(func() -> bool: return vessel.state == Vessel.State.FLYING, 2500)
@@ -366,7 +365,7 @@ func test_the_long_distance_ship() -> void:
 	var stages := vessel.core.get_stages()
 	var left: float = stages.reduce(func(sum: float, stage: Dictionary) -> float: return sum + stage["speed_change"], 0.0)
 	check(left > 2600.0, "a long way is left: %.0f m/s" % left)
-	check(scene.agency.forecast(vessel, Agency.MARS_DAYS * DAY) < 0.5, "thick walls: %.2f" % scene.agency.forecast(vessel, Agency.MARS_DAYS * DAY))
+	check(scene.agency.forecast(scene._person, vessel, Agency.MARS_DAYS * DAY) < 0.5, "good enough for Mars")
 
 	# As a trial to the Moon, although nobody can land there.
 	vessel.destination = &"moon"
@@ -383,14 +382,28 @@ func test_the_long_distance_ship() -> void:
 	check(not scene.pilot.autopilot and guide.visited, "it cannot land: " + scene.pilot.message)
 	scene.pilot.autopilot = true
 	await _fly(400000.0, func() -> bool: return guide.goal == FlightGuide.Goal.RETURN, "home")
+	check_equal(vessel.get_people_of_stages().values(), [[scene._person]], "he sits in what will be dropped")
+	check(vessel.move_to(scene._person, _find_part(&"capsule_three")), "over into the capsule")
+	check_equal(vessel.get_people_of_stages(), {}, "now he comes home")
 	await _fly(100000.0, func() -> bool: return vessel.state == Vessel.State.TOUCHING, "through the air")
 	check(vessel.instruments["surface_speed"] < 10.5, "with its parachutes: %.1f m/s" % vessel.instruments["surface_speed"])
+
+
+## The first part of this kind in the ship of the player.
+func _find_part(id: StringName) -> StringName:
+	for part in vessel.design.parts:
+		if part.id == id:
+			return StringName(part.name)
+	return &""
 
 
 ## Two launches, one ship: Stork takes Robin along. Robin lands, Stork waits, and Stork alone goes home.
 func test_to_mars_and_back() -> void:
 	scene.design = ReadyMade.get_design(&"Stork")
+	for who: String in ["Lin", "Ada"]:
+		scene.design.seat(who, scene.design.find_free_seat())
 	scene.start_again()
+	check_equal(vessel.get_people(), ["Lin", "Ada"] as Array[String], "a crew of two")
 	var stork := vessel
 	var mother := stork.id
 	scene.pilot.autopilot = true
@@ -425,7 +438,11 @@ func test_to_mars_and_back() -> void:
 
 	scene._steer(mother)
 	var agency: Agency = scene.agency
-	check(vessel.get_beds() >= vessel.crew.size(), "a bed for everybody")
+	check(vessel.is_sheltered("Lin") and vessel.is_sheltered("Ada"), "behind thick walls")
+	check_equal(vessel.crew.size(), 3, "with the one who has brought the lander")
+	for who in vessel.crew.duplicate():
+		vessel.move_to(who, _find_part(&"crew_quarters"))
+	check(vessel.crew.all(vessel.is_sheltered), "all three behind the walls")
 	var guide: FlightGuide = scene.pilot.guide
 	check_equal(guide.next_step(vessel), "", "a way to Mars")
 	check(guide.departs > vessel.core.get_time() and guide.arrives > guide.departs + 30.0 * 86400.0, "leaves in %.0f days, flies %.0f" % [(guide.departs - vessel.core.get_time()) / 86400.0, (guide.arrives - guide.departs) / 86400.0])
@@ -460,10 +477,13 @@ func test_to_mars_and_back() -> void:
 	guide = scene.pilot.guide
 	await _fly(90000.0, func() -> bool: return vessel.ships.size() == 2, "to the ship that waits")
 	await _fly(9000.0, func() -> bool: return vessel.id == mother and vessel.ships.is_empty(), "everybody into the big ship")
-	check_equal(vessel.crew.size(), 2, "both are there")
+	check_equal(vessel.crew.size(), 3, "all are there")
 	await _fly(4.0e7, func() -> bool: return guide.goal == FlightGuide.Goal.RETURN, "home")
 	check_equal(vessel.instruments["body"], "home", "at Earth")
-	check(agency.get_worst(vessel) > 0.05 and agency.get_exposed(vessel).is_empty(), "with %.0f %% of the radiation" % (agency.get_worst(vessel) * 100.0))
+	check(agency.get_worst(vessel) > 0.05 and agency.get_worst(vessel) < 1.0, "with %.0f %% of the radiation" % (agency.get_worst(vessel) * 100.0))
+	for who in vessel.crew.duplicate():
+		vessel.move_to(who, _find_part(&"capsule_three"))
+	check_equal(vessel.get_people_of_stages(), {}, "everybody in the capsule")
 	await _fly(100000.0, func() -> bool: return vessel.state == Vessel.State.TOUCHING, "through the air")
 	check(vessel.instruments["surface_speed"] < 10.5, "with its parachutes: %.1f m/s" % vessel.instruments["surface_speed"])
 
@@ -474,7 +494,7 @@ func test_the_big_ship_and_its_lander() -> void:
 	var guide: FlightGuide = scene.pilot.guide
 	check_equal(vessel.vessel_name, "Albatross", "the big ship")
 	check_equal(vessel.ships.size(), 2, "carries another one")
-	check_equal(vessel.crew.size(), 2, "with a crew of two")
+	check_equal(vessel.crew.size(), 1, "with only the player")
 	var mother := vessel.id
 	var wren := vessel.get_lander()
 	check_equal(vessel.ships[wren]["name"], "Wren", "a lander")
@@ -493,7 +513,7 @@ func test_the_big_ship_and_its_lander() -> void:
 	await _fly(4000.0, func() -> bool: return vessel.id == wren, "over into the lander")
 	check_equal(fleet.get_ships().size(), 2, "two ships now")
 	var ship := fleet.find(mother)
-	check(ship != null and ship.crew.size() == 1 and vessel.crew.size() == 1, "one stays, one goes down")
+	check(ship != null and ship.crew.is_empty() and vessel.crew.size() == 1, "nobody stays, he goes down")
 	ship.set_process(false)
 	await _fly(30000.0, func() -> bool: return vessel.state == Vessel.State.TOUCHING, "down to the ground")
 	vessel.set_process(true)
@@ -534,9 +554,107 @@ func test_the_big_ship_and_its_lander() -> void:
 	check_near(vessel.core.get_mass(), mass, 0.1, "and nothing is lost")
 
 	await _fly(9000.0, func() -> bool: return vessel.id == mother and vessel.ships.is_empty(), "everybody into the big ship")
-	check_equal(vessel.crew.size(), 2, "both are there")
+	check_equal(vessel.crew.size(), 1, "he is there")
 	check_equal(fleet.get_ships().size(), 2, "the lander stays behind")
 	await _fly(400000.0, func() -> bool: return guide.goal == FlightGuide.Goal.RETURN, "home")
 	await _fly(100000.0, func() -> bool: return vessel.state == Vessel.State.TOUCHING, "through the air")
 	check_equal(vessel.instruments["body"], "home", "at home")
 	check(vessel.instruments["surface_speed"] < 10.5, "with its parachutes: %.1f m/s" % vessel.instruments["surface_speed"])
+
+
+## A cabin on the lower stage, as for a pilot who lands it again. Everybody stays in his half.
+func test_people_in_both_halves() -> void:
+	var design := ReadyMade.get_design(&"Heron")
+	var tank := design.parts.find_custom(func(part: VesselDesign.Part) -> bool: return part.id == &"tank_wide")
+	check(tank >= 0, "a lower stage")
+	var cabin := design.attach(&"capsule", &"Bottom", tank, &"Top") if false else -1
+	if cabin < 0:
+		# Beside the wall: only the places matter here.
+		cabin = design.add(&"lander_cabin", tank, design.parts[tank].at * Transform3D(Basis.IDENTITY, Vector3(2.4, 1.0, 0.0)))
+	design.seat("Lin", cabin)
+	design.seat("Ada", 0)
+	scene.design = design
+	scene._person = "Lin"
+	scene.start_again()
+	check_equal(vessel.crew.size(), 2, "two on board")
+	check_equal(scene._person, "Lin", "the player sits below")
+	var upper := vessel
+	var falls := vessel.get_people_of_stages()
+	check_equal(falls.values(), [["Lin"]], "one can see it coming")
+	_put_into_orbit(vessel)
+	scene.pilot.autopilot = true
+	for i in 6:
+		vessel.activate_stage()
+		if vessel.crew.size() == 1:
+			break
+	check_equal(upper.crew, ["Ada"] as Array[String], "she is in the upper half")
+	scene._process(0.0)
+	check(vessel != upper and scene.pilot.active and scene.pilot.vessel == vessel, "the player goes along with his half")
+	check_equal(vessel.crew, ["Lin"] as Array[String], "alone")
+	check(vessel.is_ship() and vessel.id > 0 and vessel.id != upper.id and vessel in fleet.get_ships(), "a ship of its own: " + vessel.vessel_name)
+	check(vessel.core.get_stages().any(func(stage: Dictionary) -> bool: return stage["speed_change"] > 100.0), "with an engine and fuel")
+	vessel.core.throttle = 1.0
+	check(vessel.core.has_thrust(), "that runs")
+	check(upper.own_pilot != null and upper.own_pilot.autopilot, "the upper half flies on with its autopilot")
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(vessel.write(), "", false, true))
+	check_equal(saved["seats"].keys(), ["Lin"], "remembered")
+	# An accident of this half hurts only its own people.
+	vessel.destroy(80.0)
+	check(scene.agency.is_hurt("Lin") and not scene.agency.is_hurt("Ada"), "only he is hurt")
+
+
+## The same inside a ship that is docked to another one: the lower half needs a number of its own.
+func test_quarters_fall_off_a_docked_ship() -> void:
+	scene.design = ReadyMade.get_design(&"Stork")
+	scene.design.seat("Lin", scene.design.parts.find_custom(func(part: VesselDesign.Part) -> bool: return part.id == &"capsule_three"))
+	scene.design.seat("Ada", scene.design.find_free_seat())
+	scene.start_again()
+	_put_into_orbit(vessel)
+	vessel.name_ships()
+	var other: Vessel = scene._spawn(ReadyMade.get_design(&"Robin"))
+	fleet.add(other)
+	check(vessel.is_sheltered("Ada") and not vessel.is_sheltered("Lin"), "one here, one there")
+	var id := vessel.id
+	var port: Dictionary = vessel.core.get_free_ports(world)[0]
+	var theirs: Dictionary = other.core.get_free_ports(world)[0]
+	vessel.dock(other, StringName(port["name"]), StringName(theirs["name"]))
+	fleet.remove(other)
+	check_equal(vessel.ships.size(), 2, "docked")
+	for i in 8:
+		vessel.activate_stage()
+		if not "Ada" in vessel.crew:
+			break
+	var hers := fleet.find_crew("Ada")
+	check(hers != null and hers != vessel and hers.id != id, "the quarters are a ship of their own")
+	check(vessel.id == id and "Lin" in vessel.crew and not "Lin" in hers.crew, "and he is still in the old one")
+	var numbers := {}
+	for ship in fleet.vessels:
+		for number: int in ship.ships.keys() if not ship.ships.is_empty() else [ship.id]:
+			check(not numbers.has(number), "number %d only once" % number)
+			numbers[number] = true
+
+
+## By hand: the clock waits once for a planned burn, and then it lets go.
+func test_a_burn_that_nobody_wants() -> void:
+	scene.design = ReadyMade.get_design(&"Heron")
+	scene.start_again()
+	_put_into_orbit(vessel)
+	var guide: FlightGuide = scene.pilot.guide
+	check_equal(guide.next_step(vessel), "", "a way to the Moon")
+	check(vessel.get_burn_count() > 0, "a burn is planned")
+	_hold_still()
+	var time := vessel.plan[0]
+	var slowest := INF
+	for i in 40000:
+		if vessel.core.get_time() > time + 20000.0:
+			break
+		if vessel.warp_index < 6:
+			vessel.change_warp(1)
+		scene.pilot._process(0.05)
+		vessel._process(0.05)
+		if absf(vessel.core.get_time() - time) < 200.0:
+			slowest = minf(slowest, vessel.warp)
+	check(slowest < 4.5, "it slows down before the burn: x%.1f" % slowest)
+	check(vessel.core.get_time() > time + 20000.0, "and goes on afterwards")
+	check_equal(vessel.get_burn_count(), 0, "the burn is off the plan")
+	check_equal(guide.goal, FlightGuide.Goal.STAY, "and the journey with it")

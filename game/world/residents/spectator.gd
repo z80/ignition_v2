@@ -135,6 +135,8 @@ func live(delta: float) -> void:
 	_play(clip, tempo)
 	# Whoever leans has his feet in the wind and the head behind them.
 	var lean := deg_to_rad(clampf((strength - 4.0) * 3.0, 0.0, 34.0))
+	if _facing.length() < 0.5:
+		_facing = Vector3(basis.z.x, 0.0, basis.z.z).normalized() # Exactly above the one at whom he looks.
 	var wanted := Basis.looking_at(-_facing, Vector3.UP) * Basis(Vector3.RIGHT, lean)
 	basis = basis.orthonormalized().slerp(wanted, 1.0 - exp(-7.0 * delta))
 

@@ -385,3 +385,102 @@ func test_whatever_is_taken_off_goes_back() -> void:
 	game.free()
 	tree.root.size = before_
 	Actions.activate(Actions.Set.MAP)
+
+
+## Faces instead of parts: one person in one place, and the list is always full.
+func test_people_get_their_places() -> void:
+	var before_ := tree.root.size
+	tree.root.size = Vector2i(1600, 900)
+	var game: Node = preload("res://world/first_flight.tscn").instantiate()
+	game.get_node("World").pixels_per_cell = 30.0
+	tree.root.add_child(game)
+	for i in 3:
+		await tree.process_frame
+	var hangar: Hangar = game.hangar
+	var desk := hangar.desk
+	var screen := hangar.screen
+	game.enter_hangar()
+	desk.set_design(ReadyMade.get_design(&"Stork"))
+	for i in 60:
+		desk._process(0.05)
+		hangar.camera._process(0.05)
+	var listed := func() -> Array:
+		return screen._shelf.get_children().filter(func(card: Node) -> bool: return not card.is_queued_for_deletion()).map(func(card: Node) -> String: return (card.get_child(1) as Label).text)
+	screen._show_category(BuildScreen.PEOPLE)
+	var me: String = game._person
+	check_equal(desk.design.get_people(), [me], "the player is on board already")
+	check(desk.design.parts[desk.design.find_person(me)].get_info().is_sheltered, "behind thick walls")
+	check_equal(desk.get_seats().size(), 6, "six places")
+	check(listed.call().size() == 6 and not me in listed.call(), "six others in the list: %s" % [listed.call()])
+	check("Nina" in listed.call(), "a volunteer moves up")
+
+	# By mouse: Ada onto a free place in the capsule.
+	var mouse := {"at": Vector2(100.0, 300.0)}
+	desk.get_mouse = func() -> Vector2: return mouse["at"]
+	var capsule := desk.design.parts.find_custom(func(part: VesselDesign.Part) -> bool: return part.id == &"capsule_three")
+	var free := desk.get_seats().filter(func(seat: Dictionary) -> bool: return seat["part"] == capsule and seat["who"] == "")
+	check_equal(free.size(), 3, "three are free in the capsule")
+	for seat: Dictionary in desk.get_seats():
+		check(Rect2(310.0, 40.0, 960.0, 820.0).has_point(seat["at"]), "between the lists: %s" % seat["at"])
+	desk.take_person("Ada")
+	desk.press_at(mouse["at"])
+	mouse["at"] = free[0]["at"]
+	desk.release(mouse["at"])
+	check_equal(desk.design.parts[capsule].people, ["Ada"] as Array[String], "she sits there")
+	check(not "Ada" in listed.call() and listed.call().size() == 6, "and is not in the list any more")
+	var goals := screen.facts.get_goals().map(func(goal: Array) -> String: return goal[0])
+	check(goals.any(func(goal: String) -> bool: return "Ada" in goal and "Radiation" in goal), "the hall warns: %s" % [goals])
+
+	# Onto somebody else: he goes back into the list.
+	var hers := desk.get_seats().filter(func(seat: Dictionary) -> bool: return seat["who"] == "Ada")[0] as Dictionary
+	desk.take_person("Otto")
+	desk.put_person(hers["at"])
+	check(desk.design.find_person("Ada") < 0 and "Ada" in listed.call(), "she makes room for him")
+	desk.undo()
+	check_equal(desk.design.parts[capsule].people, ["Ada"] as Array[String], "undone")
+	# The player himself: taken off, he is not put back behind the back of the player.
+	desk.take_person(me)
+	desk.put_person(Vector2(600.0, 5.0))
+	check(desk.design.find_person(me) < 0 and listed.call()[0] == me, "in the list, at its beginning")
+	desk.set_design(desk.design.duplicate())
+	check(desk.design.find_person(me) >= 0, "a new rocket has him on board again")
+
+	# Copies have no people, files neither, and hurt people disappear.
+	var quarters := desk.design.find_person(me)
+	desk.copy(quarters)
+	check(desk.held.get_people().is_empty(), "nobody is copied")
+	desk.drop()
+	desk.design.title = "Test rocket 8"
+	check_equal(desk.design.save(), OK, "saved")
+	check(VesselDesign.load_file(VesselDesign.path_of("Test rocket 8")).get_people().is_empty(), "without people")
+	DirAccess.remove_absolute(VesselDesign.path_of("Test rocket 8"))
+	game.agency.hurt("Maya")
+	screen._show_category(BuildScreen.PEOPLE)
+	check(not "Maya" in listed.call() and listed.call().size() == 6, "whoever is hurt is not in the list")
+
+	# More than can land.
+	for who: String in ["Edwin", "Ravi"]:
+		desk.design.seat(who, quarters)
+	check(screen.facts.get_goals().any(func(goal: Array) -> bool: return "only 3 can land" in goal[0] and not goal[1]), "four on board, three can land")
+
+	# The date of the flight goes along.
+	screen.open_planner()
+	check(hangar.planner.visible, "the planner opens in the hall")
+	hangar.planner._describe()
+	check(me in hangar.planner._facts.text and "To leave" in hangar.planner._facts.text, hangar.planner._facts.text)
+	hangar.planner._on_go()
+	check_equal(desk.design.wish.size(), 2, "a date")
+	var date: float = desk.design.wish[0]
+	var on_board := desk.design.get_people()
+	hangar._on_launch()
+	var vessel: Vessel = game.vessel
+	check_equal(vessel.get_people().size(), 4, "everybody is on the launch pad")
+	for who in on_board:
+		check(who in vessel.crew, "%s is there" % who)
+	check(vessel.is_sheltered(me) and not vessel.is_sheltered("Ada"), "each in his place")
+	check(game.pilot.active and game._person == me, "the player is still himself")
+	check_near(vessel.wish[0], date, 1.0, "and the ship knows the date")
+	check(game.design.get_people().is_empty(), "the next rocket is empty again")
+	game.free()
+	tree.root.size = before_
+	Actions.activate(Actions.Set.MAP)

@@ -6,7 +6,6 @@ const PAD := Vector2(7.215, -177.36) ## Latitude and longitude.
 const HOLDERS := 1.85 ## Height above the foot of the pad at which the rocket stands, m.
 const LOWEST := 0.60 ## No nozzle comes closer to the pad, m.
 const BASE := Vector3(8.0, 0.0, 62.0) ## Between the hall and the launch pad: here everybody comes home.
-const REACH := 3000.0 ## m. Ships and people so close can be reached with one key.
 const NEAR := 500.0 ## m. Who stands so close to a ship that has landed, goes home with it.
 const MORNING := Vector2(28.0, 60.0) ## Height of the sun, degrees.
 const EARLY := Vector2(7.0, 11.0) ## Long shadows behind the main menu.
@@ -52,6 +51,7 @@ var _said := ""
 var _said_left := 0.0
 var _report_words := "" ## Shown as soon as the base can be seen.
 var _report_in := 0.0
+var _people_panel := preload("res://world/people_panel.gd").new()
 var _is_wrecked := false ## The ship of the player is lost, and he still looks at the crater.
 var _crash := "" ## Stays until the next flight.
 var _smoke := GroundSmoke.new()
@@ -85,6 +85,8 @@ func _ready() -> void:
 	add_child(agency)
 	fleet.news.connect(func(words: String) -> void: _say(words, 6.0))
 	fleet.needs_player.connect(_ask_for_player)
+	fleet.added.connect(_watch)
+	hangar.agency = agency
 	fleet.docking.joined.connect(_on_joined)
 	people.setup(world, fleet, blast, agency)
 	_show_monument()
@@ -104,10 +106,12 @@ func _ready() -> void:
 	_map.chosen.connect(_on_chosen_on_map)
 	_hud.pilot = pilot
 	_hud.ships.person_chosen.connect(_become)
-	_hud.ships.seat_chosen.connect(_move_over)
+	_hud.ships.place_chosen.connect(_sit_down)
 	_hud.ships.undock_chosen.connect(_undock)
 	screen.add_child(_map)
 	screen.add_child(_hud)
+	_people_panel.chosen.connect(_continue_as)
+	screen.add_child(_people_panel)
 	_hint = Label.new()
 	_hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -557,33 +561,89 @@ func _limp_home() -> void:
 	_saves.save_soon()
 
 
-## At home the player can continue as anybody who is there.
-func _next_person() -> void:
-	if not _is_at_home_base():
+## Everybody at the base as whom the player can go on, in a fixed order: six who can fly, the hurt ones, and himself.
+func _get_people_at_base() -> Array[String]:
+	var here := agency.get_candidates(BuildScreen.LISTED)
+	for who in Agency.get_everybody():
+		if agency.is_at_home(who) and agency.is_hurt(who):
+			here.append(who)
+	if not _person in here:
+		here.append(_person)
+	var order := Agency.get_everybody()
+	var places := {}
+	for who in here:
+		places[who] = order.find(who) if who in order else 1000 + here.find(who)
+	here.sort_custom(func(a: String, b: String) -> bool: return places[a] < places[b])
+	return here
+
+
+## The same person goes on living in the crowd, and the player is somebody else.
+func _continue_as(who: String) -> void:
+	if who == _person or not player.is_active():
 		return
-	var all := Agency.get_everybody()
-	var at := all.find(_person)
-	for k in range(1, all.size()):
-		var who := all[(at + k) % all.size()]
-		# The people of the agency, and volunteers only if all of those have to stay at home.
-		if not agency.is_at_home(who) or not who in Agency.PEOPLE and Agency.PEOPLE.any(agency.can_fly):
-			continue
-		var place := player.global_position
-		var heading := player.get_heading()
-		var other := people.find(who)
-		var me := people.find(_person)
-		if other and other.visible:
-			player.global_position = other.global_position
-		if me:
-			me.take_place(people.to_local(place))
-		_person = who
-		player.who = who
-		player.is_hurt = agency.is_hurt(who)
-		player.glows = agency.is_glowing(who)
-		player.enter(player.global_position, Vector3.FORWARD)
-		player.set_heading(heading)
-		_say("%s%s" % [who, ": has to skip a flight" if player.is_hurt else ""], 2.5)
+	if not agency.get_place(who).is_empty():
+		walk_as(who) # Left standing somewhere out there.
 		return
+	if not _is_at_home_base() or not agency.is_at_home(who):
+		return
+	var place := player.global_position
+	var heading := player.get_heading()
+	var other := people.find(who)
+	var me := people.find(_person)
+	if other and other.visible:
+		player.global_position = other.global_position
+	if me:
+		me.take_place(people.to_local(place))
+	_person = who
+	player.who = who
+	player.is_hurt = agency.is_hurt(who)
+	player.glows = agency.is_glowing(who)
+	player.enter(player.global_position, Vector3.FORWARD)
+	player.set_heading(heading)
+	_say("%s%s" % [who, ": has to skip a flight" if player.is_hurt else ""], 2.5)
+
+
+## The next face in the list on the left: on board, or at the base. Other ships: mission control.
+func _next_face(step: int) -> void:
+	if hangar.is_open() or _is_wrecked:
+		return
+	var is_flying := pilot.active and is_instance_valid(vessel)
+	var all: Array[String] = []
+	if is_flying:
+		all = vessel.get_people()
+	elif player.is_active() and _is_at_home_base():
+		all = _get_people_at_base()
+	if all.size() < 2:
+		_say("Nobody else is %s. Other crews: %s, Mission control." % ["on board" if is_flying else "here", Actions.label(&"menu")], 3.5)
+		return
+	var who := all[posmod(all.find(_person) + step, all.size())]
+	if is_flying:
+		_become(who)
+	else:
+		_continue_as(who)
+
+
+## Somebody right in front of the player, as whom he can go on. Empty: nobody.
+func _find_person_ahead() -> String:
+	const CLOSE := 2.6
+	var out := ""
+	var nearest := CLOSE
+	var spots := {}
+	if _is_at_home_base():
+		var allowed := Agency.get_everybody()
+		for one in people.people:
+			if one.visible and one.who in allowed:
+				spots[one.who] = one.global_position
+	for who in agency.get_standing():
+		var place := agency.get_place(who)
+		if StringName(place["body"]) == world.get_reference():
+			spots[who] = world.get_point(place["latitude"], place["longitude"])
+	for who: String in spots:
+		var way: Vector3 = spots[who] - player.global_position
+		if way.length() < nearest and way.length() > 0.01 and way.normalized().dot(player.get_forward()) > 0.45:
+			nearest = way.length()
+			out = who
+	return out
 
 
 func _go_to_mission(key: Dictionary) -> void:
@@ -596,7 +656,7 @@ func _go_to_mission(key: Dictionary) -> void:
 
 
 ## The player becomes the pilot of another vessel.
-func take_over(other: Vessel) -> void:
+func take_over(other: Vessel, who := "") -> void:
 	if pilot.active and other == vessel or other.crew.is_empty():
 		return
 	_leave()
@@ -609,7 +669,7 @@ func take_over(other: Vessel) -> void:
 		world.follow(other.core)
 	other.global_transform = other.core.get_transform(world)
 	other.reset_physics_interpolation()
-	board(other)
+	board(other, who)
 	other._see_whether_near()
 
 
@@ -741,6 +801,28 @@ func _move_over(number: int) -> void:
 		_steer(number)
 
 
+## To a free place on board. Whoever steers takes the controls along into a docked ship.
+func _sit_down(who: String, part: StringName) -> void:
+	if not pilot.active or not vessel.move_to(who, part):
+		return
+	var number := vessel.get_ship_of(_person)
+	if who == _person and number != vessel.id:
+		_steer(number)
+
+
+## The ship has come apart, and the player sits in the other half.
+func _go_along() -> void:
+	if not pilot.active or not is_instance_valid(vessel) or _person in vessel.crew:
+		return
+	var other := fleet.find_crew(_person)
+	if other == null or other == vessel:
+		return
+	var before := vessel.vessel_name
+	var goes_on := pilot.autopilot
+	take_over(other, _person)
+	_say("You are in %s now. %s %s." % [vessel.vessel_name, before, "flies on with its autopilot" if goes_on else "goes its own way"], 5.0)
+
+
 ## In another docked ship: as somebody who is there, or by walking over.
 func _sit_in(number: int) -> void:
 	var there: Array = vessel.ships[number]["crew"]
@@ -758,34 +840,6 @@ func _see_who_i_am() -> void:
 	if not here.is_empty() and not _person in here:
 		_person = here[0]
 	vessel.captain = _person
-
-
-## Other ships and people close by, always in the same order. The player is one of them.
-func _get_nearby() -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	var here := vessel.to_global(vessel.center_of_mass) if pilot.active else player.global_position
-	for ship in fleet.get_ships():
-		if ship == vessel and pilot.active or not ship.crew.is_empty() and ship._is_near and ship.to_global(ship.center_of_mass).distance_to(here) < REACH:
-			out.append({"vessel": ship.id})
-	for who in agency.get_standing():
-		var place := agency.get_place(who)
-		if StringName(place["body"]) == world.get_reference() and world.get_point(place["latitude"], place["longitude"]).distance_to(here) < REACH:
-			out.append({"person": who})
-	if player.is_active():
-		out.append({"person": _person})
-	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a) < str(b))
-	return out
-
-
-func _next_nearby(step: int) -> void:
-	if hangar.is_open() or _is_wrecked:
-		return
-	var all := _get_nearby()
-	if all.size() < 2:
-		_say("Nobody else is nearby.")
-		return
-	var me := {"vessel": vessel.id} if pilot.active else {"person": _person}
-	_go_to_mission(all[posmod(all.find(me) + step, all.size())])
 
 
 func _steer(number: int) -> void:
@@ -862,8 +916,16 @@ func start_again(in_vessel := true) -> void:
 	_leave()
 	is_playing = true
 	_go_to_pad()
+	var places := design.get_crew()
+	design.clear_people() # For this launch only.
 	_put_on_pad(design)
-	_person = agency.get_free(_person)
+	design.wish.clear()
+	if in_vessel:
+		for part_name: StringName in places:
+			places[part_name].assign(places[part_name].filter(agency.can_fly))
+		vessel.place_crew(places)
+	if not _person in vessel.crew:
+		_person = vessel.get_people()[0] if not vessel.crew.is_empty() else agency.get_free(_person)
 	if in_vessel:
 		board()
 	else:
@@ -886,6 +948,7 @@ func _put_on_pad(what: VesselDesign) -> void:
 			fleet.remove(other)
 	var made := _spawn(what)
 	made.vessel_name = fleet.get_free_name(what.title)
+	made.wish = what.wish.duplicate()
 	fleet.add(made)
 	made.name_ships()
 	made.put(world.get_place_transform(PAD.x, PAD.y, _get_height_on_pad(made, what), 0.0))
@@ -925,7 +988,7 @@ func enter_hangar() -> void:
 	_leave()
 	is_playing = true
 	_go_to_pad()
-	hangar.open(drawing if drawing else design)
+	hangar.open(drawing if drawing else design, agency.get_free(_person), world)
 
 
 ## On foot again. What was built stays on the desk, and the rocket on the pad is still the old one.
@@ -963,13 +1026,21 @@ func _spawn(what: VesselDesign) -> Vessel:
 	made.world = world
 	made.design = what.duplicate()
 	add_child(made)
+	_watch(made)
+	return made
+
+
+## Also a part that has become a ship of its own.
+func _watch(made: Vessel) -> void:
+	if made.has_meta(&"watched"):
+		return
+	made.set_meta(&"watched", true)
 	made.crashed.connect(_on_crashed.bind(made))
 	made.state_changed.connect(_on_state_changed.bind(made))
 	made.wakes.connect(_on_wakes.bind(made))
 	made.separated.connect(func() -> void:
 		if made == vessel:
 			_sound.separate())
-	return made
 
 
 ## Without a name: the vessel on the pad. `who`: somebody who is on board already.
@@ -979,14 +1050,9 @@ func board(which: Vessel = null, who := "") -> void:
 	if player.is_active():
 		player.leave()
 	if which.crew.is_empty():
-		var people: Array[String] = [_person]
-		# For every ship that is docked from the start somebody comes along.
-		while people.size() < mini(which.ships.size(), which.get_seats_of(which.id) if not which.ships.is_empty() else 1):
-			people.append(agency.get_free_besides(people))
-		which.set_crew(people)
-	_person = which.crew[0]
-	if which.ships.has(which.id) and not which.ships[which.id]["crew"].is_empty():
-		_person = which.ships[which.id]["crew"][0]
+		which.take_in(_person)
+	if not _person in which.crew:
+		_person = which.get_people()[0]
 	if who != "":
 		_person = who
 		if which.get_ship_of(who) != which.id:
@@ -1125,6 +1191,7 @@ func _process(delta: float) -> void:
 		played += delta
 		_update_clock()
 	_said_left -= delta
+	_go_along()
 	_see_who_i_am()
 	if _report_words != "" and not _menu.visible:
 		_report_in -= delta
@@ -1134,6 +1201,10 @@ func _process(delta: float) -> void:
 	if _launch_view.current and pilot.active and (_launch_view.has_seen_enough() or world.get_reference() != &"home" or _launch_view.global_position.length() > 6000.0):
 		_camera.make_current()
 	_update_words()
+	if player.is_active() and _is_at_home_base() and is_playing and not _map.visible:
+		_people_panel.show_people(_get_people_at_base(), _person, agency)
+	else:
+		_people_panel.hide()
 	_update_music()
 	_hud.hides_target = _map.visible
 	_hud.is_covered = _map.is_planning()
@@ -1169,10 +1240,13 @@ func _update_words() -> void:
 		_hint.text = "Waiting for morning ..." if _waits_for_morning else "Time x%d" % roundi(world.time_warp)
 	elif player.is_active():
 		var ship := _find_boardable()
-		if hangar.is_near(player.global_position):
+		var ahead := _find_person_ahead()
+		if ahead != "":
+			_hint.text = "%s: continue as %s" % [Actions.label(&"use"), ahead]
+		elif hangar.is_near(player.global_position):
 			_hint.text = "%s: build a rocket" % Actions.label(&"use")
 		elif ship and agency.is_hurt(_person):
-			_hint.text = "%s has to skip a flight. %s: continue as somebody else" % [_person, Actions.label(&"next_person")]
+			_hint.text = "%s has to skip a flight. %s: continue as somebody else" % [_person, Actions.label(&"next_ship")]
 		elif ship and ship.crew.size() >= ship.get_seats():
 			_hint.text = "%s is on board" % " and ".join(ship.crew)
 		elif ship:
@@ -1221,7 +1295,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	elif event.is_action_pressed(&"use") and player.is_active():
 		var ship := _find_boardable()
-		if hangar.is_near(player.global_position):
+		var ahead := _find_person_ahead()
+		if ahead != "":
+			_continue_as(ahead)
+		elif hangar.is_near(player.global_position):
 			enter_hangar()
 		elif ship and agency.is_hurt(_person):
 			_say("%s has to skip a flight." % _person)
@@ -1235,14 +1312,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_switch_camera()
 	elif event.is_action_pressed(&"finish_mission") and can_finish():
 		finish_mission()
-	elif event.is_action_pressed(&"next_person") and player.is_active():
-		_next_person()
-	elif event.is_action_pressed(&"next_person") and pilot.active and is_instance_valid(vessel) and not vessel.crew.is_empty():
-		_become(vessel.crew[(vessel.crew.find(_person) + 1) % vessel.crew.size()])
 	elif event.is_action_pressed(&"next_ship"):
-		_next_nearby(1)
+		_next_face(1)
 	elif event.is_action_pressed(&"last_ship"):
-		_next_nearby(-1)
+		_next_face(-1)
 	elif event.is_action_pressed(&"leave_vessel") and pilot.active:
 		if _is_wrecked:
 			_limp_home()

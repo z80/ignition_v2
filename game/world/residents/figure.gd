@@ -31,6 +31,12 @@ static func make(who: String, needs_suit: bool, is_hurt := false) -> Node3D:
 	return out
 
 
+## A portrait. Null: there is none of him.
+static func get_face(who: String) -> Texture2D:
+	var path := FOLDER + "faces/%s.png" % who.to_lower()
+	return load(path) if ResourceLoader.exists(path) else null
+
+
 static func get_player(figure: Node3D) -> AnimationPlayer:
 	return figure.find_child("AnimationPlayer")
 
