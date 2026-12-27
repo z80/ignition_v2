@@ -24,6 +24,11 @@ func _process(_delta: float) -> void:
 	_place()
 
 
+## At once, for others who need to know where it is before the next picture.
+func put_right() -> void:
+	_place()
+
+
 func _place() -> void:
 	if world == null:
 		return

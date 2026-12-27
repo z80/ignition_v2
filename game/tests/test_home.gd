@@ -196,3 +196,39 @@ func test_undo_makes_him_well() -> void:
 
 func pilot_is_on_board() -> bool:
 	return scene.pilot.active and scene._person in vessel.crew
+
+
+## The view must be back on the ground at once, wherever the rocket was.
+func test_undo_brings_the_view_back() -> void:
+	for view: int in [0, 1]:
+		Settings.set_value("game", "launch_view", view)
+		scene.start_again()
+		vessel.wakes.emit()
+		var data := vessel.write()
+		data["state"] = "flying"
+		var up := Vector3(data["place"][0], data["place"][1], data["place"][2]).normalized()
+		for k in 3:
+			data["place"][k] += up[k] * 4000.0 + up.cross(Vector3.UP)[k] * 3000.0
+		vessel.read(data)
+		scene._camera.make_current()
+		scene.people.people[3].soot = 0.8
+		for i in 10:
+			await tree.process_frame
+		check(vessel.instruments["ground_height"] > 3000.0, "up in the air")
+		scene.tower.release()
+		scene.undo_launch()
+		for i in 10:
+			await tree.process_frame
+		check(fleet.is_on_pad(vessel), "back on the pad")
+		check(absf(scene.tower._arm.rotation.y) < 0.01 and scene.tower._arm.process_mode != Node.PROCESS_MODE_DISABLED, "with its bridge")
+		var camera := tree.root.get_viewport().get_camera_3d()
+		check(camera == (scene._launch_view if view == 0 else scene._camera), "the usual view of a launch")
+		var height := (camera.global_position - world.get_ground(camera.global_position)).dot(world.get_vertical(camera.global_position))
+		check(height > 0.4 and height < 40.0, "%.1f m above the ground" % height)
+		var away := camera.global_position.distance_to(vessel.to_global(vessel.center_of_mass))
+		check(away < 90.0, "%.0f m from the rocket" % away)
+		for someone: Spectator in scene.people.people:
+			check(someone.soot == 0.0, "clean again")
+			if someone.visible:
+				check(absf(someone.position.y - scene.people.get_ground(someone.position)) < 0.5, "%s stands on the ground" % someone.who)
+	Settings.set_value("game", "launch_view", 0)

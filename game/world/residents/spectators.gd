@@ -99,10 +99,13 @@ func find(who: String) -> Spectator:
 	return null
 
 
-## Everybody at his place at once: when nobody has seen how he got there.
-func gather() -> void:
+## Everybody at his place at once: when nobody has seen how he got there. `clean`: as if nothing had blown him away.
+func gather(clean := false) -> void:
 	_see_what_happens()
 	for someone in people:
+		if clean:
+			someone.tumble = null
+			someone.soot = 0.0
 		if someone.tumble == null:
 			someone.go_to_stand()
 

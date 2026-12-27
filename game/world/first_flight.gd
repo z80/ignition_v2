@@ -785,6 +785,8 @@ func undo_launch() -> void:
 	_before_launch = before
 	if is_instance_valid(vessel):
 		vessel.core.throttle = 0.0
+	(tower.get_parent() as Placed).put_right()
+	people.gather(true)
 	_say("Nothing of it has happened.")
 
 
@@ -972,6 +974,8 @@ func board(which: Vessel = null, who := "") -> void:
 	fleet.set_world_moves(which.state == Vessel.State.FLYING)
 	_warp_index = 0
 	_camera.make_current()
+	if fleet.is_on_pad(which) and which.design:
+		_get_height_on_pad(which, which.design) # The bridge of the tower back to the hatch.
 	if fleet.is_on_pad(which) and Settings.get_value("game", "launch_view") == 0:
 		_look_from_the_crowd()
 	_hint.text = ""
@@ -1000,6 +1004,7 @@ func get_out() -> void:
 
 
 func _look_from_the_crowd() -> void:
+	(tower.get_parent() as Placed).put_right() # After a jump of the world it would still be where it was.
 	_launch_view.start(vessel, people.get_ground)
 
 
