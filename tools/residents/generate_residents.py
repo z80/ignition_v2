@@ -1730,6 +1730,19 @@ def in_thick_coat(pose, title, is_long=False):
     return out
 
 
+def close_stance(pose):
+    """Bring regular shoes nearly together without tilting the soles or changing the stride."""
+    out = dict(pose)
+    for side, inward in (("L", -4.4), ("R", 4.4)):
+        # Apply the lean after each forward swing, then cancel it at the next joint.
+        # This keeps the lateral spacing even when one knee bends past the other.
+        thigh, shin, foot = (bone + side for bone in ("thigh", "shin", "foot"))
+        out[thigh] = pose.get(thigh, []) + [(Z, inward)]
+        out[shin] = [(Z, -inward)] + pose.get(shin, []) + [(Z, inward)]
+        out[foot] = [(Z, -inward)] + pose.get(foot, [])
+    return out
+
+
 def make(task):
     look, style, suffix, triangles, file = task
     person = Person(**look, coarse=triangles < 10000, **({"suit": True} if suffix else {}))
@@ -1751,6 +1764,10 @@ def make(task):
     }
     if look.get("winter") and look.get("fur", look["sex"] == "f"):
         clips = {title: (duration, [(in_thick_coat(pose, title, look.get("long", False)), tuple(.24*x for x in lift) if look.get("long") and title == "get_up" else lift) for pose, lift in keys]) for title, (duration, keys) in clips.items()}
+    elif look["sex"] == "f" and not look.get("winter"):
+        for title in ("idle", "walk", "wave", "cheer", "look_up", "brace", "limp_idle", "limp"):
+            duration, keys = clips[title]
+            clips[title] = duration, [(close_stance(pose), lift) for pose, lift in keys]
     write_glb(file, person, mesh, clips)
     return f"{file} {len(mesh['f'])} triangles"
 
