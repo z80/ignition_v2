@@ -418,17 +418,25 @@ class Person:
                 for _ in range(1):
                     pts = curls
                 return smin(d, *[np.linalg.norm(p - c, axis=-1) - r for c, r in pts], k=.012)
-            if style == "professor":
-                d = 9.0
-                for s in (1, -1):
-                    for c, r in ((V(.215, .045, -.04), .052), (V(.225, -.01, -.055), .050), (V(.20, .085, -.08), .048), (V(.18, .02, -.13), .055), (V(.12, .0, -.18), .055), (V(.245, .045, -.065), .040)):
-                        d = np.minimum(d, 9) if np.isscalar(d) else d
-                        q_ = np.linalg.norm(p - (c*V(s, 1, 1) + V(0, hc, 0)), axis=-1) - r
-                        d = q_ if np.isscalar(d) else smin(d, q_, k=.018)
-                z = face_z(.02, hc - .085)
-                for s in (1, -1):
-                    d = smin(d, cap(p, (s*.012, hc - .080, z + .010), (s*.062, hc - .098, z - .006), .017, .008), k=.008)
+            if style == "swept":
+                # Full hair, combed back from the forehead in broad strands.
+                d = shell(p, .012, .078)
+                for i, x in enumerate(np.linspace(-1, 1, 7)):
+                    lift = .008*(i % 2)
+                    pts = [(x*.120, hc + .165 - .045*x*x, .150 - .050*x*x), (x*.135, hc + .228 - .060*x*x + lift, .060), (x*.145, hc + .222 - .065*x*x + lift, -.070), (x*.125, hc + .110, -.185)]
+                    for j in range(3):
+                        d = smin(d, cap(p, pts[j], pts[j + 1], (.026, .042, .040)[j], (.042, .040, .026)[j]), k=.016)
                 return d
+            if style == "crop":
+                # Very short and neat.
+                d = shell(p, .006, .092, .02) + .0022*np.cos(p[..., 0]*95)*np.cos(p[..., 2]*80)
+                for x in np.linspace(-.125, .125, 7):
+                    d = smin(d, cap(p, (x*.85, hc + .205 - x*x, .075), (x, hc + .158 - .9*x*x, .158 - 2.4*x*x), .026, .014), k=.014)
+                return d
+            if style == "tousled":
+                # Short tufts in all directions.
+                d = shell(p, .012, .080)
+                return smin(d, *[cap(p, a_, b_, .036, .011) for a_, b_ in tufts], k=.014)
             if style == "bob":
                 d = shell(p, .026, .105, -.02)
                 for s in (1, -1):
@@ -536,6 +544,16 @@ class Person:
             c = V(0, hc + .035, -.018) + u*V(.222, .232, .222)
             if (c[2] - .03)*.8 - (c[1] - hc - .10)*.6 < 0 and c[1] > hc - .01:
                 curls.append((c, rnd.uniform(.030, .047)))
+        tufts = []
+        if style == "tousled":
+            for _ in range(400):
+                u = rnd.normal(size=3)
+                u /= np.linalg.norm(u)
+                c = V(0, hc + .035, -.018) + u*.205
+                on_scalp = (c[2] - .045)*.8 - (c[1] - hc - .085)*.6 < 0 and c[1] > hc + .045
+                if on_scalp and all(np.linalg.norm(c - a_) > .055 for a_, _ in tufts):
+                    way = u + V(.35, .25, .30) + rnd.normal(size=3)*.45
+                    tufts.append((c, c + way/np.linalg.norm(way)*rnd.uniform(.045, .070)))
         if style == "mane":
             for i, x in enumerate(np.linspace(-1, 1, 7)):
                 for j in range(13):
@@ -1228,8 +1246,8 @@ CAST = [
         'name': 'Otto',
         'sex': 'm',
         'skin': '#efc4a6',
-        'hair': '#dcdcdc',
-        'style': 'professor',
+        'hair': '#a07a48',
+        'style': 'swept',
         'glasses': 'round',
         'frame': '#777b85',
         'shirt': '#e9edf2',
@@ -1237,10 +1255,9 @@ CAST = [
         'accent': '#7a4b2c',
         'pattern': 'vest',
         'tie': 'bow',
-        'wide': 1.24,
-        'nose': 1.45,
-        'lid': 0.42,
-        'brow': 1.25,
+        'wide': 1.02,
+        'nose': 1.15,
+        'brow': 1.05,
         'iris': '#4a6f94',
         'smile': 0.9,
     },
@@ -1276,9 +1293,9 @@ STYLES = [
 ]
 
 
-# Walks around his monument. As in photographs of the 1960s: dark suit, dark red tie, white handkerchief.
-GUEST = dict(name="Braun", sex="m", skin="#efc3a2", hair="#8d8a85", style="combed", jaw=True, shirt="#f3f4f6", bottom="#1c2338", accent="#7d1626", tie="tie",
-             coat="#1c2338", coat_low=.455, buttoned=True, wide=1.17, nose=1.3, brow=1.15, lid=.42, smile=.9, smirk=.5, iris="#4d7ea8", shoe="#17130f", seed=2)
+# One of the residents, and later the man at the monument. A dark suit, dark red tie, white handkerchief; in his thirties.
+GUEST = dict(name="Braun", sex="m", skin="#efc3a2", hair="#96733f", style="combed", jaw=True, shirt="#f3f4f6", bottom="#1c2338", accent="#7d1626", tie="tie",
+             coat="#1c2338", coat_low=.455, buttoned=True, wide=1.05, nose=1.15, brow=1.0, smile=.9, smirk=.5, iris="#4d7ea8", shoe="#17130f", seed=2)
 
 # People who come to see a launch: seen from farther away, and many at once.
 CROWD = [
@@ -1288,7 +1305,7 @@ CROWD = [
     dict(name="Olga", sex="f", skin="#f7dac6", hair="#f0d58a", style="ponytail", shape="curvy", glasses="square", frame="#a03050", shirt="#f4f4f0", bottom="#a03050", accent="#e0457a", coat="#f4f6f8", skirt=True, tights="#33303c", iris="#5f8fb0", shoe="#a03050"),
     dict(name="Zoe", sex="f", skin="#6b4029", hair="#1a1210", style="curls", shape="hourglass", glasses="round", frame="#e0a92e", shirt="#7e57c2", bottom="#e8e2d2", accent="#f0c03a", pattern="stripes", iris="#2a1810", shoe="#7e57c2", smile=1.5, seed=5),
     dict(name="Ines", sex="f", skin="#e8b98f", hair="#4a2c1c", style="waves", shape="slim", shirt="#f2c14e", bottom="#c0503a", accent="#c0503a", skirt=True, hem=.36, tights="#f2e6d6", belt="#3b2a22", iris="#4a3018", shoe="#c0503a", seed=3),
-    dict(name="Karl", sex="m", skin="#f0c6aa", hair="#b8b4ac", style="professor", glasses="square", frame="#4a4a50", shirt="#f0ead8", bottom="#43506b", accent="#8c3b3b", pattern="vest", tie="tie", wide=1.2, nose=1.3, brow=1.2, iris="#54708a"),
+    dict(name="Karl", sex="m", skin="#f0c6aa", hair="#4a2f1e", style="crop", glasses="square", frame="#4a4a50", shirt="#f0ead8", bottom="#43506b", accent="#8c3b3b", pattern="vest", tie="tie", wide=1.03, nose=1.15, brow=1.05, iris="#54708a"),
     dict(name="Theo", sex="m", skin="#f3cdb0", hair="#a34a22", style="curls", glasses="round", frame="#22222a", shirt="#6fae8f", bottom="#3c4256", accent="#f0f0e8", pattern="stripes", iris="#4d7a4a", smile=1.3, seed=11),
     dict(name="Omar", sex="m", skin="#c08a5e", hair="#1b1512", style="sidepart", glasses="square", frame="#2a2a30", shirt="#e9eef5", bottom="#55432f", accent="#2f6f9f", tie="tie", nose=1.3, brow=1.3, iris="#3a2414", wide=1.05),
     dict(name="Finn", sex="m", skin="#f7d8c0", hair="#e2bd6a", style="sidepart", glasses="round", frame="#8a8f98", shirt="#bcd7ea", bottom="#3b3f4c", accent="#d98a2b", tie="bow", coat="#f6f7f5", iris="#5b8fb5", smile=1.2),
@@ -1321,13 +1338,14 @@ def more_people(count):
             if pick.random() < .6:
                 look.update(skirt=True, hem=float(pick.uniform(.26, .36)), tights=any_of(["#2f2a38", "#f2e6d6", "#4a3a4a"]), belt=any_of(["#2b2430", "#6b3a2a", "#f0f0e8"]))
         else:
-            look.update(style=any_of(["sidepart", "sidepart", "curls", "professor"]), wide=float(pick.uniform(.93, 1.22)), nose=float(pick.uniform(1.0, 1.4)), brow=float(pick.uniform(.9, 1.3)))
+            look.update(style=any_of(["sidepart", "sidepart", "curls", "crop"]), wide=float(pick.uniform(.93, 1.22)), nose=float(pick.uniform(1.0, 1.4)), brow=float(pick.uniform(.9, 1.3)))
             if pick.random() < .4:
                 look.update(tie=any_of(["tie", "bow"]))
         if pick.random() < .25:
             look.update(coat="#f5f6f4")
         elif pick.random() < .45:
             look.update(pattern=any_of(["stripes", "vest"]) if not fem else "stripes")
+        look.update({"Paul": dict(style="swept"), "Leo": dict(style="tousled"), "Raj": dict(style="tousled")}.get(look["name"], {}))
         out.append(look)
     return out
 

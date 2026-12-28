@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 28**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 29**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -812,7 +812,7 @@ The people of the planet are friendly, slightly nerdy humans with big heads and 
 | Face | Large eyes, glasses in many shapes | Heavy eyebrows, beards | Eyelashes, fine eyebrows, coloured lips |
 | Clothes | Lab coat, pens in the pocket, knitted things | Tie, bow tie, vest | Skirts, short jackets, colourful blouses |
 
-Long hair ends between just below the waist (curls, waves) and the middle of the lower leg (braids); with these large heads, shorter hair looks too short. These are tendencies for the random choice, not walls: women wear trousers and lab coats, men can have long hair. Age, skin, hair and body shape vary freely.
+Long hair ends between just below the waist (curls, waves) and the middle of the lower leg (braids); with these large heads, shorter hair looks too short. **Nobody looks old:** no grey hair and no bald crowns; men have a side parting, curls, hair swept back, a short crop, or short tufts. These are tendencies for the random choice, not walls: women wear trousers and lab coats, men can have long hair. Age, skin, hair and body shape vary freely.
 
 **How it works.** Each person is a short list of settings: sex, skin, hair style, glasses, clothes, body shape, face. From it the generator builds smooth shapes, turns them into a mesh with the same method as the terrain, and binds it to the skeleton. A random number gives a complete person, in the same way as a rock or a crater, so a town needs almost no storage.
 
@@ -845,9 +845,9 @@ Implemented in `world/residents/spectators.gd` (the crowd), `spectator.gd` (one 
 - The wind is that of section 6.19, but people feel 1.9 times as much of it, and never fly faster than 17 m/s. Otherwise either nothing happens or they fly out of sight.
 - They live in the coordinates of the launch site, with their own small physics. So nothing goes wrong when the ground moves away below a flying rocket.
 - Measured: 0.12 ms per picture for all scripts of the crowd, and still 60 pictures per second during a launch.
-- **Hidden for now:** the monument and Wernher von Braun, described below, appear only when `shows_monument` of `world/first_flight.tscn` is on. They are part of the story that is still to come; the missions decide when. While they are hidden, nothing stands in the way and no one avoids the place.
+- **Hidden for now:** the monument, described below, appears only when `shows_monument` of `world/first_flight.tscn` is on. It is part of the story that is still to come; the missions decide when. While it is hidden, nothing stands in the way and no one avoids the place.
 - **The monument** (`world/monument`): a stylised Saturn V, carved in stone, 11.7 m high, on a rectangular base with its name and years. It stands on carved smoke, so that nobody takes it for a rocket. Made by `tools/monument/make_monument.py` from smooth shapes, like the people; solid, and safe from craters.
-- **Wernher von Braun** walks around it (`Spectators.GUEST`), in the dark suit of the Apollo years, with a badge. He bears his real name, is no part of any crew, and is blown away like all others. **Decided against:** a uniform, the V2, and an alarm lever with a march; the first two are no matter for jokes, and the music would need licences.
+- **Wernher von Braun** is one of the residents (`Spectators.GUEST`), in a dark suit with a badge, and in his thirties like everybody else. His name appears for whoever stands in front of him. Once the monument is there, he walks around it. He bears his real name, is no part of any crew, and is blown away like all others. **Decided against:** a uniform, the V2, and an alarm lever with a march; the first two are no matter for jokes, and the music would need licences.
 - **Words above their heads** (`Phrases`, `balloons.gd`). Whoever begins to wave, at the player or at a rocket, rolls the dice once (`speech_chance`, 1 for now) and says a line that fits the moment. Every line comes once
   before one comes back. Everybody can have a resource of his own; for now all share one. *To be found by playing:* how often.
 - **The view from the crowd** (`world/launch_camera.gd`): a launch begins behind their backs, 64 m from the pad, beside the tower and with the sun in the back. It stands still, shakes with thrust and distance, and hands over to the rocket 3 s after the lift-off (`LASTS`).
@@ -876,8 +876,6 @@ people with crashes and radiation. Nobody who is still alive.
 | Katherine (Johnson) | "I checked the computer. It was right this time." |
 | Vera (Rubin) | "Most of the universe is missing. Have you looked behind the hangar?" |
 | Henrietta (Leavitt), Lise (Meitner) | To be written |
-
-Also planned: nobody with only a ring of hair any more (Otto, Karl, Leo, Paul, Raj, Tom).
 
 **Still missing:** voices, faces that move (blinking, looking, talking, joy, fear), hands that hold things, and clothes that do not touch the legs when walking.
 

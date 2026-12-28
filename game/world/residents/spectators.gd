@@ -10,7 +10,8 @@ const HALL := Vector3(0.0, 0.0, 100.0)
 const HALL_SIZE := Vector2(17.0, 22.0) ## Half of it, with some room around, m.
 const MONUMENT := Vector3(-13.0, 0.0, 29.0) ## Of the node with this name, see [Monument].
 const MONUMENT_SIZE := 3.0 ## m around its middle where nobody walks.
-const GUEST := "Braun" ## He belongs to nobody's crew, and is proud of the monument.
+const GUEST := "Braun" ## He belongs to nobody's crew, and will be proud of the monument.
+const GUEST_STAND := Vector3(36.9, 0.0, 25.8) ## 45 m from the pad, beside the others.
 const GUEST_NAME := "Wernher von Braun"
 const RESPECT := 3.0 ## m between somebody who glows and all others.
 const FAR := 105.0 ## m. Nobody walks farther away from the pad.
@@ -42,6 +43,7 @@ var watched := Vector3.ZERO ## Where the rocket is, seen from the pad.
 var has_player := false
 var player_place := Vector3.ZERO
 var time := 0.0
+var has_monument := false
 var away := "" ## Who the player is at the moment: not in the crowd.
 
 var people: Array[Spectator] = []
@@ -83,6 +85,12 @@ func setup(new_world: IgnWorldView, new_fleet: Fleet, new_blast: Blast, new_agen
 			someone.stand.x = 6.0 * (1.0 if k % 2 else -1.0) # The road stays free.
 		someone.setup(names[k], self, k)
 		people.append(someone)
+	var guest := Spectator.new()
+	add_child(guest)
+	guest.group = GUEST_STAND
+	guest.stand = GUEST_STAND
+	guest.setup(GUEST, self, people.size())
+	people.append(guest)
 
 
 func _process(delta: float) -> void:
@@ -113,20 +121,18 @@ func _process(delta: float) -> void:
 			someone.live(delta)
 
 
-## The man at the monument comes and goes with it, see shows_monument in first_flight.gd.
-func invite_guest(on: bool) -> void:
+## The stone rocket comes and goes, see shows_monument in first_flight.gd. While it is there, the guest walks around it;
+## otherwise he is one of the residents.
+func set_monument(on: bool) -> void:
+	has_monument = on
 	var guest := find(GUEST)
-	if on and guest == null:
-		guest = Spectator.new()
-		add_child(guest)
-		guest.haunt = MONUMENT
-		guest.group = MONUMENT
-		guest.stand = MONUMENT + Vector3(3.4, 0.0, -3.2) # From here he sees the pad.
-		guest.setup(GUEST, self, people.size())
-		people.append(guest)
-	elif not on and guest:
-		people.erase(guest)
-		guest.queue_free()
+	if guest == null:
+		return
+	guest.haunt = MONUMENT if on else Vector3.INF
+	guest.group = MONUMENT if on else GUEST_STAND
+	guest.stand = MONUMENT + Vector3(3.4, 0.0, -3.2) if on else GUEST_STAND # From both he sees the pad.
+	if on:
+		guest.go_to_stand()
 
 
 func find(who: String) -> Spectator:
@@ -254,14 +260,14 @@ func keep_out(place: Vector3) -> Vector3:
 			beside.y = HALL_SIZE.y * (1.0 if beside.y >= 0.0 else -1.0)
 		flat = Vector2(HALL.x, HALL.z) + beside
 	var stone := flat - Vector2(MONUMENT.x, MONUMENT.z)
-	if find(GUEST) and stone.length() < MONUMENT_SIZE and place.y < 12.0:
+	if has_monument and stone.length() < MONUMENT_SIZE and place.y < 12.0:
 		flat += (stone.normalized() if stone.length() > 0.1 else Vector2.RIGHT) * (MONUMENT_SIZE - stone.length())
 	return Vector3(flat.x, place.y, flat.y)
 
 
 ## Around the pad and the hall instead of through them.
 func around(place: Vector3, way: Vector3) -> Vector3:
-	for thing: Array in [[Vector3.ZERO, PAD, 5.0], [HALL, 27.0, 5.0]] + ([[MONUMENT, MONUMENT_SIZE, 1.2]] if find(GUEST) else []):
+	for thing: Array in [[Vector3.ZERO, PAD, 5.0], [HALL, 27.0, 5.0]] + ([[MONUMENT, MONUMENT_SIZE, 1.2]] if has_monument else []):
 		var middle: Vector3 = thing[0]
 		var beside := Vector3(place.x - middle.x, 0.0, place.z - middle.z)
 		var gap: float = beside.length() - float(thing[1])

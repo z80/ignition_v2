@@ -300,7 +300,7 @@ which it flies. Around a ship, up is away from the ground, so that you see your 
 
 About forty people walk around while the launch pad is empty. They wave when you come close, gather in front of a rocket as soon as one stands
 there, wave when somebody gets in, and cheer when it starts. Whoever stands too close is blown away, rolls over the sand, gets up black with soot, and cheers again. **Nobody is ever
-hurt.** It can happen to you too.
+hurt.** It can happen to you too. The man in the dark suit is Wernher von Braun; he never flies, except with the exhaust.
 
 ![Words above their heads](docs/images/balloons.jpg)
 

@@ -178,20 +178,23 @@ func test_the_player_too() -> void:
 	check(player.is_on_floor(), "on his feet")
 
 
-## He walks around the monument, never through it, and gets up again like everybody else.
+## One of the residents. With the monument, he walks around it, never through it.
 func test_the_man_at_the_monument() -> void:
 	scene.new_game()
 	var monument: Monument = scene.get_node("LaunchSite/Monument")
 	for i in 3:
 		await tree.physics_frame
 	var straight := PhysicsRayQueryParameters3D.create(monument.global_position + monument.global_basis.y + monument.global_basis.x * 12.0, monument.global_position + monument.global_basis.y)
-	check(not monument.visible and people.find(Spectators.GUEST) == null, "neither is there at the beginning")
+	var guest := people.find(Spectators.GUEST)
+	check(not monument.visible and guest != null and guest.visible, "he is there, but not the monument")
+	check(not guest.haunt.is_finite() and not Spectators.GUEST in scene._get_people_at_base(), "a resident like the others, who never flies")
+	for one in people.people:
+		check(one == guest or one.stand.distance_to(guest.stand) > 1.5, "%s has his own place" % one.who)
 	check(monument.get_world_3d().direct_space_state.intersect_ray(straight).get("collider") != monument, "nobody runs into it")
 	scene.shows_monument = true
 	check(monument.visible, "until the story brings them")
 	check(monument.position.distance_to(Spectators.MONUMENT) < 0.01, "the crowd knows where it stands")
-	var guest := people.find(Spectators.GUEST)
-	check(guest != null and not Spectators.GUEST in Agency.get_everybody(), "a guest, who never flies")
+	check(not Spectators.GUEST in Agency.get_everybody(), "still nobody's crew")
 	Engine.time_scale = 5.0
 	var quarters := {}
 	var nearest := INF
@@ -232,7 +235,7 @@ func test_the_man_at_the_monument() -> void:
 			break
 	check(guest.tumble == null and guest.basis.y.y > 0.9, "on his feet again")
 	scene.shows_monument = false
-	check(not monument.visible and people.find(Spectators.GUEST) == null, "and gone again")
+	check(not monument.visible and people.find(Spectators.GUEST) == guest and not guest.haunt.is_finite(), "a resident again")
 
 
 ## Blue and ticking: the others keep a respectful distance, whatever happens.

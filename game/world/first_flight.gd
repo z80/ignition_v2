@@ -19,7 +19,8 @@ const EARLY := Vector2(7.0, 11.0) ## Long shadows behind the main menu.
 ## Begins with the main menu. Otherwise at once on foot beside the rocket, for trying things out.
 @export var shows_menu := false
 
-## The stone rocket and the man who walks around it. Not from the beginning: a mission of the story will bring them.
+## The stone rocket. Not from the beginning: a mission of the story will bring it. Until then the man who will walk
+## around it is one of the residents.
 @export var shows_monument := false:
 	set(value):
 		shows_monument = value
@@ -1114,7 +1115,7 @@ func _switch_camera() -> void:
 func _show_monument() -> void:
 	monument.visible = shows_monument
 	monument.process_mode = Node.PROCESS_MODE_INHERIT if shows_monument else Node.PROCESS_MODE_DISABLED # Also not solid.
-	people.invite_guest(shows_monument)
+	people.set_monument(shows_monument)
 
 
 ## Pad, road and hangar stay as they are, whatever happens around them.
