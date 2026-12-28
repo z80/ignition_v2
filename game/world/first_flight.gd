@@ -16,6 +16,7 @@ const EARLY := Vector2(7.0, 11.0) ## Long shadows behind the main menu.
 @export var hangar: Hangar
 @export var people: Spectators ## Who walks around the launch pad.
 @export var monument: Monument
+@export var wildlife: Wildlife ## Birds, butterflies, dolphins.
 ## Begins with the main menu. Otherwise at once on foot beside the rocket, for trying things out.
 @export var shows_menu := false
 
@@ -91,6 +92,8 @@ func _ready() -> void:
 	fleet.docking.joined.connect(_on_joined)
 	people.setup(world, fleet, blast, agency)
 	_show_monument()
+	wildlife.perches = [tower, hangar] as Array[Node3D]
+	wildlife.setup(world, fleet, blast, player)
 	player.storm = blast.get_storm
 	blast.exploded.connect(player.feel_explosion)
 	_smoke.world = world

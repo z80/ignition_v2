@@ -6,7 +6,7 @@ Everything about flying, building and living with the consequences. What the gam
 - [Building a rocket](#building-a-rocket)
 - [Flying](#flying): launch, landing, the Moon, Mars, docking, burns
 - [Several missions](#several-missions)
-- [The people](#the-people)
+- [The people](#the-people), [the animals](#the-animals)
 - [Menus, settings and saved games](#menus)
 
 ## On foot
@@ -280,6 +280,13 @@ hurt.** It can happen to you too.
 ![Words above their heads](images/balloons.jpg)
 
 When they wave, they often have something to say. *Settings, Game, Speech balloons* turns that off.
+
+## The animals
+
+![Birds, a butterfly, a visitor on the capsule, a seagull](images/animals.jpg)
+
+Birds fly over the meadows, butterflies live where flowers grow, seagulls at every coast. A seagull may sit down on the launch tower, on the roof
+of the hall, or on your capsule. After a splashdown in deep water, dolphins often come for a visit. All of them keep away from engines and from people who come too close.
 
 ## Menus
 

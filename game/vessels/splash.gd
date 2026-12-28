@@ -6,14 +6,16 @@ extends Node3D
 const LASTS := 7.0 ## s
 
 var size := 1.0 ## 0.5: a stone. 7: a rocket at full speed.
+var volume := 0.0 ## dB
+var high := 1.0 ## Less: the water flies sideways and not up.
 
 var _sound := AudioStreamPlayer3D.new()
 
 
 func _ready() -> void:
-	var high := 14.0 * sqrt(size) # m/s: a column of 10 m for each unit of size.
-	_cloud(220, 1.5 + 0.45 * size, 5.0, high, 0.25, 0.75, 0.5)
-	_cloud(260, 1.2 + 0.3 * size, 42.0, high * 0.55, 0.5, 0.13, 0.55)
+	var fast := 14.0 * sqrt(size) * high # m/s: a column of 10 m for each unit of size.
+	_cloud(220, 1.5 + 0.45 * size, 5.0, fast, 0.25, 0.75, 0.5)
+	_cloud(260, 1.2 + 0.3 * size, 42.0, fast * 0.55, 0.5, 0.13, 0.55)
 	# Foam lies on the water.
 	var foam := _cloud(70, LASTS - 0.5, 90.0, 2.0 * size, 0.5, 1.5, 0.22)
 	foam.position.y = 0.25
@@ -25,6 +27,7 @@ func _ready() -> void:
 	how.damping_max = 2.2 * size
 	_sound.stream = preload("res://vessels/sounds/splash.wav")
 	_sound.bus = Sound.EFFECTS
+	_sound.volume_db = volume
 	_sound.unit_size = 14.0 + 7.0 * size
 	_sound.pitch_scale = clampf(1.5 - 0.12 * size, 0.7, 1.5)
 	_sound.attenuation_filter_cutoff_hz = 20500.0

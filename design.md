@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 33**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 34**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -654,6 +654,30 @@ Details that must be right:
 - Changing a rule can change the numbering. Then its `version` is increased, and changes saved for the old version are forgotten.
 - If the ground below is dug away, the objects on it are woken.
 - Cells are also loaded around vessels that are simulated without the player.
+
+**Animals (implemented)** (`world/nature/animals`, `Wildlife`).
+
+![Birds, a butterfly, a visitor on the capsule, a seagull](docs/images/animals.jpg)
+
+| Animal | Where | What it does |
+|---|---|---|
+| Seagulls | Over the sea, and within about 2.6 km of it | Circle in long glides, swim, sit on the tower, the hall and quiet ships |
+| Birds | On land up to 1.5 km high, by day | Fly as a flock, land and look for food |
+| Butterflies | Only where a flower of the rules above grows, by day | Flutter around it |
+| Dolphins | In water deeper than 9 m | Swim as a group, breathe, jump, and visit whatever floats |
+
+- They exist only around the camera, below 600 m and slower than 75 m/s, and are never saved. They live in the coordinates of an anchor on the ground that goes along with the camera, like the launch site, so nothing jumps when the world moves.
+- Each kind is one `MultiMesh`; wings and tails beat in the shader. All together take about 0.3 ms per picture.
+- Nobody is hurt: they flee from the storm of an engine, from explosions, and from people who come closer than 7 m.
+
+**Next, agreed with the user,** in this order, each to be tried before the next one:
+
+1. **Volcanoes** (cone, crater, gullies, dark ground; not active) and **better canyons** (bends, side arms, steps in the walls), both also spread by a rule.
+2. **Villages.** Flat, dry ground found by a rule, the same every time; houses made of parts; paths; at night lit windows that can be seen from orbit. One of them is close to the launch site: visible from there and to be reached on foot, as a point of interest. **Houses cannot be destroyed;** only the surface of a planet changes. The residents follow the rules of the base: pushed, blown away, tumbling, never hurt. They have phrases of their own ("Is that thing yours?").
+3. **Caves for walking:** a flat bottom, an entrance in a hillside, chambers, darkness with a head lamp, rock instead of grass. Tried out: the cave of today is solid and can be entered, but its floor is too rough, grass grows in it, and blue daylight is everywhere.
+4. **Tunnels made by water:** winding passages from a sinkhole to a cliff or the sea. The sea is one sphere, so they fill with water below its level by themselves; rivers above it would need another kind of water.
+
+Old save games need no care for now: the user deletes them.
 
 ### 6.9 Air: lift, drag and vapour from the visible model
 

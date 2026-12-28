@@ -66,6 +66,11 @@ Open `world/first_flight.tscn` in the editor and select **LaunchSite/People**:
 
 While the game runs from the editor, the same values can be changed in the *Remote* scene tree and take effect at once.
 
+## Animals
+
+`world/first_flight.tscn`, node **Wildlife**: how many *Gulls*, *Birds*, *Butterflies* and *Dolphins* there are at most, how close somebody may come
+(*Shy Distance*), and how loud they are (*Voices*). Their shapes are in `world/nature/animals/animal_shapes.gd`; `tools/surface_assets/animal_sounds.py` makes their voices.
+
 ## On the first planet
 
 ![From the beach to far away](images/nature.jpg)

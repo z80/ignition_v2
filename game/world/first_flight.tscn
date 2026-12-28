@@ -14,6 +14,7 @@
 [ext_resource type="Script" path="res://world/monument/monument.gd" id="20"]
 [ext_resource type="ArrayMesh" path="res://parts/models/road.res" id="14"]
 [ext_resource type="Resource" path="res://world/residents/phrases/shared.tres" id="40"]
+[ext_resource type="Script" path="res://world/nature/animals/wildlife.gd" id="41"]
 
 [sub_resource type="ShaderMaterial" id="sky_material"]
 shader = ExtResource("3")
@@ -57,7 +58,7 @@ adjustment_saturation = 1.15
 [sub_resource type="Compositor" id="compositor"]
 compositor_effects = Array[CompositorEffect]([SubResource("air_before"), SubResource("air")])
 
-[node name="FirstFlight" type="Node3D" node_paths=PackedStringArray("world", "player", "tower", "hangar", "people", "monument")]
+[node name="FirstFlight" type="Node3D" node_paths=PackedStringArray("world", "player", "tower", "hangar", "people", "monument", "wildlife")]
 physics_interpolation_mode = 2
 script = ExtResource("2")
 world = NodePath("World")
@@ -66,6 +67,7 @@ tower = NodePath("LaunchSite/Tower")
 hangar = NodePath("LaunchSite/Hangar")
 people = NodePath("LaunchSite/People")
 monument = NodePath("LaunchSite/Monument")
+wildlife = NodePath("Wildlife")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("environment")
@@ -83,6 +85,9 @@ environment = SubResource("environment")
 
 [node name="Player" parent="." node_paths=PackedStringArray("world") instance=ExtResource("8")]
 world = NodePath("../World")
+
+[node name="Wildlife" type="Node3D" parent="."]
+script = ExtResource("41")
 
 [node name="LaunchSite" type="Node3D" parent="." node_paths=PackedStringArray("world")]
 script = ExtResource("9")
