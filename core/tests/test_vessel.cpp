@@ -239,6 +239,75 @@ TEST_CASE("wind exposure: mirrored partial shadows, part order and heated area c
 	CHECK(side[1] > 4 * side[0]);
 }
 
+TEST_CASE("thermal: only exposed skin heats, without conduction or force-preview side effects") {
+	Vessel v;
+	v.parts = { part("shield", -1, 0, 0.3, 1, 100), part("capsule", 0, 1, 1, 1, 100) };
+	v.wind = WindTable({ { -1, 0, -1 }, { 1, 0, -1 }, { 0, 0, 1 },
+			{ -1, 1, -1 }, { 1, 1, -1 }, { 0, 1, 1 } }, 40, 24, { 2, { 0, 1 } });
+	const AirState air{ 1.225, 1.0 };
+	v.flight.motion.v = Vec3(0, -1200, 0);
+	const double start = v.parts[0].temperature;
+	v.forces(air, {}, v.mass(), 1.0);
+	CHECK(v.parts[0].temperature == start);
+	Vessel heavy = v;
+	heavy.parts[0].heat_capacity = 2 * v.parts[0].thermal_capacity();
+	heavy.consume(air, {}, 0.01);
+	v.consume(air, {}, 0.01);
+	CHECK(v.parts[0].temperature > heavy.parts[0].temperature);
+	CHECK(heavy.parts[0].temperature > start);
+	CHECK(v.parts[1].temperature == start);
+	v.update_temperatures(air, 30);
+	CHECK(v.parts[0].temperature < start + 720.0);
+	CHECK(v.parts[1].temperature == start);
+	v.q = Quat::from_axis_angle(Vec3(1, 0, 0), pi);
+	v.update_temperatures(air, 0.1);
+	CHECK(v.parts[1].temperature > start);
+	AirState matching = air;
+	matching.velocity = v.flight.motion.v;
+	const double warm = v.parts[1].temperature;
+	v.update_temperatures(matching, 1);
+	CHECK(v.parts[1].temperature < warm);
+}
+
+TEST_CASE("thermal: radiation, atmospheric cooling and warp") {
+	Vessel hot;
+	hot.parts = { part("tank", -1, 0, 1, 0.5, 100) };
+	hot.parts[0].temperature = 900.0;
+	hot.flight.motion.v = Vec3(8000, 0, 0);
+	Vessel insulated = hot;
+	insulated.parts[0].emissivity = 0;
+	insulated.update_temperatures({}, 1e7);
+	CHECK(insulated.parts[0].temperature == 900.0);
+	insulated.flight.motion.v = {};
+	Vessel thin = insulated;
+	thin.update_temperatures({ 0.01225, 0.01 }, 5);
+	insulated.update_temperatures({ 1.225, 1.0 }, 5);
+	CHECK(thin.parts[0].temperature < 900);
+	CHECK(insulated.parts[0].temperature < thin.parts[0].temperature);
+	Vessel warp = hot;
+	warp.update_temperatures({}, 120);
+	for (int i = 0; i < 6000; ++i) {
+		hot.update_temperatures({}, 0.02);
+	}
+	CHECK(hot.parts[0].temperature < 900);
+	CHECK(warp.parts[0].temperature == doctest::Approx(hot.parts[0].temperature).epsilon(0.025));
+	warp.update_temperatures({}, 1e9);
+	CHECK(warp.parts[0].temperature == doctest::Approx(230));
+	warp.update_temperatures({ 1.225, 1.0 }, 1e6);
+	CHECK(warp.parts[0].temperature == doctest::Approx(293.15));
+}
+
+TEST_CASE("thermal: separation retains independent temperatures on both stages") {
+	Vessel v = rocket();
+	v.parts[0].temperature = 499.0;
+	v.parts[6].temperature = 550.0;
+	v.activate_stage();
+	const auto fallen = v.activate_stage();
+	REQUIRE(fallen.size() == 1);
+	CHECK(v.parts[0].temperature == 499.0);
+	CHECK(fallen.front().parts.front().temperature == 550.0);
+}
+
 TEST_CASE("fuel, thrust and the change of speed agree with the rocket equation") {
 	Vessel v = rocket();
 	const auto stages = v.stages();

@@ -468,7 +468,57 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 	return out;
 }
 
+void Vessel::update_temperatures(const AirState &air, double dt) {
+	if (dt <= 0.0) {
+		return;
+	}
+	constexpr double ambient = 293.15, space = 230.0; // K. Effective background, not a solar model.
+	constexpr double sigma = 5.670374419e-8; // W/(m² K⁴)
+	const double density = std::max(air.density, 0.0);
+	const double air_factor = std::sqrt(density / 1.225);
+	const double background = space + (ambient - space) * std::min(1.0, 2.0 * air_factor);
+	const Vec3 flow = q.conjugate() * (air.velocity - flight.motion.v);
+	const double speed = density > 0.0 && !air.underwater ? flow.length() : 0.0;
+	const auto exposed = speed > 1.0 ? wind.exposed_areas(flow) : std::vector<double>();
+	// Game-scale recovery temperature and heat transfer. At ambient temperature
+	// the input is proportional to sqrt(density) * speed³, capped by the kinetic
+	// power of the intercepted air in the very thin upper atmosphere.
+	const double recovery = ambient + 0.0005 * speed * speed;
+	const double transfer = speed * std::min(0.9 * air_factor, 1000.0 * density);
+	for (size_t i = 0; i < parts.size(); ++i) {
+		VesselPart &p = parts[i];
+		const double skin = p.skin_area > 0.0 ? p.skin_area : tau * p.radius * (p.height + p.radius);
+		const double capacity = p.thermal_capacity();
+		const double front = exposed.size() == parts.size() ? exposed[i] : 0.0;
+		const double air_loss = skin * air_factor * (8.0 + 0.04 * speed);
+		const double radiation = skin * sigma * std::clamp(p.emissivity, 0.0, 1.0);
+		double left = dt;
+		while (left > 0.0) {
+			const double t = p.temperature;
+			// Factor the difference of fourth powers into a conductance and a
+			// temperature difference. Only direct aerodynamic input needs visibility.
+			const double radiative = radiation * (t + background) * (t * t + background * background);
+			const double incoming = t < recovery ? transfer * front : 0.0;
+			const double total = incoming + air_loss + radiative;
+			if (total <= 0.0) {
+				break;
+			}
+			const double power = incoming * (recovery - t) + air_loss * (ambient - t) + radiative * (background - t);
+			const double gap = power / total;
+			if (std::abs(gap) < 1e-8) {
+				break;
+			}
+			// An ordinary flight tick takes one step. Re-evaluate the nonlinear
+			// losses during long time warps rather than overshooting absolute zero.
+			const double step = std::min(left, 0.05 * capacity / total);
+			p.temperature -= gap * std::expm1(-step * total / capacity);
+			left -= step;
+		}
+	}
+}
+
 void Vessel::consume(const AirState &air, const Controls &controls, double dt) {
+	update_temperatures(air, dt);
 	const double forward = (q.conjugate() * (flight.motion.v - air.velocity)).y;
 	double flow = 0.0;
 	size_t jet = 0;

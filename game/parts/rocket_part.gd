@@ -28,6 +28,16 @@ enum Category { COMMAND, TANKS, ENGINES, CONNECT, AIR, LANDING }
 @export var seats := 0 ## Places for people. The ship can be steered from each of them.
 @export var is_sheltered := false ## Thick walls keep the radiation out, see [Agency].
 
+@export_group("Thermal")
+## Effective skin heat capacity. Zero uses 80 J/K per kg of dry mass, including procedural wings.
+@export_range(0.0, 1000000.0, 1.0, "or_greater", "suffix:J/K") var heat_capacity := 0.0
+## Temperature of a newly built part. Flight saves keep the actual temperature.
+@export_range(1.0, 4000.0, 0.01, "or_greater", "suffix:K") var initial_temperature := 293.15
+## Crossing this threshold flags the part as overheated; it does not break it yet.
+@export_range(1.0, 4000.0, 1.0, "or_greater", "suffix:K") var failure_temperature := 700.0
+## Fraction of ideal thermal radiation emitted by the skin.
+@export_range(0.0, 1.0, 0.01) var emissivity := 0.8
+
 @export_group("Building")
 ## Is put onto the wall of another part. Its +X axis points away from the wall.
 @export var goes_on_walls := false
@@ -163,6 +173,8 @@ func describe(place: Transform3D) -> Dictionary:
 	var out := {
 		"name": String(name), "stage": stage, "center": place * Vector3(0.0, height * 0.5, 0.0),
 		"dry_mass": dry_mass, "radius": radius, "height": height, "splits": is_decoupler, "fins": [],
+		"heat_capacity": heat_capacity, "temperature": initial_temperature,
+		"failure_temperature": failure_temperature, "emissivity": emissivity,
 		"turn": place.basis.get_rotation_quaternion(), "seats": get_seats(),
 	}
 	if goes_on_walls:

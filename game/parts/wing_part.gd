@@ -375,4 +375,5 @@ func describe(place: Transform3D) -> Dictionary:
 	out.turn = (place.basis * Basis(Quaternion(Vector3.UP, span_axis))).get_rotation_quaternion()
 	out.height = settings.span
 	out.radius = area / settings.span / sqrt(6.0)
+	out.skin_area = 2.0 * area # Both faces of the developed wing, not its inertia cylinder.
 	return out

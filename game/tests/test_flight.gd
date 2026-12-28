@@ -101,6 +101,58 @@ func test_physics_hands_over_without_a_jump() -> void:
 	check(scene._smoke._smoke.local_coords and scene._smoke._smoke.global_position.distance_to(vessel.global_position) > 60.0, "the dust stays on the ground")
 
 
+func test_a73b_capsule_heating_and_cooling() -> void:
+	var design := VesselDesign.new()
+	design.add(&"capsule", -1, Transform3D.IDENTITY)
+	design.attach(&"heat_shield", &"Top", 0, &"Bottom")
+	var capsule := design.parts[0].name
+	var shield := design.parts[1].name
+	var ship := design.build()
+	tree.root.add_child(ship)
+	var core := ship.core
+	var start := core.write()
+	start.reference = 1
+	start.place = [0.0, 212000.0, 0.0]
+	start.velocity = [0.0, -1550.0, 0.0]
+	start.turn = [1.0, 0.0, 0.0, 0.0]
+	core.read(start)
+	ship._update_shape()
+	await _wait_until(core.is_shape_ready, 600, "capsule wind table")
+	var initial := core.get_part_state(capsule)
+	var protection := core.get_part_state(shield)
+	check(protection.failure_temperature > initial.failure_temperature and protection.emissivity > initial.emissivity, "shield material from editor")
+	check(core.fly(world, 1.0), "shield first")
+	var covered := core.get_part_state(capsule)
+	var hot := core.get_part_state(shield)
+	check(hot.temperature > protection.temperature + 1.0, "shield takes the heat")
+	check(covered.temperature < initial.temperature + 0.5, "no heat through the shield")
+	var saved := core.write()
+	start.turn = [0.0, 1.0, 0.0, 0.0]
+	core.read(start)
+	ship._update_shape()
+	await _wait_until(core.is_shape_ready, 600, "nose first wind table")
+	check(core.fly(world, 1.0), "nose first")
+	var exposed := core.get_part_state(capsule)
+	check(exposed.temperature > covered.temperature + 1.0, "reversing exposes the capsule")
+	core.read(JSON.parse_string(JSON.stringify(saved, "", false, true)))
+	check_near(core.get_part_state(shield).temperature, hot.temperature, 0.001, "save restores current heat")
+	saved.place = [260000.0, 0.0, 0.0]
+	saved.velocity = [0.0, 0.0, -1228.5]
+	saved.parts[0].temperature = initial.failure_temperature + 10.0
+	saved.parts[0].failure_temperature = 1.0
+	core.read(saved)
+	check(core.get_part_state(capsule).overheated, "above threshold, intact")
+	check_equal(core.get_part_state(capsule).failure_temperature, initial.failure_temperature, "save cannot override editor material")
+	var quiet := core.copy()
+	check(core.coast(world, 1200.0), "warped coast")
+	check_equal(quiet.drift(world, quiet.get_time() + 1200.0, false), IgnVessel.FLIES, "unwatched orbit")
+	for one: IgnVessel in [core, quiet]:
+		var cooled := one.get_part_state(capsule)
+		check(not cooled.overheated and cooled.temperature > 200.0, "radiates during warp without overshoot")
+		check_equal(one.get_part_names().size(), 2, "no thermal destruction yet")
+	ship.free()
+
+
 func test_guide_flies_to_orbit_and_home() -> void:
 	await _launch()
 	var orbit := func() -> bool: return vessel.instruments["periapsis"] > vessel._top_of_air()
@@ -129,7 +181,37 @@ func test_guide_flies_to_orbit_and_home() -> void:
 	await _wait_until(vessel.core.is_shape_ready, 600, "new shape for the air")
 	var expected: Dictionary = vessel.core.get_landing(world)
 	check(expected["lands"], "comes down")
-	_fly_until(func() -> bool: return vessel.state == Vessel.State.TOUCHING, 20000, "comes near the ground")
+	# A second descent from the same position, speed and attitude, without a shield.
+	var bare_design := VesselDesign.new()
+	bare_design.add(&"capsule", -1, Transform3D.IDENTITY)
+	bare_design.attach(&"chute", &"Bottom", 0, &"Top")
+	var bare := bare_design.build()
+	tree.root.add_child(bare)
+	var entry := vessel.core.write()
+	entry.parts = entry.parts.filter(func(p: Dictionary) -> bool: return p.name != "HeatShield")
+	entry.parts[1].name = bare_design.parts[1].name
+	bare.core.read(entry)
+	bare._update_shape()
+	await _wait_until(bare.core.is_shape_ready, 600, "unshielded wind table")
+	var bare_peak := 0.0
+	for tick in 1200:
+		if not bare.core.fly(world, 0.5):
+			break
+		var t: float = bare.core.get_part_state(&"Capsule").temperature
+		bare_peak = maxf(bare_peak, t)
+		if t < bare_peak - 20.0 and bare_peak > 310.0:
+			break
+	check(bare_peak >= bare.core.get_part_state(&"Capsule").failure_temperature, "unprotected return overheats: %.1f K" % bare_peak)
+	bare.free()
+	var peaks := {"shield": 0.0, "capsule": 0.0}
+	var returning := func() -> bool:
+		peaks.shield = maxf(peaks.shield, vessel.core.get_part_state(&"HeatShield").temperature)
+		peaks.capsule = maxf(peaks.capsule, vessel.core.get_part_state(&"Capsule").temperature)
+		return vessel.state == Vessel.State.TOUCHING
+	_fly_until(returning, 20000, "comes near the ground")
+	check(peaks.shield > peaks.capsule and peaks.shield > 300.0, "heat shield gets hotter than capsule")
+	check(peaks.shield < vessel.core.get_part_state(&"HeatShield").failure_temperature, "shield within rating")
+	check(peaks.capsule < vessel.core.get_part_state(&"Capsule").failure_temperature, "protected on return")
 	check(vessel.instruments["surface_speed"] < 9.0, "slowly, with the parachute")
 	var here := world.get_place(vessel.global_position)
 	check(here.distance_to(Vector2(expected["latitude"], expected["longitude"])) < 0.6, "where the map has shown it: %s, now %s" % [expected, here])
@@ -845,8 +927,12 @@ func test_jet_peregrine() -> void:
 	check(cleared and fast, "supersonic after climbing above the hills")
 	if not fast:
 		return
+	var cockpit := loaded.parts[0].name
+	var skin := vessel.core.get_part_state(cockpit)
+	check(skin.temperature > 293.15 and not skin.overheated, "cockpit heats in supersonic flight: %.1f K" % skin.temperature)
 	var save: Dictionary = bytes_to_var(var_to_bytes(scene._write()))
 	scene._read(save)
+	check_equal(vessel.core.get_part_state(cockpit).temperature, skin.temperature, "aircraft keeps its temperature on reload")
 	check(vessel.core.afterburner and vessel.gear_up, "armed and retracted on reload")
 	check(vessel.landing_gear.all(func(gear: Node3D) -> bool: return not gear.visible), "wheels stowed")
 	_jet_key(&"throttle_cut")

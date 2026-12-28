@@ -15,6 +15,9 @@ description = "For the capsule for three. Goes below it, and the wide decoupler 
 category = 5
 price = 260.0
 dry_mass = 240.0
+heat_capacity = 56000.0
+failure_temperature = 2400.0
+emissivity = 0.95
 radius = 1.29
 height = 0.33
 

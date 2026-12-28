@@ -842,7 +842,13 @@ The hangar regression with a tapered main pair, rectangular tail pair and single
 
 `IgnVessel.get_exposed_areas(flow)` takes the direction the air moves in vessel coordinates and returns projected square metres by part name. Zero flow gives zero areas. Stowed wheels, propeller blades and separately modelled intake ducts contribute no triangles. Deployed wheels do. A replacement table never reports the previous assembly's areas: the dictionary is empty while a replacement is pending. Exposure alone does not change temperature or destroy parts.
 
-**Later:** Structural failure (A7.2) is deferred. The next thermal step uses exposure for aerodynamic heating on aircraft and rockets, with radiation and cooling to the surrounding air rather than conduction between parts. Wing fuel storage, engine groups and spaceplanes remain future work.
+**A7.3b — part temperatures.** Every part has one effective skin temperature in kelvin. In the Godot inspector, *Thermal* sets the heat capacity, initial and failure temperatures, and emissivity. These are game tuning values, not material specifications or hangar upgrades. A zero capacity setting uses \(80\,\mathrm{J/(kg\,K)}\) times dry mass (minimum one kg). The two capsules and shields have their own presets. Fuel consumption does not change the capacity. Saves carry the current temperature, not the material settings. Staging and docking carry each part's temperature with it.
+
+- Direct aerodynamic heating uses the A7.3a front area and **air-relative** speed. At ambient temperature the input scales as \(A_{front}\sqrt{\rho}\,v^3\), limited by the intercepted kinetic power in thin air. It falls to zero at a speed-dependent recovery temperature. A shield protects whichever parts it actually covers; it is not a special immunity flag.
+- The whole skin exchanges heat with air at \(293.15\,\mathrm{K}\), more strongly in dense or fast air. Net radiation uses \(\epsilon\sigma A_{skin}(T^4-T_{bg}^4)\), with a simplified effective background from \(230\,\mathrm{K}\) in space to room temperature in dense air. Skin area is estimated from the part cylinder or both faces of a wing. No heat flows between parts. Cooling continues when parked, off camera and during time warp.
+- `get_part_state` reports `temperature`, `heat_capacity`, `failure_temperature`, `emissivity` and `overheated`. The threshold is diagnostic only. There is no new HUD or change to plasma effects, impact destruction or the existing cleanup of discarded debris.
+
+**Later:** Thermal failure should remove the overheated part and split the vessel where necessary. Structural failure (A7.2) remains deferred. Wing fuel storage, engine groups and spaceplanes remain future work.
 
 ### 6.10 Map, manoeuvres and transfers
 

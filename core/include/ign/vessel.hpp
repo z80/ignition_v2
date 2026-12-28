@@ -3,6 +3,7 @@
 // Axes of a vessel: +Y is the nose, and the engines push towards it.
 #pragma once
 
+#include <algorithm>
 #include <functional>
 #include <string>
 #include <vector>
@@ -45,6 +46,13 @@ struct VesselPart {
 	Vec3 center; // Of its mass.
 	double dry_mass = 0.0;
 	double radius = 0.5, height = 1.0; // For the inertia.
+
+	// One temperature for the part's skin, independent of fuel and neighbouring parts.
+	double heat_capacity = 0.0; // J/K. Zero uses the standard skin per kg of dry mass.
+	double temperature = 293.15, failure_temperature = 700.0; // K
+	double emissivity = 0.8;
+	double skin_area = 0.0; // m², or use the cylinder when unspecified.
+	double thermal_capacity() const { return heat_capacity > 0.0 ? heat_capacity : 80.0 * std::max(dry_mass, 1.0); }
 
 	double fuel = 0.0, capacity = 0.0; // kg
 	bool splits = false; // Decoupler: separates from its parent, together with everything below.
@@ -139,8 +147,10 @@ public:
 	};
 	// Everything except gravity, for the present state and controls. `dt` limits parachutes.
 	Forces forces(const AirState &air, const Controls &controls, const MassProperties &m, double dt);
-	// Burns fuel, opens parachutes. Call once per step.
+	// Burns fuel, opens parachutes and updates temperatures. Call once per step.
 	void consume(const AirState &air, const Controls &controls, double dt);
+	// Also used on the ground and during long unpowered coasts, without consuming fuel.
+	void update_temperatures(const AirState &air, double dt);
 
 	// Flies through space or air for a short time. The caller takes care of the ground.
 	using Air = std::function<AirState(const Flight &)>;

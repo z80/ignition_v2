@@ -15,6 +15,9 @@ description = "Protects a capsule that comes back from space. Goes directly belo
 category = 5
 price = 150.0
 dry_mass = 130.0
+heat_capacity = 30000.0
+failure_temperature = 2400.0
+emissivity = 0.95
 radius = 0.93
 height = 0.25
 

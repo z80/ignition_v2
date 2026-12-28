@@ -33,6 +33,11 @@ ign::VesselPart to_part(const Dictionary &d) {
 	p.stage = d.get("stage", -1);
 	p.center = vector("center");
 	p.dry_mass = number("dry_mass", 0.0);
+	p.heat_capacity = number("heat_capacity", p.heat_capacity);
+	p.temperature = std::max(1.0, number("temperature", p.temperature));
+	p.failure_temperature = std::max(1.0, number("failure_temperature", p.failure_temperature));
+	p.emissivity = std::clamp(number("emissivity", p.emissivity), 0.0, 1.0);
+	p.skin_area = number("skin_area", 0.0);
 	p.radius = number("radius", 0.5);
 	p.height = number("height", 1.0);
 	p.fuel = number("fuel", 0.0);
@@ -93,6 +98,7 @@ Dictionary from_part(const ign::VesselPart &p) {
 	d["parent"] = p.parent;
 	d["stage"] = p.stage;
 	d["fuel"] = p.fuel;
+	d["temperature"] = p.temperature;
 	d["capacity"] = p.capacity;
 	d["running"] = p.running;
 	d["propeller"] = p.propeller;
@@ -564,7 +570,9 @@ bool IgnVessel::fly(IgnWorldView *world, double delta) {
 bool IgnVessel::coast(IgnWorldView *world, double delta) {
 	ERR_FAIL_NULL_V(world, false);
 	int hit = -1;
+	const double start = vessel.flight.time;
 	vessel.flight = ign::fly(world->system_core(), vessel.flight, vessel.flight.time + delta, {}, {}, &hit);
+	vessel.update_temperatures({}, vessel.flight.time - start);
 	vessel.momentum = ign::Vec3();
 	last = ign::Vessel::Forces();
 	for (auto &p : vessel.parts) {
@@ -612,7 +620,9 @@ int IgnVessel::drift(IgnWorldView *world, double until, bool burns_up) {
 			const double step = std::min(left, std::max(safe, 0.5));
 			if (step > 0.5) {
 				int hit = -1;
+				const double start = vessel.flight.time;
 				vessel.flight = ign::fly(system, vessel.flight, vessel.flight.time + step, {}, {}, &hit);
+				vessel.update_temperatures({}, vessel.flight.time - start);
 				vessel.momentum = ign::Vec3();
 				if (hit >= 0) {
 					return HITS;
@@ -689,11 +699,15 @@ void IgnVessel::settle(IgnWorldView *world) {
 void IgnVessel::keep(IgnWorldView *world) {
 	ERR_FAIL_NULL(world);
 	const ign::System &system = world->system_core();
+	const double elapsed = world->get_time_seconds() - vessel.flight.time;
 	vessel.flight.time = world->get_time_seconds();
 	const ign::Quat body = system.orientation(vessel.flight.reference, vessel.flight.time);
 	vessel.flight.motion.r = body * rest_place;
 	vessel.flight.motion.v = system.spin(vessel.flight.reference).cross(vessel.flight.motion.r);
 	vessel.q = (body * rest_turn).normalized();
+	if (elapsed > 0.0) {
+		vessel.update_temperatures(world->air_at(vessel.flight), elapsed);
+	}
 	last = ign::Vessel::Forces();
 	for (auto &p : vessel.parts) {
 		p.burns = p.reheat = false;
@@ -957,6 +971,10 @@ Dictionary IgnVessel::get_part_state(const StringName &name) const {
 		const ign::VesselPart &p = vessel.parts[i];
 		if (p.name == wanted) {
 			Dictionary d = from_part(p);
+			d["heat_capacity"] = p.thermal_capacity();
+			d["failure_temperature"] = p.failure_temperature;
+			d["emissivity"] = p.emissivity;
+			d["overheated"] = p.temperature >= p.failure_temperature;
 			write_deflections(d, "deflection", p);
 			const bool installed = vessel.has_reheat(i);
 			d["has_reheat"] = installed;
@@ -1591,6 +1609,7 @@ void IgnVessel::read(const Dictionary &d) {
 				part.parent = saved.get("parent", -1);
 				part.stage = saved.get("stage", -1);
 				part.fuel = saved.get("fuel", 0.0);
+				part.temperature = std::max(1.0, static_cast<double>(saved.get("temperature", p.temperature)));
 				part.running = !part.afterburner && saved.get("running", false);
 				part.burns = part.reheat = false;
 				part.chute_armed = saved.get("chute_armed", false);

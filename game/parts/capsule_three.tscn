@@ -18,6 +18,8 @@ price = 1500.0
 seats = 3
 has_walls = true
 dry_mass = 1700.0
+heat_capacity = 20000.0
+failure_temperature = 450.0
 radius = 1.2
 height = 2.0
 
