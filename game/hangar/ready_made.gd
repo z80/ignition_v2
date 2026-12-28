@@ -13,10 +13,12 @@ const SCENES := {
 
 
 static func get_titles() -> Array:
-	return SCENES.keys() + [&"Skylark", &"Peregrine"]
+	return SCENES.keys() + [&"Skylark", &"Peregrine", &"Raven"]
 
 
 static func get_design(title: StringName) -> VesselDesign:
+	if title == &"Raven":
+		return _raven()
 	if title == &"Peregrine":
 		return _peregrine()
 	if title == &"Skylark":
@@ -83,6 +85,42 @@ static func _peregrine() -> VesselDesign:
 	fin.variant = fin.get_info().resized({"span": 2.2, "chord": 2.4, "tip": 0.85, "sweep": 45,
 		"role": 3, "start": 9, "depth": 36, "travel": 18}).on_mount(fin.at)
 	_pair(plane, body, &"main_gear", -PI / 4, 2.05, {})
+	plane.put_around(&"nose_gear", 0, 1, -PI / 2, 1.05)
+	plane.order_stages()
+	return plane
+
+
+## Twin nacelles with shock cones, outboard elevons and canted fins.
+static func _raven() -> VesselDesign:
+	var plane := VesselDesign.new()
+	plane.title = "Raven"
+	plane.horizontal = true
+	plane.add(&"jet_cockpit", -1, Transform3D.IDENTITY)
+	var body := plane.attach(&"jet_fuselage", &"Top", 0, &"Bottom")
+	plane.attach(&"tail_cone", &"Top", body, &"Bottom")
+	var right := plane.parts.size()
+	for side in [0.0, PI]:
+		var jet := plane.put_around(&"turbojet", body, 1, side, 0.45)[0]
+		plane.attach(&"intake_adjustable", &"Bottom", jet, &"Top")
+		plane.attach(&"afterburner", &"Top", jet, &"Bottom")
+		var wing := plane.put_around(&"wing_swept", jet, 1, 0, 1.55)[0]
+		var fin := plane.put_around(&"wing_swept", jet, 1, deg_to_rad(68.0), 0.15)[0]
+		plane.put_around(&"main_gear", jet, 1, -PI / 4, 1.35)
+		if jet != right:
+			plane.link_mirror(right, jet, jet - right)
+			for i in range(jet, plane.parts.size()):
+				var peer := plane.parts[right + i - jet]
+				plane.parts[i].at = VesselDesign.mirror_at(peer.at)
+				plane.parts[i].reflected = i != wing and i != fin
+		var main := plane.parts[wing]
+		main.variant = main.get_info().resized({"span": 4.15, "chord": 4.2, "tip": 0.85, "sweep": 44,
+			"incidence": 2, "dihedral": 3, "role": 4, "start": 14, "end": 96, "depth": 40, "travel": 24}).on_mount(main.at)
+		var tail := plane.parts[fin]
+		tail.variant = tail.get_info().resized({"span": 1.65, "chord": 2.1, "tip": 0.62, "sweep": 47,
+			"role": 3, "start": 8, "depth": 38, "travel": 20}).on_mount(tail.at)
+	_pair(plane, body, &"wing_swept", 0, 5.10, {
+		"span": 1.45, "chord": 1.55, "tip": 0.60, "sweep": 32, "incidence": 3,
+		"role": 2, "start": 5, "end": 95, "depth": 40, "travel": 23})
 	plane.put_around(&"nose_gear", 0, 1, -PI / 2, 1.05)
 	plane.order_stages()
 	return plane

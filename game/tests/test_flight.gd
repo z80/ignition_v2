@@ -891,3 +891,42 @@ func test_jet_landing() -> void:
 		else:
 			vessel.core.turn.x = clampf(0.58 + (deg_to_rad(5.0) - pitch) * 3 - (vy + 1.7) * 0.08, -1, 1)
 	check(landed and vessel.is_resting, "stopped")
+
+
+func test_raven_takeoff() -> void:
+	scene.enter_hangar()
+	var hall: Hangar = scene.hangar
+	hall.desk.set_design(ReadyMade.get_design(&"Raven"))
+	var facts := hall.screen.facts
+	check(facts.is_ready() and facts.get_mistake().is_empty(), "editable runway design")
+	check_equal(facts.stages[0].jet_count, 2, "paired nacelles")
+	check_near(facts.stages[0].boosted.thrust_ground, 111600, 1, "both cones and afterburners fitted")
+	hall._on_launch()
+	var strip: Node3D = scene._strip
+	for i in 20:
+		await tree.physics_frame
+	vessel.core.is_shape_ready()
+	_jet_key(&"stage")
+	_jet_key(&"afterburner")
+	scene.pilot.set_process(false)
+	Engine.time_scale = 2.0
+	var cleared := false
+	for i in 1600:
+		await tree.physics_frame
+		if vessel.state == Vessel.State.DESTROYED:
+			break
+		var pose := strip.global_transform.affine_inverse() * vessel.global_transform
+		var h := pose.origin.y
+		var speed := vessel.ground_velocity.length()
+		var pitch := asin(pose.basis.y.y)
+		vessel.core.turn = Vector3(0.6, 0, 0) if speed > 56 and h < 4 else Vector3.ZERO
+		if h > 5:
+			vessel.core.turn.x = clampf((deg_to_rad(18.0) - pitch) * 2.0, -0.4, 0.5)
+		if h > 12 and not cleared:
+			cleared = true
+			check(pose.origin.z > -250, "lifted off before the end of the runway")
+			_jet_key(&"legs")
+		if h > 240:
+			check(cleared and vessel.gear_up and vessel.instruments.reheat, "climbed with gear up and boost active")
+			return
+	check(false, "failed to climb above 240 m")
