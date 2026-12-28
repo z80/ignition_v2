@@ -7,6 +7,7 @@ signal wants_load(save_name: String)
 signal wants_save(save_name: String)
 signal wants_rocket(design: VesselDesign) ## Null: the same one again.
 signal wants_hangar
+signal wants_base ## On foot, beside the door of the hangar.
 signal wants_finish ## Of the mission: the ship has landed at home.
 signal wants_undo ## Back to the moment before the launch.
 signal wants_morning
@@ -20,7 +21,7 @@ var is_main := false ## The main menu, not a pause in a game.
 var can_save := func() -> String: return "" ## Why not, or nothing.
 var get_suggestion := func() -> String: return "" ## Name for a new save game.
 var in_hangar := func() -> bool: return false
-var why_not_leave := func() -> String: return "" ## Why the vessel cannot be left alone now.
+var at_base := func() -> bool: return false ## On foot there already.
 var can_finish := func() -> bool: return false
 var can_undo := func() -> bool: return false
 var can_wait_for_morning := func() -> bool: return false
@@ -137,15 +138,16 @@ func _make_buttons() -> void:
 		var save_button := _add("Save", _show_saves.bind(true), problem)
 		save_button.disabled = problem != ""
 		_add("Load", _show_saves.bind(false))
-		var stays: String = why_not_leave.call()
 		_add("Mission control", show_page.bind(missions), "All vessels, and what they do")
 		if can_undo.call():
 			_add("Back to before the launch", func() -> void: _leave_with(wants_undo.emit), "Nothing of this flight has ever happened.")
 		if in_hangar.call():
 			_add("To the rocket on the launch pad", func() -> void: _leave_with(wants_rocket.emit.bind(null)), "What lies on the desk stays there.")
+		if at_base.call():
+			_add("To the hangar", func() -> void: _leave_with(wants_hangar.emit))
 		else:
-			_add("To the hangar", func() -> void: _leave_with(wants_hangar.emit), "This flight goes on." if stays == "" else stays).disabled = stays != ""
-		_add("Another rocket", show_page.bind(_rockets), "This flight goes on." if stays == "" else stays).disabled = stays != ""
+			_add("To the base", func() -> void: _leave_with(wants_base.emit), "On foot, at the door of the hangar. Everything else goes on.")
+		_add("Another rocket", show_page.bind(_rockets), "Everything else goes on.")
 		if can_wait_for_morning.call():
 			_add("Wait for morning", func() -> void: _leave_with(wants_morning.emit))
 	_add("Settings", show_page.bind(_settings))

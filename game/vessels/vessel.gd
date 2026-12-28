@@ -279,6 +279,11 @@ func _wants_to_move() -> bool:
 	return (core.throttle > 0.0 and core.has_thrust()) or core.turn.length() > 0.1
 
 
+## Boosters with solid fuel do not ask for the throttle.
+func is_pushing() -> bool:
+	return core.has_thrust() and (core.throttle > 0.0 or instruments.get("thrust", 0.0) > 0.0)
+
+
 func _physics_process(delta: float) -> void:
 	if world == null:
 		return
@@ -433,6 +438,12 @@ func _fly_unwatched() -> void:
 	var now := world.get_time_seconds()
 	if own_pilot and own_pilot.autopilot:
 		own_pilot.fly_alone(now)
+	elif own_pilot and own_pilot.carries_on():
+		own_pilot.carry_on(now)
+		if own_pilot.carries_on():
+			return # What is left of the time follows in the next picture.
+	elif own_pilot and air_density > 0.0:
+		own_pilot.steer_unwatched(0.0)
 	if state == State.FLYING and not (own_pilot and own_pilot.autopilot) and now > core.get_time():
 		go_on(now - core.get_time(), true)
 	if state == State.FLYING:
@@ -448,6 +459,7 @@ func go_on(time: float, quiet: bool) -> void:
 		fate = IgnVessel.HITS
 	ground_velocity = core.get_ground_velocity(world)
 	if fate == IgnVessel.HITS and ground_velocity.length() < BREAKS_AT:
+		core.throttle = 0.0
 		core.settle(world)
 		_change_state(State.RESTING)
 		landed.emit()
@@ -476,7 +488,7 @@ func hand_over() -> void:
 		return
 	core.from_body(world, global_transform, linear_velocity, angular_velocity)
 	_change_state(State.FLYING)
-	if core.get_clearance(world) < 0.6 and core.get_ground_velocity(world).length() < BREAKS_AT:
+	if not is_pushing() and core.get_clearance(world) < 0.6 and core.get_ground_velocity(world).length() < BREAKS_AT:
 		core.settle(world)
 		_change_state(State.RESTING)
 

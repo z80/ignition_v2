@@ -27,6 +27,7 @@ var _world_moves := false
 var _next_id := 1
 var _dangers: Dictionary[int, Dictionary] = {} ## id: what comes next for a crew: kind, body, time.
 var _accepted: Dictionary[int, float] = {} ## id: until then the player does not want to be asked again.
+var _passes: Dictionary[int, Dictionary] = {} ## id: what thin air will do, see [method _look_through_air].
 var _age := 0.0
 
 
@@ -92,6 +93,7 @@ func remove(vessel: Vessel) -> void:
 	vessels.erase(vessel)
 	_dangers.erase(vessel.id)
 	_accepted.erase(vessel.id)
+	_passes.erase(vessel.id)
 	vessel.queue_free()
 
 
@@ -178,7 +180,7 @@ func _process(delta: float) -> void:
 	for vessel in get_ships():
 		_write_story(vessel, now)
 		_miss_burns(vessel, now)
-		if _dangers.has(vessel.id) and _dangers[vessel.id]["time"] - now < WARNING and _accepted.get(vessel.id, -INF) < now and vessel.state == Vessel.State.FLYING:
+		if _dangers.has(vessel.id) and _dangers[vessel.id]["kind"] != "thin" and _dangers[vessel.id]["time"] - now < WARNING and _accepted.get(vessel.id, -INF) < now and vessel.state == Vessel.State.FLYING:
 			var danger := _dangers[vessel.id]
 			_accepted[vessel.id] = danger["time"] + (1800.0 if danger["kind"] == "air" else 60.0)
 			needs_player.emit(vessel, _say(vessel, danger, now))
@@ -188,17 +190,59 @@ func _process(delta: float) -> void:
 func _look_ahead() -> void:
 	_dangers.clear()
 	for vessel in get_ships():
-		if vessel.is_followed or vessel.crew.is_empty() or vessel.state != Vessel.State.FLYING:
+		if vessel.is_followed or vessel.state != Vessel.State.FLYING:
+			_passes.erase(vessel.id) # Somebody may change its path.
+			continue
+		if vessel.crew.is_empty():
 			continue
 		if vessel.own_pilot and vessel.own_pilot.autopilot:
 			continue # He knows what to do.
+		if vessel.own_pilot and vessel.own_pilot.carries_on() and vessel.core.get_instruments(world)["vertical_speed"] > 0.0:
+			continue # Nobody knows yet where it will end.
 		vessel.core.predict(world, PackedFloat64Array())
 		var danger := vessel.core.get_danger(world)
+		if danger.get("kind", "") == "air":
+			danger = _look_through_air(vessel, danger)
 		if vessel.get_burn_count() > 0 and vessel.plan[0] < danger.get("time", INF):
 			danger = {"kind": "burn", "time": vessel.plan[0] - 30.0, "body": ""}
 		if not danger.is_empty():
 			_dangers[vessel.id] = danger
 	_forget_the_lost()
+
+
+## The highest air only brakes a little on every lap. That is no reason to ask, as long as the ship has some laps left.
+## Flies through the next pass with a copy. Kind "thin": nothing happens until this time, then it looks again.
+func _look_through_air(vessel: Vessel, danger: Dictionary) -> Dictionary:
+	const LAPS := 3.0
+	const LONGEST := 1500.0 ## s in the air: whoever stays longer is coming down.
+	const STEP := 30.0
+	var known: Dictionary = _passes.get(vessel.id, {})
+	if not known.is_empty() and known["body"] == danger["body"] and world.get_time_seconds() < known["again"]:
+		return known["danger"]
+	var i := vessel.core.get_instruments(world)
+	if i["body"] != danger["body"] or not is_finite(i["apoapsis"]):
+		return danger # It comes from far away, and fast.
+	var top := vessel.get_body_def().air.thickness_km * 1000.0
+	if i["periapsis"] < top * 0.7:
+		return danger # That is not thin any more.
+	var ahead := vessel.core.copy()
+	ahead.throttle = 0.0
+	var time := maxf(float(danger["time"]), ahead.get_time())
+	var end := time + LONGEST
+	var out := danger
+	while time < end:
+		time += STEP
+		if ahead.drift(world, time, false) != IgnVessel.FLIES:
+			break
+		var then := ahead.get_instruments(world)
+		if then["height"] > top and then["vertical_speed"] > 0.0:
+			var loses := maxf(float(i["apoapsis"]) - float(then["apoapsis"]), 1.0)
+			if (float(then["apoapsis"]) - top) / loses > LAPS:
+				out = {"kind": "thin", "body": danger["body"], "time": time + float(then["period"]) * 0.4}
+			break
+	# A pass that is found to be harmful stays so until it is over.
+	_passes[vessel.id] = {"body": danger["body"], "danger": out, "again": float(out["time"]) if out["kind"] == "thin" else time}
+	return out
 
 
 func _say(vessel: Vessel, danger: Dictionary, now: float) -> String:
@@ -292,6 +336,8 @@ func describe_next(vessel: Vessel) -> String:
 			return "Autopilot. Next burn in %s" % FlightHud.time(maxf(vessel.plan[0] - now, 0.0))
 		return "The autopilot flies"
 	if _dangers.has(vessel.id):
+		if _dangers[vessel.id]["kind"] == "thin":
+			return "Sinks a little on every lap"
 		var words := {"air": "Reaches the air in %s", "ground": "Hits the ground in %s", "burn": "Burn in %s, autopilot off"}
 		return words[_dangers[vessel.id]["kind"]] % FlightHud.time(maxf(_dangers[vessel.id]["time"] - now, 0.0))
 	return ""

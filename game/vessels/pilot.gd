@@ -49,6 +49,8 @@ func take(new_vessel: Vessel) -> void:
 		holds = true
 		aim = Aim.NONE
 		_was_flying = false
+	if vessel.state == Vessel.State.RESTING:
+		_was_flying = false # Whoever starts from here has not just landed.
 	blinks = 0.0
 	active = true
 	Actions.activate(Actions.Set.FLIGHT)
@@ -113,9 +115,37 @@ func fly_alone(until: float) -> void:
 		vessel.go_on(step, quiet)
 
 
+## Without the player and without AP: exactly as he has left it. The same thrust, ATT and AIM, until the tanks are empty;
+## stages are for the autopilot.
+func carry_on(until: float) -> void:
+	const MOST_STEPS := 700
+	var core := vessel.core
+	var step := 0.0
+	for count in MOST_STEPS:
+		var left := until - core.get_time()
+		if left < 1.0e-4 or not carries_on():
+			return
+		steer_unwatched(step)
+		step = minf(left, 0.1 if vessel.instruments["ground_height"] < 3000.0 else 0.25)
+		vessel.go_on(step, false)
+
+
+## The nose follows its aim, also without engines: a booster that falls tail first goes on like that.
+func steer_unwatched(step: float) -> void:
+	vessel.look(step)
+	if aim == Aim.RING:
+		guide.update(vessel)
+	_steer()
+
+
+## Do the engines push, although nobody looks and AP is off?
+func carries_on() -> bool:
+	return not active and not autopilot and vessel.state == Vessel.State.FLYING and vessel.is_pushing()
+
+
 ## Does the crew work at this moment, so that time must not run too fast?
 func is_busy() -> bool:
-	return autopilot and not (guide.may_hurry or guide.is_idle)
+	return carries_on() or autopilot and not (guide.may_hurry or guide.is_idle)
 
 
 ## So close to another ship that every second matters?

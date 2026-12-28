@@ -26,7 +26,7 @@ Everything about flying, building and living with the consequences. What the gam
 
 ![The hangar](images/hangar.jpg)
 
-Walk into the hall at the end of the road and press F, or press Escape and choose *To the hangar*. The orange
+Walk into the hall at the end of the road and press F. From a flight: Escape, *To the base*, and you stand at its door. The orange
 sentence says what is still missing. Rockets are saved as files in the folder `rockets` of the user data.
 
 | Mouse and keys | Effect |
@@ -85,7 +85,8 @@ The orange sentence at the top always says what comes next.
 | Right mouse button, wheel | Turn the camera, closer or farther away |
 | F | Get out, once the capsule stands still |
 | V | View from the crowd at the launch pad, or of the rocket |
-| [ and ] | Previous and next person on board. Other crews: *Mission control*, or a click on the map |
+| [ and ] | Previous and next person on board |
+| \ | Next ship with a crew, at any moment, also during a launch. Or *Mission control*, or a click on the map |
 | Enter | Finish the mission, after a landing on Earth |
 | F5, F9 | Save, load, also in flight |
 | Escape | Pause menu: save, load, mission control, back to before the launch, another rocket, the hangar, settings |
@@ -250,10 +251,12 @@ which it flies. Around a ship, up is away from the ground, so that you see your 
 There is one world with one clock. Whatever you leave goes on without you: ships in orbit, crews, people on the Moon,
 and old stages until they burn up or hit the ground.
 
-- **Escape, Mission control** lists everything; *Go there* takes over. On the map, click another ship and choose *Go there*.
-- **With AP on, a crew flies on alone**, even to the Moon and onto its ground. With AP off it only coasts, and planned burns
-  are missed. The clock stops and asks before that, and before a ship reaches the air or the ground.
-- You can leave a ship when it has landed or coasts in space, and with AP on at any time above 90 m.
+- **\\** goes to the next ship with a crew. **Escape, Mission control** lists everything; *Go there* takes over. On the map, click another ship and choose *Go there*.
+- **Escape, To the base:** you are on foot at the door of the hangar, as the next astronaut who is at home. If all are away, a volunteer comes.
+- **You can leave a ship at any moment**, also with its engines on. It carries on exactly as you left it: the same thrust, ATT and AIM.
+- **With AP on, a crew flies on alone**, even to the Moon and onto its ground. With AP off nobody drops stages, and planned burns are missed.
+- The clock stops and asks a minute before that, and before a ship comes down. The thin air above about 25 km only brakes a little on every lap;
+  *Mission control* says so, and asks when three laps are left.
 - **Back to before the launch** undoes a flight completely.
 - Comma and period change the time on foot and in the hangar too. *Wait for morning* is in the Escape menu at night.
 

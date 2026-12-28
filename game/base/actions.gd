@@ -32,6 +32,7 @@ const LIST := {
 	&"use": [Set.ON_FOOT, "Use, enter", "key:F", "joy:2"],
 	&"next_ship": [Set.ALWAYS, "Next person on board or at the base", "key:BracketRight", ""],
 	&"last_ship": [Set.ALWAYS, "Previous person on board or at the base", "key:BracketLeft", ""],
+	&"other_ship": [Set.ALWAYS, "Next ship with a crew", "key:BackSlash", ""],
 	&"pointer": [Set.ON_FOOT, "Mouse pointer, while held", "key:Tab", ""],
 	&"change_view": [Set.ON_FOOT, "Through the eyes, from behind", "key:V", "joy:9"],
 	&"camera_closer": [Set.ON_FOOT, "Camera closer", "mouse:4", ""],
@@ -170,7 +171,7 @@ static func label_of(binding: String) -> String:
 		var layout_key := KEY_NONE
 		if DisplayServer.get_name() != "headless":
 			layout_key = DisplayServer.keyboard_get_keycode_from_physical(event.physical_keycode)
-		const SIGNS := {KEY_BRACKETLEFT: "[", KEY_BRACELEFT: "[", KEY_BRACKETRIGHT: "]", KEY_BRACERIGHT: "]"}
+		const SIGNS := {KEY_BRACKETLEFT: "[", KEY_BRACELEFT: "[", KEY_BRACKETRIGHT: "]", KEY_BRACERIGHT: "]", KEY_BACKSLASH: "\\", KEY_BAR: "\\"}
 		var key: Key = layout_key if layout_key != KEY_NONE else event.physical_keycode
 		return SIGNS.get(key, OS.get_keycode_string(key))
 	if event is InputEventMouseButton:

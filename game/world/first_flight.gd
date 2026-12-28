@@ -170,7 +170,7 @@ func _connect_menu() -> void:
 	_menu.can_save = _why_not_save
 	_menu.get_suggestion = _suggest_name
 	_menu.in_hangar = hangar.is_open
-	_menu.why_not_leave = _why_not_leave
+	_menu.at_base = func() -> bool: return player.is_active() and _is_at_home_base()
 	_menu.can_undo = func() -> bool: return not _before_launch.is_empty()
 	_menu.can_wait_for_morning = func() -> bool: return _is_at_home_base() and world.get_sun_elevation() < 5.0
 	_menu.missions.get_lines = _get_mission_lines
@@ -194,6 +194,7 @@ func _connect_menu() -> void:
 		start_again()
 		_saves.save_soon())
 	_menu.wants_hangar.connect(enter_hangar)
+	_menu.wants_base.connect(go_to_base)
 	_menu.wants_main_menu.connect(func() -> void:
 		_save_before_leaving()
 		show_main_menu())
@@ -345,21 +346,6 @@ func _set_vessel(new_vessel: Vessel) -> void:
 		_trail.vessel = vessel
 
 
-## Why the player cannot leave his vessel to itself. Empty: he can.
-func _why_not_leave() -> String:
-	if not pilot.active or not is_instance_valid(vessel) or vessel.state in [Vessel.State.RESTING, Vessel.State.DESTROYED]:
-		return ""
-	if vessel.state == Vessel.State.TOUCHING:
-		return "Not so close to the ground."
-	if pilot.autopilot:
-		return "" # It flies on by itself.
-	if vessel.instruments["thrust"] > 0.0:
-		return "Not while the engines are running, unless the autopilot flies."
-	if vessel.air_density > 0.0:
-		return "Not in the air, unless the autopilot flies."
-	return ""
-
-
 ## Leaves everything as it is. It goes on without the player.
 func _leave() -> void:
 	_keep_drawing()
@@ -399,8 +385,7 @@ func _is_at_home_base() -> bool:
 
 
 func _get_mission_lines() -> Array:
-	var stays := _why_not_leave()
-	var out := []
+	var out := [_get_base_line()]
 	for ship in fleet.get_ships():
 		var here := pilot.active and ship == vessel
 		var place := fleet.describe(ship)
@@ -409,11 +394,13 @@ func _get_mission_lines() -> Array:
 			var seen := vessel.core.get_relative(world, ship.core)
 			var ports := ship.core.get_free_ports(world).size()
 			place += ". %s%d free docking port%s" % [FlightHud.length(seen["distance"]) + " away, " if seen["same_body"] else "", ports, "" if ports == 1 else "s"]
+		if ship.crew.is_empty():
+			place += ". Nobody is on board"
 		out.append({
 			"title": fleet.get_title(ship) if ship.crew.is_empty() else "%s, with %s" % [fleet.get_title(ship), " and ".join(ship.crew)],
 			"place": place[0].to_upper() + place.substr(1),
 			"next": "" if here else fleet.describe_next(ship),
-			"problem": stays if stays != "" else ("Nobody is on board." if ship.crew.is_empty() else ""),
+			"problem": "Nobody is on board." if ship.crew.is_empty() else "",
 			"here": here,
 			"can_remove": ship.crew.is_empty() and not here and not _can_be_fetched(ship),
 			"can_fetch": _can_be_fetched(ship) and not here,
@@ -425,11 +412,21 @@ func _get_mission_lines() -> Array:
 		var body: String = agency.get_place(who)["body"]
 		for def in world.system.bodies:
 			if String(def.id) == body:
-				out.append({"title": who, "place": "On foot, %s" % def.display_name, "problem": stays, "can_fetch": body == "home", "key": {"person": who}})
+				out.append({"title": who, "place": "On foot, %s" % def.display_name, "problem": "", "can_fetch": body == "home", "key": {"person": who}})
 	var stages := fleet.get_stages().size()
 	if stages > 0:
 		out.append({"title": "%d old stage%s" % [stages, "" if stages == 1 else "s"], "place": "They fly on until they burn up or hit the ground.", "can_remove": true, "key": {"stages": true}})
 	return out
+
+
+## Who is at home.
+func _get_base_line() -> Dictionary:
+	var free := Agency.PEOPLE.filter(agency.can_fly)
+	var hurt := Agency.get_everybody().filter(func(who: String) -> bool: return agency.is_at_home(who) and agency.is_hurt(who))
+	var words := "Only volunteers are at home" if free.is_empty() else "At home: %s" % ", ".join(free)
+	if not hurt.is_empty():
+		words += ". Hurt: %s" % ", ".join(hurt)
+	return {"title": "Launch site", "place": words, "problem": "", "here": hangar.is_open() or player.is_active() and _is_at_home_base(), "key": {"base": true}}
 
 
 func _remove_mission(key: Dictionary) -> void:
@@ -620,7 +617,7 @@ func _next_face(step: int) -> void:
 	elif player.is_active() and _is_at_home_base():
 		all = _get_people_at_base()
 	if all.size() < 2:
-		_say("Nobody else is %s. Other crews: %s, Mission control." % ["on board" if is_flying else "here", Actions.label(&"menu")], 3.5)
+		_say("Nobody else is %s. Other ships: %s, or %s, Mission control." % ["on board" if is_flying else "here", Actions.label(&"other_ship"), Actions.label(&"menu")], 3.5)
 		return
 	var who := all[posmod(all.find(_person) + step, all.size())]
 	if is_flying:
@@ -653,12 +650,25 @@ func _find_person_ahead() -> String:
 
 
 func _go_to_mission(key: Dictionary) -> void:
-	if _why_not_leave() != "":
-		_say(_why_not_leave(), 3.0)
+	if key.has("base"):
+		go_to_base()
 	elif key.has("person"):
 		walk_as(key["person"])
 	elif fleet.find(key["vessel"]):
 		take_over(fleet.find(key["vessel"]))
+
+
+## The next ship with somebody on board, wherever it is. What the player leaves goes on as it is.
+func _next_crew() -> void:
+	var ships := fleet.get_ships().filter(func(ship: Vessel) -> bool: return not ship.crew.is_empty())
+	ships.sort_custom(func(a: Vessel, b: Vessel) -> bool: return a.id < b.id)
+	var at := ships.find(vessel) if pilot.active else -1
+	if ships.is_empty() or ships.size() == 1 and at == 0:
+		_say("No other ship has a crew.")
+		return
+	var next: Vessel = ships[(at + 1) % ships.size()]
+	take_over(next)
+	_say("%s, with %s" % [next.vessel_name, " and ".join(next.crew)], 3.0)
 
 
 ## The player becomes the pilot of another vessel.
@@ -709,19 +719,19 @@ func _ask_to_go(key: Dictionary, words: String) -> void:
 		return
 	_stop_warp()
 	_question.ask(words, [
-		["Go there", _go_to_mission.bind(key), _why_not_leave()],
+		["Go there", _go_to_mission.bind(key), ""],
 		["Let it happen", func() -> void: pass, ""],
 	])
 
 
-## For the map: what it is, and why the player perhaps cannot go there.
+## For the map: what it is, and whether the player can go there.
 func _describe_for_map(other: Vessel) -> Dictionary:
 	var about := fleet.describe(other)
 	if fleet.describe_next(other) != "":
 		about += "\n" + fleet.describe_next(other)
 	return {
 		"about": about[0].to_upper() + about.substr(1),
-		"problem": "Nobody is on board." if other.crew.is_empty() else _why_not_leave(),
+		"problem": "Nobody is on board." if other.crew.is_empty() else "",
 		"can_target": pilot.active and other.state == Vessel.State.FLYING and vessel.target_id != other.id,
 	}
 
@@ -986,9 +996,6 @@ func _get_height_on_pad(new_vessel: Vessel, what: VesselDesign) -> float:
 # --- Hangar
 
 func enter_hangar() -> void:
-	if _why_not_leave() != "":
-		_say(_why_not_leave(), 3.0)
-		return
 	_leave()
 	is_playing = true
 	_go_to_pad()
@@ -998,10 +1005,25 @@ func enter_hangar() -> void:
 ## On foot again. What was built stays on the desk, and the rocket on the pad is still the old one.
 func _leave_hangar() -> void:
 	drawing = hangar.desk.design.duplicate()
+	_stand_at_the_door()
+
+
+## From anywhere, on foot: as the same person if he is at home, otherwise as the next one who can fly.
+func go_to_base() -> void:
+	_leave()
+	is_playing = true
+	_person = agency.get_free(_person)
+	_go_to_pad()
+	_stand_at_the_door()
+	_say("You are %s." % _person, 3.0)
+
+
+func _stand_at_the_door() -> void:
 	var on_pad := fleet.get_ships().filter(fleet.is_on_pad)
 	_set_vessel(on_pad[0] if not on_pad.is_empty() else null)
 	if on_pad.is_empty():
 		tower.set_height(0.0)
+	(tower.get_parent() as Placed).put_right() # The world has just jumped.
 	var door := hangar.global_transform * Vector3(4.0, 0.0, -17.0)
 	if not agency.is_at_home(_person):
 		_person = agency.get_free()
@@ -1316,6 +1338,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_switch_camera()
 	elif event.is_action_pressed(&"finish_mission") and can_finish():
 		finish_mission()
+	elif event.is_action_pressed(&"other_ship"):
+		_next_crew()
 	elif event.is_action_pressed(&"next_ship"):
 		_next_face(1)
 	elif event.is_action_pressed(&"last_ship"):

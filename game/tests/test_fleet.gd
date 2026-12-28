@@ -160,6 +160,118 @@ func test_warns_before_a_crew_needs_its_player() -> void:
 	check(vessel == ship and scene.pilot.active and not tree.paused, "goes there")
 
 
+## A trace of air on every lap: nobody has to do anything for hours.
+func test_thin_air_is_no_reason_to_ask() -> void:
+	var ship := _in_orbit(&"Sparrow", 32500.0, 90000.0)
+	ship.core.throttle = 0.0
+	scene.enter_hangar()
+	var asked := []
+	fleet.needs_player.connect(func(who: Vessel, words: String) -> void: asked.append([who, words]))
+	fleet._look_ahead()
+	check_equal(fleet._dangers[ship.id]["kind"], "thin", "it only sinks a little")
+	check("lap" in fleet.describe_next(ship), fleet.describe_next(ship))
+	var high: float = ship.core.get_instruments(world)["apoapsis"]
+	var start := world.get_time_seconds()
+	await _pass(3.0 * 1332.0, 5.0, func() -> bool: return not asked.is_empty())
+	check(asked.is_empty() and not tree.paused, "nobody asks on three laps: %s" % [asked])
+	var i := ship.core.get_instruments(world)
+	check(i["apoapsis"] < high - 1000.0 and i["apoapsis"] > 60000.0, "a little lower: %.1f instead of %.1f km" % [i["apoapsis"] / 1000.0, high / 1000.0])
+	check(fleet.get_fastest() > 5.0, "the clock may run")
+	# But the last lap is worth a question.
+	await _pass(40.0 * 1332.0, 20.0, func() -> bool: return not asked.is_empty())
+	check(asked.size() == 1 and "air" in asked[0][1], "before it comes down: %s" % [asked])
+	check(ship.state == Vessel.State.FLYING and ship.core.get_instruments(world)["height"] > 35000.0, "in time: %.0f m, from %.0f to %.0f" % [ship.core.get_instruments(world)["height"], ship.core.get_instruments(world)["periapsis"], ship.core.get_instruments(world)["apoapsis"]])
+	var laps := (world.get_time_seconds() - start) / 1332.0
+	check(laps > 8.0, "after %.0f laps" % laps)
+
+
+## By hand, at full thrust, just above the launch pad: it carries on like that.
+func test_a_ship_carries_on_as_it_was_left() -> void:
+	scene.board()
+	scene._leave()
+	scene.start_again()
+	var ship := vessel
+	await _wait(func() -> bool: return world.is_solid_near(ship) and ship._rested > 5, 600)
+	ship.core.throttle = 1.0
+	ship.activate_stage()
+	Engine.time_scale = 3.0
+	await _wait(func() -> bool: return ship._height() > 30.0, 1500)
+	Engine.time_scale = 1.0
+	check_equal(ship.state, Vessel.State.TOUCHING, "still close to the ground")
+	scene.pilot.aim = Pilot.Aim.FORWARD
+	var asked := []
+	fleet.needs_player.connect(func(_who: Vessel, words: String) -> void: asked.append(words))
+	scene.go_to_base()
+	check(player.is_active() and scene.hangar.is_near(player.global_position), "on foot at the door of the hangar")
+	check(player.who != ship.crew[0] and scene.agency.is_at_home(player.who), "somebody else: %s" % player.who)
+	await _pass(30.0, 0.5)
+	var i := ship.core.get_instruments(world)
+	check(i["ground_height"] > 2500.0 and i["thrust"] > 100000.0, "climbs: %.0f m, %.0f N" % [i["ground_height"], i["thrust"]])
+	check(asked.is_empty(), "without asking: %s" % [asked])
+	check(fleet.get_fastest() <= Fleet.BUSY_WARP, "in steps small enough")
+	_press(&"other_ship")
+	check(vessel == ship and scene.pilot.active, "a key, and the player is back")
+	check(ship.core.throttle == 1.0 and scene.pilot.aim == Pilot.Aim.FORWARD and not scene.pilot.autopilot, "everything is as he left it")
+	# Until the tanks are empty; then it falls, and that is worth a question.
+	scene.go_to_base()
+	await _pass(600.0, 0.5, func() -> bool: return not asked.is_empty())
+	check(not asked.is_empty() and not ship.is_pushing(), "%s" % [asked])
+	tree.paused = false
+
+
+func _press(action: StringName) -> void:
+	var event := InputEventAction.new()
+	event.action = action
+	event.pressed = true
+	scene._unhandled_input(event)
+
+
+## Out and in again at the very moment of the landing: the autopilot starts all the same.
+func test_autopilot_after_a_short_walk() -> void:
+	scene.board()
+	scene.pilot._was_flying = true # He has not noticed yet that it stands.
+	scene.get_out()
+	scene.board()
+	scene.pilot.autopilot = true
+	for i in 3:
+		await tree.process_frame
+	check(scene.pilot.autopilot, "still on")
+
+
+## The key that goes through all ships with a crew.
+func test_next_ship() -> void:
+	var first := _in_orbit(&"Sparrow", 60000.0, 80000.0)
+	first.core.throttle = 0.0
+	scene.enter_hangar()
+	scene.hangar.launched.emit(ReadyMade.get_design(&"Sparrow"))
+	var second := vessel
+	scene.enter_hangar()
+	scene.hangar.launched.emit(ReadyMade.get_design(&"Heron"))
+	check(vessel != second, "a third one")
+	second = vessel
+	_press(&"other_ship")
+	check(vessel == first and scene._person == first.crew[0], "from the last one to the first")
+	_press(&"other_ship")
+	check(vessel != first and scene.pilot.active, "and on")
+	scene.go_to_base()
+	_press(&"other_ship")
+	check(vessel == first and not player.is_active(), "from the base to the first one")
+
+
+## Six are out there: a volunteer comes.
+func test_the_base_always_has_somebody() -> void:
+	var ship := _in_orbit(&"Sparrow", 60000.0, 80000.0)
+	ship.core.throttle = 0.0
+	for who: String in Agency.PEOPLE:
+		if not who in ship.crew:
+			scene.agency.leave_standing(who, {"body": "moon", "latitude": 1.0, "longitude": 2.0, "heading": 0.0})
+	check("volunteers" in scene._get_mission_lines()[0]["place"], scene._get_mission_lines()[0]["place"])
+	scene._go_to_mission(scene._get_mission_lines()[0]["key"])
+	check(player.is_active() and not player.who in Agency.PEOPLE, "a volunteer: %s" % player.who)
+	check(scene._get_mission_lines()[0]["here"], "mission control knows it")
+	check(is_instance_valid(ship) and not ship.crew.is_empty(), "the crew stays on board")
+
+
 ## Whatever is still to be drawn for the ship that was just left: errors in it fail the whole check.
 func test_leaving_through_the_menu_with_everything_on_the_screen() -> void:
 	for with_map: bool in [false, true]:
@@ -353,7 +465,6 @@ func test_the_autopilot_does_burns_alone() -> void:
 	var speed_before: float = ship.core.get_instruments(world)["apoapsis"] + ship.core.get_instruments(world)["periapsis"]
 	scene.pilot.guide.set_goal(FlightGuide.Goal.STAY)
 	scene.pilot.autopilot = true
-	check_equal(scene._why_not_leave(), "", "may be left alone")
 	scene.enter_hangar()
 	await _pass(700.0, 4.0)
 	check_equal(ship.get_burn_count(), 0, "done")
@@ -370,10 +481,6 @@ func test_the_autopilot_reaches_an_orbit_alone() -> void:
 	Engine.time_scale = 1.0
 	var ship := vessel
 	check_equal(ship.state, Vessel.State.FLYING, "in the air")
-	check_equal(scene._why_not_leave(), "", "with the autopilot it may be left there")
-	scene.pilot.autopilot = false
-	check(scene._why_not_leave() != "", "without it not")
-	scene.pilot.autopilot = true
 	scene.enter_hangar()
 	await _pass(900.0, 1.0, func() -> bool: return ship.state != Vessel.State.FLYING or ship.own_pilot.guide.goal == FlightGuide.Goal.STAY)
 	var i := ship.core.get_instruments(world)
@@ -429,9 +536,6 @@ func test_a_launch_that_never_happened() -> void:
 	check(not scene._before_launch.is_empty(), "remembered")
 	Engine.time_scale = 3.0
 	await _wait(func() -> bool: return vessel._height() > 60.0, 1500)
-	check_equal(scene._why_not_leave(), "Not so close to the ground.", "cannot be left now")
-	scene.enter_hangar()
-	check(not scene.hangar.is_open(), "really not")
 	vessel.destroy(80.0)
 	Engine.time_scale = 1.0
 	scene.undo_launch()
@@ -470,9 +574,10 @@ func test_the_page_and_the_map_show_all_missions() -> void:
 	scene.hangar.launched.emit(ReadyMade.get_design(&"Heron"))
 	var page: MissionsPage = scene._menu.missions
 	page.refresh()
-	check_equal(page._list.get_child_count(), 2, "two lines")
+	check_equal(page._list.get_child_count(), 3, "two ships and the base")
 	var lines: Array = scene._get_mission_lines()
-	var far: Dictionary = lines.filter(func(line: Dictionary) -> bool: return not line["here"])[0]
+	check("Launch site" == lines[0]["title"] and "Edwin" in lines[0]["place"] and not "Lin" in lines[0]["place"], "%s" % lines[0])
+	var far: Dictionary = lines.filter(func(line: Dictionary) -> bool: return not line["here"] and line["key"].has("vessel"))[0]
 	check("Lin" in far["title"] and "orbit" in far["place"] and far["problem"] == "", "%s" % far)
 	var map: FlightMap = scene._map
 	map.toggle()
