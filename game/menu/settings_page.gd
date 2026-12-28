@@ -9,6 +9,7 @@ var _tabs: Array[Button] = []
 var _lines: VBoxContainer
 var _tab := 0
 var _note: Label
+var _hangar_help: Label
 var _listens := [] ## [action, slot, button] while the next key is awaited.
 var _keys: Dictionary[String, Button] = {}
 
@@ -183,6 +184,9 @@ func _show_controls() -> void:
 		if actions.is_empty():
 			continue
 		_heading(Actions.TITLES[set_])
+		if set_ == Actions.Set.HANGAR:
+			_hangar_help = MenuLook.label(_lines, "", 16, MenuLook.DIM)
+			_hangar_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		for action: StringName in actions:
 			var line := _line(Actions.LIST[action][1])
 			for slot in Actions.SLOTS:
@@ -203,6 +207,7 @@ func _show_controls() -> void:
 
 
 func _refresh_keys() -> void:
+	_hangar_help.text = Actions.hangar_camera_help()
 	for id: String in _keys:
 		var action := StringName(id.get_slice(".", 0))
 		var binding := Actions.get_binding(action, id.get_slice(".", 1).to_int())

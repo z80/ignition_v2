@@ -46,6 +46,32 @@ func _stages_of(design: VesselDesign) -> Dictionary:
 	return out
 
 
+func test_hangar_camera_help() -> void:
+	var hall := Hangar.new()
+	tree.root.add_child(hall)
+	hall.open(_sparrow())
+	var settings := SettingsPage.new()
+	tree.root.add_child(settings)
+	settings.show_tab(0)
+	var hint := hall.screen._view_hint
+	check(hint.is_visible_in_tree(), "camera controls visible while building")
+	for gesture in ["right-drag", "zoom", "Shift + wheel", "middle mouse button", "focus part", "auto framing"]:
+		check(hint.text.contains(gesture), "camera hint explains " + gesture)
+	check(settings._hangar_help.text == hint.tooltip_text, "Controls page and hangar give the same detailed help")
+	check(hint.tooltip_text.contains("without dragging copies"), "middle click differs from middle drag")
+	var old := Actions.get_binding(&"focus_part", 0)
+	Actions.bind(&"focus_part", 0, "key:J")
+	settings._refresh_keys()
+	var key := Actions.label(&"focus_part")
+	check(hint.text.contains(key + ": focus part"), "current key appears in the hangar immediately")
+	check(settings._hangar_help.text.contains("press " + key + " to orbit"), "current key appears in settings")
+	Actions.bind(&"focus_part", 0, old)
+	settings.free()
+	hall.close()
+	hall.free()
+	Actions.activate(Actions.Set.MAP)
+
+
 func test_hangar_camera_modes() -> void:
 	var hall := Hangar.new()
 	tree.root.add_child(hall)

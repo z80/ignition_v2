@@ -58,6 +58,8 @@ func _ready() -> void:
 	desk.hand_changed.connect(_refresh_bar)
 	desk.crew_changed.connect(_refresh_crew)
 	desk.said.connect(say)
+	_refresh_camera_help()
+	Settings.changed.connect(_on_setting_changed)
 
 
 # --- Building blocks
@@ -272,7 +274,9 @@ func _make_rocket_panel() -> void:
 	_stages.add_theme_constant_override("separation", 8)
 	scroll.add_child(_stages)
 	_totals = _label(box, "", 15, DIM)
-	_view_hint = _label(box, "", 13, DIM)
+	box.add_child(HSeparator.new())
+	_view_hint = _label(box, "", 14, DIM)
+	_view_hint.mouse_filter = Control.MOUSE_FILTER_PASS
 	_view_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
@@ -430,9 +434,19 @@ func _make_bar() -> void:
 	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
 
+func _on_setting_changed(section: String, _key: String) -> void:
+	if section == Actions.SECTION:
+		_refresh_camera_help()
+
+
+func _refresh_camera_help() -> void:
+	_view_hint.text = "Camera: right-drag to orbit, wheel to zoom\n"
+	_view_hint.text += "Up / down: %s / %s, Shift + wheel\nor drag the middle mouse button\n" % [Actions.label(&"view_up"), Actions.label(&"view_down")]
+	_view_hint.text += "%s: focus part under pointer\n%s: fit rocket and resume auto framing" % [Actions.label(&"focus_part"), Actions.label(&"frame_rocket")]
+	_view_hint.tooltip_text = Actions.hangar_camera_help()
+
+
 func _refresh_bar() -> void:
-	_view_hint.text = "Pan: %s / %s, Shift + wheel or middle drag\n%s: focus part     %s: fit rocket" % [
-		Actions.label(&"view_up"), Actions.label(&"view_down"), Actions.label(&"focus_part"), Actions.label(&"frame_rocket")]
 	_buttons[&"undo"].disabled = not desk.can_undo()
 	_buttons[&"redo"].disabled = not desk.can_redo()
 	_buttons[&"symmetry"].text = "%dx  (%s)" % [desk.symmetry, Actions.label(&"symmetry")]

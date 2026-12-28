@@ -88,10 +88,10 @@ const LIST := {
 	&"rotate_part_left": [Set.HANGAR, "Rotate part left", "key:Q", "joy:9"],
 	&"rotate_part_right": [Set.HANGAR, "Rotate part right", "key:E", "joy:10"],
 	&"symmetry": [Set.HANGAR, "Symmetry", "key:X", "joy:2"],
-	&"view_up": [Set.HANGAR, "View upwards", "key:W", ""],
-	&"view_down": [Set.HANGAR, "View downwards", "key:S", ""],
+	&"view_up": [Set.HANGAR, "Move camera pivot up", "key:W", ""],
+	&"view_down": [Set.HANGAR, "Move camera pivot down", "key:S", ""],
 	&"focus_part": [Set.HANGAR, "Focus on part", "key:F", ""],
-	&"frame_rocket": [Set.HANGAR, "Frame whole rocket", "key:Home", ""],
+	&"frame_rocket": [Set.HANGAR, "Fit rocket and resume auto framing", "key:Home", ""],
 }
 
 static var active_set := Set.MAP
@@ -161,6 +161,18 @@ static func label(action: StringName) -> String:
 		if binding != "":
 			return label_of(binding)
 	return "-"
+
+
+## Shared by the hangar and the Controls page, including remapped keys.
+static func hangar_camera_help() -> String:
+	var text := "Right-drag to orbit the rocket. Scroll to zoom.\n"
+	text += "Move the pivot up or down with %s / %s, Shift + wheel, or by dragging the middle mouse button. " % [label(&"view_up"), label(&"view_down")]
+	if get_binding(&"copy_part", 0) == "mouse:3" or get_binding(&"copy_part", 1) == "mouse:3":
+		text += "A middle click without dragging copies a part. "
+	text += "\nPoint at a part and press %s to orbit around it. " % label(&"focus_part")
+	text += "Panning, zooming or focusing keeps that section in view as you build. "
+	text += "Press %s to fit the whole rocket and resume automatic framing." % label(&"frame_rocket")
+	return text
 
 
 static func label_of(binding: String) -> String:
