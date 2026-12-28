@@ -6,7 +6,7 @@ Everything about flying, building and living with the consequences. What the gam
 - [Building a rocket](#building-a-rocket)
 - [Flying](#flying): launch, landing, the Moon, Mars, docking, burns
 - [Several missions](#several-missions)
-- [The people](#the-people), [the animals](#the-animals)
+- [The people](#the-people), [the animals](#the-animals), [places to visit](#places-to-visit)
 - [Menus, settings and saved games](#menus)
 
 ## On foot
@@ -287,6 +287,20 @@ When they wave, they often have something to say. *Settings, Game, Speech balloo
 
 Birds fly over the meadows, butterflies live where flowers grow, seagulls at every coast. A seagull may sit down on the launch tower, on the roof
 of the hall, or on your capsule. After a splashdown in deep water, dolphins often come for a visit. All of them keep away from engines and from people who come too close.
+
+## Places to visit
+
+![A volcano near the launch site, its crater, a canyon on Earth, a canyon on Mars](images/volcanoes.jpg)
+
+| Place | Where |
+|---|---|
+| Volcano, 690 m | 9.5 km east of the launch pad, visible from there. Its crater has a flat floor to land on |
+| Canyon | 6.5 km north-east of the launch pad |
+| Volcano island | 13 km out in the sea, west of the launch pad |
+| The giant, 2.9 km | Mars, 18° north, 34° east |
+| Red canyon | Mars, 10° north, 20° east |
+
+There are many more on both planets. All volcanoes are asleep.
 
 ## Menus
 

@@ -121,6 +121,24 @@ func test_objects_change_the_ground_where_they_are() -> void:
 	check_near(world.get_height(), before, 1.0e-6, "switched off")
 
 
+func test_volcanoes_and_canyons() -> void:
+	world.place(&"home", 6.1, -174.85, 0.0)
+	var crater := world.get_height()
+	var rim := 0.0
+	for k in 12:
+		var way := Vector3(sin(k * TAU / 12.0), 0.0, cos(k * TAU / 12.0))
+		rim = maxf(rim, world.get_height_of(world.get_ground(way * 390.0)))
+		check(world.get_height_of(world.get_ground(way * 3000.0)) < crater - 200.0, "high above the land around it")
+	check(rim > crater + 100.0, "a crater, %.0f m deep" % (rim - crater))
+	var home: IgnBodyDef = world.get_body_def()
+	var placed: Array = home.terrain.get_placed(home.radius_km)
+	var kinds := {}
+	for one: Dictionary in placed:
+		kinds[one["kind"]] = kinds.get(one["kind"], 0) + 1
+	check(kinds.get(7, 0) > 40 and kinds.get(4, 0) > 20, "spread over the planet: %s" % kinds)
+	check_equal(placed, home.terrain.get_placed(home.radius_km), "the same every time")
+
+
 func test_nobody_stands_in_the_sea() -> void:
 	var wet := 0
 	for i in 72:

@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 34**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 35**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -559,8 +559,8 @@ $$f(\vec p) = |\vec p| - R - \sum_i n_i(\vec p) \;\; \text{then, in order, each 
 | Resource | Meaning |
 |---|---|
 | `IgnTerrainLayer` | Noise \(n_i\) over the whole planet: smooth hills, ridges, dunes, or a level that deepens the sea. Can be limited to patches and to a range of heights |
-| `IgnTerrainStamp` | One placed object \(s_k\) that acts only inside its own circle: hill, mesa, crater, flat ground, canyon, cave, arch |
-| `IgnTerrainScatter` | A rule that places many objects by itself: "craters of 3 m to 9 km, each size on 7 % of the ground" |
+| `IgnTerrainStamp` | One placed object \(s_k\) that acts only inside its own circle: hill, mesa, crater, flat ground, canyon, volcano, cave, arch |
+| `IgnTerrainScatter` | A rule that places many objects by itself: "craters of 3 m to 9 km, each size on 7 % of the ground". Or canyons and volcanoes, only where the ground is between two heights |
 
 Rules that make it efficient and smooth:
 
@@ -568,6 +568,17 @@ Rules that make it efficient and smooth:
 - **Each chunk collects its objects once** from an octree, and then evaluates only those.
 - **Scattered objects are never stored.** They are calculated from a random seed per cell of the planet's surface, the same every time.
 - **Empty chunks are skipped**, because each layer and stamp declares its largest possible height.
+
+**Volcanoes and canyons (implemented).** None of the volcanoes is active.
+
+![A volcano near the launch site, its crater, a canyon on Earth, a canyon on Mars](docs/images/volcanoes.jpg)
+
+- A volcano is a cone with a crater, a rim of uneven height, gullies cut by rain, and dark tongues of old lava. Nothing that needs soil grows on the lava (`needs_soil` of a rule).
+- A canyon winds, has five side arms, and walls of hard and soft layers with ledges between them. A valley is at most about as deep as its walls are wide; otherwise the ridges between two valleys become thinner than the mesh can show.
+- **Placed by hand:** a volcano 9.5 km east of the launch pad, visible from there; a volcano as an island in the west; a canyon 6.5 km to the north-east; a giant of 2.9 km on Mars.
+- **Placed by a rule:** about 130 volcanoes and 50 canyons on Earth, 60 and 200 on Mars. They are few and large, so they are calculated once, in 1 to 2 ms, when a planet is loaded, and never closer than 2.5 km to a launch site.
+- **Steep walls need care:** a cube of the mesh was left out when its middle was far from the ground, with slopes up to 2 in mind. Near a canyon or a mesa, 27 points are asked now. Before, pieces of a wall were missing.
+- Cubes of up to 1 km cast shadows (before: 64 m), so the wall of a canyon darkens its floor. The time per picture stayed the same.
 
 Calculated example, craters of 20 m to 40 km covering 3 % of the ground in each size class:
 
@@ -672,10 +683,9 @@ Details that must be right:
 
 **Next, agreed with the user,** in this order, each to be tried before the next one:
 
-1. **Volcanoes** (cone, crater, gullies, dark ground; not active) and **better canyons** (bends, side arms, steps in the walls), both also spread by a rule.
-2. **Villages.** Flat, dry ground found by a rule, the same every time; houses made of parts; paths; at night lit windows that can be seen from orbit. One of them is close to the launch site: visible from there and to be reached on foot, as a point of interest. **Houses cannot be destroyed;** only the surface of a planet changes. The residents follow the rules of the base: pushed, blown away, tumbling, never hurt. They have phrases of their own ("Is that thing yours?").
-3. **Caves for walking:** a flat bottom, an entrance in a hillside, chambers, darkness with a head lamp, rock instead of grass. Tried out: the cave of today is solid and can be entered, but its floor is too rough, grass grows in it, and blue daylight is everywhere.
-4. **Tunnels made by water:** winding passages from a sinkhole to a cliff or the sea. The sea is one sphere, so they fill with water below its level by themselves; rivers above it would need another kind of water.
+1. **Villages.** Flat, dry ground found by a rule, the same every time; houses made of parts; paths; at night lit windows that can be seen from orbit. One of them is close to the launch site: visible from there and to be reached on foot, as a point of interest. **Houses cannot be destroyed;** only the surface of a planet changes. The residents follow the rules of the base: pushed, blown away, tumbling, never hurt. They have phrases of their own ("Is that thing yours?").
+2. **Caves for walking:** a flat bottom, an entrance in a hillside, chambers, darkness with a head lamp, rock instead of grass. Tried out: the cave of today is solid and can be entered, but its floor is too rough, grass grows in it, and blue daylight is everywhere.
+3. **Tunnels made by water:** winding passages from a sinkhole to a cliff or the sea. The sea is one sphere, so they fill with water below its level by themselves; rivers above it would need another kind of water.
 
 Old save games need no care for now: the user deletes them.
 

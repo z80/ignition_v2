@@ -68,6 +68,9 @@ std::vector<SurfaceObject> fill_cell(const Terrain &terrain, const SurfaceRule &
 		if (chance >= patch || terrain.is_kept_free(up)) {
 			continue;
 		}
+		if (rule.needs_soil && terrain.lava(region, up) > 0.35) {
+			continue;
+		}
 		double height;
 		if (overhangs) {
 			height = terrain.ground(up);

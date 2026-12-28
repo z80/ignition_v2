@@ -16,7 +16,8 @@ struct TerrainMesh {
 	std::vector<float> positions; // Three per point.
 	std::vector<float> normals;
 	std::vector<float> heights; // Above the radius of the planet, one per point.
-	std::vector<float> soot; // 0 to 1, one per point; empty where nothing has burnt.
+	std::vector<float> soot; // 0 to 1, one per point; empty where nothing has burnt and no volcano is.
+	std::vector<float> lava; // The same for dark lava.
 	std::vector<int32_t> indices; // Counter-clockwise, seen from outside.
 	size_t surface_points = 0; // The points behind these belong to the skirt.
 	size_t surface_indices = 0;

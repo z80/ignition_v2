@@ -147,7 +147,7 @@ void TerrainView::take_over(ign::TerrainNode *node) {
 			Color *c = colors.ptrw();
 			for (int i = 0; i < count; ++i) {
 				const float clean = 1.0f - mesh.soot[i];
-				c[i] = Color(clean, clean, clean);
+				c[i] = Color(clean, 1.0f - mesh.lava[i], clean);
 			}
 			arrays[Mesh::ARRAY_COLOR] = colors;
 		}
@@ -158,8 +158,8 @@ void TerrainView::take_over(ign::TerrainNode *node) {
 		server->mesh_surface_set_material(cube.mesh, 0, material);
 		cube.instance = server->instance_create2(cube.mesh, scenario);
 		server->instance_set_visible(cube.instance, false);
-		// Only the shadows of what is near are seen.
-		server->instance_geometry_set_cast_shadows_setting(cube.instance, node->size <= 64.0 ? RenderingServer::SHADOW_CASTING_SETTING_ON : RenderingServer::SHADOW_CASTING_SETTING_OFF);
+		// Only the shadows of what is near are seen. But the wall of a canyon or a volcano throws a long one.
+		server->instance_geometry_set_cast_shadows_setting(cube.instance, node->size <= 1024.0 ? RenderingServer::SHADOW_CASTING_SETTING_ON : RenderingServer::SHADOW_CASTING_SETTING_OFF);
 		cubes[node->id] = cube;
 	}
 	tree->set_ready(node);

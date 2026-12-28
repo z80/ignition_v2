@@ -26,6 +26,7 @@ ign::SurfaceRule IgnSurfaceRule::to_core() const {
 	out.patch_seed = static_cast<uint32_t>(patch_seed);
 	out.upright = upright;
 	out.any_side_up = any_side_up;
+	out.needs_soil = needs_soil;
 	out.sunk = sunk;
 	out.seed = static_cast<uint32_t>(seed);
 	return out;
@@ -62,6 +63,7 @@ void IgnSurfaceRule::_bind_methods() {
 	ADD_GROUP("How they stand", "");
 	IGN_BIND(IgnSurfaceRule, Variant::FLOAT, upright, PROPERTY_HINT_RANGE, "0,1,0.01");
 	IGN_BIND(IgnSurfaceRule, Variant::BOOL, any_side_up, PROPERTY_HINT_NONE, "");
+	IGN_BIND(IgnSurfaceRule, Variant::BOOL, needs_soil, PROPERTY_HINT_NONE, "");
 	IGN_BIND(IgnSurfaceRule, Variant::FLOAT, sunk, PROPERTY_HINT_RANGE, "0,2,0.01");
 	IGN_BIND(IgnSurfaceRule, Variant::INT, seed, PROPERTY_HINT_RANGE, "0,10000,1");
 	ADD_GROUP("Touching", "");

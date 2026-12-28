@@ -1,5 +1,7 @@
 #include "terrain_def.hpp"
 
+#include <algorithm>
+
 using namespace godot;
 
 namespace {
@@ -7,7 +9,7 @@ namespace {
 constexpr double degree = ign::pi / 180.0;
 // In the order of tools/ground_textures.py.
 const char *materials = "Grass,Meadow,Sand,Ripples,Gravel,Dust,Rock,Layered Rock,Scree,Snow";
-const char *stamp_kinds = "Hill,Mesa,Crater,Flat,Canyon,Cave,Arch";
+const char *stamp_kinds = "Hill,Mesa,Crater,Flat,Canyon,Cave,Arch,Volcano";
 
 } // namespace
 
@@ -82,6 +84,8 @@ ign::TerrainScatter IgnTerrainScatter::to_core() const {
 	out.largest = MAX(largest, out.smallest);
 	out.share = share;
 	out.height = height;
+	out.lowest = lowest_ground;
+	out.highest = highest_ground;
 	out.roughness = roughness;
 	out.seed = static_cast<uint32_t>(seed);
 	return out;
@@ -89,13 +93,16 @@ ign::TerrainScatter IgnTerrainScatter::to_core() const {
 
 void IgnTerrainScatter::_bind_methods() {
 	IGN_BIND(IgnTerrainScatter, Variant::BOOL, enabled, PROPERTY_HINT_NONE, "");
-	IGN_BIND(IgnTerrainScatter, Variant::INT, kind, PROPERTY_HINT_ENUM, "Hill,Mesa,Crater");
+	IGN_BIND(IgnTerrainScatter, Variant::INT, kind, PROPERTY_HINT_ENUM, "Hill:0,Mesa:1,Crater:2,Canyon:4,Volcano:7");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, smallest, PROPERTY_HINT_RANGE, "1,100000,0.1,exp,suffix:m");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, largest, PROPERTY_HINT_RANGE, "1,1000000,0.1,exp,suffix:m");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, share, PROPERTY_HINT_RANGE, "0,0.3,0.001");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, height, PROPERTY_HINT_RANGE, "0,1,0.01");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, roughness, PROPERTY_HINT_RANGE, "0,1,0.01");
 	IGN_BIND(IgnTerrainScatter, Variant::INT, seed, PROPERTY_HINT_RANGE, "0,10000,1,or_greater");
+	ADD_GROUP("Where, for canyons and volcanoes", "");
+	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, lowest_ground, PROPERTY_HINT_RANGE, "-100000,100000,1,suffix:m");
+	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, highest_ground, PROPERTY_HINT_RANGE, "-100000,100000,1,suffix:m");
 }
 
 void IgnTerrainDef::set_list(Array &list, const Array &value) {
@@ -142,6 +149,20 @@ ign::Terrain IgnTerrainDef::to_core(double radius) const {
 	return out;
 }
 
+Array IgnTerrainDef::get_placed(double radius_km) const {
+	Array out;
+	for (const ign::TerrainStamp &s : to_core(radius_km * 1000.0).listed()) {
+		Dictionary placed;
+		placed["kind"] = static_cast<int>(s.kind);
+		placed["latitude"] = std::asin(std::clamp(s.direction.y, -1.0, 1.0)) / degree;
+		placed["longitude"] = std::atan2(-s.direction.z, s.direction.x) / degree;
+		placed["size"] = s.size;
+		placed["height"] = s.height;
+		out.push_back(placed);
+	}
+	return out;
+}
+
 void IgnTerrainDef::_bind_methods() {
 	const auto list = [](const char *name, const char *type) {
 		return PropertyInfo(Variant::ARRAY, name, PROPERTY_HINT_ARRAY_TYPE, vformat("%d/%d:%s", Variant::OBJECT, PROPERTY_HINT_RESOURCE_TYPE, type));
@@ -155,6 +176,7 @@ void IgnTerrainDef::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_stamps", "stamps"), &IgnTerrainDef::set_stamps);
 	ClassDB::bind_method(D_METHOD("get_stamps"), &IgnTerrainDef::get_stamps);
 	ADD_PROPERTY(list("stamps", "IgnTerrainStamp"), "set_stamps", "get_stamps");
+	ClassDB::bind_method(D_METHOD("get_placed", "radius_km"), &IgnTerrainDef::get_placed);
 	ClassDB::bind_method(D_METHOD("set_things", "things"), &IgnTerrainDef::set_things);
 	ClassDB::bind_method(D_METHOD("get_things"), &IgnTerrainDef::get_things);
 	ADD_PROPERTY(list("things", "IgnSurfaceRule"), "set_things", "get_things");

@@ -39,6 +39,12 @@ TerrainMesh build_terrain_mesh(const Terrain &terrain, const Vec3 &center, doubl
 		return grid[i];
 	};
 	// From coarse to fine: blocks far from the ground are filled, only the others are examined.
+	double least_steep = 1.3;
+	for (const Terrain::Region::Placed &placed : region.placed) {
+		if (placed.stamp.kind == TerrainStamp::Kind::Canyon) {
+			least_steep = 3.0; // Its walls begin suddenly.
+		}
+	}
 	const auto examine = [&](const auto &self, int x, int y, int z, int step) -> void {
 		if (step == 1) {
 			return;
@@ -61,7 +67,7 @@ TerrainMesh build_terrain_mesh(const Terrain &terrain, const Vec3 &center, doubl
 				}
 				slope += most * most;
 			}
-			steepest = std::max(1.4 * std::sqrt(slope) / (step * cell), 1.3);
+			steepest = std::max(1.4 * std::sqrt(slope) / (step * cell), least_steep);
 		}
 		if (rock != air && nearest > steepest * 0.5 * 1.7320508 * step * cell) {
 			for (int i = x; i <= x + step; ++i) {
@@ -233,7 +239,7 @@ TerrainMesh build_terrain_mesh(const Terrain &terrain, const Vec3 &center, doubl
 	out.positions.reserve(positions.size() * 3);
 	out.normals.reserve(positions.size() * 3);
 	out.heights.reserve(positions.size());
-	const bool burnt = std::any_of(region.placed.begin(), region.placed.end(), [](const Terrain::Region::Placed &p) { return p.stamp.soot > 0.0; });
+	const bool burnt = std::any_of(region.placed.begin(), region.placed.end(), [](const Terrain::Region::Placed &p) { return p.stamp.soot > 0.0 || p.stamp.kind == TerrainStamp::Kind::Volcano; });
 	for (size_t i = 0; i < positions.size(); ++i) {
 		const Vec3 &p = positions[i], &n = normals[i];
 		out.positions.insert(out.positions.end(), { static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z) });
@@ -242,6 +248,7 @@ TerrainMesh build_terrain_mesh(const Terrain &terrain, const Vec3 &center, doubl
 		out.heights.push_back(static_cast<float>(height));
 		if (burnt) {
 			out.soot.push_back(static_cast<float>(terrain.soot(region, (center + p).normalized())));
+			out.lava.push_back(static_cast<float>(terrain.lava(region, (center + p).normalized())));
 		}
 		if (i < out.surface_points) {
 			out.lowest = i == 0 ? height : std::min(out.lowest, height);

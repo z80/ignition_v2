@@ -22,3 +22,4 @@ patch_size = 240.0
 patch_seed = 1
 sunk = 0.03
 seed = 13
+needs_soil = true

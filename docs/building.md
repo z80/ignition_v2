@@ -101,7 +101,8 @@ Select `World` in `world/first_planet.tscn`. In the toolbar above the 3D view:
 
 Ctrl+S saves the planet too. Rocks and plants are the `things` of the terrain; their rules are in
 `game/world/nature/rules`. Continents, mountains and dunes are the `layers` of its terrain, in
-`game/bodies/home_system.tres`.
+`game/bodies/home_system.tres`. Its `scatters` spread craters, volcanoes and canyons over the planet: *Smallest*, *Largest*, the *Share* of the ground they cover,
+*Height* in parts of their size, and for volcanoes and canyons the *Lowest* and *Highest Ground* where they may stand.
 
 ## The map of the Solar System
 

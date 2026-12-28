@@ -3,7 +3,7 @@ extends EditorPlugin
 ## Edits the ground of a planet in the 3D view. Select a World (IgnWorldView) to use it:
 ## choose an object and click on the ground, drag its handle to move it, press Delete to remove it.
 
-const KINDS: PackedStringArray = ["Hill", "Mesa", "Crater", "Flat", "Canyon", "Cave", "Arch"]
+const KINDS: PackedStringArray = ["Hill", "Mesa", "Crater", "Flat", "Canyon", "Cave", "Arch", "Volcano"]
 const HANDLE_SIZE := 9.0
 
 var export_module: EditorExportPlugin = preload("export_module.gd").new()
@@ -236,7 +236,7 @@ func _place(camera: Camera3D, mouse: Vector2, kind: int) -> void:
 	# As large as it is easy to see from here.
 	var away := camera.global_position.distance_to(world.get_point(place.x, place.y))
 	stamp.size = clampf(snappedf(away * 0.2, 1.0), 5.0, 30000.0)
-	stamp.height = snappedf(stamp.size * ([0.4, 0.5, 0.25, 0.0, 0.3, 0.6, 0.8] as Array[float])[kind], 0.1)
+	stamp.height = snappedf(stamp.size * ([0.4, 0.5, 0.25, 0.0, 0.12, 0.6, 0.8, 0.23] as Array[float])[kind], 0.1)
 	stamp.seed = randi() % 10000
 	var after := terrain.stamps.duplicate()
 	after.append(stamp)

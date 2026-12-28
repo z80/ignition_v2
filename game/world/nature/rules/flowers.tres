@@ -22,3 +22,4 @@ patch_size = 35.0
 casts_shadow = false
 upright = 0.5
 seed = 12
+needs_soil = true

@@ -78,10 +78,61 @@ longitude = -177.36
 size = 400.0
 height = 0.0
 
+[sub_resource type="IgnTerrainStamp" id="east_volcano"]
+kind = 7
+latitude = 6.1
+longitude = -174.85
+size = 3000.0
+height = 690.0
+roughness = 0.6
+seed = 12
+
+[sub_resource type="IgnTerrainStamp" id="island_volcano"]
+kind = 7
+latitude = 5.2
+longitude = 179.4
+size = 3300.0
+height = 800.0
+roughness = 0.7
+seed = 5
+
+[sub_resource type="IgnTerrainStamp" id="north_canyon"]
+kind = 4
+latitude = 8.55
+longitude = -176.05
+size = 2500.0
+height = 230.0
+turn = 35.0
+roughness = 0.55
+seed = 3
+
+[sub_resource type="IgnTerrainScatter" id="home_volcanoes"]
+kind = 7
+smallest = 1700.0
+largest = 3600.0
+share = 0.0022
+height = 0.23
+roughness = 0.6
+seed = 7
+lowest_ground = -500.0
+highest_ground = 1300.0
+
+[sub_resource type="IgnTerrainScatter" id="home_canyons"]
+kind = 4
+smallest = 1300.0
+largest = 3200.0
+share = 0.003
+height = 0.09
+roughness = 0.55
+seed = 8
+lowest_ground = 180.0
+highest_ground = 1400.0
+
 [sub_resource type="IgnTerrainDef" id="home_terrain"]
 things = Array[IgnSurfaceRule]([ExtResource("thing_grass"), ExtResource("thing_flowers"), ExtResource("thing_bushes"), ExtResource("thing_broad_trees"), ExtResource("thing_spruces"), ExtResource("thing_palms"), ExtResource("thing_stones"), ExtResource("thing_boulders"), ExtResource("thing_pebbles")])
 layers = Array[IgnTerrainLayer]([SubResource("home_continents"), SubResource("home_basins"), SubResource("home_hills"), SubResource("home_mountains")])
-stamps = Array[IgnTerrainStamp]([SubResource("beach_arch"), SubResource("launch_site")])
+scatters = Array[IgnTerrainScatter]([SubResource("home_volcanoes"), SubResource("home_canyons")])
+stamps = Array[IgnTerrainStamp]([SubResource("beach_arch"), SubResource("launch_site"), SubResource("east_volcano"), SubResource("island_volcano"), SubResource("north_canyon")])
 sea = true
 ground_color = Color(0.30, 0.35, 0.19, 1)
 dry_color = Color(0.47, 0.46, 0.24, 1)
@@ -201,12 +252,39 @@ seed = 2
 
 [sub_resource type="IgnTerrainStamp" id="rust_mesa"]
 kind = 1
-latitude = 10.22
-longitude = 19.75
+latitude = 11.55
+longitude = 19.6
 size = 500.0
 height = 260.0
 roughness = 0.5
 seed = 7
+
+[sub_resource type="IgnTerrainStamp" id="rust_giant"]
+kind = 7
+latitude = 18.0
+longitude = 34.0
+size = 14000.0
+height = 2900.0
+roughness = 0.45
+seed = 3
+
+[sub_resource type="IgnTerrainScatter" id="rust_volcanoes"]
+kind = 7
+smallest = 2500.0
+largest = 5200.0
+share = 0.004
+height = 0.2
+roughness = 0.5
+seed = 17
+
+[sub_resource type="IgnTerrainScatter" id="rust_canyons"]
+kind = 4
+smallest = 1800.0
+largest = 7500.0
+share = 0.007
+height = 0.11
+roughness = 0.6
+seed = 18
 
 [sub_resource type="IgnTerrainDef" id="rust_terrain"]
 things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_boulders"), ExtResource("thing_bare_pebbles")])
@@ -214,8 +292,8 @@ ground_material = 4
 dry_material = 3
 rock_material = 7
 layers = Array[IgnTerrainLayer]([SubResource("rust_highlands"), SubResource("rust_ridges"), SubResource("rust_dunes")])
-scatters = Array[IgnTerrainScatter]([SubResource("rust_craters")])
-stamps = Array[IgnTerrainStamp]([SubResource("rust_canyon"), SubResource("rust_mesa")])
+scatters = Array[IgnTerrainScatter]([SubResource("rust_craters"), SubResource("rust_volcanoes"), SubResource("rust_canyons")])
+stamps = Array[IgnTerrainStamp]([SubResource("rust_canyon"), SubResource("rust_mesa"), SubResource("rust_giant")])
 ground_color = Color(0.6, 0.36, 0.22, 1)
 dry_color = Color(0.7, 0.47, 0.3, 1)
 rock_color = Color(0.42, 0.25, 0.18, 1)

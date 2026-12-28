@@ -23,10 +23,12 @@ varying float ground_height;
 varying vec3 pattern; // Position that repeats every 4096 m.
 varying vec3 place;
 varying float burnt; // Black from an engine or an explosion, 0 to 1.
+varying float lava; // Dark rock of a volcano, 0 to 1.
 
 void vertex() {
 	ground_height = UV.x;
 	burnt = 1.0 - COLOR.r;
+	lava = 1.0 - COLOR.g;
 	pattern = VERTEX + vec3(UV.y, UV2.x, UV2.y);
 	if (draws_water && ground_height < 0.0) {
 		vec3 center = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz + origin_up * (radius + origin_height);
@@ -72,6 +74,8 @@ void fragment() {
 	float shore = sea ? 1.0 - smoothstep(6.0, 30.0, ground_height + 25.0 * (close - 0.5) + 10.0 * grain) : 0.0;
 	float rock = smoothstep(0.16, 0.30, steep + 0.25 * grain + 0.1 * (close - 0.5));
 	rock = max(rock, smoothstep(0.85, 1.1, (ground_height + 500.0 * (wide - 0.5) + 150.0 * (close - 0.5)) / rock_height));
+	float flow = lava > 0.0 ? smoothstep(0.32, 0.68, lava + 0.30 * grain + 0.25 * (close - 0.5)) : 0.0;
+	rock = max(rock, flow);
 	// Small spots of one material reach into the other.
 	float spots = (noise_slope(pattern / 0.5, 8191).x + 0.7 * noise_slope(pattern / 2.0, 2047).x - 0.85) * smoothstep(0.1, 0.02, pixel);
 	float scree = 0.8 * smoothstep(0.06, 0.18, steep + 0.2 * grain + 0.1 * (close - 0.5) + 0.12 * spots);
@@ -135,6 +139,8 @@ void fragment() {
 		m.slope = mix(m.slope, other_one.slope, t);
 	}
 	surface *= (0.85 + 0.3 * close) * (1.0 + 0.4 * grain);
+	// Basalt: nearly black, a little rusty in places.
+	surface = mix(surface, dot(surface, vec3(0.3, 0.6, 0.1)) * mix(vec3(0.34, 0.33, 0.34), vec3(0.52, 0.36, 0.28), smoothstep(0.62, 0.85, wide + 0.4 * grain)), 0.92 * flow * (1.0 - snow));
 	// Soot lies on top, thinner on the stones that stick out.
 	surface = mix(surface, vec3(dot(surface, vec3(0.3, 0.6, 0.1))) * vec3(0.16, 0.145, 0.13), clamp(burnt * (1.25 - 0.5 * m.height) + 0.25 * burnt * grain, 0.0, 0.93));
 	if (sea) {

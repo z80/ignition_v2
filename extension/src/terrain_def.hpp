@@ -68,6 +68,9 @@ class IgnTerrainScatter : public godot::Resource {
 	IGN_PROPERTY(double, height, 0.2)
 	IGN_PROPERTY(double, roughness, 0.2)
 	IGN_PROPERTY(int, seed, 1)
+	// Only for canyons and volcanoes.
+	IGN_PROPERTY(double, lowest_ground, -100000.0)
+	IGN_PROPERTY(double, highest_ground, 100000.0)
 
 public:
 	ign::TerrainScatter to_core() const;
@@ -107,6 +110,8 @@ public:
 	godot::TypedArray<IgnSurfaceRule> get_things() const { return things; }
 
 	ign::Terrain to_core(double radius) const;
+	// Canyons and volcanoes that the rules put onto a planet of this radius: kind, latitude, longitude, size, height.
+	godot::Array get_placed(double radius_km) const;
 
 protected:
 	static void _bind_methods();

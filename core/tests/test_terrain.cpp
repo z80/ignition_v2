@@ -1,5 +1,6 @@
 #include "doctest.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <map>
@@ -113,7 +114,7 @@ TEST_CASE("a level layer deepens the sea without a step at the coast") {
 }
 
 TEST_CASE("objects act only where they are, without a step at their border") {
-	for (const auto kind : { TerrainStamp::Kind::Hill, TerrainStamp::Kind::Mesa, TerrainStamp::Kind::Crater, TerrainStamp::Kind::Flat, TerrainStamp::Kind::Canyon }) {
+	for (const auto kind : { TerrainStamp::Kind::Hill, TerrainStamp::Kind::Mesa, TerrainStamp::Kind::Crater, TerrainStamp::Kind::Flat, TerrainStamp::Kind::Canyon, TerrainStamp::Kind::Volcano }) {
 		Terrain t;
 		t.finish();
 		Terrain with = t;
@@ -126,16 +127,100 @@ TEST_CASE("objects act only where they are, without a step at their border") {
 		with.stamps.push_back(s);
 		with.finish();
 		const Vec3 across = s.direction.any_perpendicular();
-		double before = with.ground(s.direction), largest = 0.0;
-		CHECK(std::abs(before) > 40.0);
+		double before = with.ground(s.direction), largest = 0.0, highest = 0.0;
 		for (double x = 0.0; x < 900.0; x += 1.0) {
 			const double h = with.ground((s.direction * t.radius + across * x).normalized());
 			largest = std::max(largest, std::abs(h - before));
+			highest = std::max(highest, std::abs(h));
 			before = h;
 		}
-		CHECK(largest < 3.0);
+		CHECK(highest > 40.0);
+		CHECK(largest < (kind == TerrainStamp::Kind::Canyon ? 12.0 : 3.0)); // Its walls are nearly vertical.
 		CHECK(before == 0.0);
 	}
+}
+
+TEST_CASE("a volcano has a crater, and lava only on itself") {
+	Terrain t;
+	TerrainStamp s;
+	s.kind = TerrainStamp::Kind::Volcano;
+	s.direction = Vec3(0.3, 0.8, 0.5).normalized();
+	s.size = 3000.0;
+	s.height = 650.0;
+	t.stamps.push_back(s);
+	t.finish();
+	const Vec3 across = s.direction.any_perpendicular();
+	const auto at = [&](double x) { return (s.direction * t.radius + across * x).normalized(); };
+	const double floor = t.ground(s.direction), rim = t.ground(at(400.0));
+	CHECK(rim > 550.0);
+	CHECK(rim < 720.0);
+	CHECK(floor < rim - 120.0);
+	double steepest = 0.0;
+	for (double x = 450.0; x < 3000.0; x += 50.0) {
+		steepest = std::max(steepest, (t.ground(at(x)) - t.ground(at(x + 50.0))) / 50.0);
+	}
+	CHECK(steepest < 1.0); // One can climb it.
+	const auto lava = [&](double x) { return t.lava(t.collect(at(x) * t.radius, 10.0, 0.0), at(x)); };
+	CHECK(lava(0.0) > 0.9);
+	CHECK(lava(3100.0) == 0.0);
+}
+
+TEST_CASE("canyons and volcanoes are placed by a rule, where they may stand") {
+	Terrain t = example();
+	TerrainStamp site;
+	site.kind = TerrainStamp::Kind::Flat;
+	site.size = 400.0;
+	site.keeps_free = true;
+	site.direction = Vec3(0.2, 0.1, 0.9).normalized();
+	t.stamps.push_back(site);
+	TerrainScatter s;
+	s.kind = TerrainStamp::Kind::Volcano;
+	s.smallest = 1500.0;
+	s.largest = 3000.0;
+	s.share = 0.004;
+	s.height = 0.22;
+	s.lowest = 50.0;
+	s.highest = 1500.0;
+	t.scatters.push_back(s);
+	s.kind = TerrainStamp::Kind::Canyon;
+	s.height = 0.12;
+	s.seed = 5;
+	t.scatters.push_back(s);
+	const double before = seconds();
+	t.finish();
+	if (print_times) {
+		std::printf("finish with %zu placed: %.0f ms\n", t.listed().size(), 1000.0 * (seconds() - before));
+	}
+	const auto placed = t.listed();
+	CHECK(placed.size() > 100);
+	int volcanoes = 0;
+	for (size_t i = 0; i < placed.size(); ++i) {
+		volcanoes += placed[i].kind == TerrainStamp::Kind::Volcano;
+		const double ground = t.layers_height(placed[i].direction, 0.0);
+		CHECK(ground >= 50.0);
+		CHECK(ground <= 1500.0);
+		CHECK((placed[i].direction - site.direction).length() * t.radius > 400.0 + 2500.0);
+		for (size_t j = 0; j < i; ++j) {
+			CHECK((placed[i].direction - placed[j].direction).length() * t.radius > 0.89 * (placed[i].size + placed[j].size));
+		}
+	}
+	CHECK(volcanoes > 20);
+	CHECK(volcanoes < static_cast<int>(placed.size()));
+	Terrain again = t;
+	again.finish();
+	REQUIRE(again.listed().size() == placed.size());
+	CHECK(again.listed()[7].size == placed[7].size);
+	// The ground follows them, and the rest of the planet is as before.
+	Terrain bare = t;
+	bare.scatters.resize(1);
+	bare.finish();
+	for (const TerrainStamp &p : placed) {
+		if (p.kind == TerrainStamp::Kind::Volcano) {
+			const Vec3 rim = (p.direction * t.radius + p.direction.any_perpendicular() * (0.14 * p.size)).normalized();
+			CHECK(t.ground(rim) - bare.ground(rim) > 0.6 * p.height);
+		}
+	}
+	CHECK(t.ground(site.direction) == doctest::Approx(bare.ground(site.direction)));
 }
 
 TEST_CASE("caves and arches have a roof") {
@@ -234,6 +319,90 @@ TEST_CASE("the mesh lies on the ground, faces outwards and has no holes") {
 	}
 	CHECK(holes == 0);
 	CHECK(wrong <= static_cast<int>(mesh.surface_indices / 3 / 100));
+}
+
+TEST_CASE("the mesh of a deep canyon has no holes, not even where a mesa stands at its edge") {
+	Terrain t;
+	t.radius = 106404.0;
+	TerrainStamp canyon;
+	canyon.kind = TerrainStamp::Kind::Canyon;
+	canyon.direction = Vec3(0.35, 0.18, 0.92).normalized();
+	canyon.size = 2600.0;
+	canyon.height = 420.0;
+	canyon.roughness = 0.5;
+	canyon.seed = 2;
+	t.stamps.push_back(canyon);
+	const Vec3 east = Vec3(0, 1, 0).cross(canyon.direction).normalized(), north = canyon.direction.cross(east);
+	TerrainStamp mesa = canyon;
+	mesa.kind = TerrainStamp::Kind::Mesa;
+	mesa.direction = (canyon.direction * t.radius - east * 1000.0).normalized();
+	mesa.size = 500.0;
+	mesa.height = 260.0;
+	t.stamps.push_back(mesa);
+	t.finish();
+	for (const double size : { 128.0, 512.0 }) {
+		std::set<std::array<long long, 3>> cubes;
+		for (double x = -2700.0; x <= 2700.0; x += 0.25 * size) {
+			for (double y = -2700.0; y <= 2700.0; y += 0.25 * size) {
+				const Vec3 d = (canyon.direction * t.radius + east * x + north * y).normalized();
+				const Vec3 on = d * (t.radius + t.ground(d));
+				cubes.insert({ std::llround(std::floor(on.x / size)), std::llround(std::floor(on.y / size)), std::llround(std::floor(on.z / size)) });
+			}
+		}
+		int holes = 0, broken = 0;
+		for (const auto &cube : cubes) {
+			const TerrainMesh mesh = build_terrain_mesh(t, Vec3(cube[0] + 0.5, cube[1] + 0.5, cube[2] + 0.5) * size, size);
+			std::set<std::pair<int32_t, int32_t>> edges;
+			for (size_t i = 0; i < mesh.surface_indices; i += 3) {
+				for (int k = 0; k < 3; ++k) {
+					edges.insert({ mesh.indices[i + k], mesh.indices[i + (k + 1) % 3] });
+				}
+			}
+			const double limit = 0.5 * size - 1.01 * size / TerrainMesh::cells;
+			int here = 0;
+			for (const auto &e : edges) {
+				bool inside = !edges.count({ e.second, e.first });
+				for (int k = 0; k < 3; ++k) {
+					inside = inside && std::abs(mesh.positions[3 * e.first + k]) < limit && std::abs(mesh.positions[3 * e.second + k]) < limit;
+				}
+				here += inside;
+			}
+			holes += here;
+			broken += here > 0;
+		}
+		MESSAGE("cubes of " << size << " m: " << cubes.size() << ", with holes " << broken << ", open edges " << holes);
+		CHECK(holes == 0);
+	}
+	// The tree does not leave out a cube through which a wall passes.
+	const auto shared = std::make_shared<Terrain>(t);
+	TerrainTree tree(shared, std::make_shared<Workers>());
+	TerrainTree::View view;
+	const Vec3 between = (canyon.direction * t.radius - east * 600.0).normalized();
+	view.eye = between * (t.radius + t.ground(between) + 20.0);
+	const std::vector<TerrainNode *> *drawn = nullptr;
+	do {
+		drawn = &tree.update(view);
+		for (std::vector<TerrainNode *> done = tree.finished(); !done.empty(); done = tree.finished()) {
+			tree.set_ready(done.front());
+		}
+		std::this_thread::sleep_for(std::chrono::microseconds(200));
+	} while (!tree.complete());
+	int open = 0, count = 0;
+	for (double x = -900.0; x <= 900.0; x += 9.0) {
+		for (double y = -900.0; y <= 900.0; y += 9.0) {
+			const Vec3 d = (between * t.radius + east * x + north * y).normalized();
+			const Vec3 on = d * (t.radius + t.ground(d));
+			++count;
+			open += std::none_of(drawn->begin(), drawn->end(), [&](const TerrainNode *node) {
+				const Vec3 off = on - node->center;
+				// Seen from far away, the ground is a little different.
+				const double slack = node->size < 20.0 ? 0.0 : 2.0 * node->size / TerrainMesh::cells;
+				return std::max({ std::abs(off.x), std::abs(off.y), std::abs(off.z) }) <= 0.5 * node->size + slack;
+			});
+		}
+	}
+	MESSAGE(open << " of " << count << " places are not covered, " << drawn->size() << " cubes drawn");
+	CHECK(open == 0);
 }
 
 TEST_CASE("neighbours of the same size share their points exactly") {

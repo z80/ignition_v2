@@ -29,6 +29,7 @@ struct SurfaceRule {
 
 	double upright = 1.0; // 1: vertical, 0: at a right angle to the ground.
 	bool any_side_up = false; // Rocks. Otherwise only turned around the vertical.
+	bool needs_soil = false; // Plants do not grow on lava.
 	double sunk = 0.0; // Depth below the ground, relative to the scale.
 	uint32_t seed = 1;
 };

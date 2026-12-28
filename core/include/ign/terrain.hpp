@@ -37,7 +37,7 @@ struct TerrainLayer {
 };
 
 struct TerrainStamp {
-	enum class Kind { Hill, Mesa, Crater, Flat, Canyon, Cave, Arch };
+	enum class Kind { Hill, Mesa, Crater, Flat, Canyon, Cave, Arch, Volcano };
 	Kind kind = Kind::Hill;
 	Vec3 direction = Vec3(0, 1, 0); // Place, seen from the centre of the planet.
 	double size = 100.0; // Radius, m.
@@ -52,13 +52,18 @@ struct TerrainStamp {
 
 // Many stamps, placed at random by a rule. They are never stored.
 struct TerrainScatter {
-	TerrainStamp::Kind kind = TerrainStamp::Kind::Crater; // Hill, Mesa or Crater.
+	TerrainStamp::Kind kind = TerrainStamp::Kind::Crater; // Hill, Mesa, Crater, Canyon or Volcano.
 	double smallest = 20.0; // Radius, m. Larger ones are rarer, but cover the same area.
 	double largest = 10000.0;
 	double share = 0.05; // Part of the ground that each class of size covers.
 	double height = 0.2; // Relative to the radius.
 	double roughness = 0.2;
 	uint32_t seed = 1;
+	// Only for canyons and volcanoes: heights of the ground on which they may stand. There are few of them, so their
+	// places are chosen once for the whole planet: at such a height, not one on the other, and not at a launch site.
+	double lowest = -1e6;
+	double highest = 1e6;
+	bool is_listed() const { return kind == TerrainStamp::Kind::Canyon || kind == TerrainStamp::Kind::Volcano; }
 };
 
 class Terrain {
@@ -78,6 +83,8 @@ public:
 	// How black the ground is here, 0 to 1.
 	struct Region;
 	double soot(const Region &region, const Vec3 &direction) const;
+	// How much of the ground is dark lava, 0 to 1: around the top of a volcano, and in long tongues down its sides.
+	double lava(const Region &region, const Vec3 &direction) const;
 
 	// What matters in one part of space.
 	struct Region {
@@ -107,8 +114,12 @@ public:
 	double highest() const { return high; }
 	// True if something with overhangs lies in this sphere.
 	bool has_overhangs(const Vec3 &center, double reach) const;
+	// True if a wall steeper than usual may lie above or below this sphere.
+	bool has_cliffs(const Vec3 &center, double reach) const;
 
 	bool is_kept_free(const Vec3 &direction) const;
+	// Canyons and volcanoes that a rule has placed.
+	std::vector<TerrainStamp> listed() const;
 
 	// Height of the noise layers alone.
 	double layers_height(const Vec3 &direction, double detail) const;
@@ -116,8 +127,11 @@ public:
 private:
 	Region::Placed prepare(const TerrainStamp &stamp) const;
 	void add_dug();
+	void list(const TerrainScatter &rule, uint32_t number);
 
-	std::vector<Region::Placed> prepared;
+	std::vector<Region::Placed> prepared; // Those of the rules, then `stamps`, then `dug`.
+	size_t listed_count = 0;
+	size_t fixed_count() const { return listed_count + stamps.size(); }
 	double low = 0.0, high = 0.0;
 	double low_before = 0.0, high_before = 0.0; // Without the craters of the game.
 };

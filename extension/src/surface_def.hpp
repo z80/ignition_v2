@@ -43,6 +43,7 @@ class IgnSurfaceRule : public godot::Resource {
 
 	IGN_PROPERTY(double, upright, 1.0)
 	IGN_PROPERTY(bool, any_side_up, false)
+	IGN_PROPERTY(bool, needs_soil, false)
 	IGN_PROPERTY(double, sunk, 0.0)
 	IGN_PROPERTY(int, seed, 1)
 

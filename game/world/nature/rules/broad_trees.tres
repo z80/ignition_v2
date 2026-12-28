@@ -29,3 +29,4 @@ solid = 2
 trunk_radius = 0.26
 trunk_height = 3.0
 seed = 14
+needs_soil = true

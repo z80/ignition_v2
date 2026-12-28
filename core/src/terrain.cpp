@@ -52,6 +52,43 @@ double crater(double u) {
 	return bowl + outside;
 }
 
+// Height of a volcano relative to its rim, over the distance from the centre in radii.
+constexpr double crater_of_volcano = 0.13;
+double volcano(double u) {
+	const auto cone = [](double x) {
+		const double k = std::max(1.0 - x, 0.0);
+		return 0.6 * k * k + 0.4 * k * k * k * std::sqrt(k);
+	};
+	const double side = cone(std::max(u, crater_of_volcano)) / cone(crater_of_volcano);
+	return side - 0.34 * smooth(1.0, 0.45, u / crater_of_volcano); // The floor of the crater is flat.
+}
+
+// Angle around a stamp as a point on a circle, so that noise has no seam.
+Vec3 around(const Vec3 &beside, const Vec3 &up, double u, double often, double along) {
+	const Vec3 east = std::abs(up.y) < 0.99999 ? Vec3(0, 1, 0).cross(up).normalized() : Vec3(1, 0, 0);
+	const Vec3 north = up.cross(east);
+	const double x = beside.dot(east), y = beside.dot(north), far = std::max(std::hypot(x, y), 1e-9);
+	return Vec3(x / far * often, y / far * often, u * along);
+}
+
+// Depth of a canyon over the distance from its middle in half widths: layers of hard and soft rock of different
+// thickness, a flat bottom, and the bed of a river that is gone. `uneven`, -1 to 1: changes from place to place.
+double canyon_wall(double x, double uneven) {
+	double t = std::clamp((1.0 - x) / 0.64, 0.0, 1.0);
+	t = std::clamp(t + 0.16 * uneven * 4.0 * t * (1.0 - t), 0.0, 1.0);
+	// Where each layer begins, how deep it lies, and how much of it is a cliff.
+	constexpr double from[] = { 0.0, 0.34, 0.53, 0.84, 1.0 }, depth[] = { 0.0, 0.40, 0.55, 0.90, 1.0 }, cliff[] = { 0.62, 0.40, 0.66, 0.95 };
+	int k = 0;
+	while (k < 3 && t > from[k + 1]) {
+		++k;
+	}
+	const double part = (t - from[k]) / (from[k + 1] - from[k]);
+	const double terrace = mix(depth[k], depth[k + 1], smooth(1.0 - cliff[k], 1.0, part));
+	// In some places the layers have crumbled into one slope.
+	const double kept = std::clamp(0.62 + 0.55 * uneven, 0.15, 0.95);
+	return mix(smooth(0.0, 1.0, t), terrace, kept) * 0.96 + 0.04 * smooth(0.34, 0.06, x);
+}
+
 double layer_height(const TerrainLayer &layer, const Vec3 &on_ground, double before, double detail) {
 	double weight = smooth(layer.lowest - layer.fade, layer.lowest, before) * smooth(layer.highest + layer.fade, layer.highest, before);
 	if (weight <= 0.0) {
@@ -137,6 +174,46 @@ Terrain::Region::Placed Terrain::prepare(const TerrainStamp &stamp) const {
 	return out;
 }
 
+void Terrain::list(const TerrainScatter &s, uint32_t number) {
+	constexpr double away = 2500.0; // m between it and a launch site.
+	constexpr int most = 1500; // On one planet, of one size.
+	int of_size = 0;
+	for (double size = s.largest; size > s.smallest * 0.999; size *= 0.5, ++of_size) {
+		Random random(hash3(static_cast<int32_t>(number), of_size, 431, s.seed));
+		const int count = std::min(static_cast<int>(s.share * 4.0 * radius * radius / (size * size * 0.56) + 0.5), most);
+		for (int i = 0; i < count; ++i) {
+			// Evenly over the sphere.
+			const double y = 2.0 * random.next() - 1.0, angle = tau * random.next(), wide = std::sqrt(std::max(1.0 - y * y, 0.0));
+			TerrainStamp stamp;
+			stamp.kind = s.kind;
+			stamp.direction = Vec3(wide * std::cos(angle), y, wide * std::sin(angle));
+			stamp.size = size * mix(0.6, 1.0, random.next());
+			stamp.height = stamp.size * s.height * mix(0.75, 1.15, random.next());
+			stamp.turn = random.next() * tau;
+			stamp.roughness = s.roughness;
+			stamp.seed = hash3(i, of_size, static_cast<int32_t>(number), s.seed);
+			const double ground = layers_height(stamp.direction, 0.0);
+			if (ground < s.lowest || ground > s.highest) {
+				continue;
+			}
+			const auto distance = [&](const TerrainStamp &other) { return (other.direction.normalized() - stamp.direction).length() * radius; };
+			const bool is_taken = std::any_of(prepared.begin(), prepared.end(), [&](const Region::Placed &p) { return distance(p.stamp) < 0.9 * (p.stamp.size + stamp.size); }) ||
+					std::any_of(stamps.begin(), stamps.end(), [&](const TerrainStamp &o) { return distance(o) < o.size + stamp.size + (o.keeps_free ? away : 0.0); });
+			if (!is_taken) {
+				prepared.push_back(prepare(stamp));
+			}
+		}
+	}
+}
+
+std::vector<TerrainStamp> Terrain::listed() const {
+	std::vector<TerrainStamp> out;
+	for (size_t i = 0; i < listed_count; ++i) {
+		out.push_back(prepared[i].stamp);
+	}
+	return out;
+}
+
 void Terrain::finish() {
 	low = 0.0;
 	high = 0.0;
@@ -148,13 +225,24 @@ void Terrain::finish() {
 	}
 	double up = 0.0, down = 0.0;
 	for (const TerrainScatter &s : scatters) {
-		up += s.largest * std::abs(s.height);
-		down += s.kind == Kind::Crater ? s.largest * std::abs(s.height) : 0.0;
+		if (!s.is_listed()) {
+			up += s.largest * std::abs(s.height);
+			down += s.kind == Kind::Crater ? s.largest * std::abs(s.height) : 0.0;
+		}
 	}
 	prepared.clear();
+	for (size_t i = 0; i < scatters.size(); ++i) {
+		if (scatters[i].is_listed()) {
+			list(scatters[i], static_cast<uint32_t>(i));
+		}
+	}
+	listed_count = prepared.size();
 	for (const TerrainStamp &s : stamps) {
 		prepared.push_back(prepare(s));
-		const double base = prepared.back().base;
+	}
+	for (const Region::Placed &placed : prepared) {
+		const TerrainStamp &s = placed.stamp;
+		const double base = placed.base;
 		const double more = is_three_dimensional(s.kind) ? reach_of(s) : std::abs(s.height) * (1.0 + s.roughness);
 		up = std::max(up, std::max(base - high, 0.0) + more);
 		down = std::max(down, std::max(low - base, 0.0) + more);
@@ -167,7 +255,7 @@ void Terrain::finish() {
 }
 
 void Terrain::add_dug() {
-	prepared.resize(stamps.size());
+	prepared.resize(fixed_count());
 	low = low_before;
 	high = high_before;
 	for (const TerrainStamp &s : dug) {
@@ -207,6 +295,32 @@ double Terrain::soot(const Region &region, const Vec3 &direction) const {
 	return 1.0 - clean;
 }
 
+double Terrain::lava(const Region &region, const Vec3 &direction) const {
+	double bare = 1.0;
+	const Vec3 on_ground = direction * radius;
+	for (const Region::Placed &placed : region.placed) {
+		const TerrainStamp &s = placed.stamp;
+		if (s.kind != Kind::Volcano) {
+			continue;
+		}
+		Vec3 beside = on_ground - s.direction * radius;
+		const double u = beside.length() / s.size;
+		if (u >= 1.0) {
+			continue;
+		}
+		// The tongues wind down the slope, and flowed to some sides only.
+		const Vec3 at = on_ground * (3.2 / s.size);
+		beside += Vec3(noise(at, s.seed + 14u), noise(at, s.seed + 15u), noise(at, s.seed + 16u)) * (0.55 * s.size * u);
+		const double side = noise(around(beside, s.direction, 0.0, 0.8, 0.0), s.seed + 17u);
+		const double tongue = noise(around(beside, s.direction, u, 2.9, 1.2), s.seed + 11u) + 0.5 * noise(around(beside, s.direction, u, 7.5, 2.4), s.seed + 12u);
+		const double ends = std::clamp(0.24 + 0.8 * tongue + 0.7 * side, crater_of_volcano, 0.92);
+		const double ragged = 0.09 * noise(on_ground * (14.0 / s.size), s.seed + 13u) + 0.04 * noise(on_ground * (41.0 / s.size), s.seed + 18u);
+		// Thin and weathered towards the end.
+		bare *= 1.0 - smooth(ends + 0.04, ends - 0.16, u + ragged) * mix(1.0, 0.6, u / ends);
+	}
+	return 1.0 - bare;
+}
+
 Terrain::Region Terrain::collect(const Vec3 &center, double reach, double detail) const {
 	Region region;
 	region.detail = detail;
@@ -216,6 +330,9 @@ Terrain::Region Terrain::collect(const Vec3 &center, double reach, double detail
 	const double wide = distance > reach ? reach * std::max(radius / (distance - reach), 1.0) : 2.0 * radius;
 	for (size_t rule = 0; rule < scatters.size(); ++rule) {
 		const TerrainScatter &s = scatters[rule];
+		if (s.is_listed()) {
+			continue; // They are in the list below.
+		}
 		for (double size = s.largest; size > s.smallest * 0.999; size *= 0.5) {
 			if (size < 4.0 * detail) {
 				break;
@@ -311,12 +428,53 @@ double Terrain::value(const Region &region, const Vec3 &p) const {
 				f = mix(f, r - radius - placed.base, smooth(1.0, 0.7, u));
 			} break;
 			case Kind::Canyon: {
-				const double along = beside.dot(placed.east) / s.size;
-				double across = beside.dot(placed.north) / s.size;
-				across += s.roughness * 0.35 * noise(Vec3(along * 2.5, 0.37, s.seed * 0.01), s.seed);
-				const double ends = 1.0 - along * along;
-				const double width = 0.22 * std::sqrt(std::max(ends, 0.0)) + 1e-6;
-				f += s.height * smooth(1.0, 0.45, std::abs(across) / width) * std::max(ends, 0.0);
+				const double along = beside.dot(placed.east) / s.size, across = beside.dot(placed.north) / s.size;
+				// The main valley winds from one end to the other.
+				const auto middle = [&](double x) {
+					const double k = std::max(1.0 - x * x, 0.0);
+					return s.roughness * k * (0.62 * noise(Vec3(x * 2.1, 0.37, 0.0), s.seed) + 0.20 * noise(Vec3(x * 5.3, 0.71, 0.0), s.seed + 1u));
+				};
+				const double ends = std::max(1.0 - along * along, 0.0);
+				const double ragged = 1.0 + 0.30 * s.roughness * noise(on_ground * (9.0 / s.size), s.seed + 2u);
+				const double width = 0.17 * std::sqrt(ends) * ragged + 1e-6;
+				const double uneven = std::clamp(1.5 * noise(on_ground * (3.7 / s.size), s.seed + 4u) + 0.6 * noise(on_ground * (17.0 / s.size), s.seed + 5u), -1.0, 1.0) * std::min(2.0 * s.roughness, 1.0);
+				// A narrow valley cannot be deep: its walls would be thinner than the mesh can show.
+				const auto deepest = [&](double half_width) { return std::min(1.35 * 0.64 * half_width * s.size / std::max(std::abs(s.height), 1e-6), 1.0); };
+				double deep = canyon_wall(std::abs(across - middle(along)) / width, uneven) * std::sqrt(ends) * deepest(0.17);
+				// Side arms, one to each side in turn, that get narrower and flatter towards their ends.
+				if (s.roughness > 0.05) {
+					for (int k = 0; k < 5; ++k) {
+						Random random(hash3(k, 5, 9, s.seed));
+						const double from = -0.62 + 0.29 * k + 0.12 * random.next(), side = (k + s.seed) % 2 ? 1.0 : -1.0;
+						const double length = mix(0.26, 0.46, random.next()), turn = mix(0.75, 1.25, random.next());
+						const double x = along - from, y = (across - middle(from)) * side;
+						const double way = x * std::cos(turn) + y * std::sin(turn);
+						if (way < -0.12 || way > length) {
+							continue;
+						}
+						const double left = 1.0 - std::max(way, 0.0) / length;
+						const double beside_arm = y * std::cos(turn) - x * std::sin(turn) + 0.10 * noise(Vec3(way * 7.0, k * 3.1, 0.2), s.seed + 3u) * std::max(way, 0.0) / length;
+						const double arm = canyon_wall(std::abs(beside_arm) / (0.10 * std::sqrt(left) * ragged + 1e-6), uneven);
+						const double arm_deep = arm * deepest(0.10) * std::pow(left, 0.7) * smooth(-0.12, 0.0, way) * std::sqrt(std::max(1.0 - from * from, 0.0));
+						// Where two valleys meet, the ridge between them is worn down.
+						const double worn = std::min(0.6 * std::min(deep, arm_deep), 0.16);
+						deep = worn > 0.0 ? -smooth_min(-deep, -arm_deep, worn) : std::max(deep, arm_deep);
+					}
+				}
+				f += s.height * deep * smooth(1.0, 0.86, u);
+			} break;
+			case Kind::Volcano: {
+				const double wide = std::max(1.0 - u, 0.0);
+				u *= 1.0 + 0.45 * s.roughness * noise(on_ground * (1.7 / s.size), s.seed) * std::min(4.0 * wide, 1.0) * std::min(3.0 * u, 1.0);
+				// Rain has cut gullies into its sides.
+				const double on_side = smooth(crater_of_volcano, 0.24, u) * smooth(1.0, 0.55, u);
+				double gullies = 0.0;
+				if (on_side > 0.0 && s.roughness > 0.0) {
+					gullies = std::abs(noise(around(beside, s.direction, u, 5.5, 1.1), s.seed + 4u)) + 0.45 * std::abs(noise(around(beside, s.direction, u, 13.0, 2.3), s.seed + 5u));
+				}
+				// The rim is not equally high everywhere.
+				const double rim = 1.0 + 0.10 * s.roughness * noise(around(beside, s.direction, 0.0, 1.6, 0.0), s.seed + 6u) * smooth(0.0, crater_of_volcano, u) * smooth(0.4, crater_of_volcano, u);
+				f -= s.height * (volcano(u) * rim - 0.16 * s.roughness * (0.5 - gullies) * on_side * wide);
 			} break;
 			case Kind::Cave: {
 				// A tube that leads down from the ground.
@@ -353,9 +511,25 @@ bool Terrain::has_overhangs(const Vec3 &center, double reach) const {
 	return false;
 }
 
+bool Terrain::has_cliffs(const Vec3 &center, double reach) const {
+	const double r = center.length();
+	if (r <= reach) {
+		return true;
+	}
+	const Vec3 on_ground = center * (radius / r);
+	const double wide = reach * std::max(radius / (r - reach), 1.0);
+	for (const Region::Placed &p : prepared) {
+		const bool steep = p.stamp.kind == Kind::Canyon || p.stamp.kind == Kind::Mesa;
+		if (steep && (p.stamp.direction * radius - on_ground).length() < wide + p.reach) {
+			return true;
+		}
+	}
+	return false;
+}
+
 bool Terrain::is_kept_free(const Vec3 &direction) const {
 	for (const Region::Placed &p : prepared) {
-		const bool is_dug = &p - prepared.data() >= static_cast<std::ptrdiff_t>(stamps.size());
+		const bool is_dug = &p - prepared.data() >= static_cast<std::ptrdiff_t>(fixed_count());
 		if (p.stamp.keeps_free && (p.stamp.direction - direction).length() * radius < (is_dug ? 1.1 : 0.7) * p.stamp.size) {
 			return true;
 		}
