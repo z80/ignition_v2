@@ -45,6 +45,7 @@ class IgnTerrainStamp : public godot::Resource {
 	IGN_PROPERTY(double, height, 20.0)
 	IGN_PROPERTY(double, raise, 0.0)
 	IGN_PROPERTY(bool, keeps_free, false)
+	IGN_PROPERTY(int, works, 0)
 	IGN_PROPERTY(double, turn, 0.0)
 	IGN_PROPERTY(double, roughness, 0.2)
 	IGN_PROPERTY(int, seed, 1)
@@ -72,6 +73,7 @@ class IgnTerrainScatter : public godot::Resource {
 	IGN_PROPERTY(double, lowest_ground, -100000.0)
 	IGN_PROPERTY(double, highest_ground, 100000.0)
 	IGN_PROPERTY(double, farthest_from_equator, 90.0)
+	IGN_PROPERTY(double, industry, 0.0)
 
 public:
 	ign::TerrainScatter to_core() const;
@@ -117,6 +119,8 @@ public:
 	godot::Array get_villages(double radius_km) const;
 	// Of one village: houses, things and ways. Places are x and z in m; the main street is the x axis.
 	static godot::Dictionary get_village_plan(double size, int64_t seed);
+	// All factories and power plants: like get_villages(), with their kind, slabs and masts.
+	godot::Array get_works(double radius_km) const;
 
 protected:
 	static void _bind_methods();

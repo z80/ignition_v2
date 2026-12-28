@@ -19,6 +19,7 @@
 [ext_resource type="Script" path="res://world/villages/villages.gd" id="42"]
 [ext_resource type="Script" path="res://world/residents/villagers.gd" id="43"]
 [ext_resource type="Resource" path="res://world/residents/phrases/village.tres" id="44"]
+[ext_resource type="Resource" path="res://world/residents/phrases/village_cold.tres" id="46"]
 [ext_resource type="Script" path="res://world/villages/signpost.gd" id="45"]
 
 [sub_resource type="ShaderMaterial" id="sky_material"]
@@ -102,6 +103,7 @@ script = ExtResource("42")
 [node name="People" type="Node3D" parent="Villages"]
 script = ExtResource("43")
 shared_phrases = ExtResource("44")
+cold_phrases = ExtResource("46")
 
 [node name="LaunchSite" type="Node3D" parent="." node_paths=PackedStringArray("world")]
 script = ExtResource("9")

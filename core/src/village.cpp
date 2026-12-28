@@ -358,4 +358,47 @@ Village plan_village(double size, uint32_t seed) {
 	return out;
 }
 
+double Works::size_of(int kind) {
+	constexpr double sizes_of_works[] = { 120.0, 190.0, 210.0, 450.0 };
+	return sizes_of_works[std::clamp(kind, 0, 3)];
+}
+
+bool Works::is_free(const Point &p, bool is_small) const {
+	const double r = std::hypot(p.x, p.y);
+	if (kind == Wind) {
+		return std::any_of(masts.begin(), masts.end(), [&](const Point &mast) { return std::hypot(p.x - mast.x, p.y - mast.y) < (is_small ? 4.0 : 26.0); });
+	}
+	if (r < (is_small ? 0.0 : 0.95) * size || (kind == Solar && r < 0.84 * size)) {
+		return true; // Between the mirrors the ground is bare.
+	}
+	return std::any_of(slabs.begin(), slabs.end(), [&](const Area &slab) { return distance_to_box({ p.x - slab.at.x, p.y - slab.at.y }, slab.half_x, slab.half_y) < 0.4; });
+}
+
+Works plan_works(int kind, double size, uint32_t seed) {
+	Works out;
+	out.kind = kind;
+	out.size = size;
+	Random random(hash3(31, 7, kind, seed));
+	switch (kind) {
+		case Works::Factory:
+			out.slabs = { { { -8.0, 0.0 }, 66.0, 44.0 }, { { 88.0, 0.0 }, 30.0, 3.6 } };
+			break;
+		case Works::Solar:
+			out.slabs = { { { 0.0, 0.0 }, 27.0, 21.0 }, { { 107.0, 0.0 }, 80.0, 3.2 } };
+			break;
+		case Works::Nuclear:
+			out.slabs = { { { 4.0, -22.0 }, 92.0, 46.0 }, { { 151.0, 0.0 }, 55.0, 3.6 } };
+			break;
+		default: {
+			// In a row across the wind, not quite straight.
+			const int count = 5;
+			for (int k = 0; k < count; ++k) {
+				const double across = mix(-0.86, 0.86, k / (count - 1.0)) + 0.05 * (random.next() - 0.5);
+				out.masts.push_back({ 0.30 * size * (random.next() - 0.5), across * size });
+			}
+		}
+	}
+	return out;
+}
+
 } // namespace ign

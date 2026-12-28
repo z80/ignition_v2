@@ -74,7 +74,13 @@ a resource with one more list, *Landed*, for a ship in their village), and the s
 Where villages stand is a rule of the terrain, see *Editing a planet*. Place one by hand with *Place: Village*, and a path to it with *Place: Track* (*Size* is half its
 length, *Height* its width). *Seed* changes the plan. The editor shows the paths and fields; the houses appear in the game. The village closest to the launch pad is called Little Apogee; the names of the others are in `world/villages/village.gd`.
 
-`tools/village/make_village.gd` builds the houses, and `tools/residents/generate_residents.py` the people (list `VILLAGERS`).
+*Works* is a factory or a power plant (property *Works* chooses which); keep its *Size* at 120, 190, 210 or 450 m for factory, solar tower, nuclear plant and turbines. How many villages have some is
+*Industry* of the rule `home_villages` in `game/bodies/home_system.tres`.
+
+Beyond 47° north and south the villagers wear winter clothes (`COLD` in `world/villages/village.gd`) and use *Cold Phrases* too. To see these clothes anywhere, switch on *Winter Everywhere* of
+**Villages/People**, also while the game runs from the editor (*Remote* scene tree).
+
+`tools/village/make_village.gd` builds the houses and the industry, and `tools/residents/generate_residents.py` the people (lists `VILLAGERS` and `WINTER`).
 
 ## Animals
 

@@ -41,8 +41,8 @@ func _visit(x: float, z: float) -> Village:
 	scene.new_game()
 	for i in 3:
 		await tree.process_frame
-	await _wait(func() -> bool: return villages.near.has(villages.entries.size() - 1), 200)
-	var village: Village = villages.near[villages.entries.size() - 1]
+	await _wait(func() -> bool: return villages.near.has(villages.get_home()), 200)
+	var village: Village = villages.near[villages.get_home()]
 	village.put_right()
 	player.global_position = world.get_ground(village.to_global(Vector3(x, 0.0, z)))
 	world.move_origin(player.global_position)
@@ -57,8 +57,7 @@ func test_places() -> void:
 	var entries: Array = home.terrain.get_villages(home.radius_km)
 	check(entries.size() > 80, "%d villages" % entries.size())
 	check_equal(entries, home.terrain.get_villages(home.radius_km), "the same every time")
-	var last: Dictionary = entries[-1]
-	check_near(last["latitude"], MIDDLE.x, 1.0e-4, "the last one is at the launch site")
+	var last: Dictionary = entries.filter(func(entry: Dictionary) -> bool: return Vector2(entry["latitude"], entry["longitude"]).distance_to(MIDDLE) < 0.001)[0]
 	world.place(&"home", 7.215, -177.36, 0.0)
 	var away := world.get_ground(Vector3.ZERO).distance_to(world.get_point(MIDDLE.x, MIDDLE.y))
 	check(away > 350.0 and away < 600.0, "%.0f m from the pad" % away)
@@ -184,3 +183,82 @@ func test_a_ship_in_the_village() -> void:
 	var around := people.people.filter(func(one: Spectator) -> bool: return one.visible and Vector2(one.position.x - people.watched.x, one.position.z - people.watched.z).length() < 40.0)
 	check(around.size() >= 5, "%d of them stand around it" % around.size())
 	check_equal(people._get_occasion(around[0]), &"landed", "Is that thing yours?")
+
+
+func test_works() -> void:
+	var works: Array = villages.works
+	var count := [0, 0, 0, 0]
+	for entry: Dictionary in works:
+		count[entry["kind"]] += 1
+		check(entry["kind"] != Works.Kind.SOLAR or absf(entry["latitude"]) < 46.0, "solar towers only where the sun is high")
+	for kind in 4:
+		check(count[kind] >= 20, "%d of kind %d" % [count[kind], kind])
+	# On level, dry ground, and not one in the other.
+	for entry: Dictionary in works.slice(0, 60):
+		world.place(&"home", entry["latitude"], entry["longitude"], 0.0)
+		var here := world.get_height()
+		check(here > 2.0, "dry")
+		if entry["kind"] != Works.Kind.WIND:
+			for k in 8:
+				var beside := Vector3(sin(k * TAU / 8.0), 0.0, cos(k * TAU / 8.0)) * float(entry["size"]) * 0.75
+				check(absf(world.get_height_of(world.get_ground(beside)) - here) < 0.6, "level")
+		for other: Dictionary in works + villages.entries:
+			if other == entry:
+				continue
+			var way := Vector2(entry["latitude"] - other["latitude"], wrapf(entry["longitude"] - other["longitude"], -180.0, 180.0) * cos(deg_to_rad(entry["latitude"])))
+			if way.length() < 1.0:
+				check(deg_to_rad(way.length()) * 200000.0 > (float(entry["size"]) + float(other["size"])) * 0.9, "room between them")
+
+
+func test_works_are_solid_and_stay() -> void:
+	scene.new_game()
+	await _wait(func() -> bool: return villages.near_works.size() >= 5, 400)
+	var kinds := {}
+	for plant: Works in villages.near_works.values():
+		await _wait(func() -> bool: return plant._steps.is_empty(), 200)
+		kinds[plant.kind] = plant
+		plant.put_right()
+	check_equal(kinds.size(), 4, "one of each kind near the launch site")
+	for i in 3:
+		await tree.physics_frame
+	var space := world.get_world_3d().direct_space_state
+	# From above on the hall, the solar tower, a cooling tower's wall, and on a nacelle.
+	var mast: Vector2 = kinds[Works.Kind.WIND]._entry["masts"][0]
+	for spot: Array in [[Works.Kind.FACTORY, Vector2(-34.0, -22.0), 8.0], [Works.Kind.SOLAR, Vector2(0.0, 0.0), 60.0], [Works.Kind.SOLAR, Vector2(-17.5, 11.0), 8.0],
+			[Works.Kind.NUCLEAR, Vector2(-48.0, 14.0), 30.0], [Works.Kind.NUCLEAR, Vector2(-50.0 + 16.3, -80.7), 40.0], [Works.Kind.WIND, mast, 58.0]]:
+		var plant: Works = kinds[spot[0]]
+		var ground := plant.get_ground(spot[1].x, spot[1].y)
+		var from := plant.to_global(Vector3(spot[1].x, ground + 130.0, spot[1].y))
+		var to := plant.to_global(Vector3(spot[1].x, ground, spot[1].y))
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(from, to))
+		check(not hit.is_empty() and plant.to_local(hit["position"]).y - ground > spot[2], "kind %d is solid at %s" % [spot[0], spot[1]])
+		check(not scene.blast.dig(&"home", world.get_place(to), 15.0, 5.0, 0.9), "no crater under it")
+
+
+func test_winter_clothes() -> void:
+	for who in Figure.VILLAGERS:
+		for is_cold: bool in [false, true]:
+			check(ResourceLoader.exists(Figure.get_villager_path(who, is_cold)), "clothes for %s" % who)
+	var village := await _visit(7.0, 7.0)
+	check(not village.is_cold and village.snow == 0.0, "warm at the launch site")
+	await _wait(func() -> bool: return people._undressed.is_empty(), 60)
+	check(people.people.all(func(one: Spectator) -> bool: return not one._wears_winter), "no coats here")
+	# A village far in the north or south.
+	player.leave()
+	var number := -1
+	for k in villages.entries.size():
+		if absf(villages.entries[k]["latitude"]) > 60.0:
+			number = k
+	check(number >= 0, "there are some")
+	world.place(&"home", villages.entries[number]["latitude"], villages.entries[number]["longitude"], 3.0)
+	var camera := Camera3D.new()
+	scene.add_child(camera)
+	camera.make_current()
+	await _wait(func() -> bool: return people.village != null and people.village.is_cold and people._undressed.is_empty(), 1200)
+	check(people.village != null and people.village.is_cold and people.village.snow > 0.3, "cold and snowy")
+	check(people.people.all(func(one: Spectator) -> bool: return one._wears_winter), "everybody has put on a coat")
+	var cold := people.cold_phrases.get_lines(&"waving")
+	var heard := 0
+	for k in 40:
+		heard += int(people.get_next_words("Greta", &"waving") in cold)
+	check(heard > 5 and heard < 35, "%d of 40 lines are about the cold" % heard)

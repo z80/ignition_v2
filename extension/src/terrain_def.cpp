@@ -9,7 +9,7 @@ namespace {
 constexpr double degree = ign::pi / 180.0;
 // In the order of tools/ground_textures.py.
 const char *materials = "Grass,Meadow,Sand,Ripples,Gravel,Dust,Rock,Layered Rock,Scree,Snow";
-const char *stamp_kinds = "Hill,Mesa,Crater,Flat,Canyon,Cave,Arch,Volcano,Village,Track";
+const char *stamp_kinds = "Hill,Mesa,Crater,Flat,Canyon,Cave,Arch,Volcano,Village,Track,Works";
 
 } // namespace
 
@@ -57,6 +57,7 @@ ign::TerrainStamp IgnTerrainStamp::to_core() const {
 	out.height = height;
 	out.raise = raise;
 	out.keeps_free = keeps_free;
+	out.variant = works;
 	out.turn = turn * degree;
 	out.roughness = roughness;
 	out.seed = static_cast<uint32_t>(seed);
@@ -72,6 +73,7 @@ void IgnTerrainStamp::_bind_methods() {
 	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, height, PROPERTY_HINT_RANGE, "-5000,5000,0.1,or_greater,or_less,suffix:m");
 	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, raise, PROPERTY_HINT_RANGE, "-1000,1000,0.1,or_greater,or_less,suffix:m");
 	IGN_BIND(IgnTerrainStamp, Variant::BOOL, keeps_free, PROPERTY_HINT_NONE, "");
+	IGN_BIND(IgnTerrainStamp, Variant::INT, works, PROPERTY_HINT_ENUM, "Factory,Solar Tower,Nuclear Plant,Wind Turbines");
 	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, turn, PROPERTY_HINT_RANGE, "-180,180,0.1,degrees");
 	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, roughness, PROPERTY_HINT_RANGE, "0,1,0.01");
 	IGN_BIND(IgnTerrainStamp, Variant::INT, seed, PROPERTY_HINT_RANGE, "0,10000,1,or_greater");
@@ -87,6 +89,7 @@ ign::TerrainScatter IgnTerrainScatter::to_core() const {
 	out.lowest = lowest_ground;
 	out.highest = highest_ground;
 	out.farthest = farthest_from_equator;
+	out.industry = industry;
 	out.roughness = roughness;
 	out.seed = static_cast<uint32_t>(seed);
 	return out;
@@ -105,6 +108,7 @@ void IgnTerrainScatter::_bind_methods() {
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, lowest_ground, PROPERTY_HINT_RANGE, "-100000,100000,1,suffix:m");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, highest_ground, PROPERTY_HINT_RANGE, "-100000,100000,1,suffix:m");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, farthest_from_equator, PROPERTY_HINT_RANGE, "0,90,0.1,degrees");
+	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, industry, PROPERTY_HINT_RANGE, "0,1,0.01");
 }
 
 void IgnTerrainDef::set_list(Array &list, const Array &value) {
@@ -182,6 +186,32 @@ Array IgnTerrainDef::get_villages(double radius_km) const {
 	return out;
 }
 
+Array IgnTerrainDef::get_works(double radius_km) const {
+	Array out;
+	for (const ign::Terrain::Region::Placed &p : to_core(radius_km * 1000.0).works()) {
+		const ign::TerrainStamp &s = p.stamp;
+		Dictionary works;
+		works["latitude"] = std::asin(std::clamp(s.direction.y, -1.0, 1.0)) / degree;
+		works["longitude"] = std::atan2(-s.direction.z, s.direction.x) / degree;
+		works["heading"] = -s.turn / degree;
+		works["height"] = p.base;
+		works["size"] = s.size;
+		works["seed"] = static_cast<int64_t>(s.seed);
+		works["kind"] = s.variant;
+		Array slabs, masts;
+		for (const ign::Works::Area &slab : p.works->slabs) {
+			slabs.push_back(Rect2(static_cast<real_t>(slab.at.x - slab.half_x), static_cast<real_t>(-slab.at.y - slab.half_y), static_cast<real_t>(2.0 * slab.half_x), static_cast<real_t>(2.0 * slab.half_y)));
+		}
+		for (const ign::Village::Point &mast : p.works->masts) {
+			masts.push_back(Vector2(static_cast<real_t>(mast.x), static_cast<real_t>(-mast.y)));
+		}
+		works["slabs"] = slabs;
+		works["masts"] = masts;
+		out.push_back(works);
+	}
+	return out;
+}
+
 Dictionary IgnTerrainDef::get_village_plan(double size, int64_t seed) {
 	const ign::Village plan = ign::plan_village(size, static_cast<uint32_t>(seed));
 	// The street is x, up is y, therefore left of the street is -z.
@@ -235,6 +265,7 @@ void IgnTerrainDef::_bind_methods() {
 	ADD_PROPERTY(list("stamps", "IgnTerrainStamp"), "set_stamps", "get_stamps");
 	ClassDB::bind_method(D_METHOD("get_placed", "radius_km"), &IgnTerrainDef::get_placed);
 	ClassDB::bind_method(D_METHOD("get_villages", "radius_km"), &IgnTerrainDef::get_villages);
+	ClassDB::bind_method(D_METHOD("get_works", "radius_km"), &IgnTerrainDef::get_works);
 	ClassDB::bind_static_method("IgnTerrainDef", D_METHOD("get_village_plan", "size", "seed"), &IgnTerrainDef::get_village_plan);
 	ClassDB::bind_method(D_METHOD("set_things", "things"), &IgnTerrainDef::set_things);
 	ClassDB::bind_method(D_METHOD("get_things"), &IgnTerrainDef::get_things);

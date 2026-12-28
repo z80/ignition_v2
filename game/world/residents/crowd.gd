@@ -178,12 +178,10 @@ func _get_occasion(someone: Spectator) -> StringName:
 
 ## Every line once, in random order, before one of them comes back.
 func get_next_words(who: String, occasion: StringName) -> String:
-	var phrases: Phrases = own_phrases.get(who)
-	if phrases == null or phrases.is_empty():
-		phrases = shared_phrases
+	var phrases := _get_phrases(who, occasion)
 	if phrases == null:
 		return ""
-	var key := "%s %s" % [who, occasion]
+	var key := "%s %s %s" % [who, occasion, phrases.resource_path]
 	var left: Array = _unsaid.get(key, [])
 	if left.is_empty():
 		left = phrases.get_lines(occasion).duplicate()
@@ -195,6 +193,11 @@ func get_next_words(who: String, occasion: StringName) -> String:
 		if not left[k] in said:
 			return left.pop_at(k)
 	return left.pop_back() if not left.is_empty() else ""
+
+
+func _get_phrases(who: String, _occasion: StringName) -> Phrases:
+	var phrases: Phrases = own_phrases.get(who)
+	return shared_phrases if phrases == null or phrases.is_empty() else phrases
 
 
 # --- What the people know about the place

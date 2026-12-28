@@ -38,7 +38,7 @@ struct TerrainLayer {
 };
 
 struct TerrainStamp {
-	enum class Kind { Hill, Mesa, Crater, Flat, Canyon, Cave, Arch, Volcano, Village, Track };
+	enum class Kind { Hill, Mesa, Crater, Flat, Canyon, Cave, Arch, Volcano, Village, Track, Works };
 	Kind kind = Kind::Hill;
 	Vec3 direction = Vec3(0, 1, 0); // Place, seen from the centre of the planet.
 	double size = 100.0; // Radius, m.
@@ -47,6 +47,7 @@ struct TerrainStamp {
 	double turn = 0.0; // Around the vertical, radians.
 	double roughness = 0.2;
 	uint32_t seed = 1;
+	int variant = 0; // Works: which kind, see Works::Kind.
 	bool keeps_free = false; // Nothing grows or lies on its inner part.
 	double soot = 0.0; // How black the ground is in the middle, 0 to 1.
 };
@@ -65,6 +66,7 @@ struct TerrainScatter {
 	double lowest = -1e6;
 	double highest = 1e6;
 	double farthest = 90.0; // From the equator, degrees.
+	double industry = 0.0; // Villages: how often there are works beside one, 0 to 1.
 	bool is_listed() const { return kind == TerrainStamp::Kind::Canyon || kind == TerrainStamp::Kind::Volcano || kind == TerrainStamp::Kind::Village; }
 };
 
@@ -103,6 +105,7 @@ public:
 			double reach;
 			Vec3 east, north; // Turned.
 			std::shared_ptr<const Village> village; // Only of a village.
+			std::shared_ptr<const Works> works; // Only of works.
 		};
 		std::vector<Placed> placed;
 		double detail = 0.0; // Forms smaller than twice this are left out.
@@ -133,6 +136,8 @@ public:
 	std::vector<TerrainStamp> listed() const;
 	// All villages, also those placed by hand.
 	std::vector<Region::Placed> villages() const;
+	// All factories and power plants.
+	std::vector<Region::Placed> works() const;
 
 	// Height of the noise layers alone.
 	double layers_height(const Vec3 &direction, double detail) const;
@@ -141,6 +146,8 @@ private:
 	Region::Placed prepare(const TerrainStamp &stamp) const;
 	void add_dug();
 	void list(const TerrainScatter &rule, uint32_t number);
+	void add_works(const TerrainStamp &village, double lowest);
+	bool is_level(const Vec3 &direction, double size, double steepest, double lowest) const;
 
 	std::vector<Region::Placed> prepared; // Those of the rules, then `stamps`, then `dug`.
 	size_t listed_count = 0;

@@ -98,9 +98,10 @@ void fragment() {
 	dry *= 1.0 - 0.45 * garden * (1.0 - tilled);
 	float snow = smoothstep(0.9, 1.05, (ground_height + 900.0 * (wide - 0.5) + 200.0 * (close - 0.5)) / snow_height);
 	if (sea) {
-		snow = max(snow, smoothstep(0.80, 0.93, abs(p.y) + (wide - 0.5) * 0.3) * smoothstep(-2.0, 2.0, ground_height));
+		snow = max(snow, smoothstep(0.80, 0.93, abs(p.y) + (wide - 0.5) * 0.3 * (1.0 - 0.9 * garden)) * smoothstep(-2.0, 2.0, ground_height));
 	}
 	snow *= smoothstep(0.42, 0.25, steep + 0.2 * grain);
+	snow *= 1.0 - 0.8 * path * smoothstep(0.02, 0.15, field + path);
 
 	float share[6];
 	float rest = 1.0;

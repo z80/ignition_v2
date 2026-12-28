@@ -1,19 +1,18 @@
 class_name Village
-extends Placed
+extends Settlement
 ## One village: houses, a mill, lamps and gardens. Its plan comes from the same rule that has drawn the paths and
 ## fields on the ground, see core/src/village.cpp. Nothing here can be destroyed.
 ##
 ## X is the main street, the middle is the origin.
 
-const MODELS := "res://world/villages/models/"
 const HOUSES: Array[StringName] = [&"cottage", &"long", &"tall", &"corner", &"barn", &"shop", &"mill"]
 const THINGS: Array[StringName] = [&"lamp", &"bench", &"well", &"sign", &"tree", &"fence", &"bale", &"cart", &"bush"]
 const MILL := 6
+const COLD := 47.0 ## Degrees from the equator. Beyond that everybody wears fur, and spruces grow.
 const LAMPS := 10 ## So many of them really light their surroundings.
-const LOOK := preload("res://world/villages/house.tres")
-const LAMPLIGHT := preload("res://world/villages/lamplight.tres")
 const NATURE := "res://world/nature/"
 const TREES: Array[StringName] = [&"broad_tree_1", &"broad_tree_2"]
+const SPRUCES: Array[StringName] = [&"spruce_1", &"spruce_2"] ## Where it is cold.
 const BUSHES: Array[StringName] = [&"bush_1", &"bush_2"]
 const HUB := Vector3(0.0, 10.3, 3.0) ## Of the sails.
 
@@ -28,40 +27,31 @@ const NAMES: Array[String] = [
 var title := ""
 var plan := {}
 var built := 100.0 ## m. Radius of the part with houses.
+var is_cold := false
 
 var _sails: Node3D
 var _lamps: Array[OmniLight3D] = []
 var _speed := 0.5
-var _body: StaticBody3D
-var _steps: Array[Callable] = []
 
 
 ## `entry`: from [method IgnTerrainDef.get_villages].
 func setup(new_world: IgnWorldView, new_body: StringName, entry: Dictionary, new_title: String) -> void:
-	world = new_world
-	body = new_body
-	latitude = entry["latitude"]
-	longitude = entry["longitude"]
-	heading = entry["heading"]
+	_begin(new_world, new_body, entry)
 	visible_to = 14000.0
 	title = new_title
 	plan = IgnTerrainDef.get_village_plan(entry["size"], entry["seed"])
 	built = plan["built"]
+	is_cold = absf(latitude) > COLD
 
 
 func _ready() -> void:
 	super()
-	put_right()
-	_body = StaticBody3D.new()
-	add_child(_body)
 	_build_houses()
-	_steps = [_build_things, _build_lights] # In the next pictures, so that no one takes long.
+	_steps = [_build_things, _build_lights]
 
 
 func _process(delta: float) -> void:
 	super(delta)
-	if not _steps.is_empty():
-		_steps.pop_front().call()
 	if _sails and visible:
 		_sails.rotate_object_local(Vector3.BACK, delta * _speed)
 
@@ -71,11 +61,6 @@ func shine(dark: float, light: float) -> void:
 	for lamp in _lamps:
 		lamp.visible = dark > 0.12
 		lamp.light_energy = 2.2 * smoothstep(0.1, 0.5, dark) * light
-
-
-## Height of the ground at a place of the village.
-func get_ground(x: float, z: float) -> float:
-	return to_local(world.get_ground(to_global(Vector3(x, 0.0, z)))).y
 
 
 func _build_houses() -> void:
@@ -88,7 +73,7 @@ func _build_houses() -> void:
 		house["place"] = place
 		var chance := RandomNumberGenerator.new()
 		chance.seed = house["seed"]
-		by_kind.get_or_add(house["kind"], []).append([place, Color(chance.randf(), chance.randf(), chance.randf(), chance.randf())])
+		by_kind.get_or_add(house["kind"], []).append([place, get_colors(chance)])
 		var mesh := _model(HOUSES[house["kind"]])
 		_add_shape(_solid(mesh), place)
 		if house["kind"] == MILL:
@@ -111,14 +96,14 @@ func _build_things() -> void:
 		var chance := RandomNumberGenerator.new()
 		chance.seed = thing["seed"]
 		var place := Transform3D(Basis(Vector3.UP, thing["turn"]), Vector3(at.x, get_ground(at.x, at.y), at.y))
-		var custom := Color(chance.randf(), chance.randf(), chance.randf(), chance.randf())
+		var custom := get_colors(chance)
 		match kind:
 			&"tree", &"bush":
-				var size := chance.randf_range(0.55, 0.85) if kind == &"tree" else chance.randf_range(0.42, 0.62)
+				var size := chance.randf_range(0.55, 0.85) * (0.8 if is_cold else 1.0) if kind == &"tree" else chance.randf_range(0.42, 0.62)
 				place.basis = place.basis.scaled(Vector3.ONE * size)
 				var number := chance.randi() % 2
 				custom = Color(number, chance.randf(), size, 4000.0)
-				groups.get_or_add((TREES if kind == &"tree" else BUSHES)[number], []).append([place, custom])
+				groups.get_or_add(((SPRUCES if is_cold else TREES) if kind == &"tree" else BUSHES)[number], []).append([place, custom])
 				if kind == &"tree":
 					var trunk := CylinderShape3D.new()
 					trunk.radius = 0.25 * size
@@ -151,8 +136,9 @@ func _build_things() -> void:
 			block.size = room.size
 			_add_shape(block, place.translated_local(room.get_center()))
 	for kind: StringName in groups:
-		if kind in TREES or kind in BUSHES:
-			_add_group(load(NATURE + kind + ".res"), groups[kind], load(NATURE + ("broad_tree.tres" if kind in TREES else "bush.tres")))
+		if kind in TREES or kind in SPRUCES or kind in BUSHES:
+			var look := "broad_tree" if kind in TREES else ("spruce" if kind in SPRUCES else "bush")
+			_add_group(load(NATURE + kind + ".res"), groups[kind], load(NATURE + look + ".tres"))
 		else:
 			_add_group(_model(kind), groups[kind], LOOK)
 
@@ -166,53 +152,4 @@ func _build_lights() -> void:
 	for house: Dictionary in plan["houses"]:
 		for side: float in [-1.0, 1.0]:
 			places.append(house["place"] * Vector3(side * 1.7, 2.0, house["half"].y + 0.3))
-	var group := MultiMesh.new()
-	group.transform_format = MultiMesh.TRANSFORM_3D
-	group.use_custom_data = true
-	var square := QuadMesh.new()
-	square.size = Vector2(2.0, 2.0)
-	group.mesh = square
-	group.instance_count = places.size()
-	for k in places.size():
-		group.set_instance_transform(k, Transform3D(Basis(), places[k]))
-		group.set_instance_custom_data(k, Color(0.3, fposmod(k * 0.618, 1.0), 8.0 + 14.0 * fposmod(k * 0.381, 1.0)))
-	var out := MultiMeshInstance3D.new()
-	out.multimesh = group
-	out.material_override = LAMPLIGHT
-	out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(out)
-
-
-func _model(kind: StringName) -> ArrayMesh:
-	return load(MODELS + kind + ".res")
-
-
-static var _solids: Dictionary[Mesh, Shape3D] = {}
-
-static func _solid(mesh: Mesh) -> Shape3D:
-	if not _solids.has(mesh):
-		_solids[mesh] = mesh.create_trimesh_shape()
-	return _solids[mesh]
-
-
-func _add_shape(shape: Shape3D, place: Transform3D) -> void:
-	var out := CollisionShape3D.new()
-	out.shape = shape
-	out.transform = place
-	_body.add_child(out)
-
-
-## `entries`: a place and a colour with random numbers for each.
-func _add_group(mesh: Mesh, entries: Array, look: Material) -> void:
-	var group := MultiMesh.new()
-	group.transform_format = MultiMesh.TRANSFORM_3D
-	group.use_custom_data = true
-	group.mesh = mesh
-	group.instance_count = entries.size()
-	for k in entries.size():
-		group.set_instance_transform(k, entries[k][0])
-		group.set_instance_custom_data(k, entries[k][1])
-	var out := MultiMeshInstance3D.new()
-	out.multimesh = group
-	out.material_override = look
-	add_child(out)
+	_add_lights(places)

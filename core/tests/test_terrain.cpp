@@ -457,6 +457,59 @@ TEST_CASE("a village lies on level ground, and nothing grows on its paths and ho
 	CHECK(t.ground(far) == doctest::Approx(before.ground(far)));
 }
 
+TEST_CASE("works stand on level ground, beside villages and not in them") {
+	Terrain t;
+	t.radius = 200000.0;
+	TerrainLayer land;
+	land.height = 300.0;
+	land.wavelength = 60000.0;
+	land.finest = 100.0;
+	t.layers.push_back(land);
+	TerrainScatter rule;
+	rule.kind = TerrainStamp::Kind::Village;
+	rule.smallest = 170.0;
+	rule.largest = 260.0;
+	rule.share = 0.0002;
+	rule.lowest = 7.0;
+	rule.industry = 1.0;
+	t.scatters.push_back(rule);
+	t.finish();
+	const auto works = t.works();
+	const auto villages = t.villages();
+	CHECK(villages.size() > 100);
+	CHECK(works.size() > villages.size());
+	int kinds[4] = {};
+	for (const auto &w : works) {
+		++kinds[w.stamp.variant];
+		const Vec3 middle = w.stamp.direction * t.radius;
+		double nearest = 1e30;
+		for (const auto &v : villages) {
+			nearest = std::min(nearest, (v.stamp.direction * t.radius - middle).length() - v.stamp.size - w.stamp.size);
+		}
+		CHECK(nearest > 0.0);
+		CHECK(nearest < 300.0);
+		if (w.works->is_levelled()) {
+			for (const Works::Area &slab : w.works->slabs) {
+				const Vec3 d = (middle + w.east * slab.at.x + w.north * slab.at.y).normalized();
+				if (std::hypot(slab.at.x, slab.at.y) < 0.75 * w.stamp.size) {
+					CHECK(std::abs(t.ground(d) - w.base) < 0.02);
+				}
+				CHECK(t.is_kept_free(d, true));
+			}
+		} else {
+			CHECK(w.works->masts.size() == 5);
+		}
+	}
+	for (const int count : kinds) {
+		CHECK(count > 10);
+	}
+	// The same again.
+	Terrain again = t;
+	again.finish();
+	CHECK(again.works().size() == works.size());
+	CHECK((again.works().back().stamp.direction - works.back().stamp.direction).length() == 0.0);
+}
+
 TEST_CASE("neighbours of the same size share their points exactly") {
 	Terrain t = example();
 	t.finish();

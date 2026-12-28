@@ -13,12 +13,13 @@ const VOLUNTEERS := 12
 
 
 ## `who`: name of a resident, for example "Ada". `is_hurt`: see [Injuries].
-static func make(who: String, needs_suit: bool, is_hurt := false) -> Node3D:
+## `is_cold`: in a coat, a hat and boots, if he has some.
+static func make(who: String, needs_suit: bool, is_hurt := false, is_cold := false) -> Node3D:
 	var path := FOLDER + who.to_lower() + ("_suit.glb" if needs_suit else ".glb")
 	if who in CROWD:
 		path = FOLDER + "crowd/" + who.to_lower() + ("_suit.glb" if needs_suit else ".glb")
 	elif who in VILLAGERS:
-		path = FOLDER + "village/" + who.to_lower() + ".glb"
+		path = get_villager_path(who, is_cold)
 	if not ResourceLoader.exists(path):
 		path = FOLDER + ("lin_suit.glb" if needs_suit else "lin.glb")
 	var out: Node3D = (load(path) as PackedScene).instantiate()
@@ -33,6 +34,10 @@ static func make(who: String, needs_suit: bool, is_hurt := false) -> Node3D:
 	if is_hurt:
 		Injuries.put_on(out)
 	return out
+
+
+static func get_villager_path(who: String, is_cold: bool) -> String:
+	return FOLDER + "village/" + who.to_lower() + ("_winter.glb" if is_cold else ".glb")
 
 
 ## A portrait. Null: there is none of him.

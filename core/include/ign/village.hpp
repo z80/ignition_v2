@@ -53,4 +53,22 @@ struct Village {
 
 Village plan_village(double size, uint32_t seed);
 
+// Industry beside a village. As above: x points to the entrance, where the road arrives.
+struct Works {
+	enum Kind { Factory, Solar, Nuclear, Wind };
+	struct Area {
+		Village::Point at;
+		double half_x, half_y;
+	};
+	int kind = Factory;
+	double size = 120.0;
+	std::vector<Area> slabs; // Concrete: nothing grows there.
+	std::vector<Village::Point> masts; // Of wind turbines.
+	bool is_levelled() const { return kind != Wind; }
+	bool is_free(const Village::Point &p, bool is_small) const; // Nothing grows here.
+	static double size_of(int kind); // Radius, m.
+};
+
+Works plan_works(int kind, double size, uint32_t seed);
+
 } // namespace ign

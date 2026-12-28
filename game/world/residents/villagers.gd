@@ -11,6 +11,13 @@ const FIRST := 12.0 ## m between the ship and the first ones who look at it.
 @export_range(0, 14) var count := 14
 ## This part of them stays at home at night.
 @export_range(0.0, 1.0, 0.05) var sleepers := 0.5
+## What they say while they wave, where it is cold. Half of the time; otherwise the shared ones.
+@export var cold_phrases: Phrases
+## Everybody wears winter clothes, wherever he lives. For trying them out.
+@export var winter_everywhere := false:
+	set(value):
+		winter_everywhere = value
+		_undressed = people.duplicate()
 
 var villages: Villages
 var village: Village
@@ -20,6 +27,8 @@ var _posts: Array[Vector3] = [] ## x, z, radius: well, trees, lamps.
 var _strolls: PackedVector2Array = [] ## Places on the streets and paths.
 var _ship := 0 ## Instance id of the ship at which they look.
 var _guard := 0.0
+var _has_coats := false
+var _undressed: Array[Spectator] = [] ## They still wear the clothes of another climate.
 
 
 func setup(new_villages: Villages, new_world: IgnWorldView, new_fleet: Fleet, new_blast: Blast, new_agency: Agency) -> void:
@@ -46,9 +55,22 @@ func _process(delta: float) -> void:
 		var nearest: Village = null if camera == null else villages.find_near(camera.global_position, 900.0)
 		if nearest != village:
 			_move_to(nearest)
+		if not _has_coats and villages.near.values().any(func(one: Village) -> bool: return one.is_cold):
+			# In time, so that the picture does not stop when somebody needs them.
+			_has_coats = true
+			for someone in people:
+				ResourceLoader.load_threaded_request(Figure.get_villager_path(someone.who, true))
 	if is_instance_valid(village):
 		global_transform = village.global_transform
+		if not _undressed.is_empty():
+			(_undressed.pop_back() as Spectator).dress(village.is_cold or winter_everywhere)
 	super(delta)
+
+
+func _exit_tree() -> void:
+	if _has_coats:
+		for someone in people:
+			ResourceLoader.load_threaded_get(Figure.get_villager_path(someone.who, true))
 
 
 func _move_to(new_village: Village) -> void:
@@ -60,6 +82,7 @@ func _move_to(new_village: Village) -> void:
 	if village == null:
 		return
 	global_transform = village.global_transform
+	_undressed = people.duplicate()
 	_walls.clear()
 	_posts.clear()
 	_strolls.clear()
@@ -142,6 +165,12 @@ func get_sight() -> Vector3:
 func _get_occasion(someone: Spectator) -> StringName:
 	var out := super(someone)
 	return &"landed" if out == &"waving" and (event == Event.WAITS or event == Event.READY) else out
+
+
+func _get_phrases(who: String, occasion: StringName) -> Phrases:
+	if occasion == &"waving" and cold_phrases and is_instance_valid(village) and village.is_cold and randf() < 0.5:
+		return cold_phrases
+	return super(who, occasion)
 
 
 func keep_out(place: Vector3) -> Vector3:

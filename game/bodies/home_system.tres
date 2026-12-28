@@ -126,15 +126,149 @@ turn = 129.0
 roughness = 0.5
 seed = 2
 
+[sub_resource type="IgnTerrainStamp" id="home_factory"]
+kind = 10
+latitude = 7.07405
+longitude = -177.17519
+size = 120.0
+height = 0.0
+turn = -173.8
+works = 0
+roughness = 0.0
+seed = 3
+
+[sub_resource type="IgnTerrainStamp" id="home_solar"]
+kind = 10
+latitude = 6.98438
+longitude = -177.03370
+size = 190.0
+height = 0.0
+turn = 147.4
+works = 1
+roughness = 0.0
+seed = 4
+
+[sub_resource type="IgnTerrainStamp" id="home_wind"]
+kind = 10
+latitude = 7.31527
+longitude = -177.10011
+size = 450.0
+height = 0.0
+turn = -90.0
+works = 3
+roughness = 0.0
+seed = 5
+
+[sub_resource type="IgnTerrainStamp" id="bay_village"]
+kind = 8
+latitude = 6.45583
+longitude = -176.56590
+size = 180.0
+height = 0.0
+turn = 100.0
+seed = 16
+
+[sub_resource type="IgnTerrainStamp" id="bay_nuclear"]
+kind = 10
+latitude = 6.28824
+longitude = -176.59478
+size = 210.0
+height = 0.0
+turn = 72.5
+works = 2
+roughness = 0.0
+seed = 6
+
+[sub_resource type="IgnTerrainStamp" id="factory_road"]
+kind = 9
+latitude = 7.06888
+longitude = -177.22344
+size = 56.7
+height = 5.0
+turn = 6.2
+roughness = 0.3
+seed = 3
+
+[sub_resource type="IgnTerrainStamp" id="solar_road_1"]
+kind = 9
+latitude = 7.04870
+longitude = -177.17259
+size = 241.3
+height = 4.5
+turn = -15.6
+roughness = 0.25
+seed = 4
+
+[sub_resource type="IgnTerrainStamp" id="solar_road_2"]
+kind = 9
+latitude = 7.02109
+longitude = -177.09151
+size = 60.6
+height = 4.5
+turn = -32.6
+roughness = 0.2
+seed = 5
+
+[sub_resource type="IgnTerrainStamp" id="bay_road_1"]
+kind = 9
+latitude = 7.04526
+longitude = -177.03803
+size = 242.3
+height = 4.0
+turn = 12.6
+roughness = 0.2
+seed = 6
+
+[sub_resource type="IgnTerrainStamp" id="bay_road_2"]
+kind = 9
+latitude = 7.03738
+longitude = -176.84023
+size = 458.6
+height = 4.0
+turn = -10.1
+roughness = 0.3
+seed = 7
+
+[sub_resource type="IgnTerrainStamp" id="bay_road_3"]
+kind = 9
+latitude = 6.89987
+longitude = -176.62365
+size = 501.5
+height = 4.0
+turn = -53.1
+roughness = 0.3
+seed = 8
+
+[sub_resource type="IgnTerrainStamp" id="bay_road_4"]
+kind = 9
+latitude = 6.64524
+longitude = -176.55585
+size = 494.7
+height = 4.0
+turn = -97.6
+roughness = 0.25
+seed = 9
+
+[sub_resource type="IgnTerrainStamp" id="nuclear_road"]
+kind = 9
+latitude = 6.37431
+longitude = -176.56737
+size = 119.2
+height = 5.0
+turn = -107.5
+roughness = 0.3
+seed = 10
+
 [sub_resource type="IgnTerrainScatter" id="home_villages"]
 kind = 8
 smallest = 170.0
 largest = 260.0
-share = 0.00015
+share = 0.00019
 seed = 21
 lowest_ground = 7.0
 highest_ground = 1100.0
-farthest_from_equator = 50.0
+farthest_from_equator = 72.0
+industry = 0.6
 
 [sub_resource type="IgnTerrainScatter" id="home_volcanoes"]
 kind = 7
@@ -162,7 +296,7 @@ highest_ground = 1400.0
 things = Array[IgnSurfaceRule]([ExtResource("thing_grass"), ExtResource("thing_flowers"), ExtResource("thing_bushes"), ExtResource("thing_broad_trees"), ExtResource("thing_spruces"), ExtResource("thing_palms"), ExtResource("thing_stones"), ExtResource("thing_boulders"), ExtResource("thing_pebbles")])
 layers = Array[IgnTerrainLayer]([SubResource("home_continents"), SubResource("home_basins"), SubResource("home_hills"), SubResource("home_mountains")])
 scatters = Array[IgnTerrainScatter]([SubResource("home_volcanoes"), SubResource("home_canyons"), SubResource("home_villages")])
-stamps = Array[IgnTerrainStamp]([SubResource("beach_arch"), SubResource("launch_site"), SubResource("east_volcano"), SubResource("island_volcano"), SubResource("north_canyon"), SubResource("home_village"), SubResource("home_track")])
+stamps = Array[IgnTerrainStamp]([SubResource("beach_arch"), SubResource("launch_site"), SubResource("east_volcano"), SubResource("island_volcano"), SubResource("north_canyon"), SubResource("home_village"), SubResource("home_track"), SubResource("home_factory"), SubResource("home_solar"), SubResource("home_wind"), SubResource("bay_village"), SubResource("bay_nuclear"), SubResource("factory_road"), SubResource("solar_road_1"), SubResource("solar_road_2"), SubResource("bay_road_1"), SubResource("bay_road_2"), SubResource("bay_road_3"), SubResource("bay_road_4"), SubResource("nuclear_road")])
 sea = true
 ground_color = Color(0.30, 0.35, 0.19, 1)
 dry_color = Color(0.47, 0.46, 0.24, 1)

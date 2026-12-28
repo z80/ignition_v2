@@ -34,6 +34,7 @@ var glows := false: ## After too much radiation: everybody else keeps away from 
 				Glow.take_off(_figure)
 
 var _figure: Node3D
+var _wears_winter := false
 var _clips: AnimationPlayer
 var _skin: MeshInstance3D
 var _dirt: StandardMaterial3D
@@ -61,15 +62,35 @@ func setup(new_who: String, new_crowd: Crowd, number: int) -> void:
 	crowd = new_crowd
 	_own.seed = 77 + number * 13
 	_steady = _own.randf_range(0.85, 1.2)
-	_figure = Figure.make(who, false)
+	_put_on(false)
+	position = _find_way()
+	_facing = _to_sight()
+	_wait = _own.randf_range(0.0, 6.0)
+	_play(&"idle")
+	_clips.advance(_own.randf() * 3.0)
+
+
+func _put_on(is_cold: bool) -> void:
+	_wears_winter = is_cold
+	_figure = Figure.make(who, false, false, is_cold)
 	add_child(_figure)
 	Figure.ignore_motion_of(_figure, crowd)
 	_clips = Figure.get_player(_figure)
 	_skin = _figure.find_children("*", "MeshInstance3D", true, false)[0]
 	_skin.visibility_range_end = 900.0
-	position = _find_way()
-	_facing = _to_sight()
-	_wait = _own.randf_range(0.0, 6.0)
+	_dirt = null
+
+
+## Other clothes, for another climate.
+func dress(is_cold: bool) -> void:
+	if is_cold == _wears_winter:
+		return
+	_figure.free()
+	_put_on(is_cold)
+	if is_hurt:
+		Injuries.put_on(_figure)
+	if glows:
+		Glow.put_on(_figure)
 	_play(&"idle")
 	_clips.advance(_own.randf() * 3.0)
 

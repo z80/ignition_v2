@@ -198,6 +198,9 @@ Terrain::Region::Placed Terrain::prepare(const TerrainStamp &stamp) const {
 	if (stamp.kind == Kind::Village) {
 		out.village = remember_village(stamp.size, stamp.seed);
 	}
+	if (stamp.kind == Kind::Works) {
+		out.works = std::make_shared<Works>(plan_works(stamp.variant, stamp.size, stamp.seed));
+	}
 	return out;
 }
 
@@ -205,6 +208,7 @@ void Terrain::list(const TerrainScatter &s, uint32_t number) {
 	constexpr double away = 2500.0; // m between it and a launch site.
 	constexpr int most = 1500; // On one planet, of one size.
 	int of_size = 0;
+	std::vector<std::pair<TerrainStamp, bool>> villages_with_works;
 	for (double size = s.largest; size > s.smallest * 0.999; size *= 0.5, ++of_size) {
 		Random random(hash3(static_cast<int32_t>(number), of_size, 431, s.seed));
 		const int count = std::min(static_cast<int>(s.share * 4.0 * radius * radius / (size * size * 0.56) + 0.5), most);
@@ -224,16 +228,8 @@ void Terrain::list(const TerrainScatter &s, uint32_t number) {
 				continue;
 			}
 			if (stamp.kind == Kind::Village) {
-				// On nearly level, dry ground.
 				stamp.height = 0.0;
-				const Vec3 side = stamp.direction.any_perpendicular(), other = stamp.direction.cross(side);
-				bool is_level = true;
-				for (int k = 0; k < 12 && is_level; ++k) {
-					const double way = tau * k / 12.0, far = (k % 2 ? 1.0 : 0.55) * stamp.size;
-					const double there = layers_height((stamp.direction * radius + (side * std::cos(way) + other * std::sin(way)) * far).normalized(), 0.0);
-					is_level = std::abs(there - ground) < 0.11 * far && there > 0.5 * s.lowest;
-				}
-				if (!is_level) {
+				if (!is_level(stamp.direction, stamp.size, 0.11, 0.5 * s.lowest)) {
 					continue;
 				}
 			}
@@ -242,7 +238,91 @@ void Terrain::list(const TerrainScatter &s, uint32_t number) {
 					std::any_of(stamps.begin(), stamps.end(), [&](const TerrainStamp &o) { return distance(o) < o.size + stamp.size + (o.keeps_free ? away : 0.0); });
 			if (!is_taken) {
 				prepared.push_back(prepare(stamp));
+				if (stamp.kind == Kind::Village && s.industry > 0.0) {
+					villages_with_works.push_back({ stamp, random.next() < s.industry });
+				}
 			}
+		}
+	}
+	// After all villages have found their places.
+	for (const auto &entry : villages_with_works) {
+		if (entry.second) {
+			add_works(entry.first, s.lowest);
+		}
+	}
+}
+
+// Nearly level and dry around this place?
+bool Terrain::is_level(const Vec3 &direction, double size, double steepest, double lowest) const {
+	const double ground = layers_height(direction, 0.0);
+	const Vec3 side = direction.any_perpendicular(), other = direction.cross(side);
+	for (int k = 0; k < 12; ++k) {
+		const double way = tau * k / 12.0, far = (k % 2 ? 1.0 : 0.55) * size;
+		const double there = layers_height((direction * radius + (side * std::cos(way) + other * std::sin(way)) * far).normalized(), 0.0);
+		if (std::abs(there - ground) >= steepest * far || there <= lowest) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// Factories and power plants beside a village, each with a road to the end of its main street.
+void Terrain::add_works(const TerrainStamp &village, double lowest) {
+	Random random(hash3(5, 91, 17, village.seed));
+	const Region::Placed home = prepare(village);
+	const double sine = std::abs(village.direction.y);
+	std::vector<int> wanted;
+	if (random.next() < 0.75) {
+		wanted.push_back(Works::Factory);
+	}
+	const double power = random.next();
+	if (power < 0.42 && sine < 0.70) {
+		wanted.push_back(Works::Solar); // Where the sun is high.
+	} else if (power < 0.70) {
+		wanted.push_back(Works::Nuclear);
+	}
+	if (random.next() < 0.75) {
+		wanted.push_back(Works::Wind);
+	}
+	for (const int kind : wanted) {
+		TerrainStamp stamp;
+		stamp.kind = Kind::Works;
+		stamp.variant = kind;
+		stamp.size = Works::size_of(kind);
+		stamp.height = 0.0;
+		stamp.roughness = 0.0;
+		stamp.seed = hash3(kind, 3, 8, village.seed);
+		for (int attempt = 0; attempt < 14; ++attempt) {
+			const double way = tau * random.next(), far = village.size + stamp.size + mix(25.0, 260.0, random.next());
+			const Vec3 beside = home.east * std::cos(way) + home.north * std::sin(way);
+			stamp.direction = (village.direction * radius + beside * far).normalized();
+			const auto distance = [&](const TerrainStamp &o) { return (o.direction.normalized() - stamp.direction).length() * radius; };
+			const auto is_near = [&](const TerrainStamp &o) { return o.kind != Kind::Track && distance(o) < o.size + stamp.size + (o.keeps_free ? 2500.0 : 10.0); };
+			if (layers_height(stamp.direction, 0.0) < lowest || !is_level(stamp.direction, stamp.size, kind == Works::Wind ? 0.35 : 0.085, 0.4 * lowest) ||
+					std::any_of(prepared.begin(), prepared.end(), [&](const Region::Placed &p) { return is_near(p.stamp); }) || std::any_of(stamps.begin(), stamps.end(), is_near)) {
+				continue;
+			}
+			// The entrance looks to the nearer end of the street.
+			const Vec3 middle = stamp.direction * radius;
+			const double sign = beside.dot(home.east) > 0.0 ? 1.0 : -1.0;
+			const Vec3 street = village.direction * radius + home.east * (sign * 0.97 * village.size);
+			const Vec3 east = Vec3(0, 1, 0).cross(stamp.direction).normalized(), north = stamp.direction.cross(east);
+			stamp.turn = std::atan2((street - middle).dot(north), (street - middle).dot(east));
+			prepared.push_back(prepare(stamp));
+			if (kind != Works::Wind) {
+				const Vec3 gate = middle + (street - middle).normalized() * (0.94 * stamp.size);
+				TerrainStamp road;
+				road.kind = Kind::Track;
+				road.direction = ((street + gate) * 0.5).normalized();
+				road.size = 0.5 * (street - gate).length() + 2.0;
+				road.height = 5.0; // Its width.
+				road.roughness = 0.35;
+				road.seed = stamp.seed;
+				const Vec3 e = Vec3(0, 1, 0).cross(road.direction).normalized(), n = road.direction.cross(e);
+				road.turn = std::atan2((gate - street).dot(n), (gate - street).dot(e));
+				prepared.push_back(prepare(road));
+			}
+			break;
 		}
 	}
 }
@@ -250,6 +330,12 @@ void Terrain::list(const TerrainScatter &s, uint32_t number) {
 std::vector<Terrain::Region::Placed> Terrain::villages() const {
 	std::vector<Region::Placed> out;
 	std::copy_if(prepared.begin(), prepared.end(), std::back_inserter(out), [](const Region::Placed &p) { return p.village != nullptr; });
+	return out;
+}
+
+std::vector<Terrain::Region::Placed> Terrain::works() const {
+	std::vector<Region::Placed> out;
+	std::copy_if(prepared.begin(), prepared.end(), std::back_inserter(out), [](const Region::Placed &p) { return p.works != nullptr; });
 	return out;
 }
 
@@ -353,11 +439,30 @@ Terrain::Used Terrain::used(const Region &region, const Vec3 &direction) const {
 	};
 	for (const Region::Placed &placed : region.placed) {
 		const TerrainStamp &s = placed.stamp;
-		if (s.kind != Kind::Village && s.kind != Kind::Track) {
+		if (s.kind != Kind::Village && s.kind != Kind::Track && s.kind != Kind::Works) {
 			continue;
 		}
 		const Vec3 beside = on_ground - s.direction * radius;
 		const double x = beside.dot(placed.east), y = beside.dot(placed.north);
+		if (s.kind == Kind::Works) {
+			const Works &works = *placed.works;
+			const double r = std::hypot(x, y);
+			if (works.kind == Works::Wind) {
+				for (const Village::Point &mast : works.masts) {
+					out.path = std::max(out.path, trace(std::hypot(x - mast.x, y - mast.y) - 5.0, 1.5));
+				}
+				continue;
+			}
+			out.garden = std::max(out.garden, smooth(0.92, 0.66, r / s.size + 0.42 * noise(on_ground * (3.1 / s.size), 7u) + 0.14 * noise(on_ground * (11.0 / s.size), 8u)));
+			if (works.kind == Works::Solar) {
+				out.path = std::max(out.path, 0.72 * smooth(0.90, 0.82, r / s.size + 0.035 * noise(on_ground * 0.03, 9u)));
+			}
+			for (const Works::Area &slab : works.slabs) {
+				const double beside_slab = std::max(std::abs(x - slab.at.x) - slab.half_x, std::abs(y - slab.at.y) - slab.half_y);
+				out.path = std::max(out.path, trace(beside_slab - 0.6, 1.2));
+			}
+			continue;
+		}
 		if (s.kind == Kind::Track) {
 			const double along = x / s.size;
 			if (std::abs(along) < 1.0) {
@@ -367,7 +472,7 @@ Terrain::Used Terrain::used(const Region &region, const Vec3 &direction) const {
 			const double here = trace(placed.village->distance_to_way({ x, y }), 1.2);
 			const double worn = 0.5 * smooth(1.4, 0.0, placed.village->distance_to_house({ x, y }));
 			out.path = std::max(out.path, std::max(here, worn) * smooth(1.0, 0.985, std::hypot(x, y) / s.size));
-			out.garden = smooth(0.98, 0.80, std::hypot(x, y) / s.size + 0.12 * noise(on_ground * (4.0 / s.size), 7u));
+			out.garden = std::max(out.garden, smooth(0.98, 0.80, std::hypot(x, y) / s.size + 0.12 * noise(on_ground * (4.0 / s.size), 7u)));
 			double tone = 0.0;
 			const double inside = placed.village->inside_field({ x, y }, tone);
 			if (inside > -soft) {
@@ -514,6 +619,11 @@ double Terrain::value(const Region &region, const Vec3 &p) const {
 			case Kind::Village: {
 				f = mix(f, r - radius - placed.base, (1.0 - hills_in_village) * smooth(1.0, 0.62, u));
 			} break;
+			case Kind::Works: {
+				if (placed.works->is_levelled()) {
+					f = mix(f, r - radius - placed.base, smooth(1.0, 0.80, u));
+				}
+			} break;
 			case Kind::Track:
 				break; // Only a colour.
 			case Kind::Canyon: {
@@ -618,12 +728,18 @@ bool Terrain::has_cliffs(const Vec3 &center, double reach) const {
 
 bool Terrain::is_kept_free(const Vec3 &direction, bool is_small) const {
 	for (const Region::Placed &p : prepared) {
-		if (p.stamp.kind == Kind::Village || p.stamp.kind == Kind::Track) {
+		if (p.stamp.kind == Kind::Village || p.stamp.kind == Kind::Track || p.stamp.kind == Kind::Works) {
 			const Vec3 beside = (direction - p.stamp.direction) * radius;
 			if (beside.length_squared() > 1.2 * 1.2 * p.stamp.size * p.stamp.size) {
 				continue;
 			}
 			const double x = beside.dot(p.east), y = beside.dot(p.north);
+			if (p.stamp.kind == Kind::Works) {
+				if (p.works->is_free({ x, y }, is_small)) {
+					return true;
+				}
+				continue;
+			}
 			if (p.stamp.kind == Kind::Track) {
 				const double along = x / p.stamp.size;
 				if (std::abs(along) < 1.0 && std::abs(y - track(p.stamp, along) * p.stamp.size) < 0.5 * p.stamp.height + (is_small ? 0.1 : 45.0)) {

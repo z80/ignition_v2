@@ -7,11 +7,15 @@ render_mode cull_back, diffuse_lambert;
 
 uniform float dark = 0.0; // 0: day, 1: night. Then there is light in the windows.
 uniform float light = 1.0; // Of the lamps. Less at night, when the eye is used to the dark.
+uniform float sunshine = 0.0; // 0 to 1: the mirrors of a solar tower heat its top.
+instance uniform float snow = 0.0; // 0 to 1: how much of it lies on roofs.
 
 varying vec4 own;
 varying vec3 fixed_color;
 varying flat int paint;
 varying flat float number;
+varying float up; // 1: this surface looks upwards.
+varying vec3 place;
 
 float chance(vec3 cell) {
 	return 0.5 + 0.5 * random_way(ivec3(cell)).x;
@@ -31,6 +35,8 @@ void vertex() {
 	fixed_color = to_linear(COLOR.rgb);
 	paint = int(UV2.x + 0.5);
 	number = UV2.y;
+	up = NORMAL.y;
+	place = VERTEX + INSTANCE_CUSTOM.xyz * 40.0;
 }
 
 void fragment() {
@@ -87,6 +93,35 @@ void fragment() {
 	} else if (paint == 9) {
 		vec3 accent = to_linear(ACCENTS[int(own.z * 5.99)]);
 		color = mix(accent, color, step(0.5, fract(UV.x / 0.5)));
+	} else if (paint == 10) {
+		float rib = abs(fract(UV.x / 0.42) - 0.5) * 2.0;
+		color *= mix(1.0, 0.80 + 0.26 * smoothstep(0.25, 0.75, rib), close) * (0.93 + 0.12 * spots);
+		color *= mix(1.0, 0.90, smoothstep(0.06, 0.0, abs(fract(UV.x / 6.0) - 0.5)));
+		rough = 0.5;
+		shine = 0.5;
+	} else if (paint == 11) {
+		color *= (0.84 + 0.24 * spots) * (0.92 + 0.16 * fine);
+		color *= mix(1.0, 0.86, smoothstep(0.03, 0.0, abs(fract(UV.y / 2.4) - 0.5)) * close); // Joints of the casing.
+		color *= 0.93 + 0.14 * noise(vec3(UV.x * 0.9, UV.y * 0.06, 4.0)); // Rain has run down.
+	} else if (paint == 12) {
+		float blinks = smoothstep(0.1, 0.3, fract(TIME * 0.55 + own.w)) * smoothstep(0.62, 0.42, fract(TIME * 0.55 + own.w));
+		glows = vec3(1.0, 0.06, 0.03) * 2.2 * blinks * smoothstep(0.05, 0.4, dark) * light;
+		rough = 0.3;
+	} else if (paint == 13) {
+		vec2 cell = abs(fract(UV / 0.52) - 0.5);
+		color = mix(color, vec3(0.45, 0.48, 0.52), smoothstep(0.455, 0.49, max(cell.x, cell.y)) * close);
+		rough = 0.12;
+		shine = 0.8;
+	} else if (paint == 14) {
+		float pipes = 0.75 + 0.25 * abs(fract(UV.x / 0.3) - 0.5) * 2.0;
+		glows = vec3(1.0, 0.86, 0.62) * 26.0 * sunshine * mix(1.0, pipes, close) * smoothstep(60.8, 62.6, UV.y) * smoothstep(70.2, 68.4, UV.y);
+	}
+	if (snow > 0.0 && paint != 4 && paint != 6 && paint != 12 && paint != 14) {
+		// It lies on everything that is not too steep, thin at the edges.
+		float lies = smoothstep(0.42, 0.62, up + 0.22 * (noise(place * 0.8) - 0.5) + 0.10 * (noise(place * 4.0) - 0.5)) * smoothstep(0.05, 0.4, snow);
+		color = mix(color, vec3(0.80, 0.83, 0.88) * (0.94 + 0.08 * spots), lies);
+		rough = mix(rough, 0.9, lies);
+		shine = mix(shine, 0.25, lies);
 	}
 	ALBEDO = color;
 	ROUGHNESS = rough;

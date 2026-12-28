@@ -11,6 +11,8 @@ uniform float light = 1.0;
 uniform vec2 begins = vec2(5000.0, 9000.0); // m. Closer, the houses themselves are there.
 uniform float night = -1.0; // 0 to 1. Below 0: calculated for each place.
 uniform bool is_lamp = false; // One lamp instead of a village.
+uniform vec3 tint = vec3(1.0, 0.66, 0.32);
+uniform bool blinks = false;
 
 varying flat vec3 own;
 varying flat float shown;
@@ -49,5 +51,9 @@ void fragment() {
 		}
 	}
 	float bright = mix(many, point, small) * shown;
-	ALBEDO = vec3(1.0, 0.66, 0.32) * (bright * light * (0.5 + own.z / 30.0));
+	if (blinks) {
+		float when = fract(TIME * 0.55 + own.y);
+		bright *= smoothstep(0.1, 0.3, when) * smoothstep(0.62, 0.42, when);
+	}
+	ALBEDO = tint * (bright * light * (0.5 + own.z / 30.0));
 }

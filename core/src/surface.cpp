@@ -64,7 +64,10 @@ std::vector<SurfaceObject> fill_cell(const Terrain &terrain, const SurfaceRule &
 		}
 		const Vec3 up = p.normalized();
 		const double chance = random.next();
-		const double patch = patch_at(rule, up * terrain.radius);
+		double patch = patch_at(rule, up * terrain.radius);
+		if (rule.farthest < 90.0) {
+			patch *= smooth(rule.farthest, rule.farthest - 8.0, std::asin(std::min(std::abs(up.y), 1.0)) * 180.0 / pi);
+		}
 		if (chance >= patch || terrain.is_kept_free(up, rule.is_small)) {
 			continue;
 		}

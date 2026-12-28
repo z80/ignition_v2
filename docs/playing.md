@@ -295,6 +295,10 @@ of the hall, or on your capsule. After a splashdown in deep water, dolphins ofte
 | Place | Where |
 |---|---|
 | Little Apogee, a village | 480 m south-east of the launch pad. Follow the signpost and the track behind the crowd |
+| Factory | 800 m south-east, behind Little Apogee |
+| Wind turbines | 1 km east, on the hills |
+| Solar tower | 1.4 km south-east. Its top shines by day |
+| Nuclear plant and a second village | 4 km south-east, at the bay |
 | Volcano, 690 m | 9.5 km east of the launch pad, visible from there. Its crater has a flat floor to land on |
 | Canyon | 6.5 km north-east of the launch pad |
 | Volcano island | 13 km out in the sea, west of the launch pad |
@@ -305,8 +309,16 @@ There are many more on both planets. All volcanoes are asleep.
 
 ![The village seen from the launch pad, at the well, at night, from above](images/villages.jpg)
 
-Earth has about 170 villages. At night their windows and lamps are lit, and from orbit each is a point of light. You may land in one: nothing breaks the houses, the
+Earth has about 240 villages. At night their windows and lamps are lit, and from orbit each is a point of light. You may land in one: nothing breaks the houses, the
 neighbours come and look, and they have an opinion. Like everybody, they are blown away by an engine, and get up again.
+
+![Factory, solar tower, nuclear plant, wind turbines](images/modern.jpg)
+
+Many villages have a factory or a power plant nearby. The mirrors of a solar tower follow the Sun. At night, red lights on turbines and towers show the way.
+
+![A village in the snow and its people](images/winter.jpg)
+
+In the far north and south there is snow, and everybody wears fur or a thick parka. The nearest cold villages are about 170 km from the launch pad: a flight to space and back.
 
 ## Menus
 

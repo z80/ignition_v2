@@ -617,7 +617,12 @@ class Person:
                 return c
             self.add(hat, (-.43, hc - .06, -.47), (.43, hc + .37, .42), .0105, hat_colour, ["head"], .85)
 
-        self.suit(o, fem, wide) if o.get("suit") else self.clothes(o, fem, wide, skin)
+        if o.get("suit"):
+            self.suit(o, fem, wide)
+        elif o.get("winter"):
+            self.winter(o, fem, wide, skin)
+        else:
+            self.clothes(o, fem, wide, skin)
 
     def limbs(self, p, arm, leg, wide=1.0):
         out_a, out_l = [], []
@@ -779,6 +784,165 @@ class Person:
                 return smax(d, np.abs(p[..., 2] - np.interp(p[..., 1], [.69, .77, .87, .94], [pts[3][2], pts[2][2], pts[1][2], pts[0][2]])) - .010, k=.006)
             self.add(tie, (-.05, .64, .04), (.05, .98, .16), .0055, accent, ["chest", "spine"], .5)
         self.hands_shoes(skin, srgb(o.get("shoe", "#3a2a20")), fem)
+
+    def winter(self, o, fem, wide, skin):
+        """For villages near the poles: a parka with a hood, or a coat, hat and boots of fluffy fur."""
+        upper = ["hips", "spine", "chest", "upperarmL", "upperarmR", "forearmL", "forearmR"]
+        lower = ["hips", "thighL", "thighR", "shinL", "shinR"]
+        bottom, main, trim = srgb(o["bottom"]), srgb(o["coat_colour"]), srgb(o.get("trim", "#e9e2d4"))
+        hc = 1.205
+
+        def tufts(p, fine=1.0):
+            """-1 to 1: locks of fur, longer downwards."""
+            q_ = p*V(1.0, .62, 1.0)*fine
+            x, y, z = q_[..., 0], q_[..., 1], q_[..., 2]
+            a_ = np.sin(58*x + 2.1*np.sin(33*y + 1))*np.sin(61*y + 1.9*np.sin(37*z))*np.sin(55*z + 2.3*np.sin(31*x + 2))
+            b_ = np.sin(113*x + 1.7*np.sin(71*z))*np.sin(107*y + 1.5*np.sin(67*x))*np.sin(119*z + 1.3*np.sin(73*y))
+            return np.clip(1.5*a_ + .8*b_, -1, 1)
+
+        def fur_colour(colour):
+            def paint(p, n):
+                t = tufts(p)[:, None]
+                return np.clip(colour*(.90 + .26*t) + .035*np.maximum(t, 0), 0, 1)
+            return paint
+
+        # Trousers or tights.
+        if o.get("skirt"):
+            self.add(lambda p: self.limbs(p, .03, .043)[1], (-.17, .05, -.09), (.17, .58, .09), .0085, srgb(o.get("tights", "#2a2733")), lower, .8)
+        else:
+            self.add(lambda p: smin(self.limbs(p, .03, .046 if fem else .056)[1], ell(p, (0, .535, 0), (.130*wide, .075, .102*wide)), k=.04),
+                     (-.22, .05, -.18), (.22, .63, .17), .0095, bottom, lower, .9)
+
+        fluffy = o.get("fur", fem)
+        hem = o.get("hem_of_coat", .30 if fem else .36)
+        arm = .056 if fluffy else .054
+        thick = .036 if fluffy else .030
+        flare = o.get("flare", .115 if fem else .040)
+
+        def coat(p):
+            a_, _ = self.limbs(p, arm, .05)
+            y = p[..., 1]
+            t = np.clip((.70 - y)/.42, 0, 1)
+            below = (np.hypot(p[..., 0], p[..., 2]*1.10) - (.150*wide + flare*t))*.86
+            below = smax(smax(below, y - .70, k=.03), hem - y, k=.03)
+            d = smin(smin(self.torso(p, fem, wide, thick), a_, k=.035), below, k=.05)
+            d = smin(d, cap(p, (0, .90, -.01), (0, .985, -.008), .108 if fluffy else .098), k=.03)  # A high collar.
+            if o.get("belt_of_coat"):
+                d = d + .016*np.exp(-((y - .655)/.030)**2)
+            if fluffy:
+                d = d - .0105*tufts(p)
+            else:
+                # Quilted: the filling bulges between the seams.
+                d = d - .0085*np.abs(np.cos(y*38))*np.clip((y - hem)/.05, 0, 1)
+            return d*.92
+
+        cell = .0092
+        self.add(coat, (-.50, hem - .06, -.34), (.50, 1.12, .34), cell, fur_colour(main) if fluffy else main, upper + ["thighL", "thighR"], .95 if fluffy else .75)
+        if o.get("belt_of_coat"):
+            self.paint(coat, lambda p: np.maximum(np.abs(p[..., 1] - .655) - .020, np.abs(p[..., 0]) - .19*wide), srgb(o["belt_of_coat"]), (-.30, .61, -.30), (.30, .70, .30), .0070, ["hips", "spine"], .5, .010)
+        if not fluffy:
+            # Zip, pockets, and a stripe.
+            self.paint(coat, lambda p: np.maximum.reduce([np.abs(p[..., 0]) - .011, hem + .02 - p[..., 1], -p[..., 2]]), V(.85, .86, .88)*.6, (-.05, hem, .0), (.05, 1.02, .30), .0060, ["hips", "spine", "chest"], .4, .005)
+            self.paint(coat, lambda p: np.maximum(np.abs(p[..., 1] - .815) - .024, np.abs(p[..., 0]) - .19*wide), srgb(o["accent"]), (-.24, .77, -.24), (.24, .87, .24), .0070, ["spine", "chest"], .75, .005)
+            self.paint(coat, lambda p: np.maximum.reduce([np.abs(np.abs(p[..., 0]) - .098) - .042, np.abs(p[..., 1] - .545) - .034, -p[..., 2]]), main*.62, (-.17, .49, .0), (.17, .60, .30), .0070, ["hips", "thighL", "thighR"], .75, .005)
+
+        # Cuffs of fur, and mittens.
+        def cuffs(p):
+            out = []
+            for s in (1, -1):
+                out.append(cap(p, (s*.352, .640, .009), (s*.368, .616, .011), .060 if fluffy else .056))
+            return (union(*out) - .010*tufts(p, 1.3))*.9
+        self.add(cuffs, (-.46, .53, -.09), (.46, .73, .11), .0085, fur_colour(trim), ["forearmL", "forearmR"], .95)
+
+        def mittens(p):
+            out = []
+            for s in (1, -1):
+                h = ell(p, (s*.390, .574, .014), (.047, .060, .042))
+                out.append(smin(h, cap(p, (s*.372, .590, .040), (s*.370, .566, .066), .021, .017), k=.018))
+            return union(*out)
+        self.add(mittens, (-.47, .48, -.06), (.47, .66, .11), .0078, srgb(o.get("mittens", "#8c2f39")), ["handL", "handR"], .9)
+
+        # Boots.
+        boots = srgb(o.get("boots", "#3a2a20"))
+        kind = o.get("boot", "thick")
+        top_of_boot = {"thick": .215, "fur": .255, "warmers": .115}[kind]
+
+        def boot(p):
+            out = []
+            for s in (1, -1):
+                foot = smin(ell(p, (s*.093, .050, .045), (.064, .052, .108)), cap(p, (s*.09, .07, -.010), (s*.09, top_of_boot, -.006), .064, {"thick": .070, "fur": .076, "warmers": .056}[kind]), k=.03)
+                out.append(smax(foot, -p[..., 1], k=.006))
+            d = union(*out)
+            return (d - .0085*tufts(p, 1.2))*.9 if kind == "fur" else d
+        self.add(boot, (-.20, -.02, -.10), (.20, top_of_boot + .09, .19), .0085, fur_colour(boots) if kind == "fur" else boots, ["footL", "footR", "shinL", "shinR"], .9 if kind == "fur" else .5)
+        self.add(lambda p: smax(union(*[ell(p, (s*.093, .034, .045), (.069, .050, .113)) for s in (1, -1)]), np.abs(p[..., 1] - .014) - .014, k=.004), (-.20, -.01, -.09), (.20, .05, .19), .0085, V(.10, .09, .085), ["footL", "footR"], .8)
+        if kind != "fur":
+            low_, high_ = (.195, .235) if kind == "thick" else (.110, .262)
+            def warmers(p):
+                rings = [cap(p, (s*.09, y, -.004), (s*.09, y + .012, -.004), .074 if kind == "thick" else .072) for s in (1, -1) for y in np.arange(low_, high_, .034)]
+                return (smin(*rings, k=.02) - .011*tufts(p, 1.2))*.9
+            self.add(warmers, (-.20, low_ - .10, -.12), (.20, high_ + .11, .12), .0085, fur_colour(srgb(o.get("warmers", o.get("trim", "#e9e2d4")))), ["shinL", "shinR"], .95)
+
+        # What is on the head.
+        cover = o.get("cover", "hood")
+        if cover == "hood":
+            def opening(p):
+                return np.maximum((np.hypot(p[..., 0]/.168, (p[..., 1] - hc + .012)/.186) - 1)*.165, .015 - p[..., 2])
+            def hood(p):
+                outer = ell(p, (0, hc + .030, -.034), (.272, .272, .262))
+                outer = smin(outer, cap(p, (0, hc - .13, -.045), (0, .965, -.030), .185, .130), k=.05)
+                inner = ell(p, (0, hc + .025, -.010), (.232, .236, .236))
+                return smax(smax(outer, -inner, k=.01), -opening(p), k=.02)
+            self.add(hood, (-.33, .84, -.36), (.33, hc + .34, .27), .0100, main, ["head", "chest"], .75, self.weigh_hood)
+
+            def rim(p):
+                angle = np.arctan2((p[..., 1] - hc + .012)/.186, p[..., 0]/.168)
+                x, y = .178*np.cos(angle), hc - .012 + .196*np.sin(angle)
+                z = .205 - .55*np.maximum(np.abs(x) - .06, 0)**1.35 - .35*np.maximum(np.abs(y - hc) - .12, 0)
+                d = np.sqrt((p[..., 0] - x)**2 + (p[..., 1] - y)**2 + (p[..., 2] - z)**2) - .040
+                return (d - .013*tufts(p, 1.15))*.9
+            self.add(rim, (-.29, hc - .30, .0), (.29, hc + .28, .32), .0085, fur_colour(trim), ["head"], .95)
+        elif cover in ("round", "flaps"):
+            hat_colour = srgb(o.get("hat_colour", o["coat_colour"]))
+            def fur_hat(p):
+                q_ = p - V(0, hc + .150, -.030)
+                y = q_[..., 1]*np.cos(.13) + q_[..., 2]*np.sin(.13)
+                z = q_[..., 2]*np.cos(.13) - q_[..., 1]*np.sin(.13)
+                q_ = np.stack([q_[..., 0], y, z], -1)
+                d = smax(ell(q_, (0, .010, 0), (.268, .190, .266)), -y - .055, k=.05)
+                if cover == "flaps":
+                    for s in (1, -1):  # Over the ears, with long hair coming out below.
+                        d = smin(d, cap(p, (s*.238, hc + .06, -.030), (s*.232, hc - .105, .000), .046, .036), k=.03)
+                return (d - .0125*tufts(p, 1.1))*.9
+            self.add(fur_hat, (-.34, hc - .20, -.36), (.34, hc + .39, .30), .0092, fur_colour(hat_colour), ["head"], .95)
+        else:
+            # Knitted, with a pompom.
+            wool = srgb(o.get("hat_colour", o["accent"]))
+            def cap_of_wool(p):
+                q_ = p - V(0, hc + .130, -.028)
+                d = smax(ell(q_, (0, .020, 0), (.243, .205, .245)), -q_[..., 1] - .035 - .20*q_[..., 2], k=.02)
+                rib = np.arctan2(q_[..., 0], q_[..., 2] + 1e-9)
+                band = smax(ell(q_, (0, .0, 0), (.258, .230, .260)), np.abs(q_[..., 1] + .010 + .20*q_[..., 2]) - .040, k=.015)
+                return smin(d - .0035*np.cos(rib*34), band - .0035*np.cos(rib*34), k=.01)
+            def wool_colour(p, n):
+                y = p[:, 1] - hc - .130 + .20*(p[:, 2] + .028)
+                c = np.tile(wool, (len(p), 1))
+                c[np.abs(y + .010) < .030] = trim
+                c[np.abs(y - .085) < .016] = trim
+                return c
+            self.add(cap_of_wool, (-.31, hc + .03, -.33), (.31, hc + .39, .27), .0090, wool_colour, ["head"], .95)
+            self.add(lambda p: (np.linalg.norm(p - V(0, hc + .385, -.030), axis=-1) - .062 - .014*tufts(p, 1.3))*.9, (-.10, hc + .28, -.13), (.10, hc + .49, .07), .0080, fur_colour(trim), ["head"], .95)
+        if o.get("scarf"):
+            def scarf(p):
+                d = np.hypot(np.hypot(p[..., 0], p[..., 2] + .004) - .108, (p[..., 1] - .985)*.85) - .036
+                return smin(d, cap(p, (.060, .955, .105), (.078, .775, .150), .030, .034), k=.02)
+            wool = srgb(o["scarf"])
+            self.add(scarf, (-.19, .70, -.19), (.19, 1.05, .22), .0085, lambda p, n: np.where(np.sin(p[:, 1:2]*110) > .55, trim, wool), ["chest"], .9)
+
+    def weigh_hood(self, v):
+        """The hood follows the head, its foot lies on the shoulders."""
+        share = np.clip((v[:, 1] - .97)/.10, 0, 1)
+        return np.stack([share, 1 - share], -1)
 
     def suit(self, o, fem, wide):
         body = ["hips", "spine", "chest", "upperarmL", "upperarmR", "forearmL", "forearmR", "thighL", "thighR", "shinL", "shinR"]
@@ -1381,6 +1545,32 @@ VILLAGERS = [
 ]
 
 
+# The same people where it is cold: what is different then.
+WINTER = {
+    "Greta": dict(coat_colour="#f1ece2", cover="round", boot="fur", boots="#d8cbb4", mittens="#c0392b", bottom="#3d6b8f", belt_of_coat="#6b3a2a", trim="#fbf8f2"),
+    "Lotte": dict(coat_colour="#8a4a26", cover="flaps", hat_colour="#6e3a1e", boot="warmers", boots="#5a3a22", warmers="#f0e6d2", mittens="#f0e6d2", hem_of_coat=.455, flare=.050, bottom="#35507a", trim="#f0e6d2"),
+    "Wilma": dict(coat_colour="#4a2f22", cover="round", hat_colour="#e8dcc8", boot="fur", boots="#e8dcc8", mittens="#e9b949", belt_of_coat="#e9b949", skirt=True, tights="#4a3a32", trim="#e8dcc8"),
+    "Anouk": dict(coat_colour="#aab3bd", cover="flaps", hat_colour="#8e98a4", boot="fur", boots="#8e98a4", mittens="#3a6ea5", hem_of_coat=.40, flare=.080, bottom="#2c3550", trim="#e6eaee"),
+    "Freya": dict(coat_colour="#f3f3f5", cover="pompom", hat_colour="#8c2f39", boot="warmers", boots="#2a2a30", warmers="#f3f3f5", mittens="#8c2f39", scarf="#8c2f39", hem_of_coat=.455, flare=.060, skirt=True, tights="#2f2a38", trim="#f7f4ee"),
+    "Imani": dict(coat_colour="#e2a8b4", cover="round", hat_colour="#f4e4e2", boot="fur", boots="#f4e4e2", mittens="#2f6f73", belt_of_coat="#2f6f73", hem_of_coat=.26, bottom="#2f6f73", trim="#f4e4e2"),
+    "Carmen": dict(coat_colour="#23232a", cover="flaps", hat_colour="#23232a", boot="warmers", boots="#7a3b3b", warmers="#c9c3ba", mittens="#c23b6b", scarf="#c23b6b", hem_of_coat=.34, bottom="#43506b", trim="#c9c3ba"),
+    "Jasper": dict(coat_colour="#b8433a", cover="hood", boots="#4a2f1e", mittens="#2a2a30", bottom="#2f3a52", trim="#d9c7a4"),
+    "Pablo": dict(coat_colour="#4c5a3a", cover="hood", boots="#3a2a20", mittens="#8c5a22", bottom="#4a3a2a", trim="#c9b08a", hem_of_coat=.31),
+    "Samir": dict(coat_colour="#2f5f8f", cover="pompom", hat_colour="#e0a23a", boots="#5a3a22", mittens="#e0a23a", scarf="#e0a23a", bottom="#3b3f4c", trim="#efe9dc"),
+    "Gus": dict(coat_colour="#d98a2b", cover="hood", boots="#2a2a30", mittens="#2f3d52", bottom="#2f3d52", trim="#efe6d2"),
+    "Nils": dict(coat_colour="#5a4632", fur=True, cover="flaps", hat_colour="#3f3022", boot="fur", boots="#4a3828", mittens="#7a99b8", bottom="#3a332c", trim="#b8a07c", hem_of_coat=.34, flare=.045),
+    "Otis": dict(coat_colour="#3f6f6a", cover="hood", boots="#2a2a30", mittens="#c0503a", bottom="#33383f", trim="#d8d0c0", hem_of_coat=.33),
+    "Toni": dict(coat_colour="#6d3f6f", cover="hood", boots="#4a2f1e", mittens="#efe7d3", bottom="#3a3440", trim="#e6dccb"),
+}
+
+
+def dressed_for_winter(look):
+    plain = {key: value for key, value in look.items() if key not in ("hat", "skirt", "apron", "dungarees", "pattern", "coat", "hem", "belt", "band", "hat_colour")}
+    if WINTER[look["name"]]["cover"] == "hood":
+        plain["style"] = "crop"  # So that it fits under the hood.
+    return {**plain, **WINTER[look["name"]], "winter": True}
+
+
 def more_people(count):
     """Others like them, put together at random but always the same."""
     names = ["Lena", "Hugo", "Amara", "Ben", "Sofia", "Igor", "Mei", "Leo", "Ruth", "Kofi", "Elsa", "Dan", "Aisha", "Paul", "Vera", "Raj", "Judy", "Tom", "Noor", "Max", "Rosa", "Emil"]
@@ -1460,6 +1650,7 @@ def main():
     for number, look in enumerate(VILLAGERS):
         style = STYLES[number*2 % 6 + (1 if look["sex"] == "f" else 0)]
         tasks.append((look, style, "", 4600 if look["sex"] == "f" else 3900, folder / "village" / f"{look['name'].lower()}.glb"))
+        tasks.append((dressed_for_winter(look), style, "", 9000 if look["sex"] == "f" else 6500, folder / "village" / f"{look['name'].lower()}_winter.glb"))
     tasks = [task for task in tasks if not wanted or task[0]["name"].lower() in wanted]
     with multiprocessing.Pool(6) as pool:
         for line in pool.imap(make, tasks):

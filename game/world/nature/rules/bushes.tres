@@ -23,3 +23,4 @@ patch_seed = 1
 sunk = 0.03
 seed = 13
 needs_soil = true
+farthest_from_equator = 61.0

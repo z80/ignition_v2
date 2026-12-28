@@ -1,0 +1,7 @@
+[gd_resource type="Resource" script_class="Phrases" format=3]
+
+[ext_resource type="Script" path="res://world/residents/phrases.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+waving = Array[String](["Is it warm in that thing?", "Summer was lovely. It was on a Thursday.", "You came by rocket and forgot your hat?", "My soup froze between the pot and the plate.", "In space it's cold too? Then come and stay with us.", "We don't have a fridge. We have a window.", "Nice engine. Could you melt my driveway?", "I'm not fluffy. It's the coat.", "The snowman wants his scarf back.", "Minus thirty. But it's a dry cold.", "If you see the Sun up there, say hello from us.", "Liquid oxygen? We call that weather.", "Yesterday I sneezed. It's still over there.", "The mill freezes. We call it a holiday."])

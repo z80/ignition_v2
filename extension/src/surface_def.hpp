@@ -45,6 +45,7 @@ class IgnSurfaceRule : public godot::Resource {
 	IGN_PROPERTY(bool, any_side_up, false)
 	IGN_PROPERTY(bool, needs_soil, false)
 	IGN_PROPERTY(bool, is_small, false)
+	IGN_PROPERTY(double, farthest_from_equator, 90.0)
 	IGN_PROPERTY(double, sunk, 0.0)
 	IGN_PROPERTY(int, seed, 1)
 

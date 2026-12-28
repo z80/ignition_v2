@@ -22,3 +22,4 @@ upright = 0.3
 seed = 11
 needs_soil = true
 is_small = true
+farthest_from_equator = 60.0

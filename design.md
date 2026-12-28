@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 36**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 37**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -559,7 +559,7 @@ $$f(\vec p) = |\vec p| - R - \sum_i n_i(\vec p) \;\; \text{then, in order, each 
 | Resource | Meaning |
 |---|---|
 | `IgnTerrainLayer` | Noise \(n_i\) over the whole planet: smooth hills, ridges, dunes, or a level that deepens the sea. Can be limited to patches and to a range of heights |
-| `IgnTerrainStamp` | One placed object \(s_k\) that acts only inside its own circle: hill, mesa, crater, flat ground, canyon, volcano, cave, arch, village (nearly level ground with paths and fields), track |
+| `IgnTerrainStamp` | One placed object \(s_k\) that acts only inside its own circle: hill, mesa, crater, flat ground, canyon, volcano, cave, arch, village (nearly level ground with paths and fields), track, works (level ground for industry) |
 | `IgnTerrainScatter` | A rule that places many objects by itself: "craters of 3 m to 9 km, each size on 7 % of the ground". Or canyons, volcanoes and villages, only where the ground is between two heights |
 
 Rules that make it efficient and smooth:
@@ -585,13 +585,38 @@ Rules that make it efficient and smooth:
 ![The village seen from the launch pad, at the well, at night, from above](docs/images/villages.jpg)
 
 - **One plan for everything.** `plan_village(size, seed)` makes streets, houses, small things and fields. The ground uses it for paths, fields and for what may not grow there; the game puts houses in the same places. Nothing is stored.
-- **Places by a rule:** about 170 on Earth, on dry, nearly level ground between 7 m and 1,100 m, not in the polar snow, not on a canyon or volcano, and always the same. One was placed by hand: **Little Apogee**, 480 m from the launch pad, visible from there. A track and a signpost lead to it.
+- **Places by a rule:** about 240 on Earth, on dry, nearly level ground between 7 m and 1,100 m, up to 72° north and south, not on a canyon or volcano, and always the same. Two were placed by hand: **Little Apogee**, 480 m from the launch pad, visible from there, with a track and a signpost; and one at the bay, 3.8 km away.
 - **Built like this:** a main street with one well, two or three lanes, 15 to 40 houses of six kinds, one mill that turns, gardens, lamps, and fields around it. Under a village, four fifths of the hills are levelled.
 - **Nothing destroys a house.** Houses are solid, and no crater reaches them (`Villages.get_free_radius`). The ground between them can be dug up as everywhere.
 - **At night** two thirds of the windows get light, one after the other, and the lamps. From far away and from orbit each village is a point of light.
 - **The people:** 14 villagers with hats, dungarees and aprons, always in the village nearest to the camera. `Crowd` is what they share with those at the launch site (`Spectators`): they walk, wave, speak, watch rockets, are blown away and get up again. They have phrases of their own, gather around a ship that stands in their village ("Is that thing yours?"), and half of them stay at home at night.
 - **Measured:** a new village takes about 10 ms, spread over three pictures; its people 0.3 ms per picture. 60 pictures per second in the village.
 - **Not yet:** houses cannot be entered, and the editor shows only the ground of a village.
+
+**Industry (implemented)** (`Works` in `core/village` and `world/villages/works.gd`). The user wanted villages that stay as they are, with modern touches **beside** them, not between the houses.
+
+![Factory, solar tower, nuclear plant, wind turbines](docs/images/modern.jpg)
+
+| Kind | What stands there | On Earth |
+|---|---|---:|
+| Factory | A hall of 60 m with a saw tooth roof, offices with solar cells, silos, containers, trucks | about 100 |
+| Solar tower | About 600 mirrors in rings, each turned so that it throws the sunlight onto the top of a tower of 75 m, which shines; two tanks for molten salt, a hall for the generator, a cooler. At night the mirrors lie flat. Only up to 45° from the equator | about 40 |
+| Nuclear plant | Reactor with a dome, turbine hall, offices, a stack, transformers behind a fence, two open cooling towers of 62 m with steam | about 50 |
+| Wind turbines | Five in a row, 90 m high, that look into the wind; everywhere the same wind as for the steam | about 100 |
+
+- The rule for villages has a value *Industry*: how many of them have some. The works look for level ground beside the village and get a road to its main street. One of each kind was placed by hand near the launch site.
+- Like houses, they are solid, and no crater reaches them. At night their windows are lit, and red lights blink on everything high. They are built up to 16 km away.
+- All mirrors are one `MultiMesh`; a shader turns them. Building the largest plant takes several pictures, none longer than 1 ms for it.
+- Measured: 7 ms of the graphics card for a picture with a whole plant in full HD; a low flight over the coast at 60 pictures per second, 21 ms at worst.
+- They have no effect on the game yet. For the economy they could be what delivers parts and fuel.
+
+**Cold villages (implemented).** Beyond 47° north and south the villagers wear winter clothes, and spruces stand between the houses. From about 53° on, snow lies on the ground and the roofs; paths and yards are cleared.
+
+![A village in the snow and its people](docs/images/winter.jpg)
+
+- Men: quilted parkas with a hood and a rim of fur, or a cap with a pompom, thick boots, mittens. Women: fluffy coats of different length and colour, some with a belt or a scarf; round hats of fur, some with flaps, that leave the hair outside; boots of fur or leg warmers. It is the same 14 people, so everybody has two sets of clothes.
+- Half of what they say there while waving is about the cold.
+- Grass, flowers, bushes, broad trees and palms have a limit too (*Farthest From Equator* of a rule), so nothing green grows out of the snow except spruces.
 
 Calculated example, craters of 20 m to 40 km covering 3 % of the ground in each size class:
 
@@ -871,7 +896,7 @@ Clips: stand, walk, run, fall, wave, cheer, look up, lean against the wind, tumb
 |---|---:|---|
 | People of the agency (6, each in clothes and in a suit) | 22,000 to 24,000 | The player and crews |
 | Crowd (34 more people, 12 of them with a suit) | about 5,000 | Spectators at a launch, and volunteers |
-| Villagers (14) | 5,000 to 6,000 | People of the villages |
+| Villagers (14) | 5,000 to 6,000, in winter clothes 7,500 to 10,400 | People of the villages |
 
 Belts, stripes and badges are thin shapes of their own. That keeps their borders sharp although the mesh is simplified.
 

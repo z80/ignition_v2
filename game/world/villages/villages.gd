@@ -1,10 +1,12 @@
 class_name Villages
 extends Node3D
-## All villages of a planet. The rules of its terrain say where they are. Those near the camera are built, the others are
-## a point of light at night.
+## All villages, factories and power plants of a planet. The rules of its terrain say where they are. Those near the camera
+## are built, the other villages are a point of light at night.
 
 const FROM := 9000.0 ## m. Closer than this a village is built,
 const TO := 12000.0 ## and beyond this it is taken away again.
+const WORKS_FROM := 16000.0 ## The same for factories and power plants, which are higher.
+const WORKS_TO := 20000.0
 const BODY := &"home"
 const HOME := "Little Apogee" ## The one closest to the launch site,
 const HOME_REACH := 1500.0 ## if it is not farther away than this, m.
@@ -15,10 +17,13 @@ const LIGHTS := preload("res://addons/ignition/shaders/village_lights.gdshader")
 
 var entries: Array = [] ## From [method IgnTerrainDef.get_villages].
 var near: Dictionary[int, Village] = {} ## By number in the list.
+var works: Array = [] ## From [method IgnTerrainDef.get_works].
+var near_works: Dictionary[int, Works] = {}
 var dark := 0.0
 
 var _radius := 1.0
 var _middles: PackedVector3Array = [] ## In the axes of the planet.
+var _middles_of_works: PackedVector3Array = []
 var _lights: MultiMeshInstance3D
 var _home := -1 ## Number of the one at the launch site.
 var _look := ShaderMaterial.new()
@@ -38,6 +43,9 @@ func setup(new_world: IgnWorldView) -> void:
 		if def.id == BODY and def.terrain:
 			_radius = def.radius_km * 1000.0
 			entries = def.terrain.get_villages(def.radius_km)
+			works = def.terrain.get_works(def.radius_km)
+	for entry: Dictionary in works:
+		_middles_of_works.append(_get_up(entry) * _radius)
 	var group := MultiMesh.new()
 	group.transform_format = MultiMesh.TRANSFORM_3D
 	group.use_custom_data = true
@@ -51,9 +59,7 @@ func setup(new_world: IgnWorldView) -> void:
 		if away < least:
 			least = away
 			_home = k
-		var latitude := deg_to_rad(entries[k]["latitude"])
-		var longitude := deg_to_rad(entries[k]["longitude"])
-		var up := Vector3(cos(latitude) * cos(longitude), sin(latitude), -cos(latitude) * sin(longitude))
+		var up := _get_up(entries[k])
 		_middles.append(up * _radius)
 		group.set_instance_transform(k, Transform3D(Basis(), up * (_radius + float(entries[k]["height"]) + 6.0)))
 		group.set_instance_custom_data(k, Color(entries[k]["size"] * 0.62, fposmod(k * 0.618, 1.0), entries[k]["houses"]))
@@ -67,6 +73,17 @@ func setup(new_world: IgnWorldView) -> void:
 	add_child(_lights)
 
 
+static func _get_up(entry: Dictionary) -> Vector3:
+	var latitude := deg_to_rad(entry["latitude"])
+	var longitude := deg_to_rad(entry["longitude"])
+	return Vector3(cos(latitude) * cos(longitude), sin(latitude), -cos(latitude) * sin(longitude))
+
+
+## Number of the village at the launch site, or -1.
+func get_home() -> int:
+	return _home
+
+
 func get_title(number: int) -> String:
 	return HOME if number == _home else Village.NAMES[(number * 17 + 5) % Village.NAMES.size()]
 
@@ -77,24 +94,26 @@ func _process(delta: float) -> void:
 	var is_here := world.get_reference() == BODY
 	_lights.visible = is_here
 	if not is_here:
-		for number: int in near.keys():
-			_remove(number)
+		for list: Dictionary in [near, near_works]:
+			for number: int in list.keys():
+				_remove(list, number)
 		return
 	var planet := world.get_planet_transform()
 	_lights.global_transform = planet
 	var light := lerpf(1.0, 0.16, Night.darkness(world))
 	_look.set_shader_parameter(&"to_sun", planet.basis.inverse() * world.get_direction(&"sun"))
 	_look.set_shader_parameter(&"light", light * 4.0)
-	Village.LAMPLIGHT.set_shader_parameter(&"night", smoothstep(0.1, 0.6, Night.darkness(world)))
-	Village.LAMPLIGHT.set_shader_parameter(&"light", light * 1.6)
+	for lamps: ShaderMaterial in [Settlement.LAMPLIGHT, Settlement.RED_LIGHT]:
+		lamps.set_shader_parameter(&"night", smoothstep(0.1, 0.6, Night.darkness(world)))
+		lamps.set_shader_parameter(&"light", light * 1.6)
 	var camera := get_viewport().get_camera_3d()
 	if camera == null:
 		return
 	dark = Night.darkness(world)
-	Village.LOOK.set_shader_parameter(&"dark", dark)
-	Village.LOOK.set_shader_parameter(&"light", light)
-	for village: Village in near.values():
-		village.shine(dark, light)
+	Settlement.LOOK.set_shader_parameter(&"dark", dark)
+	Settlement.LOOK.set_shader_parameter(&"light", light)
+	for place: Settlement in near.values() + near_works.values():
+		place.shine(dark, light)
 	_next -= delta
 	if _next < 0.0:
 		_next = 0.25
@@ -103,26 +122,39 @@ func _process(delta: float) -> void:
 
 ## At most one is built at a time.
 func _choose(eye: Vector3) -> void:
+	var number := _find_next(eye, near, _middles, FROM, TO)
+	if number >= 0:
+		var village := Village.new()
+		village.setup(world, BODY, entries[number], get_title(number))
+		near[number] = village
+		add_child(village)
+		return
+	number = _find_next(eye, near_works, _middles_of_works, WORKS_FROM, WORKS_TO)
+	if number >= 0:
+		var plant := Works.new()
+		plant.setup(world, BODY, works[number])
+		near_works[number] = plant
+		add_child(plant)
+
+
+## The nearest one that is missing, or -1. Takes away what is too far.
+func _find_next(eye: Vector3, list: Dictionary, middles: PackedVector3Array, from: float, to: float) -> int:
 	var nearest := -1
-	var least := FROM
-	for k in _middles.size():
-		var away := eye.distance_to(_middles[k])
-		if near.has(k):
-			if away > TO:
-				_remove(k)
+	var least := from
+	for k in middles.size():
+		var away := eye.distance_to(middles[k])
+		if list.has(k):
+			if away > to:
+				_remove(list, k)
 		elif away < least:
 			least = away
 			nearest = k
-	if nearest >= 0:
-		var village := Village.new()
-		village.setup(world, BODY, entries[nearest], get_title(nearest))
-		near[nearest] = village
-		add_child(village)
+	return nearest
 
 
-func _remove(number: int) -> void:
-	near[number].queue_free()
-	near.erase(number)
+func _remove(list: Dictionary, number: int) -> void:
+	(list[number] as Node).queue_free()
+	list.erase(number)
 
 
 ## The village nearest to a point of the world, if it is closer than `reach` (m, from its middle).
@@ -136,24 +168,32 @@ func find_near(point: Vector3, reach: float) -> Village:
 	return out
 
 
-## How far it is from here to the nearest house, m: no crater reaches it. See [method Blast.dig].
+## How far it is from here to the nearest house, factory or power plant, m: no crater reaches it. See [method Blast.dig].
 func get_free_radius(body: StringName, place: Vector2) -> float:
 	var out := INF
 	if body != BODY:
 		return out
 	for k in entries.size():
-		var entry: Dictionary = entries[k]
-		var way := place - Vector2(entry["latitude"], entry["longitude"])
-		var level := Vector2(wrapf(way.y, -180.0, 180.0) * cos(deg_to_rad(place.x)), -way.x) * PI / 180.0 * _radius # East and south.
-		if level.length() > float(entry["size"]) + 150.0:
+		var here := _get_place_in(entries[k], place)
+		if here.length() > float(entries[k]["size"]) + 150.0:
 			continue
 		if not _plans.has(k):
-			_plans[k] = IgnTerrainDef.get_village_plan(entry["size"], entry["seed"])
-		var here := level.rotated(-deg_to_rad(entry["heading"]))
+			_plans[k] = IgnTerrainDef.get_village_plan(entries[k]["size"], entries[k]["seed"])
 		for house: Dictionary in _plans[k]["houses"]:
 			var beside := (here - (house["at"] as Vector2)).rotated(float(house["turn"])).abs() - (house["half"] as Vector2)
 			out = minf(out, beside.max(Vector2.ZERO).length() - 1.5)
 		for thing: Dictionary in _plans[k]["things"]:
 			if thing["kind"] in [0, 1, 2, 3, 4]:
 				out = minf(out, here.distance_to(thing["at"]) - 1.2)
+	for entry: Dictionary in works:
+		var here := _get_place_in(entry, place)
+		if here.length() < float(entry["size"]) + 150.0:
+			out = minf(out, Works.get_free_radius(entry, here))
 	return out
+
+
+## From latitude and longitude to x and z of a village or works, m.
+func _get_place_in(entry: Dictionary, place: Vector2) -> Vector2:
+	var way := place - Vector2(entry["latitude"], entry["longitude"])
+	var level := Vector2(wrapf(way.y, -180.0, 180.0) * cos(deg_to_rad(place.x)), -way.x) * PI / 180.0 * _radius # East and south.
+	return level.rotated(-deg_to_rad(entry["heading"]))

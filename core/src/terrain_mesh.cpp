@@ -239,7 +239,7 @@ TerrainMesh build_terrain_mesh(const Terrain &terrain, const Vec3 &center, doubl
 	out.positions.reserve(positions.size() * 3);
 	out.normals.reserve(positions.size() * 3);
 	out.heights.reserve(positions.size());
-	const bool burnt = std::any_of(region.placed.begin(), region.placed.end(), [](const Terrain::Region::Placed &p) { return p.stamp.soot > 0.0 || p.stamp.kind == TerrainStamp::Kind::Volcano || p.stamp.kind == TerrainStamp::Kind::Village || p.stamp.kind == TerrainStamp::Kind::Track; });
+	const bool burnt = std::any_of(region.placed.begin(), region.placed.end(), [](const Terrain::Region::Placed &p) { return p.stamp.soot > 0.0 || p.stamp.kind == TerrainStamp::Kind::Volcano || p.stamp.kind == TerrainStamp::Kind::Village || p.stamp.kind == TerrainStamp::Kind::Track || p.stamp.kind == TerrainStamp::Kind::Works; });
 	for (size_t i = 0; i < positions.size(); ++i) {
 		const Vec3 &p = positions[i], &n = normals[i];
 		out.positions.insert(out.positions.end(), { static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z) });
