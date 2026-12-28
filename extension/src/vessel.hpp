@@ -29,7 +29,10 @@ public:
 	void set_parts(const godot::Array &parts);
 	// Triangles of all visible parts, in the axes of the vessel. The air forces follow from them; the
 	// calculation takes a moment and happens in the background.
-	void set_shape(const godot::PackedVector3Array &faces, bool paired = false);
+	// Optional ordered part name -> exclusive end in the face vertex array.
+	void set_shape(const godot::PackedVector3Array &faces, bool paired = false, const godot::Dictionary &part_ends = {});
+	// Flow points downstream in vessel axes. Empty until current ownership is available.
+	godot::Dictionary get_exposed_areas(const godot::Vector3 &flow);
 	static godot::Dictionary build_wing(const godot::Array &sections, double dihedral, bool port, const godot::Vector3 &cut);
 	bool is_shape_ready(); // Until then the air presses on the shape before.
 

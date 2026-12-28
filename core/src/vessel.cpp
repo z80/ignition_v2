@@ -1277,6 +1277,7 @@ Vessel Vessel::split_at(int root) {
 		p.parent = static_cast<int>(k) == root || p.parent < 0 ? -1 : number[p.parent];
 	}
 	parts = std::move(kept);
+	wind.forget_exposure(); // Part indices changed. Drag can still use the previous shape until rebuilt.
 	const auto place = [&](Vessel &v) {
 		const Vec3 beside = q * (v.mass().center - before.center);
 		const Vec3 r = flight.motion.r + beside, speed = flight.motion.v + w.cross(beside);

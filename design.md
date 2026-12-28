@@ -838,7 +838,11 @@ The hangar regression with a tapered main pair, rectangular tail pair and single
 
 **A7.1 — procedural planforms and vertical profiles.** Double delta, cranked arrow, compound taper, elliptical and ogival delta join the original four patterns. Signed leading-edge sweep on the swept wing allows forward sweep. All nine have straight, gull and inverted gull profiles. Sweep and vertical breaks are independent percentages of developed span. There is no station editor. Curves use sampled sections; each interval supplies a local force, moment arm and convex contact hull. Remove internal end caps from the rendered and wind skins. A single control assignment drives local hinged pieces along the trailing edge. Mass follows developed area and thickness, not projected span. Existing designs default to straight. The entire aircraft remains a single rigid body with unchanged impact destruction rules.
 
-**Later:** Structural failure (A7.2) is deferred. A7.3 covers aerodynamic heating and functional heat protection for all parts, including rockets. Wing fuel storage, engine groups and spaceplanes remain future work.
+**A7.3a — exposure to airflow.** The hangar and flight give each wind triangle a part owner. In each wind view, only the first triangle hit in a cell gets its projected area. A shield can therefore cover another part fully or partly, depending on orientation. This uses the existing wind grid, without changing drag or torque. Exact sampled directions, including both ends of a rocket, take their own measurement without blending in side views. Other directions interpolate nearby samples.
+
+`IgnVessel.get_exposed_areas(flow)` takes the direction the air moves in vessel coordinates and returns projected square metres by part name. Zero flow gives zero areas. Stowed wheels, propeller blades and separately modelled intake ducts contribute no triangles. Deployed wheels do. A replacement table never reports the previous assembly's areas: the dictionary is empty while a replacement is pending. Exposure alone does not change temperature or destroy parts.
+
+**Later:** Structural failure (A7.2) is deferred. The next thermal step uses exposure for aerodynamic heating on aircraft and rockets, with radiation and cooling to the surrounding air rather than conduction between parts. Wing fuel storage, engine groups and spaceplanes remain future work.
 
 ### 6.10 Map, manoeuvres and transfers
 

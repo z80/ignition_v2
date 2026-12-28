@@ -132,6 +132,21 @@ func test_the_arrow_keys_push_as_seen_on_the_screen() -> void:
 	check(change_.normalized().dot(right) > 0.95 and change_.length() > 0.1, "to the right: %s, %s" % [change_, right])
 
 
+func _check_exposure(ship: Vessel) -> void:
+	var names := ship.core.get_part_names()
+	var areas := ship.core.get_exposed_areas(Vector3.UP)
+	if not areas.is_empty():
+		check_equal(areas.size(), names.size(), "no exposure left from a previous assembly")
+	var deadline := Time.get_ticks_msec() + 5000
+	while not ship.core.is_shape_ready() and Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+	areas = ship.core.get_exposed_areas(Vector3.UP)
+	check_equal(areas.size(), names.size(), "one entry per current part")
+	for part_name in names:
+		check(areas.has(StringName(part_name)), "current part: %s" % part_name)
+	check(areas.values().any(func(area: float) -> bool: return area > 0), "there is a wind-facing surface")
+
+
 func test_the_autopilot_docks_and_both_are_one() -> void:
 	var two := _pair(60.0)
 	var a := two[0]
@@ -147,6 +162,7 @@ func test_the_autopilot_docks_and_both_are_one() -> void:
 	check(not is_instance_valid(a) or a.is_queued_for_deletion(), "one vessel is left")
 	check_equal(fleet.get_ships().size(), 1, "the fleet knows it")
 	check_equal(b.core.get_part_names().size(), parts, "all parts are there")
+	await _check_exposure(b)
 	check_equal(b.find_children("*", "RocketPart", true, false).size(), parts, "and are shown")
 	check(absf(b.core.get_mass() - mass) < 40.0, "with all their mass, but some gas")
 	check(not scene.pilot.autopilot, "the autopilot has finished")
@@ -198,12 +214,15 @@ func test_the_autopilot_docks_and_both_are_one() -> void:
 	check(rest.core.get_stage() >= 1, "its stages are awake again")
 	for one: Node in [c, rest, scene.pilot, fleet, fleet.contacts, fleet.docking]:
 		one.set_process(false)
+	await _check_exposure(c)
+	await _check_exposure(rest)
 	await _fly([rest], 20.0)
 	var away: float = c.core.get_relative(world, rest.core)["distance"]
 	check_equal(fleet.get_ships().size(), 2, "the magnets let them go")
 	check(away > 11.0, "they drift apart: %.1f m" % away)
 	rest.activate_stage()
 	check(rest.core.get_part_names().size() < 10, "its decoupler works")
+	await _check_exposure(rest)
 
 
 ## Otherwise two ports can never touch each other.

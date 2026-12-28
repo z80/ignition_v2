@@ -9,9 +9,7 @@ namespace {
 constexpr double front_pressure = 0.95; // Air that hits a surface directly.
 constexpr double rear_suction = 0.22;
 
-} // namespace
-
-WindForce look_with_the_wind(const std::vector<Vec3> &corners, const Vec3 &flow, int cells) {
+WindForce project(const std::vector<Vec3> &corners, const Vec3 &flow, int cells, const WindOwners &owners, double *areas) {
 	WindForce out;
 	if (corners.size() < 3) {
 		return out;
@@ -73,6 +71,11 @@ WindForce look_with_the_wind(const std::vector<Vec3> &corners, const Vec3 &flow,
 			if (hit.front_triangle < 0) {
 				continue;
 			}
+			// Each covered cell belongs to exactly one front triangle. The grid
+			// already projects the area; do not weight by incidence a second time.
+			if (areas) {
+				areas[owners.triangle[hit.front_triangle]] += cell_area;
+			}
 			const Vec3 beside = x * (low_x + (i + 0.5) * size) + y * (low_y + (j + 0.5) * size);
 			// Whichever way the triangle is turned: its outside is where the wind comes from.
 			Vec3 n = normal(hit.front_triangle);
@@ -96,37 +99,101 @@ WindForce look_with_the_wind(const std::vector<Vec3> &corners, const Vec3 &flow,
 	return out;
 }
 
-WindTable::WindTable(const std::vector<Vec3> &corners, int directions, int cells) {
+} // namespace
+
+WindForce look_with_the_wind(const std::vector<Vec3> &corners, const Vec3 &flow, int cells) {
+	return project(corners, flow, cells, {}, nullptr);
+}
+
+WindTable::WindTable(const std::vector<Vec3> &corners, int directions, int cells, const WindOwners &owners) :
+		WindTable(corners, directions, cells, owners, false) {}
+
+WindTable WindTable::paired(const std::vector<Vec3> &corners, int directions, int cells, const WindOwners &owners) {
+	return WindTable(corners, directions, cells, owners, true);
+}
+
+WindTable::WindTable(const std::vector<Vec3> &corners, int directions, int cells, const WindOwners &owners, bool mirror) {
+	if (directions < 2 || cells < 1) {
+		return;
+	}
+	std::shared_ptr<std::vector<double>> rows;
+	if (owners.parts > 0 && owners.triangle.size() * 3 == corners.size() &&
+			std::all_of(owners.triangle.begin(), owners.triangle.end(), [&](int part) { return part >= 0 && part < owners.parts; })) {
+		rows = std::make_shared<std::vector<double>>(static_cast<size_t>(directions) * (mirror ? 2 : 1) * owners.parts);
+	}
+	const auto sample = [&](const std::vector<Vec3> &mesh, const Vec3 &flow) {
+		double *row = rows ? rows->data() + forces.size() * owners.parts : nullptr;
+		return project(mesh, flow, cells, owners, row);
+	};
 	for (int i = 0; i < directions; ++i) {
 		// Evenly spread, with one direction exactly along the axis of a rocket.
 		const double h = 1.0 - 2.0 * i / (directions - 1.0), a = i * 2.399963229728653, r = std::sqrt(std::max(1.0 - h * h, 0.0));
 		flows.push_back({ r * std::cos(a), h, r * std::sin(a) });
-		forces.push_back(look_with_the_wind(corners, flows.back(), cells));
+		forces.push_back(sample(corners, flows.back()));
 	}
-	// Sharp enough that only the nearest few directions count.
 	sharp = 0.35 * static_cast<double>(flows.size());
+	if (mirror) {
+		// Reflect the grid too. Triangle order, hence part ownership, does not change.
+		std::vector<Vec3> reflected = corners;
+		for (Vec3 &p : reflected) {
+			p.x = -p.x;
+		}
+		for (int i = 0; i < directions; ++i) {
+			Vec3 flow = flows[i];
+			WindForce f = sample(reflected, flow);
+			flow.x = -flow.x;
+			f.force.x = -f.force.x;
+			// Torque is an axial vector.
+			f.torque.y = -f.torque.y;
+			f.torque.z = -f.torque.z;
+			flows.push_back(flow);
+			forces.push_back(f);
+		}
+	}
+	areas = std::move(rows);
 }
 
-WindTable WindTable::paired(const std::vector<Vec3> &corners, int directions, int cells) {
-	WindTable table(corners, directions, cells);
-	// Reflect the raster grid as well as the direction: look at a reflected copy
-	// with the original grid, then express that measurement in the original axes.
-	std::vector<Vec3> reflected = corners;
-	for (Vec3 &p : reflected) {
-		p.x = -p.x;
+std::vector<double> WindTable::exposed_areas(const Vec3 &flow) const {
+	if (!areas) {
+		return {};
 	}
-	for (int i = 0; i < directions; ++i) {
-		Vec3 flow = table.flows[i];
-		WindForce f = look_with_the_wind(reflected, flow, cells);
-		flow.x = -flow.x;
-		f.force.x = -f.force.x;
-		// Torque is an axial vector.
-		f.torque.y = -f.torque.y;
-		f.torque.z = -f.torque.z;
-		table.flows.push_back(flow);
-		table.forces.push_back(f);
+	const size_t count = areas->size() / flows.size();
+	std::vector<double> out(count);
+	const Vec3 unit = flow.normalized();
+	if (unit.length_squared() == 0) {
+		return out;
 	}
-	return table; // Keep the same angular smoothing for both sets.
+	// Drag deliberately smooths across neighbouring views. For exposure, inverse
+	// squared distance also makes exact views (notably shield-first) interpolate
+	// exactly, rather than leaking side-on heat through a fully covering shield.
+	double sum = 0;
+	bool exact = false;
+	for (size_t i = 0; i < flows.size(); ++i) {
+		const double d2 = (flows[i] - unit).length_squared();
+		const bool match = d2 < 1e-16;
+		if (match && !exact) {
+			std::fill(out.begin(), out.end(), 0.0);
+			sum = 0;
+			exact = true;
+		}
+		if (exact && !match) {
+			continue;
+		}
+		const double w = match ? 1.0 : std::exp(-sharp * d2) / d2;
+		if (w > 1e-7) {
+			const double *row = areas->data() + i * count;
+			for (size_t j = 0; j < count; ++j) {
+				out[j] += row[j] * w;
+			}
+			sum += w;
+		}
+	}
+	if (sum > 0) {
+		for (double &value : out) {
+			value /= sum;
+		}
+	}
+	return out;
 }
 
 WindForce WindTable::at(const Vec3 &flow) const {

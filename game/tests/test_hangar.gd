@@ -1186,3 +1186,81 @@ func test_a71_editor() -> void:
 	hall.close()
 	hall.free()
 	Actions.activate(Actions.Set.MAP)
+
+
+func test_a73_exposed_area_cache() -> void:
+	var core := IgnVessel.new()
+	core.set_parts([{"name": "Front"}, {"name": "Back"}, {"name": "Stowed"}])
+	var faces := PackedVector3Array()
+	for y: float in [-1.0, 1.0]:
+		faces.append_array(PackedVector3Array([Vector3(-1, y, -1), Vector3(1, y, -1), Vector3(1, y, 1),
+			Vector3(-1, y, -1), Vector3(1, y, 1), Vector3(-1, y, 1)]))
+	core.set_shape(faces, false, {&"Front": 6, &"Back": 12})
+	var original := core.get_exposed_areas(Vector3.UP)
+	check_near(original.Front, 4.0, 0.001, "first surface owns all four square metres")
+	check_equal(original.Back, 0.0, "no axial leakage")
+	check_equal(original.Stowed, 0.0, "excluded parts have zero area")
+	var copy := core.copy()
+	core.set_shape(faces, false, {&"Back": 6, &"Front": 12})
+	while not core.is_shape_ready():
+		await tree.process_frame
+	var swapped := core.get_exposed_areas(Vector3.UP)
+	check_equal(swapped.Back, original.Front, "same triangles, different owner")
+	check_equal(swapped.Front, 0.0, "old shape not reused")
+	check_equal(copy.get_exposed_areas(Vector3.UP), original, "prediction copy keeps original owners")
+	core.rename(&"Back", &"Shield")
+	check_equal(core.get_exposed_areas(Vector3.UP).Shield, original.Front, "rename follows part index")
+	core.set_shape(faces)
+	check(core.get_exposed_areas(Vector3.UP).is_empty(), "no stale areas on an unlabelled shape")
+
+
+func test_a73_shield_and_capsule() -> void:
+	var design := VesselDesign.new()
+	design.add(&"capsule", -1, Transform3D.IDENTITY)
+	design.attach(&"heat_shield", &"Top", 0, &"Bottom")
+	var hall := Hangar.new()
+	tree.root.add_child(hall)
+	hall.open(design)
+	var core := hall.screen.facts.core
+	var shield := design.parts[1].name
+	var capsule := design.parts[0].name
+	var protected := core.get_exposed_areas(Vector3.UP)
+	var reversed := core.get_exposed_areas(Vector3.DOWN)
+	var side := core.get_exposed_areas(Vector3.RIGHT)
+	check(protected[shield] > 2.4 and protected[capsule] < 0.1, "correctly oriented shield covers the capsule")
+	check(reversed[capsule] > 2.4 and reversed[shield] < 0.1, "reversed capsule takes direct flow")
+	check(side[capsule] > 1.0 and side[shield] > 0.1, "side exposure reaches both parts")
+	var ship := design.build()
+	tree.root.add_child(ship)
+	check_equal(ship.core.get_exposed_areas(Vector3.UP), protected, "same geometry in flight and hangar")
+	ship.free()
+	hall.desk.remove_part(1)
+	var bare := hall.screen.facts.core.get_exposed_areas(Vector3.UP)
+	check(not bare.has(shield) and bare[capsule] > 2.4, "removing shield restores exposure")
+	hall.close()
+	hall.free()
+	Actions.activate(Actions.Set.MAP)
+
+
+func test_a73_aircraft_exposure() -> void:
+	var design := ReadyMade.get_design(&"Raven Mk II")
+	var plane := design.build()
+	tree.root.add_child(plane)
+	var deployed := plane.core.get_exposed_areas(Vector3.BACK)
+	check_equal(deployed.size(), design.parts.size(), "one area per part, including exclusions")
+	var mains: Array[float] = []
+	for part in design.parts:
+		if part.id == &"wing_cranked":
+			mains.append(deployed[part.name])
+		if part.id == &"intake_adjustable":
+			check_equal(deployed[part.name], 0.0, "separate intake drag contributes no wind triangles")
+	check(mains[0] > 5 and absf(mains[0] - mains[1]) < 0.02, "mirrored wing exposure")
+	plane.gear_up = true
+	plane._update_shape()
+	while not plane.core.is_shape_ready():
+		await tree.process_frame
+	var stowed := plane.core.get_exposed_areas(Vector3.BACK)
+	for part in design.parts:
+		if part.id in [&"nose_gear", &"main_gear"]:
+			check(deployed[part.name] > 0 and stowed[part.name] == 0, "only deployed gear intercepts wind")
+	plane.free()

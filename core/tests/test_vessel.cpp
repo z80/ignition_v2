@@ -166,6 +166,79 @@ TEST_CASE("the wind presses on what it sees") {
 	}
 }
 
+TEST_CASE("wind exposure: only the first surface owns each projected cell") {
+	// Two square faces normal to Y. One is a shield in front of the other for +Y flow.
+	const auto square = [](double y, double r) {
+		return std::vector<Vec3>{ { -r, y, -r }, { r, y, -r }, { r, y, r },
+			{ -r, y, -r }, { r, y, r }, { -r, y, r } };
+	};
+	const Vec3 up(0, 1, 0);
+	const WindOwners owners{ 3, { 0, 0, 1, 1 } }; // Part 2 is a stowed item.
+	for (const double radius : { 1.0, 0.5 }) {
+		auto mesh = square(-1, radius);
+		const auto back = square(1, 1);
+		mesh.insert(mesh.end(), back.begin(), back.end());
+		const WindTable tracked(mesh, 220, 40, owners), original(mesh);
+		const auto front = tracked.exposed_areas(up * 230.0);
+		REQUIRE(front.size() == 3);
+		CHECK(front[0] == doctest::Approx(4 * radius * radius));
+		CHECK(front[1] == doctest::Approx(4 - 4 * radius * radius));
+		CHECK(front[2] == 0.0);
+		const auto reverse = tracked.exposed_areas(-up);
+		CHECK(reverse[0] == 0.0);
+		CHECK(reverse[1] == doctest::Approx(4));
+		CHECK(tracked.exposed_areas({}) == std::vector<double>(3, 0.0));
+		CHECK(original.exposed_areas(up).empty());
+		const auto oblique = tracked.exposed_areas({ 0.4, 1, 0 });
+		CHECK(oblique[0] > 0);
+		CHECK(oblique[1] > 0);
+		CHECK(oblique[2] == 0.0);
+		const auto paired = WindTable::paired(mesh, 220, 40, owners);
+		const auto plain_pair = WindTable::paired(mesh);
+		for (const Vec3 &flow : { up, -up, Vec3(0.6, -0.64, 0.48) }) {
+			const auto compare = [&](const WindTable &a, const WindTable &b) {
+				CHECK((a.at(flow).force - b.at(flow).force).length_squared() == 0);
+				CHECK((a.at(flow).torque - b.at(flow).torque).length_squared() == 0);
+			};
+			compare(original, tracked);
+			compare(plain_pair, paired);
+			const auto one = paired.exposed_areas(flow);
+			const auto other = paired.exposed_areas({ -flow.x, flow.y, flow.z });
+			for (size_t i = 0; i < one.size(); ++i) {
+				CHECK(one[i] == doctest::Approx(other[i]));
+			}
+		}
+		auto changed = tracked;
+		changed.forget_exposure();
+		CHECK(changed.exposed_areas(up).empty());
+		CHECK(tracked.exposed_areas(up) == front);
+	}
+}
+
+TEST_CASE("wind exposure: mirrored partial shadows, part order and heated area conservation") {
+	const auto body = turned({ { -1, 0 }, { -1, 0.5 }, { 1, 0.5 }, { 1, 0 } });
+	std::vector<Vec3> mesh;
+	WindOwners owners;
+	owners.parts = 2;
+	for (int side : { -1, 1 }) {
+		for (const auto &p : body) {
+			mesh.push_back({ side * (0.7 + p.x), p.y, p.z }); // Exact reflected copies, including the polygon edges.
+		}
+		owners.triangle.insert(owners.triangle.end(), body.size() / 3, side < 0 ? 1 : 0);
+	}
+	const auto pair = WindTable::paired(mesh, 80, 32, owners);
+	const auto all = WindTable::paired(mesh, 80, 32, { 1, std::vector<int>(mesh.size() / 3, 0) });
+	for (double x : { 0.0, 0.1, 0.5, 1.0 }) {
+		const Vec3 flow(x, 1 - x, 0);
+		const auto a = pair.exposed_areas(flow), b = pair.exposed_areas({ -x, 1 - x, 0 });
+		CHECK(a[0] == doctest::Approx(b[1]));
+		CHECK(a[1] == doctest::Approx(b[0]));
+		CHECK(a[0] + a[1] == doctest::Approx(all.exposed_areas(flow)[0]));
+	}
+	const auto side = pair.exposed_areas({ 1, 0, 0 });
+	CHECK(side[1] > 4 * side[0]);
+}
+
 TEST_CASE("fuel, thrust and the change of speed agree with the rocket equation") {
 	Vessel v = rocket();
 	const auto stages = v.stages();

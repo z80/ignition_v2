@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <map>
+#include <tuple>
 
 #include "ign/state.hpp"
 #include "ign/wing.hpp"
@@ -112,16 +113,21 @@ Dictionary from_part(const ign::VesselPart &p) {
 
 // Calculated in the background, and only once for all vessels with the same shape: old stages come in
 // large numbers.
-std::map<std::pair<size_t, bool>, std::shared_future<ign::WindTable>> known;
+// Identical geometry can be partitioned into different parts. Include each run's
+// owner and end in the key, not the names (renaming doesn't change geometry).
+using WindKey = std::tuple<size_t, bool, int, std::vector<std::pair<int, int>>>;
+std::map<WindKey, std::shared_future<ign::WindTable>> known;
 
-std::shared_future<ign::WindTable> wind_table_of(std::vector<ign::Vec3> corners, bool paired) {
+std::shared_future<ign::WindTable> wind_table_of(std::vector<ign::Vec3> corners, bool paired,
+		int parts, const std::vector<std::pair<int, int>> &runs) {
 	size_t key = corners.size();
 	for (const ign::Vec3 &c : corners) {
 		for (const double x : { c.x, c.y, c.z }) {
 			key = key * 1099511628211ULL ^ std::hash<float>()(static_cast<float>(std::round(x * 1000.0)));
 		}
 	}
-	const auto found = known.find({ key, paired });
+	const WindKey lookup{ key, paired, parts, runs };
+	const auto found = known.find(lookup);
 	if (found != known.end()) {
 		return found->second;
 	}
@@ -130,10 +136,16 @@ std::shared_future<ign::WindTable> wind_table_of(std::vector<ign::Vec3> corners,
 			entry = entry->second.wait_for(std::chrono::seconds(0)) == std::future_status::ready ? known.erase(entry) : std::next(entry);
 		}
 	}
-	const std::shared_future<ign::WindTable> out = std::async(std::launch::async, [corners = std::move(corners), paired] {
-		return paired ? ign::WindTable::paired(corners) : ign::WindTable(corners);
+	const std::shared_future<ign::WindTable> out = std::async(std::launch::async, [corners = std::move(corners), paired, parts, runs] {
+		ign::WindOwners owners;
+		owners.parts = parts;
+		owners.triangle.reserve(corners.size() / 3);
+		for (const auto &[part, end] : runs) {
+			owners.triangle.resize(end / 3, part);
+		}
+		return paired ? ign::WindTable::paired(corners, 220, 40, owners) : ign::WindTable(corners, 220, 40, owners);
 	}).share();
-	known[{ key, paired }] = out;
+	known[lookup] = out;
 	return out;
 }
 
@@ -143,6 +155,8 @@ void IgnVessel::forget_wind_tables() { known.clear(); }
 
 void IgnVessel::set_parts(const Array &parts) {
 	last = ign::Vessel::Forces();
+	new_wind = {};
+	vessel.wind = {};
 	vessel.parts.clear();
 	for (int i = 0; i < parts.size(); ++i) {
 		vessel.parts.push_back(to_part(parts[i]));
@@ -211,7 +225,29 @@ Dictionary IgnVessel::build_wing(const Array &sections, double dihedral, bool po
 	return result;
 }
 
-void IgnVessel::set_shape(const PackedVector3Array &faces, bool paired) {
+void IgnVessel::set_shape(const PackedVector3Array &faces, bool paired, const Dictionary &part_ends) {
+	// Resolve scene names on the main thread. Tree order can differ from core order
+	// after docking, loading or staging. Missing parts (e.g. stowed gear) get zero.
+	std::vector<std::pair<int, int>> runs;
+	if (!part_ends.is_empty()) {
+		std::map<std::string, int> index;
+		for (int i = 0; i < static_cast<int>(vessel.parts.size()); ++i) {
+			index[vessel.parts[i].name] = i;
+		}
+		const Array names = part_ends.keys();
+		int previous = 0;
+		for (int i = 0; i < names.size(); ++i) {
+			const String name = names[i];
+			const auto part = index.find(name.utf8().get_data());
+			const int end = part_ends[names[i]];
+			ERR_FAIL_COND(part == index.end() || end < previous || end > faces.size() || end % 3 != 0);
+			if (end > previous) {
+				runs.emplace_back(part->second, end);
+			}
+			previous = end;
+		}
+		ERR_FAIL_COND(previous != faces.size());
+	}
 	std::vector<ign::Vec3> corners;
 	corners.reserve(faces.size());
 	for (int64_t i = 0; i < faces.size(); ++i) {
@@ -222,7 +258,8 @@ void IgnVessel::set_shape(const PackedVector3Array &faces, bool paired) {
 		low = { std::min(low.x, c.x), std::min(low.y, c.y), std::min(low.z, c.z) };
 		high = { std::max(high.x, c.x), std::max(high.y, c.y), std::max(high.z, c.z) };
 	}
-	new_wind = wind_table_of(std::move(corners), paired);
+	vessel.wind.forget_exposure();
+	new_wind = wind_table_of(std::move(corners), paired, part_ends.is_empty() ? 0 : static_cast<int>(vessel.parts.size()), runs);
 }
 
 void IgnVessel::take_shape() {
@@ -230,6 +267,20 @@ void IgnVessel::take_shape() {
 		vessel.wind = new_wind.get();
 		new_wind = {};
 	}
+}
+
+Dictionary IgnVessel::get_exposed_areas(const Vector3 &flow) {
+	Dictionary result;
+	if (!is_shape_ready()) {
+		return result;
+	}
+	const auto areas = vessel.wind.exposed_areas(to_core(flow));
+	if (areas.size() == vessel.parts.size()) {
+		for (size_t i = 0; i < areas.size(); ++i) {
+			result[StringName(vessel.parts[i].name.c_str())] = areas[i];
+		}
+	}
+	return result;
 }
 
 void IgnVessel::aim(IgnWorldView *world, const Vector3 &direction, const Vector3 &pointer) {
@@ -269,6 +320,7 @@ Transform3D IgnVessel::join(const Ref<IgnVessel> &other, const StringName &port,
 	const int own = find_part(vessel, port), theirs = find_part(other->vessel, other_port);
 	ERR_FAIL_COND_V(own < 0 || theirs < 0, Transform3D());
 	burning = false;
+	new_wind = {};
 	return to_transform(vessel.join(other->vessel, own, theirs, id, other_id));
 }
 
@@ -296,6 +348,7 @@ Dictionary IgnVessel::undock(const StringName &port) {
 	}
 	Ref<IgnVessel> lower;
 	lower.instantiate();
+	new_wind = {};
 	lower->vessel = std::move(left);
 	burning = false;
 	out["vessel"] = lower;
@@ -305,7 +358,11 @@ Dictionary IgnVessel::undock(const StringName &port) {
 
 Transform3D IgnVessel::control(int id) {
 	burning = false;
-	return to_transform(vessel.control(id));
+	const auto moved = vessel.control(id);
+	if (moved.id != 0) {
+		new_wind = {};
+	}
+	return to_transform(moved);
 }
 
 Array IgnVessel::name_ships(int own_id, int next_id) {
@@ -861,6 +918,7 @@ Array IgnVessel::activate_stage() {
 	for (ign::Vessel &fallen : vessel.activate_stage()) {
 		Ref<IgnVessel> lower;
 		lower.instantiate();
+		new_wind = {};
 		lower->vessel = std::move(fallen);
 		lower->controls.hold = ign::Controls::Hold::Off;
 		out.push_back(lower);
@@ -1550,6 +1608,8 @@ void IgnVessel::read(const Dictionary &d) {
 			}
 		}
 	}
+	new_wind = {};
+	vessel.wind.forget_exposure();
 	vessel.parts = kept;
 	last = ign::Vessel::Forces();
 	vessel.flight.reference = d.get("reference", 0);
@@ -1583,7 +1643,8 @@ void IgnVessel::read(const Dictionary &d) {
 
 void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_parts", "parts"), &IgnVessel::set_parts);
-	ClassDB::bind_method(D_METHOD("set_shape", "faces", "paired"), &IgnVessel::set_shape, DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("set_shape", "faces", "paired", "part_ends"), &IgnVessel::set_shape, DEFVAL(false), DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("get_exposed_areas", "flow"), &IgnVessel::get_exposed_areas);
 	ClassDB::bind_static_method("IgnVessel", D_METHOD("build_wing", "sections", "dihedral", "port", "cut"), &IgnVessel::build_wing, DEFVAL(false), DEFVAL(Vector3()));
 	ClassDB::bind_method(D_METHOD("is_shape_ready"), &IgnVessel::is_shape_ready);
 	ClassDB::bind_method(D_METHOD("set_throttle", "value"), &IgnVessel::set_throttle);

@@ -190,6 +190,7 @@ func _update_shape() -> void:
 			remove_child(child)
 			child.queue_free()
 	var faces := PackedVector3Array()
+	var part_ends := {}
 	has_control_surfaces = false
 	landing_gear.clear()
 	wheels_down = 0
@@ -221,8 +222,9 @@ func _update_shape() -> void:
 			if not part is WingPart and not model.has_meta(&"rotor") and not part.has_meta(&"inlet_drag"):
 				faces.append_array(place * part._relative(model) * model.mesh.get_faces())
 			model.material_overlay = null
+		part_ends[part_name] = faces.size()
 	aircraft = cockpit and not landing_gear.is_empty()
-	core.set_shape(faces, _parts.values().any(func(part: RocketPart) -> bool: return part is WingPart))
+	core.set_shape(faces, _parts.values().any(func(part: RocketPart) -> bool: return part is WingPart), part_ends)
 	air_show.set_shape(faces)
 	lowest = Vector3(0.0, INF, 0.0)
 	for corner in faces:

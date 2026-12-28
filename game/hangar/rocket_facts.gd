@@ -23,6 +23,7 @@ func read(new_design: VesselDesign, nodes: Array[RocketPart]) -> void:
 	core = IgnVessel.new()
 	var list := []
 	var faces := PackedVector3Array()
+	var part_ends := {}
 	for k in nodes.size():
 		var part := design.parts[k]
 		var about := nodes[k].describe(part.at)
@@ -31,15 +32,14 @@ func read(new_design: VesselDesign, nodes: Array[RocketPart]) -> void:
 		list.append(about)
 		if nodes[k] is WingPart:
 			faces.append_array(part.at * (nodes[k] as WingPart).wind_faces)
-			continue
-		if nodes[k].has_meta(&"inlet_drag"):
-			continue # Open ducts have their own drag term in the flight core.
-		for model: MeshInstance3D in nodes[k].get_own("MeshInstance3D"):
-			if not model.has_meta(&"rotor"):
-				faces.append_array(part.at * nodes[k]._relative(model) * model.mesh.get_faces())
+		elif not nodes[k].has_meta(&"inlet_drag"):
+			for model: MeshInstance3D in nodes[k].get_own("MeshInstance3D"):
+				if not model.has_meta(&"rotor"):
+					faces.append_array(part.at * nodes[k]._relative(model) * model.mesh.get_faces())
+		part_ends[nodes[k].name] = faces.size()
 	core.set_parts(list)
 	if not faces.is_empty():
-		core.set_shape(faces, nodes.any(func(node: RocketPart) -> bool: return node is WingPart))
+		core.set_shape(faces, nodes.any(func(node: RocketPart) -> bool: return node is WingPart), part_ends)
 	var names := design.get_ship_names()
 	landers.clear()
 	for one: Dictionary in core.name_ships(1, 2) if not list.is_empty() else []:
