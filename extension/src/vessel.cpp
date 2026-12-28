@@ -3,6 +3,7 @@
 #include <map>
 
 #include "ign/state.hpp"
+#include "ign/wing.hpp"
 #include "world_view.hpp"
 
 using namespace godot;
@@ -87,16 +88,16 @@ Dictionary from_part(const ign::VesselPart &p) {
 
 // Calculated in the background, and only once for all vessels with the same shape: old stages come in
 // large numbers.
-std::map<size_t, std::shared_future<ign::WindTable>> known;
+std::map<std::pair<size_t, bool>, std::shared_future<ign::WindTable>> known;
 
-std::shared_future<ign::WindTable> wind_table_of(std::vector<ign::Vec3> corners) {
+std::shared_future<ign::WindTable> wind_table_of(std::vector<ign::Vec3> corners, bool paired) {
 	size_t key = corners.size();
 	for (const ign::Vec3 &c : corners) {
 		for (const double x : { c.x, c.y, c.z }) {
 			key = key * 1099511628211ULL ^ std::hash<float>()(static_cast<float>(std::round(x * 1000.0)));
 		}
 	}
-	const auto found = known.find(key);
+	const auto found = known.find({ key, paired });
 	if (found != known.end()) {
 		return found->second;
 	}
@@ -105,8 +106,10 @@ std::shared_future<ign::WindTable> wind_table_of(std::vector<ign::Vec3> corners)
 			entry = entry->second.wait_for(std::chrono::seconds(0)) == std::future_status::ready ? known.erase(entry) : std::next(entry);
 		}
 	}
-	const std::shared_future<ign::WindTable> out = std::async(std::launch::async, [corners = std::move(corners)] { return ign::WindTable(corners); }).share();
-	known[key] = out;
+	const std::shared_future<ign::WindTable> out = std::async(std::launch::async, [corners = std::move(corners), paired] {
+		return paired ? ign::WindTable::paired(corners) : ign::WindTable(corners);
+	}).share();
+	known[{ key, paired }] = out;
 	return out;
 }
 
@@ -122,7 +125,51 @@ void IgnVessel::set_parts(const Array &parts) {
 	vessel.forget_held_attitude();
 }
 
-void IgnVessel::set_shape(const PackedVector3Array &faces) {
+Dictionary IgnVessel::build_wing(const Array &sections, double dihedral, bool port) {
+	std::vector<ign::WingSection> shape;
+	for (int i = 0; i < sections.size(); ++i) {
+		const Dictionary s = sections[i];
+		ign::WingSection section;
+		section.span = s.get("span", 0.0);
+		section.forward = s.get("forward", 0.0);
+		section.chord = s.get("chord", 1.0);
+		section.thickness = s.get("thickness", 0.1);
+		section.incidence = s.get("incidence", 0.0);
+		section.camber = s.get("camber", 0.0);
+		shape.push_back(section);
+	}
+	const ign::WingMesh wing = ign::build_wing(shape, dihedral, port);
+	Dictionary result;
+	if (wing.points.empty()) {
+		return result;
+	}
+	PackedVector3Array points;
+	PackedInt32Array indices;
+	Array panels;
+	for (const ign::Vec3 &point : wing.points) {
+		points.push_back(to_godot(point));
+	}
+	for (const auto &triangle : wing.triangles) {
+		// Godot sees clockwise triangles from outside.
+		indices.push_back(triangle[0]);
+		indices.push_back(triangle[2]);
+		indices.push_back(triangle[1]);
+	}
+	for (const ign::WingPanel &panel : wing.panels) {
+		Dictionary fin;
+		fin["at"] = to_godot(panel.center);
+		fin["normal"] = to_godot(panel.normal);
+		fin["area"] = panel.area;
+		panels.push_back(fin);
+	}
+	result["points"] = points;
+	result["indices"] = indices;
+	result["panels"] = panels;
+	result["area"] = wing.area;
+	return result;
+}
+
+void IgnVessel::set_shape(const PackedVector3Array &faces, bool paired) {
 	std::vector<ign::Vec3> corners;
 	corners.reserve(faces.size());
 	for (int64_t i = 0; i < faces.size(); ++i) {
@@ -133,7 +180,7 @@ void IgnVessel::set_shape(const PackedVector3Array &faces) {
 		low = { std::min(low.x, c.x), std::min(low.y, c.y), std::min(low.z, c.z) };
 		high = { std::max(high.x, c.x), std::max(high.y, c.y), std::max(high.z, c.z) };
 	}
-	new_wind = wind_table_of(std::move(corners));
+	new_wind = wind_table_of(std::move(corners), paired);
 }
 
 void IgnVessel::take_shape() {
@@ -1376,7 +1423,8 @@ void IgnVessel::read(const Dictionary &d) {
 
 void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_parts", "parts"), &IgnVessel::set_parts);
-	ClassDB::bind_method(D_METHOD("set_shape", "faces"), &IgnVessel::set_shape);
+	ClassDB::bind_method(D_METHOD("set_shape", "faces", "paired"), &IgnVessel::set_shape, DEFVAL(false));
+	ClassDB::bind_static_method("IgnVessel", D_METHOD("build_wing", "sections", "dihedral", "port"), &IgnVessel::build_wing, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("is_shape_ready"), &IgnVessel::is_shape_ready);
 	ClassDB::bind_method(D_METHOD("set_throttle", "value"), &IgnVessel::set_throttle);
 	ClassDB::bind_method(D_METHOD("get_throttle"), &IgnVessel::get_throttle);

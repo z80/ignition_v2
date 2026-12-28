@@ -195,6 +195,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			var info := part.get_info()
 			var length := info.height * part.stretch
 			var middle := part.at * (Vector3.UP * (0.5 * length))
+			if not info.wing.is_empty():
+				var bounds := (desk.nodes[desk.hovered].get_node("Model") as MeshInstance3D).get_aabb()
+				middle = part.at * bounds.get_center()
+				length = bounds.get_longest_axis_size()
 			camera.focus_part(desk.position + desk._shown.position + middle, maxf(length, 2.0 * info.radius))
 	# A click with the right button puts the part back; turning the view does not.
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and not event.pressed and camera.was_click():

@@ -43,10 +43,15 @@ func make_all() -> void:
 		port.add_child(part)
 		var look := Vector3(-0.55, -0.42, -1.0).normalized()
 		var middle := Vector3(info.radius if info.goes_on_walls else 0.0, info.height * 0.5, 0.0)
+		if part is WingPart:
+			middle = (part.get_node("Model") as MeshInstance3D).get_aabb().get_center()
+			look = Vector3(-0.12, -0.20, -1.0).normalized()
 		if info.legs:
 			middle = Vector3(0.0, 0.9, 0.0)
 		camera.global_transform = Transform3D(Basis.looking_at(look), middle - look * 12.0)
 		camera.size = maxf(maxf(info.height, 1.8 if info.legs else 0.0), info.radius * 2.0) * 1.22 + 0.15
+		if part is WingPart:
+			camera.size = (part.get_node("Model") as MeshInstance3D).get_aabb().get_longest_axis_size() * 1.20
 		await RenderingServer.frame_post_draw
 		await RenderingServer.frame_post_draw
 		if not is_inside_tree():

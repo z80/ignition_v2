@@ -997,7 +997,10 @@ func _get_height_on_pad(new_vessel: Vessel, what: VesselDesign) -> float:
 	# Nothing at the side of the rocket may touch the tower.
 	var wide := 0.0
 	for part in what.parts:
-		wide = maxf(wide, part.at.origin.z + (part.get_info().radius if not part.get_info().goes_on_walls else 0.0))
+		var info := part.get_info()
+		wide = maxf(wide, part.at.origin.z + (info.radius if not info.goes_on_walls else 0.0))
+		for point in info.wing_points:
+			wide = maxf(wide, (part.at * point).z)
 	tower.position.z = maxf(4.05, wide + 1.5)
 	tower.set_height(out + crew + 0.42 - tower.position.y)
 	return out

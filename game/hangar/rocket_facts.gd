@@ -33,7 +33,7 @@ func read(new_design: VesselDesign, nodes: Array[RocketPart]) -> void:
 			faces.append_array(part.at * nodes[k]._relative(model) * model.mesh.get_faces())
 	core.set_parts(list)
 	if not faces.is_empty():
-		core.set_shape(faces)
+		core.set_shape(faces, nodes.any(func(node: RocketPart) -> bool: return node is WingPart))
 	var names := design.get_ship_names()
 	landers.clear()
 	for one: Dictionary in core.name_ships(1, 2) if not list.is_empty() else []:

@@ -15,15 +15,16 @@ class Part:
 	var point := &"" ## Own point with which it is attached; empty: on a wall.
 	var parent_point := &""
 	var stretch := 1.0
+	var variant: PartInfo ## A configured wing. Shared only until the next edit.
 	var ship := "" ## Only for the seat of a ship that is docked here from the start: its name.
 	var people: Array[String] = [] ## Who sits here at the launch. Never in the file of a rocket.
 
 	func get_info() -> PartInfo:
-		return PartCatalogue.get_info(id)
+		return variant if variant else PartCatalogue.get_info(id)
 
 	func copy() -> Part:
 		var out := Part.new()
-		for key: String in ["id", "name", "parent", "at", "stage", "twins", "point", "parent_point", "stretch", "ship"]:
+		for key: String in ["id", "name", "parent", "at", "stage", "twins", "point", "parent_point", "stretch", "ship", "variant"]:
 			out.set(key, get(key))
 		out.people = people.duplicate()
 		return out
@@ -79,6 +80,8 @@ func add(id: StringName, parent: int, at: Transform3D, point := &"", parent_poin
 	part.name = _free_name(PartCatalogue.get_info(id).scene.get_state().get_node_name(0))
 	part.parent = parent
 	part.at = at
+	if not part.get_info().wing.is_empty():
+		part.variant = part.get_info().on_mount(at)
 	part.point = point
 	part.parent_point = parent_point
 	part.twins = twins
@@ -268,6 +271,8 @@ func put_in(branch: VesselDesign, parent: int, at: Transform3D, point: StringNam
 			part.parent_point = parent_point
 			part.twins = twins
 			part.stretch = stretch
+			if not part.get_info().wing.is_empty():
+				part.variant = part.get_info().on_mount(part.at)
 		else:
 			part.parent += first
 			if part.twins > 0:
@@ -336,6 +341,8 @@ func build_parts(root: Node3D) -> Array[RocketPart]:
 	var out: Array[RocketPart] = []
 	for part in parts:
 		var node := PartCatalogue.make(part.id)
+		if node is WingPart:
+			node.configure(part.get_info().wing)
 		node.name = part.name
 		node.stage = part.stage
 		node.stretch = part.stretch
@@ -363,6 +370,8 @@ static func from_vessel(vessel: Vessel) -> VesselDesign:
 		part.parent = numbers.get(node.get_parent(), -1)
 		part.at = node.transform
 		part.stretch = node.stretch
+		if node is WingPart:
+			part.variant = part.get_info().resized(node.settings)
 		part.ship = node.ship_name
 		if part.parent >= 0:
 			part.at = out.parts[part.parent].at * node.transform
@@ -697,6 +706,12 @@ func get_reach() -> Vector2:
 	var out := Vector2(INF, -INF)
 	for part in parts:
 		var info := part.get_info()
+		if not info.wing.is_empty():
+			for p in info.wing_points:
+				var y := (part.at * p).y
+				out.x = minf(out.x, y)
+				out.y = maxf(out.y, y)
+			continue
 		var end := part.at.origin.y + part.at.basis.y.y * info.height * part.stretch
 		var wide := info.radius * sqrt(maxf(1.0 - part.at.basis.y.y * part.at.basis.y.y, 0.0)) # Lies on its side.
 		out.x = minf(out.x, minf(part.at.origin.y, end) - wide)
@@ -704,9 +719,42 @@ func get_reach() -> Vector2:
 	return out if not parts.is_empty() else Vector2.ZERO
 
 
+## Project wing vertices and the hangar's usual cylinders onto the wing and
+## mounting axes. A long thin wing must not act like a tank as wide as its span.
+static func _interval(info: PartInfo, at: Transform3D, stretch: float, axis: Vector3) -> Vector2:
+	if not info.wing.is_empty():
+		var local := at.basis.transposed() * axis
+		var lo := INF
+		var hi := -INF
+		for point in info.wing_points:
+			var d := point.dot(local)
+			lo = minf(lo, d)
+			hi = maxf(hi, d)
+		return Vector2(lo, hi) + Vector2.ONE * at.origin.dot(axis)
+	var line := _line(info, at, stretch)
+	var start := line[0].dot(axis)
+	var end := line[1].dot(axis)
+	var wide := info.radius * axis.cross(at.basis.y).length()
+	return Vector2(minf(start, end) - wide, maxf(start, end) + wide)
+
+
+static func _axes(info: PartInfo, at: Transform3D) -> PackedVector3Array:
+	if info.wing.is_empty():
+		return PackedVector3Array([at.basis.x, at.basis.y, at.basis.z])
+	return Transform3D(at.basis, Vector3.ZERO) * info.wing_axes
+
+
 ## Do two parts of this place and size run into each other? Exact for upright and flipped ones, about right for others.
 static func overlap(a: PartInfo, a_at: Transform3D, a_stretch: float, b: PartInfo, b_at: Transform3D, b_stretch: float) -> bool:
 	const TOUCH := 0.07 # m that do not count.
+	if not a.wing.is_empty() or not b.wing.is_empty():
+		for axis in _axes(a, a_at) + _axes(b, b_at):
+			var first := _interval(a, a_at, a_stretch, axis)
+			var second := _interval(b, b_at, b_stretch, axis)
+			var allowance := minf(TOUCH, 0.25 * minf(first.y - first.x, second.y - second.x))
+			if first.y <= second.x + allowance or second.y <= first.x + allowance:
+				return false
+		return true
 	var a_line := _line(a, a_at, a_stretch)
 	var b_line := _line(b, b_at, b_stretch)
 	var way := a_at.basis.y.normalized()
@@ -748,6 +796,8 @@ func to_dictionary() -> Dictionary:
 			"point": String(part.point), "parent_point": String(part.parent_point), "stretch": part.stretch, "ship": part.ship, "people": part.people.duplicate(),
 			"at": numbers.map(func(x: float) -> float: return snappedf(x, 1.0e-6)),
 		})
+		if not part.get_info().wing.is_empty():
+			list[-1]["wing"] = part.get_info().wing.duplicate()
 	return {"format": FORMAT, "title": title, "destination": String(destination), "own_stages": own_stages, "wish": Array(wish), "parts": list}
 
 
@@ -765,6 +815,10 @@ static func from_dictionary(data: Dictionary) -> VesselDesign:
 		part.id = StringName(about["id"])
 		if PartCatalogue.get_info(part.id) == null or int(about["parent"]) >= out.parts.size():
 			return null
+		if not part.get_info().wing.is_empty():
+			if not about.get("wing", {}) is Dictionary:
+				return null
+			part.variant = part.get_info().resized(about.get("wing", {}))
 		part.name = about["name"]
 		part.parent = int(about["parent"])
 		part.stage = int(about["stage"])

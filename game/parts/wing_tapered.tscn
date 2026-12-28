@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/wing_part.gd" id="1"]
+
+[node name="TaperedWing" type="Node3D"]
+script = ExtResource("1")
+title = "Tapered wing"
+description = "Narrow the tip and sweep the wing back or forward. Pick it up to adjust its dimensions."
+category = 4
+goes_on_walls = true
+wall_distance = -0.025
+pattern = 1
+
+[node name="Model" type="MeshInstance3D" parent="."]
+
+[node name="Collision" type="CollisionShape3D" parent="."]

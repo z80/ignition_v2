@@ -36,7 +36,7 @@ sentence says what is still missing. Rockets are saved as files in the folder `r
 | Middle click | Takes a copy |
 | Right click, Delete | Puts it back; throws it away |
 | X | How many go around a tank at once: 1, 2, 3, 4 or 6 |
-| Q, E | Turn the part. Shift: put fins, legs and side decouplers at any angle |
+| Q, E | Turn the part. Shift: put wings, fins, legs and side decouplers at any angle |
 | Ctrl+Z, Ctrl+Y | Undo, redo |
 | Right drag, wheel | Orbit, zoom |
 | W / S, Shift + wheel, middle drag | Move the pivot up and down |
@@ -44,6 +44,16 @@ sentence says what is still missing. Rockets are saved as files in the folder `r
 | Home | Fit the whole rocket and resume automatic framing |
 
 Panning, zooming or focusing keeps your view on that section while you build. Orbiting alone does not turn off automatic framing.
+
+**Wings.** Choose *Air* and click a rectangular, tapered or delta wing. Drag a slider or type a number on the left.
+Half-span is the length of one side from the tank wall. Chord is the front-to-back width. Positive dihedral raises the tips;
+positive incidence raises the leading edge. A delta with a tip of 0% ends in a point. The area, mass and price shown are for one wing.
+
+Press **X** until the button shows **2x** and click the side of a tank to fit a pair. Click a mounted wing to edit it again.
+**Apply in place** keeps both mounts; clicking another wall moves them. Right click or **Cancel** restores the old pair.
+These are fixed lifting surfaces. Keep steering fins or other controls for turning.
+
+![Editing both wings in the hangar](images/wing_editor.jpg)
 
 **Dock a ship** takes a whole ship from the list into the hand and puts it onto a free docking port, on top or at a side.
 Only ships that have a free port themselves are in the list, your own too. Each docked ship keeps its own name, crew,

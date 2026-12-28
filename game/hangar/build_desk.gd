@@ -39,6 +39,8 @@ var _problem := "" ## Why it cannot go there.
 var _turn := 0.0
 var _undo: Array[Dictionary] = []
 var _redo: Array[Dictionary] = []
+var picked_wing := -1 ## Index before picking it up; allows applying edits without repositioning.
+var _wing_mounts: Array[Dictionary] = []
 var _before_pick := {} ## The rocket before a part was taken off.
 var _middle_part := -1
 var _middle_motion := Vector2.ZERO
@@ -151,7 +153,12 @@ func get_extent() -> Vector2:
 		return Vector2(7.5, 2.0)
 	var reach := design.get_reach()
 	reach.x = minf(reach.x, _get_lowest())
-	return Vector2((reach.x + reach.y) * 0.5 + _get_offset(), reach.y - reach.x)
+	var extent := reach.y - reach.x
+	for part in design.parts:
+		for point in part.get_info().wing_points:
+			var at := part.at * point
+			extent = maxf(extent, 2.0 * Vector2(at.x, at.z).length())
+	return Vector2((reach.x + reach.y) * 0.5 + _get_offset(), extent)
 
 
 func get_top() -> float:
@@ -236,12 +243,16 @@ func pick(index: int) -> void:
 	_before_pick = design.to_dictionary()
 	var twins := design.get_twins(index)
 	var branch := design.copy_branch(index)
+	_wing_mounts.clear()
+	if not branch.parts[0].get_info().wing.is_empty():
+		for twin in twins:
+			_wing_mounts.append({"at": design.parts[twin].at, "stretch": 1.0})
 	if twins.size() > 1:
 		symmetry = twins.size()
 	design.remove(twins)
 	design.update_stages()
 	_show()
-	_hold(branch)
+	_hold(branch, index if not branch.parts[0].get_info().wing.is_empty() else -1)
 
 
 ## The same once more, without taking it off.
@@ -253,7 +264,10 @@ func copy(index: int) -> void:
 	_hold(twin)
 
 
-func _hold(branch: VesselDesign) -> void:
+func _hold(branch: VesselDesign, wing_index := -1) -> void:
+	picked_wing = wing_index
+	if wing_index < 0:
+		_wing_mounts.clear()
 	for part in branch.parts:
 		part.stage = -1 if not design.own_stages else part.stage
 	_hangs = _offset
@@ -261,6 +275,37 @@ func _hold(branch: VesselDesign) -> void:
 	did.emit(&"take")
 	_turn = 0.0
 	hand_changed.emit()
+
+
+## Shape changes stay in the hand. Place commits one history entry, put_back cancels.
+func resize_wing(dimensions: Dictionary) -> void:
+	if held == null or held.parts[0].get_info().wing.is_empty():
+		return
+	var part := held.parts[0]
+	part.variant = part.get_info().resized(dimensions)
+	_problem = _find_problem()
+
+
+func apply_wing() -> void:
+	if held == null or picked_wing < 0:
+		return
+	var before := VesselDesign.from_dictionary(_before_pick)
+	var info := held.parts[0].get_info()
+	var edited := before.get_twins(picked_wing)
+	for index in edited:
+		var part := before.parts[index]
+		part.variant = info.on_mount(part.at)
+	for pair in before.find_conflicts():
+		if pair.x in edited or pair.y in edited:
+			said.emit("No room for that wing. Try a smaller size or move it.")
+			return
+	_remember(_before_pick)
+	design = before
+	held = null
+	_clear_ghosts()
+	_show()
+	hand_changed.emit()
+	did.emit(&"put")
 
 
 ## Throws away what is in the hand.
@@ -526,15 +571,20 @@ func _find_problem() -> String:
 	for target in _targets:
 		for part in held.parts:
 			var at: Transform3D = target["at"] * part.at
+			var info := part.get_info().on_mount(at) if part == held.parts[0] else part.get_info()
 			for k in design.parts.size():
 				var other := design.parts[k]
-				if k != target["parent"] and VesselDesign.overlap(part.get_info(), at, 1.0, other.get_info(), other.at, other.stretch):
+				if k != target["parent"] and VesselDesign.overlap(info, at, 1.0, other.get_info(), other.at, other.stretch):
 					return "No room: the %s is in the way." % other.get_info().title.to_lower()
 	for a in _targets.size():
 		for b in a:
 			for part in held.parts:
 				for other in held.parts:
-					if VesselDesign.overlap(part.get_info(), _targets[a]["at"] * part.at, 1.0, other.get_info(), _targets[b]["at"] * other.at, 1.0):
+					var left: Transform3D = _targets[a]["at"] * part.at
+					var right: Transform3D = _targets[b]["at"] * other.at
+					var one := part.get_info().on_mount(left) if part == held.parts[0] else part.get_info()
+					var two := other.get_info().on_mount(right) if other == held.parts[0] else other.get_info()
+					if VesselDesign.overlap(one, left, 1.0, two, right, 1.0):
 						return "No room for %d of them. Press %s for fewer." % [_targets.size(), Actions.label(&"symmetry")]
 	return ""
 
@@ -574,7 +624,8 @@ func _process(delta: float) -> void:
 			find_targets(mouse)
 		else:
 			_targets.clear()
-		_show_ghosts(mouse)
+			_problem = ""
+		_show_ghosts(mouse, over_panel and not held.parts[0].get_info().wing.is_empty())
 	else:
 		var over_face: bool = person != "" or find_seat(mouse, 0.55).get("who", "") != ""
 		var hit := {} if over_panel or over_face else ray(mouse)
@@ -608,8 +659,10 @@ func _clear_ghosts() -> void:
 	_ghosts.clear()
 
 
-func _show_ghosts(mouse: Vector2) -> void:
-	var count := maxi(_targets.size(), 1)
+func _show_ghosts(mouse: Vector2, editing := false) -> void:
+	# The original mounts are for preview only, never a new click target.
+	var places := _wing_mounts if editing else _targets
+	var count := places.size() if editing else maxi(places.size(), 1)
 	while _ghosts.size() > count:
 		_ghosts.pop_back().queue_free()
 	while _ghosts.size() < count:
@@ -617,21 +670,29 @@ func _show_ghosts(mouse: Vector2) -> void:
 		_shown.get_parent().add_child(ghost)
 		held.duplicate().build_parts(ghost)
 		_ghosts.append(ghost)
-	var look := _loose if _targets.is_empty() else (_good if _problem == "" else _bad)
+	var look := _loose if editing or places.is_empty() else (_good if _problem == "" else _bad)
 	for k in count:
-		if _targets.is_empty():
+		if places.is_empty():
 			# Hangs on the mouse, in the plane of the rocket.
 			var plane := Plane(-camera.global_basis.z, _shown.global_position)
 			var there: Variant = plane.intersects_ray(camera.project_ray_origin(mouse), camera.project_ray_normal(mouse))
 			if there == null:
 				there = _shown.global_position
-			_ghosts[k].global_transform = Transform3D(Basis(), there - Vector3.UP * held.parts[0].get_info().height * 0.5)
+			var first_info := held.parts[0].get_info()
+			var offset := Vector3.UP * first_info.height * 0.5 if first_info.wing.is_empty() else Vector3.ZERO
+			_ghosts[k].global_transform = Transform3D(Basis(), there - offset)
 		else:
-			_ghosts[k].global_transform = _shown.global_transform * (_targets[k]["at"] as Transform3D)
+			_ghosts[k].global_transform = _shown.global_transform * (places[k]["at"] as Transform3D)
 		var first := true
 		for part: RocketPart in _ghosts[k].find_children("*", "RocketPart", true, false):
 			if first:
-				part.stretch = _targets[k]["stretch"] if not _targets.is_empty() else 1.0
+				if part is WingPart:
+					var info := held.parts[0].get_info()
+					if not places.is_empty():
+						info = info.on_mount(places[k]["at"])
+					if part.settings != info.wing:
+						part.configure(info.wing)
+				part.stretch = places[k]["stretch"] if not places.is_empty() else 1.0
 				first = false
 			for model: MeshInstance3D in part.get_own("MeshInstance3D"):
 				model.material_overlay = look

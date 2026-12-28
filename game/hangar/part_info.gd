@@ -23,6 +23,12 @@ var is_port := false
 var chute := false
 var legs := false
 var fins := false
+var wing := {} ## Immutable dimensions of this variant, empty for non-wings.
+var pattern := -1
+var wing_points := PackedVector3Array()
+var wing_axes := PackedVector3Array()
+var area := 0.0
+var _opposite: PartInfo
 var is_command := false
 var seats := 0
 var is_sheltered := false
@@ -34,10 +40,18 @@ var can_stretch := false
 var points: Array[Dictionary] = [] ## "name", "kind", "size", "at" (Transform3D) for each.
 
 
-func read(new_id: StringName, new_scene: PackedScene) -> bool:
+func read(new_id: StringName, new_scene: PackedScene, dimensions := {}) -> bool:
 	var part := new_scene.instantiate() as RocketPart
 	if part == null:
 		return false
+	if part is WingPart:
+		if not dimensions.is_empty():
+			part.configure(dimensions)
+		wing = part.settings
+		pattern = part.pattern
+		wing_points = part.points
+		wing_axes = part.axes
+		area = part.area
 	id = new_id
 	scene = new_scene
 	for key: String in ["title", "description", "category", "price", "required_technology", "radius", "height", "dry_mass",
@@ -62,6 +76,29 @@ func read(new_id: StringName, new_scene: PackedScene) -> bool:
 		legs = legs or module is LegModule
 	part.free()
 	return true
+
+
+## Do not mutate the catalogue entry or a sibling when a player edits a wing.
+func resized(dimensions: Dictionary) -> PartInfo:
+	var out := PartInfo.new()
+	out.read(id, scene, dimensions)
+	return out
+
+
+## Orient the upper skin consistently on opposite radial mounts. Store the result
+## on placement so rotating or docking a complete vessel cannot change its shape.
+func on_mount(at: Transform3D) -> PartInfo:
+	if wing.is_empty():
+		return self
+	var up := at.basis.z
+	var port := up.z < 0.0 if absf(up.z) > 0.0001 else up.x > 0.0
+	if port == wing.port:
+		return self
+	if not _opposite:
+		var other := wing.duplicate()
+		other.port = port
+		_opposite = resized(other)
+	return _opposite
 
 
 func get_point(point_name: StringName) -> Dictionary:

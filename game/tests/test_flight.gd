@@ -540,3 +540,29 @@ func test_the_middle_of_the_map() -> void:
 	check_equal(map._get_focus(), &"home", "a double click does it at once")
 	check_equal(vessel.get_burn_count(), 0, "and no burn has come into being")
 	map.toggle()
+
+
+## Mount the long side towards the tower, so a clearance based on the root alone fails.
+func test_wing_clearance_and_launch() -> void:
+	scene.enter_hangar()
+	var hall: Hangar = scene.hangar
+	var desk := hall.desk
+	var tank := _find(desk, &"tank_large")
+	desk.symmetry = 2
+	desk.take_new(&"wing_rectangular")
+	hall.screen._wing_fields.span.value = 4.5
+	desk.put_on_wall(tank, PI / 2, 2.5, 0.9)
+	check_equal(desk.get_problem(), "", "room between the fins and interstage")
+	check(desk.place(), "mount on Sparrow")
+	var name := desk.design.parts[_find(desk, &"wing_rectangular")].name
+	var expected := hall.screen.facts.mass
+	hall._on_launch()
+	check(scene.tower.position.z > 6.8, "tower moves beyond the tip")
+	check_near(vessel.core.get_mass(), expected, 0.1, "the same mass on the pad")
+	check(vessel.get_part(name) is WingPart, "mounted for launch")
+	var saved: Dictionary = bytes_to_var(var_to_bytes(scene._write()))
+	scene._read(saved)
+	var wing := vessel.get_part(name) as WingPart
+	check_near(wing.settings.span, 4.5, 0.001, "flight save restores the custom wing")
+	await _launch()
+	check(vessel.has_part(name), "wings leave the pad with the rocket")

@@ -194,7 +194,7 @@ func _update_shape() -> void:
 		for model: MeshInstance3D in part.get_own("MeshInstance3D"):
 			faces.append_array(place * part._relative(model) * model.mesh.get_faces())
 			model.material_overlay = null
-	core.set_shape(faces)
+	core.set_shape(faces, _parts.values().any(func(part: RocketPart) -> bool: return part is WingPart))
 	air_show.set_shape(faces)
 	lowest = Vector3(0.0, INF, 0.0)
 	for corner in faces:

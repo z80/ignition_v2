@@ -29,7 +29,8 @@ public:
 	void set_parts(const godot::Array &parts);
 	// Triangles of all visible parts, in the axes of the vessel. The air forces follow from them; the
 	// calculation takes a moment and happens in the background.
-	void set_shape(const godot::PackedVector3Array &faces);
+	void set_shape(const godot::PackedVector3Array &faces, bool paired = false);
+	static godot::Dictionary build_wing(const godot::Array &sections, double dihedral, bool port);
 	bool is_shape_ready(); // Until then the air presses on the shape before.
 
 	void set_throttle(double value) { controls.throttle = value; }

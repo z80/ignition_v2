@@ -25,6 +25,10 @@ var _tabs: Array[Button] = []
 var _shelf: GridContainer
 var _cards: Dictionary[StringName, TextureRect] = {}
 var _about: RichTextLabel
+var _wing: VBoxContainer
+var _wing_fields: Dictionary[String, SpinBox] = {}
+var _wing_stats: Label
+var _wing_preview: Control
 var _name: LineEdit
 var _goal: OptionButton
 var _goals: VBoxContainer
@@ -56,6 +60,7 @@ func _ready() -> void:
 	_make_files()
 	desk.changed.connect(refresh)
 	desk.hand_changed.connect(_refresh_bar)
+	desk.hand_changed.connect(_show_wing)
 	desk.crew_changed.connect(_refresh_crew)
 	desk.said.connect(say)
 	_refresh_camera_help()
@@ -133,6 +138,9 @@ func _make_shelf() -> void:
 	_about.add_theme_font_size_override("bold_font_size", 16)
 	_about.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(_about)
+	_wing = VBoxContainer.new()
+	_wing.hide()
+	box.add_child(_wing)
 	_show_category(0)
 
 
@@ -224,6 +232,9 @@ func _describe(info: PartInfo) -> void:
 	if info.gas > 0.0:
 		mass += " + %d kg cold gas" % roundi(info.gas)
 	lines.append("Mass: " + mass)
+	if not info.wing.is_empty():
+		lines.append("Half-span: %.2f m    Area: %.2f m²" % [info.wing.span, info.area])
+		lines.append("Fixed surface · no steering")
 	if info.seats > 0:
 		lines.append("Places: %d%s" % [info.seats, ", behind thick walls" if info.is_sheltered else ""])
 	if info.thrust > 0.0:
@@ -231,6 +242,106 @@ func _describe(info: PartInfo) -> void:
 		lines.append("Exhaust: %d m/s" % roundi(info.exhaust_speed))
 	lines.append("Price: %d" % roundi(info.price))
 	_about.text = "\n".join(lines)
+
+
+# --- Wing in the hand
+
+func _show_wing() -> void:
+	var info := desk.held.parts[0].get_info() if desk.held else null
+	var was_editing := _wing.visible
+	_wing.visible = info != null and not info.wing.is_empty()
+	if was_editing or _wing.visible:
+		_said = 0.0
+		_advice.text = _building_advice()
+	_about.visible = not _wing.visible
+	if not _wing.visible:
+		return
+	for child in _wing.get_children():
+		_wing.remove_child(child)
+		child.queue_free()
+	_wing_fields.clear()
+	_label(_wing, info.title, 17, ORANGE)
+	_wing_preview = Control.new()
+	_wing_preview.custom_minimum_size.y = 92.0
+	_wing_preview.draw.connect(_draw_wing)
+	_wing.add_child(_wing_preview)
+	for field: Array in WingPart.controls(info.pattern):
+		var key: String = field[0]
+		var row := HBoxContainer.new()
+		_wing.add_child(row)
+		_label(row, field[1], 14).custom_minimum_size.x = 88.0
+		var slider := HSlider.new()
+		slider.focus_mode = Control.FOCUS_NONE
+		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(slider)
+		var value := SpinBox.new()
+		value.custom_minimum_size.x = 92.0
+		value.get_line_edit().add_theme_font_size_override("font_size", 14)
+		value.min_value = field[3]
+		value.max_value = field[4]
+		value.step = field[5]
+		value.suffix = field[2]
+		value.value = info.wing[key]
+		row.add_child(value)
+		value.share(slider)
+		_wing_fields[key] = value
+		value.value_changed.connect(_adjust_wing.bind(key))
+	_wing_stats = _label(_wing, "", 14, PALE)
+	var buttons := HBoxContainer.new()
+	_wing.add_child(buttons)
+	_button(buttons, "Reset", func() -> void:
+		desk.resize_wing({})
+		_sync_wing())
+	if desk.picked_wing >= 0:
+		_button(buttons, "Apply in place", desk.apply_wing).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_button(buttons, "Cancel", desk.put_back)
+	var hint := _label(_wing, "Place on a tank wall. Use 2× for a pair.\nPick up a wing to edit it again.", 13, DIM)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_sync_wing()
+
+
+func _adjust_wing(value: float, key: String) -> void:
+	if not desk.held or not _wing.visible:
+		return
+	var dimensions := desk.held.parts[0].get_info().wing.duplicate()
+	dimensions[key] = value
+	desk.resize_wing(dimensions)
+	_sync_wing()
+
+
+func _sync_wing() -> void:
+	var info := desk.held.parts[0].get_info()
+	for key in _wing_fields:
+		_wing_fields[key].set_value_no_signal(info.wing[key])
+	_wing_stats.text = "Each: %.2f m²   ·   %.1f kg   ·   %d credits" % [info.area, info.dry_mass, roundi(info.price)]
+	_wing_preview.queue_redraw()
+
+
+func _draw_wing() -> void:
+	if not desk.held or not _wing.visible:
+		return
+	var info := desk.held.parts[0].get_info()
+	var plan := PackedVector2Array()
+	var front := PackedVector2Array()
+	for p in info.wing_points:
+		plan.append(Vector2(p.x, -p.y))
+		front.append(Vector2(p.x, p.z if info.wing.port else -p.z))
+	_draw_profile(plan, Rect2(0, 0, 156, 90), "TOP")
+	_draw_profile(front, Rect2(160, 0, 116, 90), "FRONT")
+
+
+func _draw_profile(points: PackedVector2Array, rect: Rect2, caption: String) -> void:
+	var hull := Geometry2D.convex_hull(points)
+	var bounds := Rect2(hull[0], Vector2.ZERO)
+	for p in hull:
+		bounds = bounds.expand(p)
+	var fit := minf((rect.size.x - 18.0) / bounds.size.x, 58.0 / bounds.size.y)
+	for k in hull.size():
+		hull[k] = rect.get_center() + Vector2(0, 7) + (hull[k] - bounds.get_center()) * fit
+	_wing_preview.draw_style_box(_box(Color(0.065, 0.095, 0.14)), rect)
+	_wing_preview.draw_string(get_theme_default_font(), rect.position + Vector2(7, 15), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, DIM)
+	_wing_preview.draw_colored_polygon(hull.slice(0, -1), Color(0.28, 0.55, 0.72))
+	_wing_preview.draw_polyline(hull, PALE, 1.5, true)
 
 
 # --- The rocket
@@ -308,7 +419,7 @@ func _refresh_goals() -> void:
 		var line := _label(_goals, "%s  %s" % ["✔" if goal[1] else "✖", goal[0]], 14, GREEN if goal[1] else RED)
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if _said <= 0.0:
-		_advice.text = facts.get_advice()
+		_advice.text = _building_advice()
 
 
 func open_planner() -> void:
@@ -453,7 +564,7 @@ func _refresh_bar() -> void:
 	_buttons[&"symmetry"].tooltip_text = "How many parts go around a wall at once"
 	_buttons[&"usual"].visible = desk.design.own_stages
 	_buttons[&"launch"].disabled = desk.design.is_empty() or not desk.design.has(&"is_command") or desk.held != null
-	_buttons[&"save"].disabled = desk.design.is_empty()
+	_buttons[&"save"].disabled = desk.design.is_empty() or desk.held != null
 	_buttons[&"payload"].disabled = desk.design.is_empty() or desk.held != null
 
 
@@ -466,11 +577,19 @@ func shows_balance() -> bool:
 	return _shows_balance
 
 
+func _building_advice() -> String:
+	if desk.held and not desk.held.parts[0].get_info().wing.is_empty():
+		if desk.picked_wing >= 0:
+			return "Apply in place to keep the mount, or click a wall to move the wing."
+		return "Adjust the wing on the left. Press %s for symmetry, then click a tank wall." % Actions.label(&"symmetry")
+	return facts.get_advice()
+
+
 func _process(delta: float) -> void:
 	if _said > 0.0:
 		_said -= delta
 		if _said <= 0.0:
-			_advice.text = facts.get_advice()
+			_advice.text = _building_advice()
 	if not visible:
 		return
 	if desk.held and desk.get_problem() != "":

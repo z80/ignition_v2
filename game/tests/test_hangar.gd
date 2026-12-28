@@ -608,3 +608,111 @@ func test_people_get_their_places() -> void:
 	game.free()
 	tree.root.size = before_
 	Actions.activate(Actions.Set.MAP)
+
+
+func test_wing_patterns_and_bounds() -> void:
+	for id: StringName in [&"wing_rectangular", &"wing_tapered", &"wing_delta"]:
+		var base := PartCatalogue.get_info(id)
+		check(base.category == RocketPart.Category.AIR and base.goes_on_walls and base.fins, "catalogue: " + id)
+		var info := base.resized({"span": 4.0, "chord": 2.0, "tip": 1.0, "clip": 0.0, "sweep": 0.0})
+		var expected: float = [8.0, 6.0, 4.0][info.pattern]
+		check_near(info.area, expected, 0.0001, "planform area")
+		check_near(info.dry_mass, 18.0 * expected, 0.001, "mass follows area")
+		var wing := PartCatalogue.make(id) as WingPart
+		wing.configure(info.wing)
+		var hull := (wing.get_node("Collision") as CollisionShape3D).shape as ConvexPolygonShape3D
+		check_equal(hull.points, info.wing_points, "collision uses the generator vertices")
+		var skin := (wing.get_node("Model") as MeshInstance3D).mesh
+		check(skin.get_faces().size() > 100, "visible skin and wind triangles")
+		check_near(skin.get_aabb().size.x, 4, 0.001, "rendered span")
+		if id == &"wing_delta":
+			check_equal(wing.points.size(), 25, "pointed tip")
+			wing.configure({"span": 4.0, "chord": 2.0, "clip": 25.0})
+			check_near(wing.area, 5, 0.001, "clipped delta")
+			check_equal(wing.points.size(), 48, "clipped tip has a full section")
+		if id == &"wing_rectangular":
+			check(not info.wing.has("tip") and not info.wing.has("sweep"), "rectangle stays rectangular")
+		var bad := base.resized({"span": -5.0, "chord": 0.5, "tip": 12.0, "thickness": "invalid"})
+		check(bad.area > 0 and bad.wing.span == 0.5 and bad.wing.thickness == 10.0, "bound unsafe inputs")
+		check(bad.wing.get("tip", 0.0) <= bad.wing.chord, "tip no wider than root")
+		wing.free()
+
+
+func test_wing_hangar_to_flight() -> void:
+	var hall := Hangar.new()
+	tree.root.add_child(hall)
+	var design := VesselDesign.new()
+	design.add(&"capsule", -1, Transform3D.IDENTITY)
+	var tank := design.attach(&"tank_large", &"Top", 0, &"Bottom")
+	design.attach(&"engine_large", &"Top", tank, &"Bottom")
+	design.order_stages()
+	hall.open(design)
+	var desk := hall.desk
+	var screen := hall.screen
+	var mass := screen.facts.mass
+	var price := screen.facts.price
+	screen._show_category(RocketPart.Category.AIR)
+	check(screen._cards.has(&"wing_tapered"), "a card in Air")
+	desk.symmetry = 2
+	desk.take_new(&"wing_tapered")
+	check(screen._wing.visible, "settings visible when picked up")
+	var fields := screen._wing_fields
+	fields.span.value = 5.0
+	fields.chord.value = 2.0
+	fields.tip.value = 1.0
+	fields.dihedral.value = 8.0
+	fields.incidence.value = 3.0
+	check_near(desk.held.parts[0].get_info().area, 7.5, 0.001, "settings changed the hand")
+	desk.put_on_wall(tank, 0.0, 2.0, 0.9)
+	check_equal(desk.get_problem(), "", "space for both wings")
+	desk._show_ghosts(Vector2.ZERO)
+	check_equal(desk._ghosts.size(), 2, "two previews")
+	check(desk.place(), "place the wings")
+	check(not screen._wing.visible, "back to catalogue")
+	check_equal(desk.design.parts.size(), 5, "both placed")
+	check_near(screen.facts.mass, mass + 270.0, 0.01, "both wings weighed")
+	check_near(screen.facts.price, price + 406.0, 0.01, "both wings priced")
+	var a := desk.nodes[3].describe(desk.design.parts[3].at)
+	var b := desk.nodes[4].describe(desk.design.parts[4].at)
+	check_near(a.center.x, -b.center.x, 0.001, "lateral balance")
+	check(a.center.z > 0.2 and b.center.z > 0.2, "tips rise on both wings")
+	check(a.fins[0].normal.y < 0.0 and b.fins[0].normal.y < 0.0, "positive incidence both sides")
+	check_near(a.fins[0].normal.x, -b.fins[0].normal.x, 0.0001, "mirrored lift")
+	check_near(a.fins[0].area, 7.5, 0.001, "area for the core")
+	var saved := JSON.stringify(desk.design.to_dictionary())
+	desk.pick(4)
+	screen._wing_fields.span.value = 3.0
+	desk._show_ghosts(Vector2.ZERO, true)
+	check_equal(desk._ghosts.size(), 2, "edit previews the original pair")
+	check(desk.get_targets().is_empty(), "preview does not place")
+	desk.apply_wing()
+	check_near(desk.design.parts[3].get_info().wing.span, 3.0, 0.001, "both changed in place")
+	check_near(screen.facts.mass, mass + 162.0, 0.01, "balance updates immediately")
+	desk.undo()
+	check_equal(JSON.stringify(desk.design.to_dictionary()), saved, "undo whole edit")
+	desk.redo()
+	check_near(desk.design.parts[4].get_info().wing.span, 3.0, 0.001, "redo")
+	desk.copy(3)
+	check_near(desk.held.parts[0].get_info().wing.span, 3.0, 0.001, "copy dimensions")
+	desk.put_on_wall(tank, 0.0, 2.0, 0.9)
+	check(not desk.place(), "can't put wings through each other")
+	desk.put_back()
+	check_near(PartCatalogue.get_info(&"wing_tapered").wing.span, 4.0, 0.001, "catalogue unchanged")
+	var again := VesselDesign.from_dictionary(JSON.parse_string(saved))
+	check_equal(JSON.stringify(again.to_dictionary()), saved, "JSON round trip")
+	var ship := again.build()
+	tree.root.add_child(ship)
+	check_near(ship.core.get_mass(), mass + 270.0, 0.01, "flight and hangar agree")
+	check_near(ship.core.get_center_of_mass().x, 0.0, 0.001, "balanced in flight")
+	check(ship.get_part(again.parts[3].name) is WingPart, "wing found on flight vessel")
+	var restored := VesselDesign.from_vessel(ship)
+	check_equal(restored.parts[4].get_info().wing, again.parts[4].get_info().wing, "scene round trip")
+	for wait in 180:
+		if ship.core.is_shape_ready():
+			break
+		await tree.process_frame
+	check(is_finite(ship.core.get_air_center()), "wind table ready")
+	ship.free()
+	hall.close()
+	hall.free()
+	Actions.activate(Actions.Set.MAP)
