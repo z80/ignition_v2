@@ -41,6 +41,11 @@ Open the folder `game` in Godot. F5 starts the game with its main menu, F6 the o
 built first by itself. The three files in `.export` belong together: the program, the `.pck` with all pictures and
 sounds, and the `.dll`.
 
+**Icon and loading picture** are drawn by two small programs, so their words and colours can be changed there:
+`uv run --with pillow tools/icon/make_icon.py game` and `uv run --with pillow tools/splash/make_splash.py game/splash.png`.
+
+![Loading picture](game/splash.png)
+
 ## Menus
 
 ![Menus](docs/images/menus.jpg)

@@ -29,7 +29,8 @@ const GROUPS: Array[Vector2] = [
 @export var shared_phrases: Phrases ## For everybody who has none of his own.
 ## Name of a character, for example "Edwin": what only he says.
 @export var own_phrases: Dictionary[String, Phrases] = {}
-@export_range(0.0, 1.0, 0.01) var speech_chance := 1.0 ## Of each wave, at the player or at a rocket. 0: never, 1: always.
+@export_range(0.0, 1.0, 0.01) var speech_chance_player := 1.0 ## Of each wave at the player. 0: never, 1: always.
+@export_range(0.0, 1.0, 0.01) var speech_chance_rocket := 0.1 ## Of each wave or cheer for a rocket. 0: never, 1: always.
 @export_range(0.5, 20.0, 0.1, "suffix:s") var balloon_seconds := 4.0 ## So long a balloon stays.
 @export_range(5.0, 200.0, 1.0, "suffix:m") var balloon_reach := 45.0 ## From farther away it cannot be read.
 @export var wave_pause := Vector2(25.0, 50.0) ## s, at least and at most, until the same person waves at the player again.
@@ -47,7 +48,8 @@ var has_monument := false
 var away := "" ## Who the player is at the moment: not in the crowd.
 
 var people: Array[Spectator] = []
-var balloons: Array[Dictionary] = [] ## "who", "words", "age" and "left" (s) for each. Drawn by balloons.gd.
+## "who", "words", "age" and "left" (s) for each. Drawn by balloons.gd, which adds a "lift" once it has found a place.
+var balloons: Array[Dictionary] = []
 
 var _look := 0.0
 var _since_crash := INF ## s
@@ -183,11 +185,12 @@ func _on_exploded(place: Vector3, energy: float) -> void:
 
 # --- What they say
 
-## Somebody begins to wave: at the player, or at the rocket.
+## Somebody begins to wave or to cheer: for the player, or for a rocket. Whoever still has a balloon finishes that first.
 func somebody_waves(someone: Spectator) -> void:
-	if randf() >= speech_chance or balloons.any(func(balloon: Dictionary) -> bool: return balloon["who"] == someone and balloon["age"] < 2.0):
+	if randf() >= (speech_chance_player if someone.greets else speech_chance_rocket):
 		return
-	balloons = balloons.filter(func(balloon: Dictionary) -> bool: return balloon["who"] != someone) # The next thought.
+	if balloons.any(func(balloon: Dictionary) -> bool: return balloon["who"] == someone):
+		return
 	var words := get_next_words(someone.who, _get_occasion(someone))
 	if words != "":
 		balloons.append({"who": someone, "words": words, "age": 0.0, "left": balloon_seconds})
@@ -202,7 +205,7 @@ func _let_balloons_go(delta: float) -> void:
 
 
 func _get_occasion(someone: Spectator) -> StringName:
-	if has_player and event == Event.NOTHING and someone.position.distance_to(player_place) < 9.0:
+	if someone.greets:
 		if agency.is_glowing(away):
 			return &"glowing"
 		if agency.is_hurt(away):

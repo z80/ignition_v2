@@ -280,7 +280,9 @@ func test_words_above_their_heads() -> void:
 	scene.new_game()
 	Engine.time_scale = 4.0
 	check(people.shared_phrases != null and people.shared_phrases.waving.size() > 20, "lines for everybody")
-	check_equal(people.speech_chance, 1.0, "always, until somebody knows better")
+	check_equal(people.speech_chance_player, 1.0, "always for the player")
+	check_equal(people.speech_chance_rocket, 0.1, "seldom for a rocket")
+	people.speech_chance_rocket = 0.0
 	people.wave_pause = Vector2(3.0, 4.0)
 	for i in 5:
 		await tree.process_frame
@@ -302,12 +304,23 @@ func test_words_above_their_heads() -> void:
 		time += tree.root.get_process_delta_time()
 	check(time < 5.0, "then it is gone: %.1f s" % time)
 	# Never: also a chance of nothing is possible.
-	people.speech_chance = 0.0
 	people.balloons.clear()
+	ada.greets = false
 	for k in 50:
 		people.somebody_waves(ada)
-	check(people.balloons.is_empty(), "nobody speaks")
-	people.speech_chance = 0.3
+	check(people.balloons.is_empty(), "nobody speaks to a rocket")
+	ada.greets = true
+	people.somebody_waves(ada)
+	check_equal(people.balloons.size(), 1, "but to the player")
+	# Each message has its full time: the next one does not push it away.
+	var first: Dictionary = people.balloons[0]
+	first["age"] = 3.0
+	for k in 20:
+		people.somebody_waves(ada)
+	check(people.balloons.size() == 1 and people.balloons[0]["words"] == first["words"], "one thing after the other")
+	people.balloons.clear()
+	ada.greets = false
+	people.speech_chance_rocket = 0.3
 	var count := 0
 	seed(3)
 	for k in 1000:
@@ -332,6 +345,7 @@ func test_words_above_their_heads() -> void:
 	people.player_place = ada.position
 	people.has_player = true
 	people.event = Spectators.Event.NOTHING
+	ada.greets = true
 	scene.agency.hurt(people.away, true)
 	check_equal(people._get_occasion(ada), &"glowing", "to somebody who glows")
 	scene.agency.hurt(people.away)
@@ -345,6 +359,51 @@ func test_words_above_their_heads() -> void:
 	for occasion: StringName in [&"waving", &"launch", &"crash", &"glowing", &"blown_away"]:
 		for line in people.shared_phrases.get_lines(occasion):
 			check(line.length() < 75, "short enough: " + line)
+
+
+## A balloon does not take the place of one that has gone.
+func test_balloons_keep_their_places() -> void:
+	scene.new_game()
+	for i in 5:
+		await tree.process_frame
+	var drawer: Control = scene.find_children("*", "Control", true, false).filter(func(node: Node) -> bool:
+		return node.get_script() == preload("res://world/residents/balloons.gd"))[0]
+	people.set_process(false)
+	drawer.set_process(false)
+	people.balloons.clear()
+	var before_size := tree.root.size
+	tree.root.size = Vector2i(1600, 900) # Without a window it is tiny, and has no room for words.
+	await tree.process_frame
+	var camera := tree.root.get_camera_3d()
+	for k in 3:
+		var someone := people.find(["Ada", "Maya", "Otto"][k])
+		someone.visible = true
+		someone.position = people.to_local(camera.global_position - camera.global_basis.z * (9.0 + k))
+		people.balloons.append({"who": someone, "words": "Number %d says something." % k, "age": 0.0, "left": 4.0})
+	drawer._place_all()
+	check_equal(drawer._placed.size(), 3, "all three have a place")
+	var before := {}
+	for one: Dictionary in drawer._placed:
+		before[one["words"]] = one["box"]
+		for other: Dictionary in drawer._placed:
+			check(one == other or not (one["box"] as Rect2).intersects(other["box"]), "none hides another one")
+	people.balloons.pop_front()
+	drawer._place_all()
+	check_equal(drawer._placed.size(), 2, "one has gone")
+	for one: Dictionary in drawer._placed:
+		check_equal(one["box"], before[one["words"]], "the others stay where they are")
+	tree.root.size = before_size
+
+
+## The stage that Space fires, with its key beside it.
+func test_next_stage() -> void:
+	scene.hangar.launched.emit(ReadyMade.get_design(&"Sparrow"))
+	for i in 5:
+		await tree.process_frame
+	var stages: Array = scene.pilot.vessel.core.get_stages()
+	check_equal(FlightHud.get_next_stage(stages), 3, "the main engine on the pad")
+	check_equal(FlightHud.get_next_stage([stages[0]]), -1, "nothing is left")
+	check_equal(FlightHud.get_next_stage([]), -1, "not even a stage")
 
 
 ## Nobody has short hair any more: from below the waist down to the lower leg.

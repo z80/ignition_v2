@@ -403,15 +403,20 @@ func _draw_stages(s: float, core: IgnVessel) -> void:
 		burning = false
 	if rows.is_empty():
 		return
-	_panel(Rect2(10 * s, y - 30 * s * maxi(rows.size(), 1) - 34 * s, 262 * s, 30 * s * maxi(rows.size(), 1) + 48 * s))
+	_panel(Rect2(10 * s, y - 30 * s * rows.size() + 2 * s, 262 * s, 30 * s * rows.size() + 12 * s))
 	rows.reverse()
+	var next := get_next_stage(_stages)
 	for row: Array in rows:
 		var stage: Dictionary = row[0]
 		var now: bool = row[1]
 		var name_ := "Burning" if now else ("Stage %d" % (int(stage["stage"]) + 1) if stage["speed_change"] > 1.0 else ("Parachute" if stage["stage"] == 0 else "Separate"))
 		_text(Vector2(22 * s, y), name_, 16 * s, ORANGE if now else PALE)
+		var after := 112.0 * s
+		if not now and int(stage["stage"]) == next:
+			var beside := 22 * s + _font.get_string_size(name_, HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(int(16 * s), 1)).x + 10 * s
+			after = maxf(after, beside + _draw_key(Vector2(beside, y - 6 * s), Actions.label(&"stage"), s) + 8 * s)
 		# Whoever sits in what falls off then. Perhaps on purpose, so nobody is asked.
-		var at := (268.0 if stage["speed_change"] > 1.0 else 112.0) * s
+		var at := 268.0 * s if stage["speed_change"] > 1.0 else after
 		for who: String in _falling.get(int(stage["stage"]), []) if not now else []:
 			var picture := Figure.get_face(who)
 			if picture:
@@ -426,7 +431,31 @@ func _draw_stages(s: float, core: IgnVessel) -> void:
 				draw_rect(Rect2(22 * s, y + 5 * s, 238 * s, 4 * s), Color(1, 1, 1, 0.15))
 				draw_rect(Rect2(22 * s, y + 5 * s, 238 * s * part, 4 * s), ORANGE)
 		y -= 30 * s
-	_text(Vector2(22 * s, y), "Next stage: %s" % Actions.label(&"stage"), 13 * s, DIM)
+
+
+## The number of the stage that the next press fires, or -1. `stages`: see IgnVessel.get_stages(), the first one burns already.
+static func get_next_stage(stages: Array) -> int:
+	return int(stages[1]["stage"]) if stages.size() > 1 else -1
+
+
+## A small key with its name on it, `at` the middle of its left side. Returns how wide it is.
+func _draw_key(at: Vector2, label: String, s: float) -> float:
+	const WIDEST := 74.0
+	var points := maxi(int(12 * s), 1)
+	var letters := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
+	if letters > WIDEST * s:
+		points = maxi(int(points * WIDEST * s / letters), 1)
+		letters = _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
+	var cap := Rect2(at.x, at.y - 9 * s, maxf(letters + 12 * s, 18 * s), 18 * s)
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0.16, 0.19, 0.24, 0.95)
+	box.border_color = DIM
+	box.set_border_width_all(maxi(int(s), 1))
+	box.border_width_bottom = maxi(int(3 * s), 2) # Like a real one, seen from above.
+	box.set_corner_radius_all(int(4 * s))
+	draw_style_box(box, cap)
+	draw_string(_font, Vector2(cap.position.x, at.y + 3.5 * s), label, HORIZONTAL_ALIGNMENT_CENTER, cap.size.x, points, PALE)
+	return cap.size.x
 
 
 func _radius() -> float:
