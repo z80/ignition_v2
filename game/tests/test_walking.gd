@@ -75,6 +75,22 @@ func test_jumps_higher_on_the_moon() -> void:
 	check_near(await _highest_of_a_jump(), player.jump_height * 9.81 / 1.62, 0.7, "on the Moon")
 
 
+## Holding the key in the air: only with a jetpack.
+func test_jetpack_only_if_he_has_one() -> void:
+	await _stand(&"home", 7.45, -177.2)
+	check(not player.has_jetpack, "for now nobody has one")
+	for has: bool in [false, true]:
+		player.has_jetpack = has
+		var start := world.get_height_of(player.global_position)
+		var highest := 0.0
+		Input.action_press(&"jump")
+		for i in 240:
+			await tree.physics_frame
+			highest = maxf(highest, world.get_height_of(player.global_position) - start)
+		Input.action_release(&"jump")
+		check(highest > 4.0 if has else highest < player.jump_height + 0.2, "with it: %s, %.1f m" % [has, highest])
+
+
 func test_moving_the_origin_is_not_felt() -> void:
 	await _stand(&"home", 7.45, -177.2)
 	var place := world.get_place(player.global_position)

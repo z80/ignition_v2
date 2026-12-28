@@ -15,7 +15,7 @@ Everything about flying, building and living with the consequences. What the gam
 |---|---|
 | W A S D, mouse | Walk, look around |
 | Shift | Run |
-| Space | Jump; hold it in the air for the jetpack |
+| Space | Jump. On the Moon it carries much higher |
 | [ and ] | At the base: continue as somebody else. Or stand in front of him and press F |
 | Tab, held | The mouse pointer, for a click on a face |
 | V | Through the eyes, or from behind |

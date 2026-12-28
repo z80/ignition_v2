@@ -11,7 +11,7 @@
 - **Dock** ships in orbit, pump fuel from one to another, and leave a big ship up there while only its lander goes down.
 - **Plan** the way on the map, with a planner that shows when it is a good time to leave for Mars.
 - **Take care of your crew.** Far from Earth there is radiation, so long flights need thick walls. Or somebody comes home glowing.
-- **Walk around** at the base, on the Moon and on Mars, with a jetpack.
+- **Walk around** at the base, on the Moon and on Mars.
 
 ![The flight to Mars](docs/images/mars.jpg)
 

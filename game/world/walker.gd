@@ -13,6 +13,7 @@ extends CharacterBody3D
 @export var run_speed := 7.0
 @export var swim_speed := 1.6
 @export var jump_height := 1.1 ## At the gravity of the Earth. Lower gravity carries farther.
+@export var has_jetpack := false ## Off: he only jumps, on every planet.
 @export var jetpack_thrust := 7.0 ## m/s² more than the gravity. Hold the jump key in the air.
 @export var jetpack_speed := 14.0
 @export var push_strength := 850.0 ## N. Enough for stones up to about 100 kg on Earth.
@@ -201,7 +202,7 @@ func _physics_process(delta: float) -> void:
 		if Input.is_action_just_pressed(&"jump") and _in_the_air < 0.12 and not _jumped:
 			rising = sqrt(2.0 * 9.81 * jump_height) # Just past an edge.
 			_jumped = true
-		elif Input.is_action_pressed(&"jump") and _in_the_air > 0.35 and not is_hurt:
+		elif has_jetpack and Input.is_action_pressed(&"jump") and _in_the_air > 0.35 and not is_hurt:
 			_flies = true
 			rising = minf(rising + (gravity + jetpack_thrust) * delta, maxf(jetpack_speed, rising))
 		var steering := 9.0 if _flies else 4.0

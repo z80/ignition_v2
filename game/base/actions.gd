@@ -27,7 +27,7 @@ const LIST := {
 	&"walk_back": [Set.ON_FOOT, "Walk back", "key:S", "axis:1+"],
 	&"walk_left": [Set.ON_FOOT, "Walk left", "key:A", "axis:0-"],
 	&"walk_right": [Set.ON_FOOT, "Walk right", "key:D", "axis:0+"],
-	&"jump": [Set.ON_FOOT, "Jump, jetpack", "key:Space", "joy:0"],
+	&"jump": [Set.ON_FOOT, "Jump", "key:Space", "joy:0"],
 	&"sprint": [Set.ON_FOOT, "Run", "key:Shift", "joy:7"],
 	&"use": [Set.ON_FOOT, "Use, enter", "key:F", "joy:2"],
 	&"next_ship": [Set.ALWAYS, "Next person on board or at the base", "key:BracketRight", ""],

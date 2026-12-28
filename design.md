@@ -774,7 +774,7 @@ The old astronaut was a simulated body, held upright by a feedback torque. That 
 | **In space** | Real physics for motion and collisions, with strong assistance |
 | **Knocked over** | By the exhaust of an engine or an explosion: he tumbles, lies there for a moment, and gets up. This is funny, and nobody is hurt |
 
-**Implemented:** walking, running, jumping, jetpack and swimming (`world/walker.gd`, `world/player.tscn`). On bodies without breathable air he wears a suit.
+**Implemented:** walking, running, jumping and swimming (`world/walker.gd`, `world/player.tscn`). A jetpack too, but it is switched off (`has_jetpack`): perhaps something to be earned later. On bodies without breathable air he wears a suit.
 
 - The ground is solid within 24 m of everything that asks for it (`IgnWorldView.keep_solid_near`), built in the background from the same finest cubes that are drawn, and independent of the camera. The same will carry vessels.
 - After 1 km, the origin of the scene moves to the player (`move_origin`). A test checks that nobody notices.
@@ -1492,7 +1492,7 @@ Learned, and to be kept in mind:
 
 - **Done:** one planet in real scale from the ground to far away, sky and atmosphere (`IgnWorldView`, scene `world/first_planet.tscn`).
 - **Done:** terrain from layers, stamps and rules for Earth, Moon and Mars, and for the Earth and Moon of the real Solar System; placing objects in the editor. Colours are provisional.
-- **Done:** ground textures; solid ground; a resident who walks, runs, jumps, swims and uses a jetpack.
+- **Done:** ground textures; solid ground; a resident who walks, runs, jumps, swims, and could use a jetpack.
 - **Done:** rocks and plants in cells near the player; stones that can be kicked; saving what was moved.
 - Left: a first version of the "Ignition" tab, and soft transitions between levels of terrain detail.
 - Static rocks and plants in cells.

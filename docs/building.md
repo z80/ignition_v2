@@ -84,6 +84,8 @@ In the editor, select `World` and change latitude, longitude, altitude or time t
 
 Press Enter near the ground to walk, and Enter again to fly.
 
+The person on foot has a jetpack if *Has Jetpack* is on: open `world/player.tscn` and select **Player**. Then hold Space in the air. It is off for now.
+
 ## Editing a planet
 
 Select `World` in `world/first_planet.tscn`. In the toolbar above the 3D view:
