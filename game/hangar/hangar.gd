@@ -46,6 +46,9 @@ func _ready() -> void:
 	_layer.hide()
 	add_child(_layer)
 	desk.changed.connect(_on_changed)
+	desk.design_opened.connect(_frame_rocket)
+	desk.lifted.connect(camera.follow)
+	desk.panned.connect(camera.pan)
 	desk.hand_changed.connect(_on_changed)
 	for sound: StringName in SOUNDS:
 		var player := AudioStreamPlayer.new()
@@ -127,7 +130,6 @@ func open(design: VesselDesign, who := "", world: IgnWorldView = null) -> void:
 	desk.set_design(design)
 	desk.is_active = true
 	camera.is_active = true
-	camera.frame(desk.get_extent().x, desk.get_extent().y)
 	camera.make_current()
 	_cable.show()
 	set_process(true)
@@ -153,11 +155,16 @@ func _on_launch() -> void:
 	launched.emit(design)
 
 
-## The view follows the rocket while it grows.
+func _frame_rocket() -> void:
+	_reach = desk.get_extent()
+	camera.frame(_reach.x + desk.position.y, _reach.y)
+
+
+## The view follows the rocket while it grows unless the player chose a section.
 func _on_changed() -> void:
 	var reach := desk.get_extent()
-	if camera.is_active and not desk.design.is_empty() and absf(reach.y - _reach.y) > 0.3:
-		camera.frame(reach.x, reach.y)
+	if camera.is_active and camera.automatic and not desk.design.is_empty() and absf(reach.y - _reach.y) > 0.3:
+		camera.frame(reach.x + desk.position.y, reach.y)
 	_reach = reach
 
 
@@ -180,6 +187,15 @@ func _process(_delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not (get_viewport().gui_get_focus_owner() is LineEdit):
+		if event.is_action_pressed(&"frame_rocket"):
+			_frame_rocket()
+		elif event.is_action_pressed(&"focus_part") and desk.hovered >= 0 and not desk.held:
+			var part := desk.design.parts[desk.hovered]
+			var info := part.get_info()
+			var length := info.height * part.stretch
+			var middle := part.at * (Vector3.UP * (0.5 * length))
+			camera.focus_part(desk.position + desk._shown.position + middle, maxf(length, 2.0 * info.radius))
 	# A click with the right button puts the part back; turning the view does not.
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and not event.pressed and camera.was_click():
 		desk.put_back()

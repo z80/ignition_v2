@@ -8,13 +8,15 @@ const DOOR := 7.5
 const HIGH := 26.5
 const FOV := 62.0 ## Degrees, as long as there is room behind the camera.
 
-var center := Vector3.ZERO ## Middle of the floor.
+var center := Vector3.ZERO ## Horizontal position of the pivot in the hall.
+var automatic := true
 var is_active := false
 var yaw := 0.35 ## 0: from the back wall, looking out of the door.
 var pitch := -0.06
 var distance := 10.0
 var height := 7.5
 
+var _wanted_center := Vector3.ZERO
 var _wanted_height := 7.5
 var _wanted_distance := 10.0
 var _moved := 0.0
@@ -28,13 +30,29 @@ func _init() -> void:
 
 ## Puts everything into the picture.
 func frame(middle: float, high: float) -> void:
-	_wanted_height = middle
+	automatic = true
+	_wanted_center = Vector3.ZERO
+	_wanted_height = clampf(middle, 0.5, HIGH)
 	_wanted_distance = clampf(high * 0.78 + 4.5, 6.0, 34.0)
 
 
-## The rocket has grown by a part: follows without changing the distance.
+## Keep the same section in view as the rocket lifts to make room for another stage.
 func follow(change: float) -> void:
-	_wanted_height += change
+	if not automatic:
+		_wanted_height = clampf(_wanted_height + change, 0.5, HIGH)
+		height = clampf(height + change, 0.5, HIGH)
+
+
+func pan(change: float) -> void:
+	automatic = false
+	_wanted_height = clampf(_wanted_height + change, 0.5, HIGH)
+
+
+func focus_part(point: Vector3, size: float) -> void:
+	automatic = false
+	_wanted_center = Vector3(point.x, 0.0, point.z)
+	_wanted_height = clampf(point.y, 0.5, HIGH)
+	_wanted_distance = clampf(size * 1.5 + 1.0, 2.5, 40.0)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -46,13 +64,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			yaw -= way.x
 			pitch = clampf(pitch - way.y, -1.3, 0.9)
 			_moved += event.relative.length()
-		elif event.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
-			_wanted_height = clampf(_wanted_height + event.relative.y * 0.02, 0.5, HIGH)
 	elif event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_wanted_distance = maxf(minf(_wanted_distance, _get_room() * 1.45) * 0.88, 2.5)
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_wanted_distance = minf(_wanted_distance / 0.88, 40.0)
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			var closer: bool = event.button_index == MOUSE_BUTTON_WHEEL_UP
+			if event.shift_pressed:
+				pan((1.0 if closer else -1.0) * (event.factor if event.factor > 0.0 else 1.0))
+			else:
+				automatic = false
+				if closer:
+					_wanted_distance = maxf(minf(_wanted_distance, _get_room() * 1.45) * 0.88, 2.5)
+				else:
+					_wanted_distance = minf(_wanted_distance / 0.88, 40.0)
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
 			_moved = 0.0
 
@@ -68,8 +90,10 @@ func _process(delta: float) -> void:
 	var typing := get_viewport().gui_get_focus_owner() is LineEdit
 	if not typing:
 		var way := Input.get_axis(&"view_down", &"view_up")
-		_wanted_height = clampf(_wanted_height + way * delta * 8.0, 0.5, HIGH)
+		if way != 0.0:
+			pan(way * delta * 8.0)
 	var soft := 1.0 - exp(-delta * 8.0)
+	center = center.lerp(_wanted_center, soft)
 	height = lerpf(height, _wanted_height, soft)
 	distance = lerpf(distance, minf(_wanted_distance, _get_room()), soft)
 	# With the back to the wall, a wider view shows what is left of a tall rocket.
@@ -84,6 +108,8 @@ func _process(delta: float) -> void:
 ## Distance to the wall behind the camera.
 func _get_room() -> float:
 	var away := Vector2(sin(yaw), cos(yaw)) * cos(pitch)
-	if away.y < -1.0e-4 and absf(away.x / away.y) * (HALF + 1.5) <= DOOR:
+	if away.y < -1.0e-4 and absf(center.x + away.x * (-HALF - 1.5 - center.z) / away.y) <= DOOR:
 		return 40.0 # Out through the door.
-	return minf(HALF / maxf(absf(away.x), 1.0e-4), HALF / maxf(absf(away.y), 1.0e-4))
+	var side := (HALF - signf(away.x) * center.x) / maxf(absf(away.x), 1.0e-4)
+	var back := (HALF - signf(away.y) * center.z) / maxf(absf(away.y), 1.0e-4)
+	return maxf(minf(side, back), 0.1)

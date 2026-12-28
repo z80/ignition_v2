@@ -6,6 +6,9 @@ extends Node3D
 
 signal changed ## The design is different now.
 signal hand_changed
+signal design_opened
+signal lifted(change: float)
+signal panned(change: float)
 signal said(text: String)
 signal did(what: StringName) ## put, take or no; for sounds.
 signal crew_changed ## Somebody has another place, or is in the hand.
@@ -37,6 +40,9 @@ var _turn := 0.0
 var _undo: Array[Dictionary] = []
 var _redo: Array[Dictionary] = []
 var _before_pick := {} ## The rocket before a part was taken off.
+var _middle_part := -1
+var _middle_motion := Vector2.ZERO
+var _panning := false
 var _press := Vector2.INF ## Where the mouse button went down, while it is held.
 var _good := _tint(Color(0.35, 1.0, 0.45, 0.30))
 var _bad := _tint(Color(1.0, 0.25, 0.15, 0.45))
@@ -70,11 +76,14 @@ func set_design(new_design: VesselDesign) -> void:
 	_undo.clear()
 	_redo.clear()
 	_offset = _get_offset()
+	_shown.position.y = _offset
 	_show()
+	design_opened.emit()
 
 
 func _show() -> void:
 	hovered = -1
+	_middle_part = -1
 	for child in _shown.get_children():
 		_shown.remove_child(child)
 		child.queue_free()
@@ -186,6 +195,7 @@ func remember_all_and_clear() -> void:
 		remember()
 	design = VesselDesign.new()
 	_show()
+	design_opened.emit()
 
 
 func can_undo() -> bool:
@@ -550,8 +560,11 @@ func _on_screen(place_: Vector3) -> Vector2:
 # --- Pictures of the hand
 
 func _process(delta: float) -> void:
+	var before := _offset
 	_offset = lerpf(_offset, _get_offset(), 1.0 - exp(-delta * 7.0))
 	_shown.position.y = _offset
+	if is_active and _offset != before:
+		lifted.emit(_offset - before)
 	if not is_active or camera == null:
 		return
 	var mouse: Vector2 = get_mouse.call()
@@ -640,7 +653,26 @@ func get_marks() -> PackedVector2Array:
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_active:
 		return
-	if event.is_action_pressed(&"place_part"):
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_MIDDLE and event.pressed:
+		_middle_motion = Vector2.ZERO
+		_panning = false
+	# A middle click copies only on release. Never pick up a branch during a pan.
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_MIDDLE and event.is_action(&"copy_part"):
+		if event.pressed:
+			_middle_part = hovered
+		else:
+			if not _panning and _middle_part >= 0 and _middle_part == hovered and held == null and person == "":
+				copy(_middle_part)
+			_middle_part = -1
+			_panning = false
+	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
+		_middle_motion += event.relative
+		if _panning or _middle_motion.length() >= 6.0:
+			_panning = true
+			if _middle_motion.y != 0.0:
+				panned.emit(_middle_motion.y * 0.02)
+			_middle_motion = Vector2.ZERO
+	elif event.is_action_pressed(&"place_part"):
 		var at: Vector2 = get_mouse.call()
 		var seat := find_seat(at, 0.55)
 		if person != "":

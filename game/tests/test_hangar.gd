@@ -46,6 +46,104 @@ func _stages_of(design: VesselDesign) -> Dictionary:
 	return out
 
 
+func test_hangar_camera_modes() -> void:
+	var hall := Hangar.new()
+	tree.root.add_child(hall)
+	hall.open(_sparrow())
+	var desk := hall.desk
+	var camera := hall.camera
+	var home := Actions.text_to_event("key:Home") as InputEventKey
+	home.pressed = true
+	var focus := Actions.text_to_event("key:F") as InputEventKey
+	focus.pressed = true
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	var middle := InputEventMouseButton.new()
+	middle.button_index = MOUSE_BUTTON_MIDDLE
+	middle.pressed = true
+	var drag := InputEventMouseMotion.new()
+	drag.button_mask = MOUSE_BUTTON_MASK_MIDDLE
+	check(camera.automatic, "starts with the whole rocket")
+	var orbit := InputEventMouseMotion.new()
+	orbit.button_mask = MOUSE_BUTTON_MASK_RIGHT
+	orbit.relative = Vector2(15.0, 0.0)
+	camera._unhandled_input(orbit)
+	check(camera.automatic, "orbiting alone permits automatic framing")
+	var start_height := camera._wanted_height
+	Input.action_press(&"view_up")
+	camera._process(0.1)
+	Input.action_release(&"view_up")
+	check(not camera.automatic and camera._wanted_height > start_height, "keyboard pan switches to manual")
+	Input.action_press(&"view_down")
+	camera._process(0.1)
+	Input.action_release(&"view_down")
+	check_near(camera._wanted_height, start_height, 0.001, "opposite pan returns to the same pivot")
+	desk.hovered = desk.design.parts.size() - 1
+	hall._unhandled_input(focus)
+	check(camera._wanted_center.length() > 0.1, "focus moves off axis for a fin")
+	hall._unhandled_input(home)
+	check(camera._wanted_center == Vector3.ZERO, "Home restores the rocket axis")
+	var full := camera._wanted_distance
+	camera._unhandled_input(wheel)
+	check(not camera.automatic and camera._wanted_distance < full, "zoom keeps a manual view")
+	var zoom := camera._wanted_distance
+	var before := camera._wanted_height
+	wheel.shift_pressed = true
+	camera._unhandled_input(wheel)
+	check(camera._wanted_height > before and camera._wanted_distance == zoom, "shift-wheel pans without zooming")
+	desk.hovered = 4
+	desk._unhandled_input(middle)
+	check(desk.held == null, "middle press does not immediately copy")
+	drag.relative = Vector2(0.0, 25.0)
+	before = camera._wanted_height
+	desk._unhandled_input(drag)
+	middle.pressed = false
+	desk._unhandled_input(middle)
+	check(desk.held == null and camera._wanted_height > before, "middle drag over a tank only pans")
+	middle.pressed = true
+	desk._unhandled_input(middle)
+	drag.relative = Vector2(1.0, 1.0)
+	desk._unhandled_input(drag)
+	middle.pressed = false
+	desk._unhandled_input(middle)
+	check(desk.held != null, "middle click still copies with slight mouse motion")
+	desk.drop()
+	var alternate := Actions.text_to_event("joy:3") as InputEventJoypadButton
+	alternate.pressed = true
+	desk.hovered = 4
+	desk._unhandled_input(alternate)
+	check(desk.held != null, "non-mouse copy still works immediately")
+	desk.drop()
+	hall._unhandled_input(home)
+	check(camera.automatic and camera._wanted_distance == full, "Home restores automatic framing")
+	desk.hovered = 4
+	hall._unhandled_input(focus)
+	var tank := desk.design.parts[4]
+	var middle_y := tank.at.origin.y + tank.get_info().height * tank.stretch * 0.5
+	var relative_height := camera._wanted_height - desk._offset
+	check_near(relative_height, desk.position.y + middle_y, 0.001, "F targets the tank centre")
+	check(not camera.automatic, "focus chooses manual framing")
+	zoom = camera._wanted_distance
+	desk.remove_part(6)
+	for i in 40:
+		desk._process(0.05)
+		camera._process(0.05)
+	check_near(camera._wanted_height - desk._offset, relative_height, 0.001, "upper stage stays in view after removing lower stage")
+	check_near(camera._wanted_distance, zoom, 0.001, "stage removal keeps zoom")
+	desk.undo()
+	check(not camera.automatic and camera._wanted_distance == zoom, "undo keeps the view")
+	desk.set_design(_head())
+	check(camera.automatic, "opening a design resets manual mode")
+	var small := camera._wanted_distance
+	_add_stage(desk.design, 3, &"tank_large", &"engine_large")
+	desk._show()
+	check(camera._wanted_distance > small, "automatic mode follows a growing rocket")
+	hall.close()
+	hall.free()
+	Actions.activate(Actions.Set.MAP)
+
+
 func test_every_part_is_ready_for_the_hangar() -> void:
 	var all := PartCatalogue.get_all()
 	check(all.size() >= 20, "%d parts" % all.size())

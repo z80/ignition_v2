@@ -90,6 +90,8 @@ const LIST := {
 	&"symmetry": [Set.HANGAR, "Symmetry", "key:X", "joy:2"],
 	&"view_up": [Set.HANGAR, "View upwards", "key:W", ""],
 	&"view_down": [Set.HANGAR, "View downwards", "key:S", ""],
+	&"focus_part": [Set.HANGAR, "Focus on part", "key:F", ""],
+	&"frame_rocket": [Set.HANGAR, "Frame whole rocket", "key:Home", ""],
 }
 
 static var active_set := Set.MAP

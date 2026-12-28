@@ -38,7 +38,12 @@ sentence says what is still missing. Rockets are saved as files in the folder `r
 | X | How many go around a tank at once: 1, 2, 3, 4 or 6 |
 | Q, E | Turn the part. Shift: put fins, legs and side decouplers at any angle |
 | Ctrl+Z, Ctrl+Y | Undo, redo |
-| Right mouse button, wheel, W and S | Turn the view, closer, up and down |
+| Right drag, wheel | Orbit, zoom |
+| W / S, Shift + wheel, middle drag | Move the pivot up and down |
+| F | Focus on the part under the pointer |
+| Home | Fit the whole rocket and resume automatic framing |
+
+Panning, zooming or focusing keeps your view on that section while you build. Orbiting alone does not turn off automatic framing.
 
 **Dock a ship** takes a whole ship from the list into the hand and puts it onto a free docking port, on top or at a side.
 Only ships that have a free port themselves are in the list, your own too. Each docked ship keeps its own name, crew,

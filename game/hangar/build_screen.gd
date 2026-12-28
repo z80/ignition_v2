@@ -31,6 +31,7 @@ var _goals: VBoxContainer
 var _plan: Button
 var _stages: VBoxContainer
 var _totals: Label
+var _view_hint: Label
 var _advice: Label
 var _said := 0.0
 var _buttons: Dictionary[StringName, Button] = {}
@@ -271,6 +272,8 @@ func _make_rocket_panel() -> void:
 	_stages.add_theme_constant_override("separation", 8)
 	scroll.add_child(_stages)
 	_totals = _label(box, "", 15, DIM)
+	_view_hint = _label(box, "", 13, DIM)
+	_view_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
 ## After every change of the design.
@@ -428,6 +431,8 @@ func _make_bar() -> void:
 
 
 func _refresh_bar() -> void:
+	_view_hint.text = "Pan: %s / %s, Shift + wheel or middle drag\n%s: focus part     %s: fit rocket" % [
+		Actions.label(&"view_up"), Actions.label(&"view_down"), Actions.label(&"focus_part"), Actions.label(&"frame_rocket")]
 	_buttons[&"undo"].disabled = not desk.can_undo()
 	_buttons[&"redo"].disabled = not desk.can_redo()
 	_buttons[&"symmetry"].text = "%dx  (%s)" % [desk.symmetry, Actions.label(&"symmetry")]
