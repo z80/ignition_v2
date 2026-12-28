@@ -368,6 +368,7 @@ TEST_CASE("aircraft: propeller pulls along the nose and fades with forward airsp
 	const auto still = at(0);
 	CHECK(still.thrust == doctest::Approx(5200));
 	CHECK(still.rocket_thrust == 0);
+	CHECK(still.jet_thrust == 0);
 	CHECK(still.push.y == doctest::Approx(5200));
 	CHECK(still.push.x == 0);
 	CHECK(still.push.z == 0);
@@ -475,6 +476,174 @@ TEST_CASE("aircraft: a rocket sharing the propeller tank keeps its vacuum perfor
 	CHECK(v.parts[2].burns);
 	v.consume({}, c, 1);
 	CHECK(v.parts[0].fuel == doctest::Approx(9));
+}
+
+Vessel jet_plane() {
+	Vessel v;
+	VesselPart tank, jet, extension;
+	tank.dry_mass = 1000;
+	tank.seats = 1;
+	tank.fuel = tank.capacity = 30;
+	jet.parent = 0;
+	jet.dry_mass = 400;
+	jet.turbojet = jet.running = true;
+	jet.thrust = 40000;
+	jet.exhaust_space = jet.exhaust_ground = 32000;
+	jet.height = 2;
+	jet.center = { 0, -1.5, 0 };
+	jet.nozzle = { 0, -2.5, 0 };
+	extension.parent = 1;
+	extension.afterburner = true;
+	extension.dry_mass = 50;
+	extension.center = { 0, -3, 0 };
+	v.parts = { tank, jet, extension };
+	return v;
+}
+
+TEST_CASE("aircraft: turbojet burns dry or reheated fuel through one fixed nozzle") {
+	Vessel v = jet_plane();
+	v.parts[1].gimbal = 0.3;
+	Controls c = stick(1);
+	CHECK_FALSE(c.afterburner);
+	CHECK(v.has_reheat(1));
+	const auto step = [&](double throttle, double thrust, double flow, bool wet) {
+		c.throttle = throttle;
+		const auto f = v.forces(air, c, v.mass(), 1);
+		CHECK(f.thrust == doctest::Approx(thrust));
+		CHECK(f.jet_thrust == f.thrust);
+		CHECK(f.rocket_thrust == 0);
+		CHECK(f.push.y == doctest::Approx(thrust));
+		CHECK(f.push.x == 0);
+		CHECK(f.push.z == 0);
+		CHECK(f.flow == doctest::Approx(flow));
+		CHECK(v.parts[1].burns == (flow > 0));
+		CHECK(v.parts[1].reheat == wet);
+		CHECK_FALSE(v.parts[2].burns);
+		const double before = v.parts[0].fuel;
+		v.consume(air, c, 1);
+		CHECK(before - v.parts[0].fuel == doctest::Approx(flow));
+	};
+	step(1, 40000, 1.25, false);
+	c.afterburner = true;
+	step(1, 62000, 3, true);
+	step(0.85, 52700, 2.55, true);
+	step(0.84, 33600, 1.05, false);
+	step(1, 62000, 3, true);
+	step(0, 0, 0, false);
+	v.parts[1].splits = true;
+	step(1, 0, 0, false);
+	v.parts[1].splits = false;
+	v.parts[0].fuel = 0.1;
+	v.consume(air, c, 1);
+	CHECK(v.parts[0].fuel == 0);
+	step(1, 0, 0, false);
+}
+
+TEST_CASE("aircraft: only a direct, aligned aft extension supplies reheat") {
+	Vessel v = jet_plane();
+	Controls c = stick();
+	c.afterburner = true;
+	c.throttle = 1;
+	SUBCASE("bare engine") { v.parts.pop_back(); }
+	SUBCASE("on tank") { v.parts[2].parent = 0; }
+	SUBCASE("in front") { v.parts[2].center.y = 0; }
+	SUBCASE("off axis") { v.parts[2].center.x = 0.5; }
+	SUBCASE("gap") { v.parts[2].center.y -= 1; }
+	SUBCASE("reversed") { v.parts[2].turn = Quat::from_axis_angle({ 1, 0, 0 }, pi); }
+	SUBCASE("jettisoned") {
+		v.parts[2].splits = true;
+		v.parts[2].stage = 0;
+		CHECK(v.forces(air, c, v.mass(), 1).jet_thrust == doctest::Approx(62000));
+		REQUIRE(v.activate_stage().size() == 1);
+		v.flight.motion.v = {};
+	}
+	CHECK_FALSE(v.has_reheat(1));
+	CHECK(v.forces(air, c, v.mass(), 1).jet_thrust == doctest::Approx(40000));
+	CHECK_FALSE(v.parts[1].reheat);
+}
+
+TEST_CASE("aircraft: turbojet ram recovery, supersonic flight and flameout") {
+	Vessel v = jet_plane();
+	Controls c = stick();
+	c.throttle = 1;
+	AirState wind = air;
+	wind.sound = 300;
+	wind.velocity.y = 200;
+	const auto at = [&](double forward) {
+		v.flight.motion.v = wind.velocity + Vec3(0, forward, 0);
+		return v.forces(wind, c, v.mass(), 1).jet_thrust;
+	};
+	CHECK(at(300) == doctest::Approx(40000 * 1.42));
+	CHECK(v.forces(wind, c, v.mass(), 1).flow == doctest::Approx(1.25 * 1.42));
+	CHECK(at(360) == doctest::Approx(at(450)));
+	CHECK(at(540) > 20000);
+	wind.density *= 0.5;
+	CHECK(at(0) == doctest::Approx(20000));
+	c.afterburner = true;
+	const auto stopped = [&](double forward) {
+		CHECK(at(forward) == 0);
+		CHECK_FALSE(v.parts[1].burns);
+		CHECK_FALSE(v.parts[1].reheat);
+		v.consume(wind, c, 1);
+		CHECK(v.parts[0].fuel == 30);
+	};
+	stopped(700);
+	stopped(-100);
+	wind.underwater = true;
+	stopped(0);
+	wind.underwater = false;
+	wind.height = 30000;
+	stopped(0);
+	wind = {};
+	stopped(0);
+}
+
+TEST_CASE("aircraft: jet stages give static endurance but only rockets give vacuum delta-v") {
+	Vessel v = jet_plane();
+	v.parts[1].running = false;
+	v.parts[1].stage = 1;
+	const auto dry = v.stages(), wet = v.stages(true);
+	REQUIRE(dry.size() == 2);
+	REQUIRE(wet.size() == 2);
+	CHECK(dry[1].duration == doctest::Approx(24));
+	CHECK(dry[1].thrust_ground == doctest::Approx(40000));
+	CHECK(wet[1].duration == doctest::Approx(10));
+	CHECK(wet[1].thrust_ground == doctest::Approx(62000));
+	CHECK(wet[1].thrust_space == 0);
+	CHECK(wet[1].speed_change == 0);
+	v.activate_stage();
+	CHECK(v.has_thrust());
+	CHECK(v.fuel_of_engines(true) == 0);
+	CHECK(v.burn_time(10) == 0);
+	VesselPart rocket;
+	rocket.running = true;
+	rocket.parent = 0;
+	rocket.thrust = rocket.exhaust_space = rocket.exhaust_ground = 3000;
+	v.parts.push_back(rocket);
+	const auto mixed = v.stages(true);
+	REQUIRE(mixed.size() == 1);
+	CHECK(mixed[0].duration == doctest::Approx(7.5));
+	CHECK(mixed[0].thrust_space == doctest::Approx(3000));
+	CHECK(mixed[0].speed_change == doctest::Approx(3000 * std::log(1480.0 / 1450.0)));
+}
+
+TEST_CASE("aircraft: docking transforms and reindexes the turbojet and its extension together") {
+	Vessel host = prop_plane(), plane = jet_plane();
+	host.parts[0].seats = 1;
+	host.parts[0].port = plane.parts[0].port = true;
+	Controls c = stick();
+	c.throttle = 1;
+	c.afterburner = true;
+	plane.forces(air, c, plane.mass(), 1);
+	host.join(plane, 0, 0, 1, 2);
+	CHECK(host.has_reheat(3));
+	CHECK_FALSE(host.parts[3].reheat);
+	CHECK(host.forces(air, c, host.mass(), 1).jet_thrust == 0);
+	host.control(2);
+	CHECK(host.forces(air, c, host.mass(), 1).jet_thrust == doctest::Approx(62000));
+	Vessel::Member moved;
+	host.undock(2, moved);
+	CHECK(host.has_reheat(1));
 }
 
 } // namespace

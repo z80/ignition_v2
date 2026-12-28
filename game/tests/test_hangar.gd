@@ -352,7 +352,7 @@ func test_hundreds_of_random_actions() -> void:
 	desk.set_design(_sparrow())
 	var placed := 0
 	var refused := 0
-	for step in 400:
+	for step in 600:
 		var what := chance.randi_range(0, 9)
 		var count := desk.design.parts.size()
 		var any := chance.randi_range(0, maxi(count - 1, 0))
@@ -612,13 +612,14 @@ func test_people_get_their_places() -> void:
 
 
 func test_wing_patterns_and_bounds() -> void:
-	for id: StringName in [&"wing_rectangular", &"wing_tapered", &"wing_delta"]:
+	for id: StringName in [&"wing_rectangular", &"wing_tapered", &"wing_delta", &"wing_swept"]:
 		var base := PartCatalogue.get_info(id)
 		check(base.category == RocketPart.Category.AIR and base.goes_on_walls and base.fins, "catalogue: " + id)
 		var info := base.resized({"span": 4.0, "chord": 2.0, "tip": 1.0, "clip": 0.0, "sweep": 0.0})
-		var expected: float = [8.0, 6.0, 4.0][info.pattern]
+		var expected: float = [8.0, 6.0, 4.0, 6.0][info.pattern]
 		check_near(info.area, expected, 0.0001, "planform area")
-		check_near(info.dry_mass, 18.0 * expected, 0.001, "mass follows area")
+		var mass_per_area := 15.3 if id == &"wing_swept" else 18.0
+		check_near(info.dry_mass, mass_per_area * expected, 0.001, "mass follows area and profile")
 		var wing := PartCatalogue.make(id) as WingPart
 		wing.configure(info.wing)
 		var hull := (wing.get_node("Collision") as CollisionShape3D).shape as ConvexPolygonShape3D
@@ -626,6 +627,13 @@ func test_wing_patterns_and_bounds() -> void:
 		var skin := (wing.get_node("Model") as MeshInstance3D).mesh
 		check(skin.get_faces().size() > 100, "visible skin and wind triangles")
 		check_near(skin.get_aabb().size.x, 4, 0.001, "rendered span")
+		if id == &"wing_swept":
+			check_near(wing.settings.sweep, 15.0, 0.001, "minimum leading edge sweep")
+			var front := -INF
+			for point in wing.points:
+				if point.x > 3.99:
+					front = maxf(front, point.y)
+			check_near(front, 1.0 - 4.0 * tan(deg_to_rad(15.0)), 0.001, "sweep at leading edge")
 		if id == &"wing_delta":
 			check_equal(wing.points.size(), 25, "pointed tip")
 			wing.configure({"span": 4.0, "chord": 2.0, "clip": 25.0})
@@ -634,7 +642,7 @@ func test_wing_patterns_and_bounds() -> void:
 		if id == &"wing_rectangular":
 			check(not info.wing.has("tip") and not info.wing.has("sweep"), "rectangle stays rectangular")
 		var bad := base.resized({"span": -5.0, "chord": 0.5, "tip": 12.0, "thickness": "invalid"})
-		check(bad.area > 0 and bad.wing.span == 0.5 and bad.wing.thickness == 10.0, "bound unsafe inputs")
+		check(bad.area > 0 and bad.wing.span == 0.5 and bad.wing.thickness == base.wing.thickness, "bound unsafe inputs")
 		check(bad.wing.get("tip", 0.0) <= bad.wing.chord, "tip no wider than root")
 		wing.free()
 
@@ -964,3 +972,32 @@ func test_horizontal_mirror_branches() -> void:
 	desk.undo()
 	check_equal(JSON.stringify(desk.design.to_dictionary()), data, "restore branch links and handedness")
 	desk.free()
+
+
+func test_jet_exhaust_socket() -> void:
+	var hall := Hangar.new()
+	tree.root.add_child(hall)
+	hall.open(ReadyMade.get_design(&"Peregrine"))
+	var desk := hall.desk
+	var facts := hall.screen.facts
+	check(facts.is_ready(), "stock jet ready")
+	facts.core.is_shape_ready()
+	for fuel in [1.0, 0.1]:
+		var test := facts.core.test_aircraft(Vector3.RIGHT, fuel)
+		check(test.center.y > test.neutral and test.can_balance, "stable and within elevator range")
+	desk.pick(3)
+	check_equal(desk.held.parts[0].id, &"afterburner", "separate extension")
+	var points := desk._get_fitting_points()
+	check(points.size() == 1 and points[0].parent == 2 and points[0].name == &"Bottom", "only the jet exhaust")
+	desk.drop()
+	check(facts.is_ready() and not facts.core.get_part_state(&"Turbojet").has_reheat, "dry turbojet is usable")
+	desk.take_new(&"tank_small")
+	check(desk._get_fitting_points().is_empty(), "cannot block nozzle with a tank")
+	desk.take_new(&"afterburner")
+	_aim_somewhere(desk, RandomNumberGenerator.new()) # Only one valid location.
+	check_equal(desk.get_problem(), "", "no conflicts behind nozzle")
+	check(desk.place(), "refit from catalogue")
+	check(facts.core.get_part_state(&"Turbojet").has_reheat and facts.stages.size() == 1, "one engine and one stage")
+	hall.close()
+	hall.free()
+	Actions.activate(Actions.Set.MAP)

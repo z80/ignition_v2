@@ -262,6 +262,8 @@ func update(vessel: Vessel) -> void:
 			text = "%s: take off   ·   %s / %s: steer   ·   Hold %s: brakes" % [Actions.label(&"stage"), Actions.label(&"yaw_left"), Actions.label(&"yaw_right"), Actions.label(&"wheel_brake")]
 		elif vessel.wheels_down > 0:
 			text = "%s: cut power   ·   %s: brakes   ·   %s: gently raise nose" % [Actions.label(&"throttle_cut"), Actions.label(&"wheel_brake"), Actions.label(&"pitch_up")]
+		elif vessel.jet_cockpit and not vessel.gear_up and i.ground_height > 5 and i.vertical_speed > 2:
+			text = "%s: raise wheels to reduce drag" % Actions.label(&"legs")
 		else:
 			text = ""
 		return

@@ -15,6 +15,7 @@ struct WingSection {
 	double thickness = 0.1; // Maximum thickness as a fraction of chord.
 	double incidence = 0.0; // rad, leading edge up. Vary along the span for twist.
 	double camber = 0.0; // Rise of the mean line at mid-chord, as a fraction of chord.
+	bool biconvex = false; // Thin symmetric lens with a sharp leading edge.
 };
 
 struct WingPanel {

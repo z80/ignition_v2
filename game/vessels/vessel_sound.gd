@@ -80,10 +80,15 @@ func _process(delta: float) -> void:
 	var wind := 0.0
 	if vessel and is_instance_valid(vessel) and vessel.state != Vessel.State.DESTROYED and not vessel.instruments.is_empty():
 		var strong: float = vessel.instruments["rocket_thrust"]
-		if vessel.instruments["thrust"] > strong:
+		var jet: float = vessel.instruments.jet_thrust
+		if vessel.instruments["thrust"] > strong + jet + 0.01:
 			prop = 0.05 + vessel.core.throttle * 0.15
 			_prop.pitch_scale = lerpf(_prop.pitch_scale, 0.43 + vessel.core.throttle * 0.57, minf(delta * 4, 1))
 		engine = clampf(strong / 60000.0, 0.0, 1.0) * 0.6 + (0.25 if strong > 0.0 else 0.0)
+		_engine.pitch_scale = 1.0
+		if jet > 0.0:
+			engine = maxf(engine, 0.14 + 0.4 * vessel.core.throttle + (0.22 if vessel.instruments.reheat else 0.0))
+			_engine.pitch_scale = 1.25 + 1.1 * vessel.core.throttle
 		wind = clampf(vessel.instruments["air_pressure"] / 9000.0, 0.0, 1.0) * 0.5 + clampf(vessel.air_show.heat, 0.0, 1.2) * 0.35
 	var gas := 0.0
 	if vessel and is_instance_valid(vessel) and vessel.core.uses_gas and vessel.state != Vessel.State.DESTROYED:

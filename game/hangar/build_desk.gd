@@ -669,6 +669,11 @@ func _complete_point(best: Dictionary) -> void:
 
 
 func _fits(their_info: PartInfo, theirs: Dictionary, info: PartInfo, mine: Dictionary) -> bool:
+	# The nozzle is not a general stack node. Reheat belongs to its parent jet.
+	if their_info.id == &"turbojet" and theirs.name == &"Bottom":
+		return info.id == &"afterburner" and mine.name == &"Top"
+	if info.id == &"afterburner" or their_info.id == &"afterburner" or (info.id == &"turbojet" and mine.name == &"Bottom"):
+		return false
 	if theirs["kind"] != mine["kind"]:
 		return false
 	if theirs["kind"] == AttachPoint.Kind.SIDE:
@@ -896,7 +901,10 @@ func wing_handles() -> Array[Dictionary]:
 	if wing.pattern != WingPart.Pattern.RECTANGULAR:
 		var forward := tip + along * width * 0.5
 		var rear := tip - along * width * 0.5
-		if wing.pattern == WingPart.Pattern.TAPERED:
+		if wing.pattern == WingPart.Pattern.SWEPT:
+			_handle(out, wing, "tip", "Tip", rear, -(Vector3.UP + along) * 0.5)
+			rear = forward # Sweep moves the leading edge; chord moves the trailing edge.
+		elif wing.pattern == WingPart.Pattern.TAPERED:
 			_handle(out, wing, "tip", "Tip", forward, along * 0.5)
 		else:
 			_handle(out, wing, "clip", "Clip", forward, (Vector3.UP + along) * settings.chord * 0.005)

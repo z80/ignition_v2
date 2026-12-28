@@ -35,6 +35,8 @@ public:
 
 	void set_throttle(double value) { controls.throttle = value; }
 	double get_throttle() const { return controls.throttle; }
+	void set_afterburner(bool value) { controls.afterburner = value; }
+	bool get_afterburner() const { return controls.afterburner; }
 	void set_turn(const godot::Vector3 &value) { controls.turn = { value.x, value.y, value.z }; }
 	godot::Vector3 get_turn() const { return godot::Vector3(controls.turn.x, controls.turn.y, controls.turn.z); }
 	void set_hold(int value) { controls.hold = static_cast<ign::Controls::Hold>(value); }

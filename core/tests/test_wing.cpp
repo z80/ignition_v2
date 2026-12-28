@@ -105,4 +105,14 @@ TEST_CASE("aircraft: closed hinged skins, including mirrored delta tips") {
 	}
 }
 
+TEST_CASE("aircraft: thin swept profile keeps full thickness at mid chord and closes around a hinge") {
+	const auto skin = build_wing({ { 0, 0, 3, 0.06, 0, 0, true }, { 4, -2.5, 1, 0.06, 0, 0, true } });
+	check_closed(skin);
+	CHECK(skin.points[6].z == doctest::Approx(0.09));
+	CHECK(skin.points[3].z == doctest::Approx(skin.points[9].z));
+	const auto cut = cut_wing(skin, 0.25, 0.94, 0.28, false);
+	check_closed(cut.fixed);
+	check_closed(cut.moving);
+}
+
 } // namespace

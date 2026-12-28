@@ -1,0 +1,36 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/models/jet_airframe.gd" id="1"]
+[ext_resource type="Script" path="res://parts/modules/turbojet_module.gd" id="2"]
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
+
+[node name="Turbojet" type="Node3D"]
+script = ExtResource("1")
+title = "Turbojet"
+description = "A fixed jet engine for fast atmospheric flight. Fit an afterburner to the exhaust for extra thrust."
+category = 2
+price = 950.0
+dry_mass = 475.0
+radius = 0.6
+height = 1.6
+form = 2
+
+[node name="Model" type="MeshInstance3D" parent="."]
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+
+[node name="Engine" type="Node3D" parent="."]
+script = ExtResource("2")
+thrust = 40000.0
+exhaust_speed_space = 32000.0
+exhaust_speed_ground = 32000.0
+swing = 0.0
+flame_radius = 0.4
+
+[node name="Top" type="Node3D" parent="."]
+position = Vector3(0, 1.6, 0)
+script = ExtResource("point")
+
+[node name="Bottom" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("point")

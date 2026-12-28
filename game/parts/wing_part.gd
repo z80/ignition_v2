@@ -4,7 +4,7 @@ extends RocketPart
 ## Wall-mounted half-wing. The attachment is at mid-chord, not at the trailing edge.
 ## One set of dimensions feeds the picture, contact hull, balance and lifting panels.
 
-enum Pattern { RECTANGULAR, TAPERED, DELTA }
+enum Pattern { RECTANGULAR, TAPERED, DELTA, SWEPT }
 
 # Stable numeric IDs shared with ign::Fin::Role. Zero means an uncut wing.
 const ROLES := ["Fixed", "Aileron", "Elevator", "Rudder", "Elevon"]
@@ -37,17 +37,20 @@ var control_area := 0.0
 ## belonging to this pattern are accepted from a saved design.
 static func controls(kind: int) -> Array:
 	var out := [
-		["span", "Half-span", "m", 0.5, 8.0, 0.05, [3.0, 4.0, 2.6][kind]],
-		["chord", "Chord" if kind == Pattern.RECTANGULAR else "Root chord", "m", 0.4, 5.0, 0.05, [1.4, 1.7, 3.2][kind]],
+		["span", "Half-span", "m", 0.5, 8.0, 0.05, [3.0, 4.0, 2.6, 4.25][kind]],
+		["chord", "Chord" if kind == Pattern.RECTANGULAR else "Root chord", "m", 0.4, 5.0, 0.05, [1.4, 1.7, 3.2, 3.15][kind]],
 	]
 	if kind == Pattern.TAPERED:
 		out.append(["tip", "Tip chord", "m", 0.15, 5.0, 0.05, 0.8])
 		out.append(["sweep", "Sweep", "°", -20.0, 45.0, 1.0, 12.0])
+	elif kind == Pattern.SWEPT:
+		out.append(["tip", "Tip chord", "m", 0.2, 4.0, 0.05, 1.05])
+		out.append(["sweep", "LE sweep", "°", 15.0, 65.0, 1.0, 40.0])
 	elif kind == Pattern.DELTA:
 		out.append(["clip", "Tip / root", "%", 0.0, 50.0, 1.0, 0.0])
 		out.append(["sweep", "Rear sweep", "°", -15.0, 30.0, 1.0, 0.0])
 	out.append_array([
-		["thickness", "Thickness", "%", 5.0, 20.0, 1.0, 10.0],
+		["thickness", "Thickness", "%", 3.0, 10.0, 0.5, 5.0] if kind == Pattern.SWEPT else ["thickness", "Thickness", "%", 5.0, 20.0, 1.0, 10.0],
 		["dihedral", "Dihedral", "°", -20.0, 30.0, 1.0, 0.0],
 		["incidence", "Incidence", "°", -10.0, 15.0, 0.5, 0.0],
 	])
@@ -71,7 +74,7 @@ func configure(values: Dictionary) -> void:
 		if not (value is float or value is int) or not is_finite(float(value)):
 			value = field[6]
 		next[field[0]] = clampf(snappedf(value, field[5]), field[3], field[4])
-	if pattern == Pattern.TAPERED:
+	if pattern in [Pattern.TAPERED, Pattern.SWEPT]:
 		next.tip = minf(next.tip, next.chord)
 	var cut := Vector3.ZERO
 	if next.has("role"):
@@ -86,6 +89,10 @@ func configure(values: Dictionary) -> void:
 	var chord: float = settings.chord
 	var tip: float = settings.get("tip", chord)
 	var back := span * tan(deg_to_rad(settings.get("sweep", 0.0)))
+	var lens := pattern == Pattern.SWEPT
+	if lens:
+		# Sweep of the leading edge in the unpitched plan, not of mid-chord.
+		back -= (chord - tip) * 0.5
 	if pattern == Pattern.DELTA:
 		tip = chord * settings.clip * 0.01
 		back += (chord - tip) * 0.5 # Zero rear sweep gives a straight trailing edge.
@@ -93,8 +100,8 @@ func configure(values: Dictionary) -> void:
 	var incidence := deg_to_rad(settings.incidence)
 	var thick: float = settings.thickness * 0.01
 	var shape := IgnVessel.build_wing([
-		{"chord": chord, "thickness": thick, "incidence": incidence},
-		{"span": span, "forward": -back, "chord": tip, "thickness": thick, "incidence": incidence},
+		{"chord": chord, "thickness": thick, "incidence": incidence, "biconvex": lens},
+		{"span": span, "forward": -back, "chord": tip, "thickness": thick, "incidence": incidence, "biconvex": lens},
 	], tilt, settings.port, cut)
 	# The usual radial wall mount points +X outwards on both sides. Undo its
 	# half-turn on the port side, keeping the core's mirrored winding and normal.

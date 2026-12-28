@@ -51,18 +51,24 @@ struct VesselPart {
 	Vec3 eject = Vec3(0, -1, 0); // Where it flies when it separates, axes of the vessel.
 	double eject_speed = 0.9; // m/s, for the lighter half.
 
-	double thrust = 0.0; // N in space, or static at sea level for a propeller.
-	double exhaust_space = 0.0, exhaust_ground = 0.0; // m/s. For props, rated thrust divided by fuel flow only.
+	double thrust = 0.0; // N in space, or static at sea level for air-breathing engines (dry).
+	double exhaust_space = 0.0, exhaust_ground = 0.0; // m/s. For air breathers, rated thrust divided by fuel flow only.
 	double gimbal = 0.0; // rad
 	Vec3 nozzle;
 	bool running = false;
 	bool burns = false; // Actually drawing fuel in the last force sample.
 	bool propeller = false;
+	bool turbojet = false;
+	bool afterburner = false; // Unpowered exhaust extension, not an engine.
+	static constexpr double reheat_throttle = 0.85;
+	bool reheat = false; // Turbojet actually using its extension in the last force sample.
+	bool is_air_breathing() const { return propeller || turbojet; }
 	bool solid = false; // Burns at full thrust until it is empty, whatever the throttle says.
 	struct Output {
 		double thrust = 0.0, flow = 0.0; // N, kg/s, assuming fuel is available.
+		bool reheat = false;
 	};
-	Output engine_output(const AirState &air, double forward, double throttle) const;
+	Output engine_output(const AirState &air, double forward, double throttle, bool use_reheat = false) const;
 
 	std::vector<Jet> jets;
 	double jet_exhaust = 700.0; // m/s
@@ -104,6 +110,7 @@ struct Controls {
 	Vec3 pointer = Vec3(0, 1, 0); // What shall look there, in the axes of the vessel: the nose, or a docking port at a side.
 	bool jets = false; // The cold gas thrusters are switched on.
 	Vec3 push; // What they should do besides turning: m/s^2, axes of the vessel.
+	bool afterburner = false;
 };
 
 class Vessel {
@@ -124,7 +131,8 @@ public:
 		Vec3 torque; // N m around the centre of mass, axes of the vessel.
 		Vec3 push; // The part of the force that comes from the engines.
 		double thrust = 0.0, flow = 0.0; // Of all engines: N, kg/s.
-		double rocket_thrust = 0.0; // Only exhaust jets cause blast and smoke.
+		double rocket_thrust = 0.0; // Only rockets cause rocket blast and smoke.
+		double jet_thrust = 0.0; // Turbojets, including reheat, not cold gas.
 		double pressure = 0.0; // Of the oncoming air, Pa.
 		double mach = 0.0;
 	};
@@ -183,6 +191,7 @@ public:
 	// Activates the next stage. What falls off becomes vessels of their own.
 	std::vector<Vessel> activate_stage();
 	bool has_thrust() const; // An engine is running and has fuel.
+	bool has_reheat(int engine) const; // An extension is fitted to this turbojet's aft face.
 	bool has_engines() const; // Running or not, with or without fuel.
 	bool has_sleeping_engines() const; // A later stage has one.
 	double burn_time(double speed_change) const; // s at full thrust, over several stages if necessary.
@@ -191,13 +200,13 @@ public:
 	struct StageInfo {
 		int stage;
 		double speed_change = 0.0; // m/s, in space.
-		double duration = 0.0; // s at full thrust, static sea-level conditions for propellers.
+		double duration = 0.0; // s at full thrust, static sea-level conditions for air breathers.
 		double thrust_space = 0.0, thrust_ground = 0.0; // N, at its beginning.
 		double mass = 0.0; // kg, at its beginning.
 	};
 	// First the one that burns now. Stages follow as soon as their time has come, so boosters fall off
 	// while the engine between them goes on.
-	std::vector<StageInfo> stages() const;
+	std::vector<StageInfo> stages(bool afterburner = false) const;
 	// The time has come for the next stage: nothing burns any more and it brings an engine, or everything
 	// that it drops has burnt out.
 	bool next_stage_is_due() const;
@@ -245,7 +254,7 @@ public:
 	void forget_held_attitude() { holding = false; }
 
 private:
-	std::vector<StageInfo> stage_estimates(bool vacuum) const;
+	std::vector<StageInfo> stage_estimates(bool vacuum, bool afterburner = false) const;
 	std::vector<int> reachable_tanks(int engine) const;
 	bool is_docked(int child) const; // To the part on which it hangs.
 	std::vector<int> groups() const; // For each part the first one between the same docking ports.

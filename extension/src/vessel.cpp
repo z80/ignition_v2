@@ -41,12 +41,14 @@ ign::VesselPart to_part(const Dictionary &d) {
 	p.eject_speed = number("eject_speed", 0.9);
 	p.solid = d.get("solid", false);
 	p.propeller = d.get("propeller", false);
-	p.thrust = number("thrust", 0.0);
+	p.turbojet = d.get("turbojet", false);
+	p.afterburner = d.get("afterburner", false);
+	p.thrust = p.afterburner ? 0.0 : number("thrust", 0.0);
 	p.exhaust_space = number("exhaust_space", 0.0);
 	p.exhaust_ground = number("exhaust_ground", 0.0);
 	p.gimbal = number("gimbal", 0.0);
 	p.nozzle = vector("nozzle");
-	p.running = d.get("running", false);
+	p.running = !p.afterburner && d.get("running", false);
 	p.wheel_torque = number("wheel_torque", 0.0);
 	const Quaternion turn = d.get("turn", Quaternion());
 	p.turn = ign::Quat(turn.w, turn.x, turn.y, turn.z).normalized();
@@ -92,6 +94,8 @@ Dictionary from_part(const ign::VesselPart &p) {
 	d["capacity"] = p.capacity;
 	d["running"] = p.running;
 	d["propeller"] = p.propeller;
+	d["turbojet"] = p.turbojet;
+	d["afterburner"] = p.afterburner;
 	d["chute_armed"] = p.chute_armed;
 	d["chute_open"] = p.chute_open;
 	d["gas"] = p.gas;
@@ -136,6 +140,7 @@ std::shared_future<ign::WindTable> wind_table_of(std::vector<ign::Vec3> corners,
 void IgnVessel::forget_wind_tables() { known.clear(); }
 
 void IgnVessel::set_parts(const Array &parts) {
+	last = ign::Vessel::Forces();
 	vessel.parts.clear();
 	for (int i = 0; i < parts.size(); ++i) {
 		vessel.parts.push_back(to_part(parts[i]));
@@ -154,6 +159,7 @@ Dictionary IgnVessel::build_wing(const Array &sections, double dihedral, bool po
 		section.thickness = s.get("thickness", 0.1);
 		section.incidence = s.get("incidence", 0.0);
 		section.camber = s.get("camber", 0.0);
+		section.biconvex = s.get("biconvex", false);
 		shape.push_back(section);
 	}
 	const ign::WingMesh wing = ign::build_wing(shape, dihedral, port);
@@ -503,7 +509,7 @@ bool IgnVessel::coast(IgnWorldView *world, double delta) {
 	vessel.momentum = ign::Vec3();
 	last = ign::Vessel::Forces();
 	for (auto &p : vessel.parts) {
-		p.burns = false;
+		p.burns = p.reheat = false;
 	}
 	return hit < 0;
 }
@@ -631,7 +637,7 @@ void IgnVessel::keep(IgnWorldView *world) {
 	vessel.q = (body * rest_turn).normalized();
 	last = ign::Vessel::Forces();
 	for (auto &p : vessel.parts) {
-		p.burns = false;
+		p.burns = p.reheat = false;
 	}
 }
 
@@ -871,7 +877,8 @@ PackedStringArray IgnVessel::get_part_names() const {
 Dictionary IgnVessel::get_part_state(const StringName &name) const {
 	const std::string wanted = String(name).utf8().get_data();
 	size_t jet = 0;
-	for (const ign::VesselPart &p : vessel.parts) {
+	for (int i = 0; i < static_cast<int>(vessel.parts.size()); ++i) {
+		const ign::VesselPart &p = vessel.parts[i];
 		if (p.name == wanted) {
 			Dictionary d = from_part(p);
 			for (const ign::Fin &fin : p.fins) {
@@ -879,7 +886,10 @@ Dictionary IgnVessel::get_part_state(const StringName &name) const {
 					d["deflection"] = fin.deflection;
 				}
 			}
-			d["burns"] = p.running && p.burns;
+			const bool installed = vessel.has_reheat(i);
+			d["has_reheat"] = installed;
+			d["reheat"] = installed && p.reheat && controls.afterburner && controls.throttle >= ign::VesselPart::reheat_throttle;
+			d["burns"] = p.running && p.burns && (!p.turbojet || controls.throttle > 0.0);
 			if (!p.jets.empty()) {
 				PackedFloat32Array open;
 				for (size_t k = 0; k < p.jets.size(); ++k) {
@@ -896,7 +906,7 @@ Dictionary IgnVessel::get_part_state(const StringName &name) const {
 
 Array IgnVessel::get_stages() const {
 	Array out;
-	for (const ign::Vessel::StageInfo &info : vessel.stages()) {
+	for (const ign::Vessel::StageInfo &info : vessel.stages(controls.afterburner)) {
 		Dictionary d;
 		d["stage"] = info.stage;
 		d["speed_change"] = info.speed_change;
@@ -949,18 +959,26 @@ Dictionary IgnVessel::get_instruments(IgnWorldView *world) const {
 	d["mass"] = m.mass;
 	d["thrust"] = last.thrust;
 	d["rocket_thrust"] = last.rocket_thrust;
+	d["jet_thrust"] = last.jet_thrust;
 	const ign::AirState air = engine_air(world, f);
 	const auto relative = vessel.q.conjugate() * (f.motion.v - air.velocity);
 	d["air_velocity"] = to_godot(relative);
 	const double forward = relative.y;
 	double strongest = 0.0, total_fuel = 0.0, total_capacity = 0.0;
-	for (const ign::VesselPart &p : vessel.parts) {
+	bool installed = false, reheat = false;
+	for (int i = 0; i < static_cast<int>(vessel.parts.size()); ++i) {
+		const ign::VesselPart &p = vessel.parts[i];
 		total_fuel += p.fuel;
 		total_capacity += p.capacity;
+		const bool fitted = vessel.has_reheat(i);
+		installed = installed || fitted;
+		reheat = reheat || (fitted && p.reheat);
 		if (p.running) {
-			strongest += p.propeller ? p.engine_output(air, forward, 1.0).thrust : p.thrust;
+			strongest += p.is_air_breathing() ? p.engine_output(air, forward, 1.0, fitted && controls.afterburner).thrust : p.thrust;
 		}
 	}
+	d["has_reheat"] = installed;
+	d["reheat"] = reheat && controls.afterburner && controls.throttle >= ign::VesselPart::reheat_throttle;
 	const double gravity = body.mu / f.motion.r.length_squared();
 	const double r = f.motion.r.length(), highest = orbit.is_closed() ? orbit.apoapsis() : r;
 	d["gravity"] = gravity;
@@ -1464,6 +1482,7 @@ Dictionary IgnVessel::write() const {
 	d["turn"] = Array::make(vessel.q.w, vessel.q.x, vessel.q.y, vessel.q.z);
 	d["momentum"] = to_array(vessel.momentum);
 	d["throttle"] = controls.throttle;
+	d["afterburner"] = controls.afterburner;
 	d["uses_gas"] = controls.jets;
 	Array members;
 	for (const ign::Vessel::Member &m : vessel.members) {
@@ -1492,7 +1511,8 @@ void IgnVessel::read(const Dictionary &d) {
 				part.parent = saved.get("parent", -1);
 				part.stage = saved.get("stage", -1);
 				part.fuel = saved.get("fuel", 0.0);
-				part.running = saved.get("running", false);
+				part.running = !part.afterburner && saved.get("running", false);
+				part.burns = part.reheat = false;
 				part.chute_armed = saved.get("chute_armed", false);
 				part.chute_open = saved.get("chute_open", 0.0);
 				part.gas = saved.get("gas", p.gas);
@@ -1509,6 +1529,7 @@ void IgnVessel::read(const Dictionary &d) {
 		}
 	}
 	vessel.parts = kept;
+	last = ign::Vessel::Forces();
 	vessel.flight.reference = d.get("reference", 0);
 	vessel.flight.time = d.get("time", 0.0);
 	vessel.flight.motion.r = from_array(d.get("place", Array()));
@@ -1519,6 +1540,7 @@ void IgnVessel::read(const Dictionary &d) {
 	}
 	vessel.momentum = from_array(d.get("momentum", Array()));
 	controls.throttle = d.get("throttle", 0.0);
+	controls.afterburner = d.get("afterburner", false);
 	controls.jets = d.get("uses_gas", false);
 	vessel.members.clear();
 	const Array members = d.get("members", Array());
@@ -1545,6 +1567,9 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_throttle", "value"), &IgnVessel::set_throttle);
 	ClassDB::bind_method(D_METHOD("get_throttle"), &IgnVessel::get_throttle);
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "throttle", PROPERTY_HINT_RANGE, "0,1"), "set_throttle", "get_throttle");
+	ClassDB::bind_method(D_METHOD("set_afterburner", "value"), &IgnVessel::set_afterburner);
+	ClassDB::bind_method(D_METHOD("get_afterburner"), &IgnVessel::get_afterburner);
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "afterburner"), "set_afterburner", "get_afterburner");
 	ClassDB::bind_method(D_METHOD("set_turn", "value"), &IgnVessel::set_turn);
 	ClassDB::bind_method(D_METHOD("get_turn"), &IgnVessel::get_turn);
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3, "turn"), "set_turn", "get_turn");

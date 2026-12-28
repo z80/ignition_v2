@@ -402,6 +402,16 @@ func _draw_aircraft(s: float, right: float, i: Dictionary) -> void:
 	var alpha := "–" if flight.y < 2.0 else "%+.1f°" % rad_to_deg(atan2(-flight.z, flight.y))
 	var roll := atan2(-ship.global_basis.x.dot(i.up), ship.global_basis.z.dot(i.up))
 	_panel(Rect2(right, 10 * s, 260 * s, 128 * s))
+	if ship.jet_cockpit or i.has_reheat or i.jet_thrust > 0:
+		_panel(Rect2(right, 145 * s, 260 * s, 100 * s))
+		_text(Vector2(right + 12 * s, 171 * s), "MACH  %.2f" % i.mach, 20 * s, ORANGE if i.mach >= 1.0 else PALE)
+		var heat := "ACTIVE" if i.reheat else ("ARMED" if ship.core.afterburner else "OFF")
+		var reheat := "%s   Afterburner   %s" % [Actions.label(&"afterburner"), heat] if i.has_reheat else "Dry jet  ·  no afterburner"
+		_text(Vector2(right + 12 * s, 201 * s), reheat, 15 * s, ORANGE if i.reheat else DIM)
+		if ship.jet_cockpit:
+			var warn: bool = ship.gear_up and i.ground_height < 100 and i.vertical_speed < -1
+			var gear := "LOWER GEAR" if warn else ("UP" if ship.gear_up else "DOWN")
+			_text(Vector2(right + 12 * s, 230 * s), "%s   Wheels   %s" % [Actions.label(&"legs"), gear], 15 * s, ORANGE if warn else PALE)
 	var row := 36 * s
 	for pair: Array in [["Heading", "%03d°" % (roundi(heading) % 360)], ["Bank", "%+.1f°" % rad_to_deg(roll)],
 			["Angle of attack", alpha], ["Above ground", "%.1f m" % i.ground_height]]:

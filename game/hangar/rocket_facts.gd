@@ -116,17 +116,17 @@ func get_goals() -> Array:
 	var out := []
 	var people := design.get_people()
 	out.append(["On board: %s" % " and ".join(people) if not people.is_empty() else "A place for the crew", design.has(&"is_command")])
-	if design.parts.any(func(p: VesselDesign.Part) -> bool: return p.id == &"cockpit"):
+	if design.has_cockpit():
 		var roles := 0
 		var main := 0
 		var nose := false
-		var prop := false
+		var engine := false
 		for part in design.parts:
 			roles |= [0, 1, 2, 4, 3][int(part.get_info().wing.get("role", 0))]
 			main += int(part.id == &"main_gear")
 			nose = nose or part.id == &"nose_gear"
-			prop = prop or part.id == &"propeller"
-		out.append(["Propeller and fuel supply", prop and not stages.is_empty()])
+			engine = engine or part.id in [&"propeller", &"turbojet"]
+		out.append(["Air engine and fuel supply", engine and not stages.is_empty()])
 		out.append(["Roll, pitch and yaw controls", roles == 7])
 		out.append(["Nose wheel and two main wheels", nose and main >= 2])
 		return out
@@ -215,6 +215,9 @@ func get_mistake() -> String:
 		var one := design.parts[conflicts[0].x].get_info().title.to_lower()
 		var other := design.parts[conflicts[0].y].get_info().title.to_lower()
 		return "The red parts are inside each other: %s and %s. Move one of them." % [one, other]
+	for part in design.parts:
+		if part.id == &"afterburner" and (part.parent < 0 or design.parts[part.parent].id != &"turbojet" or part.parent_point != &"Bottom"):
+			return "An afterburner fits directly behind a turbojet."
 	var loose := design.find_loose()
 	if not loose.is_empty():
 		return "The red part hangs in the air: %s. Take it off and put it on again." % design.parts[loose[0]].get_info().title.to_lower()
@@ -229,10 +232,10 @@ func get_advice() -> String:
 		return mistake
 	if not design.has(&"is_command"):
 		return "Somebody has to fly it: add a capsule."
-	if design.parts.any(func(p: VesselDesign.Part) -> bool: return p.id == &"cockpit"):
+	if design.has_cockpit():
 		var checks := get_goals()
 		if not checks[1][1]:
-			return "Attach the propeller ahead of the cockpit and a fuel fuselage behind it."
+			return "Fit a fuel fuselage and a turbojet at the rear, or a propeller on a short cockpit."
 		if not checks[2][1]:
 			return "Use wing Controls for roll, pitch and yaw. Check the responses in horizontal view."
 		if not checks[3][1]:

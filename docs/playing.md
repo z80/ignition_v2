@@ -47,7 +47,7 @@ sentence says what is still missing. Rockets are saved as files in the folder `r
 
 Panning, zooming or focusing keeps your view on that section while you build. Orbiting alone does not turn off automatic framing.
 
-**Wings.** Choose *Air* and click a rectangular, tapered or delta wing. Drag a slider or type a number on the left.
+**Wings.** Choose *Air* and click a rectangular, tapered, delta or swept wing. Drag a slider or type a number on the left.
 Half-span is the length of one side from the tank wall. Chord is the front-to-back width. Positive dihedral raises the tips;
 positive incidence raises the leading edge. A delta with a tip of 0% ends in a point. The area, mass and price shown are for one wing.
 
@@ -100,6 +100,17 @@ This is one test at 40 m/s in sea-level air and 5° angle of attack, without eng
 
 **Build your own.** Start with the cockpit in *Cabins*. The tractor propeller in *Engines* attaches to the front. The fuel fuselage in *Tanks* goes behind it and the tail cone in *Air* closes the rear. Fit the wings and controls, then choose *Landing*. Mount the steerable nose gear underneath the cockpit. Mirror the main legs 45° below the fuselage sides, just aft of the yellow mass marker. Check that all three wheels reach the same ground plane and the propeller has clearance. Try both full and low fuel in the wind tunnel.
 
+**Try a jet.** Choose **Open → Peregrine → To the runway**. This is a quicker aircraft than Skylark. The right-hand panel shows Mach number, afterburner state and wheel position.
+
+![Peregrine above the hills with the afterburner active](images/peregrine_supersonic.jpg)
+
+- **Take off:** press **Space**, then **J** to arm the afterburner. Keep straight with small taps of **A/D**. At about 55–60 m/s start easing the nose up with **S**. Release as the nose rises. Once clear of the ground, press **L** to retract the wheels.
+- **Accelerate:** climb clear of the hills before levelling off. Use small taps of **W/S** to control pitch and **Q/E** to keep the wings level. Mach 1 is the speed of sound. Leave the gear up and the afterburner active for the high-speed run.
+- **Save fuel:** press **J** again to disarm. Below 85% throttle an armed afterburner goes idle; increasing power lights it again. **X** cuts power and disarms it. The hangar shows dry endurance, not boosted range.
+- **Land:** press **L** to lower the wheels and check for **DOWN**. Approach with wings level around 60 m/s. Cut power, ease the nose up to soften touchdown and hold **B** to stop. Leave more braking room than for Skylark.
+
+**Build your own jet.** Start with the *Jet cockpit* in *Cabins*, add the *Jet fuselage* from *Tanks* and mount the *Turbojet* from *Engines* at the rear. The *Afterburner* snaps onto the nozzle and is optional. It gives 55% more thrust but uses 2.4 times as much fuel. Use the same landing gear and control roles as on Skylark. The *Swept wing* in *Air* has a thin, sharp section: drag its front tip for leading-edge sweep and its rear tip for tip chord. Recheck balance when adding or removing the afterburner.
+
 **Dock a ship** takes a whole ship from the list into the hand and puts it onto a free docking port, on top or at a side.
 Only ships that have a free port themselves are in the list, your own too. Each docked ship keeps its own name, crew,
 tanks and stages.
@@ -140,7 +151,8 @@ The orange sentence at the top always says what comes next.
 | 1, 2, 3 | **AIM**: turns the nose along the flight, against it (for braking), or to the orange ring of the guide |
 | G | **AP**: rocket autopilot steers, throttles and drops stages |
 | N | Plans the next step: to the Moon, landing, home |
-| L | Landing legs |
+| J | Arm or disarm fitted afterburners; active at 85% throttle and above |
+| L | Landing legs or jet cockpit wheels |
 | M | Map: path, launch pad and where you will land. Drag to turn, wheel to zoom, double click to bring something to the middle |
 | Comma and period | Slower and faster time |
 | Right mouse button, wheel | Turn the camera, closer or farther away |

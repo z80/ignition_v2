@@ -32,11 +32,15 @@ class Stream:
 	var radius: float
 	var power: float
 
-	func _init(engine: EngineModule, thrust: float) -> void:
-		var disk: CylinderShape3D = engine.get_node("Sweep").shape
+	func _init(engine: EngineModule, thrust: float, exit_offset := 0.0) -> void:
 		origin = engine.global_position
 		axis = -engine.global_basis.y.normalized()
-		radius = disk.radius
+		if engine.has_node("Sweep"):
+			var disk: CylinderShape3D = engine.get_node("Sweep").shape
+			radius = disk.radius
+		else:
+			radius = engine.flame_radius
+			origin += axis * exit_offset
 		power = sqrt(thrust / 8200.0) * 1.08 / radius # Relative to the Skylark at rest.
 
 
@@ -111,9 +115,14 @@ func _collect_streams() -> void:
 	for vessel in fleet.vessels:
 		if not is_instance_valid(vessel) or not vessel._is_near or vessel.state != Vessel.State.TOUCHING:
 			continue
-		if vessel.running_propellers.is_empty() or vessel.instruments.is_empty() or vessel.air_density <= 0.0:
+		if vessel.instruments.is_empty() or vessel.air_density <= 0.0:
 			continue
-		var thrust: float = vessel.instruments.thrust - vessel.instruments.rocket_thrust
+		for jet in vessel.running_jets:
+			if is_instance_valid(jet):
+				var state := vessel.core.get_part_state(jet.get_parent().name)
+				var power: float = vessel.instruments.jet_thrust / vessel.running_jets.size()
+				_streams.append(Stream.new(jet, power, 0.70 if state.has_reheat else 0.0))
+		var thrust: float = vessel.instruments.thrust - vessel.instruments.rocket_thrust - vessel.instruments.jet_thrust
 		if thrust <= 0.0:
 			continue
 		var rated := 0.0

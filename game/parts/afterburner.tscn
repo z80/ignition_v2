@@ -1,0 +1,23 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/models/jet_airframe.gd" id="1"]
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
+
+[node name="Afterburner" type="Node3D"]
+script = ExtResource("1")
+title = "Afterburner"
+description = "Fits behind a turbojet. Arm in flight and use at least 85% throttle: 55% more thrust for 2.4 times the fuel."
+category = 2
+price = 240.0
+dry_mass = 75.0
+radius = 0.59
+height = 0.7
+form = 3
+
+[node name="Model" type="MeshInstance3D" parent="."]
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+
+[node name="Top" type="Node3D" parent="."]
+position = Vector3(0, 0.7, 0)
+script = ExtResource("point")

@@ -250,9 +250,11 @@ func _describe(info: PartInfo) -> void:
 		lines.append("Fixed surface · no steering" if not role else "%s · ±%.0f° · trim %.1f°" % [WingPart.ROLES[role], info.wing.travel, info.wing.trim])
 	if info.seats > 0:
 		lines.append("Places: %d%s" % [info.seats, ", behind thick walls" if info.is_sheltered else ""])
-	if info.id == &"propeller":
+	if info.id in [&"propeller", &"turbojet"]:
 		lines.append("Static thrust: %.1f kN · needs air" % (info.thrust / 1000.0))
 		lines.append("Full power: %.3f kg/s at sea level" % (info.thrust / info.exhaust_speed))
+		if info.id == &"turbojet":
+			lines.append("Boost: %.1f kN · %.2f kg/s" % [1.55 * info.thrust / 1000.0, 2.4 * info.thrust / info.exhaust_speed])
 	elif info.thrust > 0.0:
 		lines.append("Thrust: %d kN, on the ground %d" % [roundi(info.thrust / 1000.0), roundi(info.thrust_ground / 1000.0)])
 		lines.append("Exhaust: %d m/s" % roundi(info.exhaust_speed))
@@ -573,7 +575,7 @@ func refresh() -> void:
 	_reset_tunnel()
 	if not _name.has_focus():
 		_name.text = desk.design.title
-	_goal.visible = not desk.design.parts.any(func(p: VesselDesign.Part) -> bool: return p.id == &"cockpit")
+	_goal.visible = not desk.design.has_cockpit()
 	_goal.select(maxi(VesselDesign.DESTINATIONS.keys().find(desk.design.destination), 0))
 	_refresh_goals()
 	_refresh_stages()

@@ -781,3 +781,113 @@ func test_skylark_runway_circuit() -> void:
 	check(rolled and cleared, "roll on three wheels, climb before runway end")
 	check(landed and vessel.is_resting, "complete circuit and brake to rest; phase %d" % phase)
 	check(vessel.get_fuel() < fuel - 1.0, "propeller consumes fuel")
+
+
+func _jet_key(action: StringName) -> void:
+	var key := InputEventAction.new()
+	key.action = action
+	key.pressed = true
+	scene.pilot._unhandled_input(key)
+
+
+## Only stick inputs, throttle and switches. Climb over the hills north of the field,
+## then level out before testing the speed of sound (not a dive).
+func test_jet_peregrine() -> void:
+	scene.enter_hangar()
+	var hall: Hangar = scene.hangar
+	var design := ReadyMade.get_design(&"Peregrine")
+	var loaded := VesselDesign.from_dictionary(JSON.parse_string(JSON.stringify(design.to_dictionary())))
+	hall.desk.set_design(loaded)
+	check(hall.screen.facts.is_ready(), "assembled jet can launch")
+	check(loaded.uses_runway() and loaded.horizontal, "jet uses the airfield")
+	check(hall.screen.facts.speed_change == 0, "no vacuum delta-v")
+	check_equal(loaded.parts[4].get_info().wing, design.parts[4].get_info().wing, "swept settings preserved")
+	hall._on_launch()
+	var strip: Node3D = scene._strip
+	for i in 12:
+		await tree.physics_frame
+	vessel.core.is_shape_ready()
+	check(vessel.jet_cockpit and vessel.aircraft and vessel.instruments.has_reheat, "jet systems installed")
+	_jet_key(&"legs")
+	check(not vessel.gear_up, "cannot retract on runway")
+	_jet_key(&"stage")
+	await _wait_until(func() -> bool: return vessel.ground_velocity.length() > 5, 1800, "taxi dry")
+	check_near(vessel.instruments.jet_thrust, 40000.0, 600.0, "dry static thrust")
+	_jet_key(&"afterburner")
+	scene.pilot.set_process(false)
+	var cleared := false
+	var fast := false
+	Engine.time_scale = 2.0
+	for i in 7000:
+		await tree.physics_frame
+		if vessel.state == Vessel.State.DESTROYED:
+			break
+		var t: Transform3D = strip.global_transform.affine_inverse() * vessel.global_transform
+		var pos := t.origin
+		var speed := vessel.ground_velocity.length()
+		var pitch := asin(t.basis.y.y)
+		var bank := atan2(-t.basis.x.y, t.basis.z.y)
+		vessel.core.turn = Vector3(0.55, 0, 0) if speed > 54 and pos.y < 4 else Vector3.ZERO
+		if pos.y > 5:
+			var target := deg_to_rad(clampf((2900.0 - pos.y) * 0.045, -5.0, 26.0))
+			vessel.core.turn.x = clampf((target - pitch) * 2.0, -0.4, 0.4)
+		if pos.y > 20:
+			vessel.core.turn.y = clampf(-bank * 0.35, -0.1, 0.1)
+		if pos.y > 12 and not cleared:
+			cleared = true
+			check(pos.z > -250 and not vessel.wheels_down, "lifted off before end of runway")
+			check(vessel.instruments.reheat and vessel.instruments.rocket_thrust == 0, "boost but no rocket plume")
+			_jet_key(&"legs")
+			check(vessel.gear_up, "wheels retract after takeoff")
+		if vessel.instruments.mach > 1.02 and absf(pitch) < 0.05:
+			fast = true
+			break
+	check(cleared and fast, "supersonic after climbing above the hills")
+	if not fast:
+		return
+	var save: Dictionary = bytes_to_var(var_to_bytes(scene._write()))
+	scene._read(save)
+	check(vessel.core.afterburner and vessel.gear_up, "armed and retracted on reload")
+	check(vessel.landing_gear.all(func(gear: Node3D) -> bool: return not gear.visible), "wheels stowed")
+	_jet_key(&"throttle_cut")
+	_jet_key(&"legs")
+	check(not vessel.core.afterburner and not vessel.gear_up, "cut disarms, gear extends")
+
+
+## Start on short final, then glide, touch down and brake without moving the craft by hand.
+func test_jet_landing() -> void:
+	scene.design = ReadyMade.get_design(&"Peregrine")
+	scene.start_again()
+	var strip: Node3D = scene._strip
+	for i in 12:
+		await tree.physics_frame
+	vessel.core.is_shape_ready()
+	scene.pilot.set_process(false)
+	var base := vessel.global_transform
+	base.origin = strip.to_global(Vector3(0, 5, 227))
+	base.basis *= Basis(Vector3.RIGHT, deg_to_rad(5.0))
+	vessel.put(base)
+	vessel.core.from_body(world, base, strip.global_basis * Vector3(0, -1.7, -60), Vector3.ZERO)
+	vessel._change_state(Vessel.State.TOUCHING)
+	var landed := false
+	for i in 3000:
+		await tree.physics_frame
+		if vessel.state == Vessel.State.DESTROYED:
+			break
+		var t: Transform3D = strip.global_transform.affine_inverse() * vessel.global_transform
+		var pos := t.origin
+		var pitch := asin(t.basis.y.y)
+		var vy := vessel.ground_velocity.dot(strip.global_basis.y)
+		if not landed and vessel.wheels_down > 0:
+			check(absf(pos.z) < 240 and absf(pos.x) < 10, "touchdown inside the strip")
+			check(vy > -5.0, "controlled sink rate")
+			landed = true
+		if landed:
+			vessel.core.turn = Vector3.ZERO
+			vessel.brakes = true
+			if vessel.is_resting:
+				check(absf(pos.z) < 245 and absf(pos.x) < 14, "stopped on strip")
+				break
+		else:
+			vessel.core.turn.x = clampf(0.58 + (deg_to_rad(5.0) - pitch) * 3 - (vy + 1.7) * 0.08, -1, 1)
+	check(landed and vessel.is_resting, "stopped")

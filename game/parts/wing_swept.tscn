@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/wing_part.gd" id="1"]
+
+[node name="SweptWing" type="Node3D"]
+script = ExtResource("1")
+title = "Swept wing"
+description = "Thin, sharp-edged section for fast flight. Sweep sets the leading edge. Drag the rear tip to adjust chord."
+category = 4
+goes_on_walls = true
+wall_distance = -0.025
+pattern = 3
+
+[node name="Model" type="MeshInstance3D" parent="."]
+
+[node name="Collision" type="CollisionShape3D" parent="."]

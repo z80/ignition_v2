@@ -85,6 +85,9 @@ var lowest := Vector3.ZERO ## Lower end, in the axes of the vessel.
 
 var has_control_surfaces := false
 var aircraft := false
+var jet_cockpit := false
+var gear_up := false
+var running_jets: Array[EngineModule] = []
 var landing_gear: Array[RocketPart] = []
 var running_propellers: Array[EngineModule] = []
 var brakes := false
@@ -190,12 +193,19 @@ func _update_shape() -> void:
 	has_control_surfaces = false
 	landing_gear.clear()
 	wheels_down = 0
-	var cockpit := false
+	jet_cockpit = _parts.values().any(func(part: RocketPart) -> bool: return part.scene_file_path == "res://parts/jet_cockpit.tscn")
+	if not jet_cockpit:
+		gear_up = false
+	var cockpit := jet_cockpit
 	for part_name in _parts:
 		var part := _parts[part_name]
 		var place := _place_of(part)
 		if part.has_method(&"align_axle"):
 			landing_gear.append(part)
+			# Keep the gear's mass, not its exposed tyre drag or ground contacts.
+			part.visible = not gear_up
+			if gear_up:
+				continue
 		cockpit = cockpit or part.scene_file_path == "res://parts/cockpit.tscn"
 		for shape: CollisionShape3D in part.get_own("CollisionShape3D"):
 			var copy := CollisionShape3D.new()
@@ -227,6 +237,17 @@ func _update_shape() -> void:
 	radius = 0.5
 	for corner in faces:
 		radius = maxf(radius, corner.distance_to(center_of_mass))
+
+
+## Stow the gear only once clear of the ground; extension is always available.
+func toggle_wheels() -> bool:
+	if not jet_cockpit or landing_gear.is_empty():
+		return false
+	if not gear_up and (is_resting or wheels_down > 0 or instruments.get("ground_height", 0.0) < 4.0):
+		return false
+	gear_up = not gear_up
+	shape_changed()
+	return true
 
 
 ## After something has moved, for example landing legs.
@@ -339,6 +360,8 @@ func _physics_process(delta: float) -> void:
 	apply_torque(push[1])
 	wheels_down = 0
 	for gear in landing_gear:
+		if gear_up:
+			break
 		gear.roll(self, core.turn.z, brakes, delta)
 		if gear.touching:
 			wheels_down += 1
@@ -447,6 +470,7 @@ func _process(delta: float) -> void:
 	if not _is_near:
 		return
 	running_propellers.clear()
+	running_jets.clear()
 	for part_name in _parts:
 		var about: Dictionary = core.get_part_state(part_name)
 		if about.has("deflection") and _parts[part_name] is WingPart:
@@ -1343,6 +1367,8 @@ func destroy(speed: float) -> void:
 
 func write() -> Dictionary:
 	var out := core.write()
+	if gear_up:
+		out["gear_up"] = true
 	if aircraft:
 		out["airfield"] = [home.x, home.y]
 	out["name"] = vessel_name
@@ -1380,6 +1406,7 @@ func read(data: Dictionary) -> void:
 		if not String(part_name) in names:
 			_parts[part_name].free()
 			_parts.erase(part_name)
+	gear_up = data.get("gear_up", false)
 	legs_out = data.get("legs_out", false)
 	for part in _parts.values():
 		for module in part.get_modules():

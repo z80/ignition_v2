@@ -1,0 +1,44 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/models/jet_airframe.gd" id="1"]
+[ext_resource type="Script" path="res://parts/modules/tank_module.gd" id="2"]
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
+
+[sub_resource type="CylinderShape3D" id="s"]
+height = 5.6
+radius = 0.6
+
+[node name="JetFuselage" type="Node3D"]
+script = ExtResource("1")
+title = "Jet fuselage"
+description = "Holds 650 kg of fuel. Fit the wings behind the twin air intakes and a turbojet at the rear."
+category = 1
+price = 390.0
+dry_mass = 275.0
+radius = 0.6
+height = 5.6
+has_walls = true
+form = 1
+
+[node name="Model" type="MeshInstance3D" parent="."]
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+position = Vector3(0, 2.8, 0)
+shape = SubResource("s")
+
+[node name="LeftIntake" type="CollisionShape3D" parent="."]
+
+[node name="RightIntake" type="CollisionShape3D" parent="."]
+
+[node name="Tank" type="Node3D" parent="."]
+position = Vector3(0, 2.8, 0)
+script = ExtResource("2")
+capacity = 650.0
+
+[node name="Top" type="Node3D" parent="."]
+position = Vector3(0, 5.6, 0)
+script = ExtResource("point")
+
+[node name="Bottom" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("point")

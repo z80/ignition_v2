@@ -67,7 +67,7 @@ double Vessel::fuel_of_engines(bool rockets_only) const {
 	std::vector<bool> counted(parts.size(), false);
 	double sum = 0.0;
 	for (int i = 0; i < static_cast<int>(parts.size()); ++i) {
-		if (parts[i].running && !(rockets_only && parts[i].propeller)) {
+		if (parts[i].running && !(rockets_only && parts[i].is_air_breathing())) {
 			for (const int tank : reachable_tanks(i)) {
 				sum += counted[tank] ? 0.0 : parts[tank].fuel;
 				counted[tank] = true;
@@ -154,12 +154,47 @@ double Fin::command(const Vec3 &center, const Vec3 &turn) const {
 	return std::clamp(steer * mix(center).dot(turn) + trim, -steer, steer);
 }
 
-VesselPart::Output VesselPart::engine_output(const AirState &air, double forward, double throttle) const {
-	if (!running || thrust <= 0.0 || exhaust_space <= 0.0) {
+bool Vessel::has_reheat(int engine) const {
+	if (engine < 0 || engine >= static_cast<int>(parts.size()) || !parts[engine].turbojet) {
+		return false;
+	}
+	// Check the current tree, not an index saved before staging or docking.
+	const VesselPart &jet = parts[engine];
+	const Vec3 nose = jet.turn * Vec3(0, 1, 0);
+	const Vec3 aft = jet.center - nose * (0.5 * jet.height);
+	for (const VesselPart &child : parts) {
+		if (child.parent != engine || !child.afterburner || child.member != jet.member) {
+			continue;
+		}
+		const Vec3 axis = child.turn * Vec3(0, 1, 0);
+		const Vec3 front = child.center + axis * (0.5 * child.height);
+		if (nose.dot(axis) > 0.999 && (front - aft).length() < 0.05) {
+			return true;
+		}
+	}
+	return false;
+}
+
+VesselPart::Output VesselPart::engine_output(const AirState &air, double forward, double throttle, bool use_reheat) const {
+	if (!running || afterburner || thrust <= 0.0 || exhaust_space <= 0.0) {
 		return {};
 	}
-	throttle = solid && !propeller ? 1.0 : std::clamp(throttle, 0.0, 1.0);
+	throttle = solid && !is_air_breathing() ? 1.0 : std::clamp(throttle, 0.0, 1.0);
 	const double full = thrust / exhaust_space;
+	if (turbojet) {
+		if (air.underwater || air.density <= 0.02 || air.height >= 25000.0 || forward <= -80.0 || throttle <= 0.0) {
+			return {};
+		}
+		// Game inlet curve: increasing mass flow up to Mach 1.2 pays for
+		// the transonic drag rise in both thrust and fuel. Lose compression in reverse
+		// or past Mach 1.6, with complete flameout at Mach 2.2.
+		const double mach = std::max(forward, 0.0) / std::max(air.sound, 1.0);
+		const double ram = 1.0 + 0.42 * std::min(mach * mach, 1.44);
+		const double inlet = std::min(1.0, 1.0 + forward / 80.0) * std::clamp((2.2 - mach) / 0.6, 0.0, 1.0);
+		const double power = throttle * std::min(air.density / 1.225, 1.0) * inlet * ram;
+		const bool wet = use_reheat && throttle >= reheat_throttle && power > 0.0;
+		return { thrust * power * (wet ? 1.55 : 1.0), full * power * (wet ? 2.4 : 1.0), wet };
+	}
 	if (propeller) {
 		if (air.underwater || air.density <= 0.0 || forward >= 130.0) {
 			return {};
@@ -195,8 +230,8 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 	for (int i = 0; i < static_cast<int>(parts.size()); ++i) {
 		VesselPart &p = parts[i];
 		strength += Vec3(1, 1, 1) * p.wheel_torque;
-		p.burns = false;
-		const auto engine = p.engine_output(air, speed.y, controls.throttle);
+		p.burns = p.reheat = false;
+		const auto engine = p.engine_output(air, speed.y, controls.throttle, controls.afterburner && has_reheat(i));
 		if (engine.flow <= 0.0) {
 			continue;
 		}
@@ -209,9 +244,10 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 		if (!p.burns) {
 			continue;
 		}
+		p.reheat = engine.reheat;
 		burning.push_back({ i, engine.thrust });
 		out.flow += engine.flow;
-		if (!p.propeller) {
+		if (!p.is_air_breathing()) {
 			const double arm = std::abs(m.center.y - p.nozzle.y);
 			strength += Vec3(1, 0, 1) * (engine.thrust * std::sin(p.gimbal) * arm);
 		}
@@ -290,13 +326,15 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 		// The nozzle swings: a push to the side below the centre of mass turns the nose the other way.
 		const VesselPart &p = parts[b.part];
 		const double side = p.nozzle.y < m.center.y ? 1.0 : -1.0;
-		const double gimbal = p.propeller ? 0.0 : p.gimbal;
+		const double gimbal = p.is_air_breathing() ? 0.0 : p.gimbal;
 		const double tilt_x = part_of.z * gimbal * side, tilt_z = -part_of.x * gimbal * side;
 		const Vec3 way = Vec3(std::sin(tilt_x), std::cos(tilt_x) * std::cos(tilt_z), std::sin(tilt_z));
 		add(way * b.thrust, p.nozzle);
 		out.push += way * b.thrust;
 		out.thrust += b.thrust;
-		if (!p.propeller) {
+		if (p.turbojet) {
+			out.jet_thrust += b.thrust;
+		} else if (!p.is_air_breathing()) {
 			out.rocket_thrust += b.thrust;
 		}
 	}
@@ -369,7 +407,7 @@ void Vessel::consume(const AirState &air, const Controls &controls, double dt) {
 	}
 	for (int i = 0; i < static_cast<int>(parts.size()); ++i) {
 		VesselPart &p = parts[i];
-		const auto engine = p.engine_output(air, forward, controls.throttle);
+		const auto engine = p.engine_output(air, forward, controls.throttle, controls.afterburner && has_reheat(i));
 		if (engine.flow > 0.0) {
 			const std::vector<int> tanks = reachable_tanks(i);
 			double fuel = 0.0;
@@ -441,7 +479,7 @@ Vessel::Braking Vessel::brake(const System &system, const std::function<double(c
 	Braking out;
 	double thrust = 0.0, flow = 0.0;
 	for (const VesselPart &p : parts) {
-		if (p.running && !p.propeller && p.thrust > 0.0) {
+		if (p.running && !p.is_air_breathing() && p.thrust > 0.0) {
 			thrust += p.thrust * throttle;
 			flow += p.thrust / p.exhaust_space * throttle;
 		}
@@ -519,7 +557,7 @@ Vessel::LastBurn Vessel::last_burn(const System &system, const Air &real_air, co
 		double thrust = 0.0;
 		flow = 0.0;
 		for (const VesselPart &p : parts) {
-			if (p.running && !p.propeller && p.thrust > 0.0) {
+			if (p.running && !p.is_air_breathing() && p.thrust > 0.0) {
 				const double full = p.thrust / p.exhaust_space;
 				flow += full;
 				thrust += std::max(full * (p.exhaust_space + (p.exhaust_ground - p.exhaust_space) * std::min(now.pressure, 1.5)), 0.0);
@@ -912,7 +950,7 @@ void Vessel::sleep(int id, bool asleep) {
 		if (asleep) {
 			p.kept_stage = p.stage;
 			p.kept_running = p.running;
-			p.burns = false;
+			p.burns = p.reheat = false;
 			p.stage = -1;
 			p.running = false;
 		} else {
@@ -1212,7 +1250,7 @@ std::vector<Vessel> Vessel::activate_stage() {
 				const bool is_ship = stays.empty() && std::any_of(lower.parts.begin(), lower.parts.end(), [](const VesselPart &x) { return x.seats > 0; });
 				for (VesselPart &off : lower.parts) {
 					if (!is_ship && std::none_of(stays.begin(), stays.end(), [&](const Member &m) { return m.id == off.member; })) {
-						off.running = false;
+						off.running = off.burns = off.reheat = false;
 						off.stage = -1;
 					}
 				}
@@ -1268,12 +1306,12 @@ bool Vessel::next_stage_is_due() const {
 	return burnt_out;
 }
 
-std::vector<Vessel::StageInfo> Vessel::stages() const {
+std::vector<Vessel::StageInfo> Vessel::stages(bool afterburner) const {
 	// Shared tanks last longer in vacuum. Simulate the two fuel histories
-	// separately so neither propeller flow nor its effective exhaust enters delta-v.
+	// separately so air-breathing engines never contribute to delta-v.
 	auto out = stage_estimates(true);
-	if (std::any_of(parts.begin(), parts.end(), [](const VesselPart &p) { return p.propeller; })) {
-		const auto ground = stage_estimates(false);
+	if (std::any_of(parts.begin(), parts.end(), [](const VesselPart &p) { return p.is_air_breathing(); })) {
+		const auto ground = stage_estimates(false, afterburner);
 		for (size_t i = 0; i < out.size() && i < ground.size(); ++i) {
 			out[i].duration = ground[i].duration;
 			out[i].thrust_ground = ground[i].thrust_ground;
@@ -1282,12 +1320,12 @@ std::vector<Vessel::StageInfo> Vessel::stages() const {
 	return out;
 }
 
-std::vector<Vessel::StageInfo> Vessel::stage_estimates(bool vacuum) const {
+std::vector<Vessel::StageInfo> Vessel::stage_estimates(bool vacuum, bool afterburner) const {
 	std::vector<StageInfo> out;
 	Vessel copy = *this;
 	if (vacuum) {
 		for (VesselPart &p : copy.parts) {
-			if (p.propeller) {
+			if (p.is_air_breathing()) {
 				p.thrust = 0.0;
 			}
 		}
@@ -1312,11 +1350,12 @@ std::vector<Vessel::StageInfo> Vessel::stage_estimates(bool vacuum) const {
 			if (fuel <= 1e-6) {
 				continue;
 			}
-			thrust += p.propeller ? 0.0 : p.thrust;
-			thrust_ground += p.propeller ? p.thrust : p.thrust * p.exhaust_ground / p.exhaust_space;
-			flow += p.thrust / p.exhaust_space;
+			const auto ground = p.engine_output({ 1.225, 1.0 }, 0.0, 1.0, afterburner && copy.has_reheat(i));
+			thrust += p.is_air_breathing() ? 0.0 : p.thrust;
+			thrust_ground += ground.thrust;
+			flow += ground.flow;
 			for (const int tank : tanks) {
-				drain[tank] += p.thrust / p.exhaust_space * copy.parts[tank].fuel / fuel;
+				drain[tank] += ground.flow * copy.parts[tank].fuel / fuel;
 			}
 		}
 		const bool due = copy.next_stage_is_due();

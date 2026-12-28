@@ -1,0 +1,25 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/models/jet_airframe.gd" id="1"]
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
+
+[node name="JetCockpit" type="Node3D"]
+script = ExtResource("1")
+title = "Jet cockpit"
+description = "One seat under a low, swept canopy. Mount the nose gear under the round section behind the radome."
+category = 0
+price = 650.0
+dry_mass = 400.0
+radius = 0.6
+height = 3.85
+seats = 1
+has_walls = true
+form = 0
+
+[node name="Model" type="MeshInstance3D" parent="."]
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+
+[node name="Bottom" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("point")

@@ -49,7 +49,8 @@ WingMesh build_wing(const std::vector<WingSection> &sections, double dihedral, b
 			// behind the nose; the mean line is a parabola through both ends.
 			for (int k = 0; k < 2 * steps; ++k) {
 				const double t = pi * k / steps, u = std::cos(t), h = std::sin(t);
-				const double z = s.camber * h * h + s.thickness * 2 / (3 * std::sqrt(3.0)) * h * (1 + u);
+				const double half = s.biconvex ? 0.5 * h * std::abs(h) : 2 / (3 * std::sqrt(3.0)) * h * (1 + u);
+				const double z = s.camber * h * h + s.thickness * half;
 				ring[k] = static_cast<int>(mesh.points.size());
 				mesh.points.push_back(place(center + pitch * Vec3(0, 0.5 * u * s.chord, z * s.chord)));
 			}

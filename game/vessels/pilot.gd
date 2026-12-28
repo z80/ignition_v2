@@ -190,6 +190,10 @@ func _process(delta: float) -> void:
 	if vessel.has_control_surfaces:
 		turn.x = -turn.x
 		turn.y = -turn.y
+	if vessel.jet_cockpit and vessel.aircraft:
+		# Shorter stick travel as the air loads build. Leave trim and slow approaches alone.
+		var pressure: float = vessel.instruments.get("air_pressure", 0.0)
+		turn *= clampf(4200.0 / maxf(pressure, 1.0), 0.12, 1.0)
 	if turn != Vector3.ZERO:
 		if vessel.warp_index > 0:
 			vessel.stop_warp()
@@ -442,7 +446,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			vessel.activate_stage()
 	elif event.is_action_pressed(&"throttle_full"):
 		vessel.core.throttle = 1.0
+	elif event.is_action_pressed(&"afterburner"):
+		if vessel.instruments.get("has_reheat", false):
+			vessel.core.afterburner = not vessel.core.afterburner
+			message = "Afterburner armed · 85% throttle or higher" if vessel.core.afterburner else "Afterburner off"
+		else:
+			message = "Fit an afterburner to the back of a turbojet first."
+		_message_left = 2.0
 	elif event.is_action_pressed(&"throttle_cut"):
+		vessel.core.afterburner = false
 		vessel.core.throttle = 0.0
 		autopilot = false
 	elif event.is_action_pressed(&"stabilise"):
@@ -471,7 +483,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed(&"next_step"):
 		_go_on() # Only plans. It does not touch the switches.
 	elif event.is_action_pressed(&"legs"):
-		vessel.legs_out = not vessel.legs_out
+		if vessel.jet_cockpit and vessel.aircraft:
+			if not vessel.toggle_wheels():
+				message = "Lift clear of the runway before raising the wheels."
+				_message_left = 2.0
+		else:
+			vessel.legs_out = not vessel.legs_out
 	elif event.is_action_pressed(&"time_faster"):
 		vessel.change_warp(1)
 	elif event.is_action_pressed(&"time_slower"):

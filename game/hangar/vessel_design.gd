@@ -706,11 +706,15 @@ func is_lander() -> bool:
 	return has(&"legs") and has(&"is_port") and not has(&"chute")
 
 
-## "to the Moon and back", for lists.
+func has_cockpit() -> bool:
+	return parts.any(func(p: Part) -> bool: return p.id in [&"cockpit", &"jet_cockpit"])
+
+
 func uses_runway() -> bool:
-	return parts.any(func(p: Part) -> bool: return p.id == &"cockpit") and parts.any(func(p: Part) -> bool: return p.id in [&"main_gear", &"nose_gear"])
+	return has_cockpit() and parts.any(func(p: Part) -> bool: return p.id in [&"main_gear", &"nose_gear"])
 
 
+## "to the Moon and back", for lists.
 func describe_goal() -> String:
 	if uses_runway():
 		return "Runway"
