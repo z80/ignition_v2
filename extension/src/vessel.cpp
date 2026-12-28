@@ -913,6 +913,9 @@ Array IgnVessel::get_stages() const {
 		d["duration"] = info.duration;
 		d["thrust_space"] = info.thrust_space;
 		d["thrust_ground"] = info.thrust_ground;
+		d["ground_mass"] = info.ground_mass;
+		d["ground_fuel"] = info.ground_fuel;
+		d["ground_flow"] = info.ground_flow;
 		d["mass"] = info.mass;
 		out.push_back(d);
 	}

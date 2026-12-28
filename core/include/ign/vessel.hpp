@@ -203,6 +203,9 @@ public:
 		double duration = 0.0; // s at full thrust, static sea-level conditions for air breathers.
 		double thrust_space = 0.0, thrust_ground = 0.0; // N, at its beginning.
 		double mass = 0.0; // kg, at its beginning.
+		// Static sea-level history can differ from vacuum after an air-breathing stage.
+		double ground_mass = 0.0, ground_fuel = 0.0; // kg at ignition, including all tanks.
+		double ground_flow = 0.0; // kg/s at ignition, engines with reachable fuel only.
 	};
 	// First the one that burns now. Stages follow as soon as their time has come, so boosters fall off
 	// while the engine between them goes on.

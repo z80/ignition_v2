@@ -1315,6 +1315,9 @@ std::vector<Vessel::StageInfo> Vessel::stages(bool afterburner) const {
 		for (size_t i = 0; i < out.size() && i < ground.size(); ++i) {
 			out[i].duration = ground[i].duration;
 			out[i].thrust_ground = ground[i].thrust_ground;
+			out[i].ground_mass = ground[i].ground_mass;
+			out[i].ground_fuel = ground[i].ground_fuel;
+			out[i].ground_flow = ground[i].ground_flow;
 		}
 	}
 	return out;
@@ -1368,6 +1371,11 @@ std::vector<Vessel::StageInfo> Vessel::stage_estimates(bool vacuum, bool afterbu
 			if (info.duration == 0.0) {
 				info.thrust_space = thrust;
 				info.thrust_ground = thrust_ground;
+				info.ground_mass = info.mass;
+				info.ground_flow = flow;
+				for (const auto &part : copy.parts) {
+					info.ground_fuel += part.fuel;
+				}
 			}
 			const double before = copy.mass().mass;
 			for (size_t i = 0; i < drain.size(); ++i) {

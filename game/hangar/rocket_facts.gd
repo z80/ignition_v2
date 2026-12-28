@@ -45,6 +45,13 @@ func read(new_design: VesselDesign, nodes: Array[RocketPart]) -> void:
 	mass = core.get_mass() if not list.is_empty() else 0.0
 	price = design.get_price()
 	stages = core.get_stages().filter(func(stage: Dictionary) -> bool: return stage["duration"] > 0.0) if not list.is_empty() else []
+	if design.parts.any(func(part: VesselDesign.Part) -> bool: return part.id == &"afterburner"):
+		var boosted := core.copy()
+		boosted.afterburner = true
+		for estimate: Dictionary in boosted.get_stages():
+			var dry := get_stage(estimate.stage)
+			if not dry.is_empty() and estimate.thrust_ground > dry.thrust_ground:
+				dry["boosted"] = estimate
 	speed_change = 0.0
 	lift = 0.0
 	for stage: Dictionary in stages:

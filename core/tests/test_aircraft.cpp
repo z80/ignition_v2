@@ -427,6 +427,7 @@ TEST_CASE("aircraft: staging shows static endurance but no propeller rocket perf
 	REQUIRE(stages.size() == 2);
 	CHECK(stages[1].stage == 1);
 	CHECK(stages[1].thrust_ground == doctest::Approx(5200));
+	CHECK(stages[1].ground_flow == doctest::Approx(0.05));
 	CHECK(stages[1].duration == doctest::Approx(200));
 	CHECK(stages[1].thrust_space == 0);
 	CHECK(stages[1].speed_change == 0);
@@ -607,8 +608,13 @@ TEST_CASE("aircraft: jet stages give static endurance but only rockets give vacu
 	REQUIRE(wet.size() == 2);
 	CHECK(dry[1].duration == doctest::Approx(24));
 	CHECK(dry[1].thrust_ground == doctest::Approx(40000));
+	CHECK(dry[1].ground_flow == doctest::Approx(1.25));
+	CHECK(dry[1].ground_mass == doctest::Approx(v.mass().mass));
+	CHECK(dry[1].ground_fuel == doctest::Approx(30));
 	CHECK(wet[1].duration == doctest::Approx(10));
 	CHECK(wet[1].thrust_ground == doctest::Approx(62000));
+	CHECK(wet[1].ground_flow == doctest::Approx(3));
+	CHECK(wet[1].ground_mass == doctest::Approx(dry[1].ground_mass));
 	CHECK(wet[1].thrust_space == 0);
 	CHECK(wet[1].speed_change == 0);
 	v.activate_stage();

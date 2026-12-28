@@ -106,7 +106,9 @@ This is one test at 40 m/s in sea-level air and 5° angle of attack, without eng
 
 - **Take off:** press **Space**, then **J** to arm the afterburner. Keep straight with small taps of **A/D**. At about 55–60 m/s start easing the nose up with **S**. Release as the nose rises. Once clear of the ground, press **L** to retract the wheels.
 - **Accelerate:** climb clear of the hills before levelling off. Use small taps of **W/S** to control pitch and **Q/E** to keep the wings level. Mach 1 is the speed of sound. Leave the gear up and the afterburner active for the high-speed run.
-- **Save fuel:** press **J** again to disarm. Below 85% throttle an armed afterburner goes idle; increasing power lights it again. **X** cuts power and disarms it. The hangar shows dry endurance, not boosted range.
+- **Save fuel:** press **J** again to disarm. Below 85% throttle an armed afterburner goes idle; increasing power lights it again. **X** cuts power and disarms it.
+
+**Compare power in the hangar.** Under **Stages**, compare **Dry** (afterburner off) with **Boost** (on). Both assume full throttle at rest in sea-level air. **Thrust / weight** compares engine push with the aircraft's weight; **Fuel flow** is kilograms used each second. Drag **Fuel** in the wind tunnel to preview how lighter tanks raise thrust / weight but shorten endurance. Empty tanks give no thrust. This doesn't change launch fuel or predict range in flight.
 - **Land:** press **L** to lower the wheels and check for **DOWN**. Approach with wings level around 60 m/s. Cut power, ease the nose up to soften touchdown and hold **B** to stop. Leave more braking room than for Skylark.
 
 **Build your own jet.** Start with the *Jet cockpit* in *Cabins*, add the *Jet fuselage* from *Tanks* and mount the *Turbojet* from *Engines* at the rear. The *Afterburner* snaps onto the nozzle and is optional. It gives 55% more thrust but uses 2.4 times as much fuel. Use the same landing gear and control roles as on Skylark. The *Swept wing* in *Air* has a thin, sharp section: drag its front tip for leading-edge sweep and its rear tip for tip chord. Recheck balance when adding or removing the afterburner.

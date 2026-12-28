@@ -38,6 +38,7 @@ var _goal: OptionButton
 var _goals: VBoxContainer
 var _plan: Button
 var _stages: VBoxContainer
+var _power_columns: Dictionary[Label, Dictionary] = {}
 var _tunnel: VBoxContainer
 var _fuel: HSlider
 var _fuel_label: Label
@@ -479,7 +480,7 @@ func _make_tunnel(box: VBoxContainer) -> void:
 	_tunnel.add_child(HSeparator.new())
 	var title := _label(_tunnel, "Wind tunnel   ·   40 m/s   ·   5°", 16, ORANGE)
 	title.mouse_filter = Control.MOUSE_FILTER_PASS
-	title.tooltip_text = "Sea-level air, 5° angle of attack. No engine, reaction wheels, jets or rocket steering.\nFuel scales all tanks together for this check only. Not a takeoff test."
+	title.tooltip_text = "Sea-level air, 5° angle of attack. No engine, reaction wheels, jets or rocket steering.\nFuel scales all tanks for balance and the separate static estimates. Not a takeoff test."
 	var load_row := HBoxContainer.new()
 	_tunnel.add_child(load_row)
 	_fuel_label = _label(load_row, "Fuel 100%", 14)
@@ -490,9 +491,11 @@ func _make_tunnel(box: VBoxContainer) -> void:
 	_fuel.max_value = 100
 	_fuel.step = 5
 	_fuel.value = 100
-	_fuel.tooltip_text = "Preview remaining fuel. Does not change the saved design or launch mass."
+	_fuel.tooltip_text = "Preview fuel for balance, thrust / weight and endurance. Does not change the saved design or launch mass."
 	load_row.add_child(_fuel)
-	_fuel.value_changed.connect(func(_value: float) -> void: _run_tunnel())
+	_fuel.value_changed.connect(func(_value: float) -> void:
+		_refresh_power()
+		_run_tunnel())
 	_stability = _label(_tunnel, "", 14)
 	_stability.mouse_filter = Control.MOUSE_FILTER_PASS
 	_stability.tooltip_text = "Pitch: yellow mass centre ahead of blue neutral point is restoring.\nYaw and roll: restoring response to ±3° sideslip.\nPitch balance checks whether full up/down straddle zero moment at 5°."
@@ -519,6 +522,7 @@ func _reset_tunnel() -> void:
 	_stick = Vector3.ZERO
 	aircraft = {}
 	_tunnel.visible = _show_tunnel()
+	_refresh_power()
 	_buttons[&"balance"].tooltip_text = "Yellow: mass centre. Blue: pitch neutral point (wind tunnel)." if _tunnel.visible else "Yellow: centre of mass. Blue: rocket air-force estimate. For rockets, blue belongs aft of yellow."
 	if _tunnel.visible:
 		_run_tunnel()
@@ -608,6 +612,7 @@ func open_planner() -> void:
 
 
 func _refresh_stages() -> void:
+	_power_columns.clear()
 	for child in _stages.get_children():
 		child.queue_free()
 	var ships := desk.design.get_ships()
@@ -633,6 +638,38 @@ func _refresh_stages() -> void:
 			_make_stage(order, numbers[order], by_stage[numbers[order]], ship)
 	if is_empty:
 		_label(_stages, "Engines, decouplers and parachutes appear here.", 13, DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_refresh_power()
+
+
+func _make_power(box: VBoxContainer, stage: Dictionary) -> void:
+	var row := HBoxContainer.new()
+	box.add_child(row)
+	var captions := VBoxContainer.new()
+	captions.add_theme_constant_override("separation", 0)
+	row.add_child(captions)
+	_label(captions, "Mode", 14, DIM)
+	_label(captions, "Thrust\nThrust / weight\nFuel flow\nEndurance", 14, DIM)
+	for mode in ["Dry", "Boost"] if stage.has("boosted") else ["Full power"]:
+		var column := VBoxContainer.new()
+		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		column.add_theme_constant_override("separation", 0)
+		row.add_child(column)
+		var title := _label(column, mode, 14, ORANGE if mode == "Boost" else PALE)
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		var values := _label(column, "", 14)
+		values.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_power_columns[values] = stage.boosted if mode == "Boost" else stage
+
+
+func _refresh_power() -> void:
+	# All tanks scale together, so at fixed static flow every burn lasts the same fraction of its full time.
+	var fuel := _fuel.value * 0.01 if _tunnel.visible else 1.0
+	for column: Label in _power_columns:
+		var stage := _power_columns[column]
+		var mass: float = stage.ground_mass - (1.0 - fuel) * stage.ground_fuel
+		var thrust: float = stage.thrust_ground if fuel > 0.0 else 0.0
+		var flow: float = stage.ground_flow if fuel > 0.0 else 0.0
+		column.text = "%.1f kN\n%.2f\n%.2f kg/s\n%s" % [thrust / 1000.0, thrust / (mass * 9.81), flow, FlightHud.time(roundi(stage.duration * fuel))]
 
 
 func _make_stage(order: int, number: int, members: Array, ship: int) -> void:
@@ -646,7 +683,10 @@ func _make_stage(order: int, number: int, members: Array, ship: int) -> void:
 	var head := HBoxContainer.new()
 	box.add_child(head)
 	_label(head, "%d." % (order + 1), 15, ORANGE).custom_minimum_size.x = 26.0
-	if not about.is_empty():
+	if ship == 0 and not about.is_empty() and about.thrust_space == 0.0 and about.thrust_ground > 0.0:
+		_label(head, "Static  ·  Sea level  ·  Full throttle", 14)
+		_make_power(box, about)
+	elif not about.is_empty():
 		var strong: float = (about["thrust_ground"] if order == 0 and ship == 0 else about["thrust_space"]) / (about["mass"] * 9.81)
 		var text := _label(head, "+%d m/s   %.1f x weight   %s" % [roundi(about["speed_change"]), strong, FlightHud.time(about["duration"])], 14)
 		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL

@@ -974,6 +974,37 @@ func test_horizontal_mirror_branches() -> void:
 	desk.free()
 
 
+func test_hangar_static_power() -> void:
+	var hall := Hangar.new()
+	tree.root.add_child(hall)
+	hall.open(ReadyMade.get_design(&"Peregrine"))
+	var screen := hall.screen
+	var mass := screen.facts.mass
+	var columns := screen._power_columns.keys()
+	check_equal(columns.size(), 2, "dry and boosted on the same stage")
+	var dry: Label = columns[0]
+	var boost: Label = columns[1]
+	await tree.process_frame
+	await tree.process_frame
+	var scroll := screen._stages.get_parent() as ScrollContainer
+	check(boost.get_global_rect().end.x <= scroll.get_global_rect().end.x, "boost figures fit the panel width without horizontal scrolling")
+	check_equal(dry.text, "40.0 kN\n%.2f\n1.25 kg/s\n8 min 40 s" % (40000.0 / (mass * 9.81)), "dry at full tanks")
+	check_equal(boost.text, "62.0 kN\n%.2f\n3.00 kg/s\n3 min 37 s" % (62000.0 / (mass * 9.81)), "boost at full tanks")
+	screen._fuel.value = 50
+	check_equal(dry.text, "40.0 kN\n%.2f\n1.25 kg/s\n4 min 20 s" % (40000.0 / ((mass - 325.0) * 9.81)), "dry at half tanks")
+	check_equal(boost.text, "62.0 kN\n%.2f\n3.00 kg/s\n1 min 48 s" % (62000.0 / ((mass - 325.0) * 9.81)), "boost at half tanks")
+	screen._fuel.value = 0
+	check_equal(dry.text, "0.0 kN\n0.00\n0.00 kg/s\n0 s", "no thrust with empty tanks")
+	check_equal(boost.text, dry.text, "no boost either")
+	check_equal(screen.facts.core.get_mass(), mass, "preview does not drain tanks")
+	check(not screen.facts.core.afterburner, "preview does not arm boost")
+	hall.open(ReadyMade.get_design(&"Skylark"))
+	check_equal(screen._power_columns.size(), 1, "single propeller column")
+	hall.close()
+	hall.free()
+	Actions.activate(Actions.Set.MAP)
+
+
 func test_jet_exhaust_socket() -> void:
 	var hall := Hangar.new()
 	tree.root.add_child(hall)
@@ -991,6 +1022,7 @@ func test_jet_exhaust_socket() -> void:
 	check(points.size() == 1 and points[0].parent == 2 and points[0].name == &"Bottom", "only the jet exhaust")
 	desk.drop()
 	check(facts.is_ready() and not facts.core.get_part_state(&"Turbojet").has_reheat, "dry turbojet is usable")
+	check_equal(hall.screen._power_columns.size(), 1, "no boost without extension")
 	desk.take_new(&"tank_small")
 	check(desk._get_fitting_points().is_empty(), "cannot block nozzle with a tank")
 	desk.take_new(&"afterburner")
@@ -998,6 +1030,7 @@ func test_jet_exhaust_socket() -> void:
 	check_equal(desk.get_problem(), "", "no conflicts behind nozzle")
 	check(desk.place(), "refit from catalogue")
 	check(facts.core.get_part_state(&"Turbojet").has_reheat and facts.stages.size() == 1, "one engine and one stage")
+	check_equal(hall.screen._power_columns.size(), 2, "refitting the extension restores boost comparison")
 	hall.close()
 	hall.free()
 	Actions.activate(Actions.Set.MAP)
