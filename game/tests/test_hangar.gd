@@ -974,6 +974,53 @@ func test_horizontal_mirror_branches() -> void:
 	desk.free()
 
 
+func test_jet_intake_preview() -> void:
+	var hall := Hangar.new()
+	tree.root.add_child(hall)
+	var plane := ReadyMade.get_design(&"Peregrine")
+	var intake := plane.put_around(&"intake_adjustable", 1, 1, PI / 2, 4.5)[0]
+	plane.order_stages()
+	hall.open(VesselDesign.from_dictionary(JSON.parse_string(JSON.stringify(plane.to_dictionary()))))
+	var screen := hall.screen
+	var desk := hall.desk
+	check(desk.design.find_loose().is_empty(), "independent intake mounted on tank wall survives reload")
+	check_equal(screen.facts.get_mistake(), "", "fits above the forward fuselage")
+	var stage: Dictionary = screen.facts.stages[0]
+	check_near(stage.thrust_ground, 36000, 0.01, "adjustable intake static penalty")
+	check_near(stage.adjustable, 1, 0.001, "automatic bypass installed")
+	var spike: MeshInstance3D = desk.nodes[intake].get_node("Spike")
+	check_near(spike.position.y, 0, 0.001, "extended at rest")
+	await tree.process_frame
+	await tree.process_frame
+	var sliders := screen._stages.find_children("*", "HSlider", true, false)
+	check_equal(sliders.size(), 2, "Mach and altitude controls")
+	var dry: Label = screen._power_columns.keys()[0]
+	sliders[0].value = 2.2
+	check_near(spike.position.y, -0.28, 0.001, "spike midway")
+	sliders[0].value = 3.2
+	check_near(spike.position.y, -0.56, 0.001, "spike fully aft")
+	check(dry.text.begins_with("35.2 kN"), "supersonic bypass preview")
+	sliders[1].value = 3.0
+	check(dry.text.begins_with("12.1 kN"), "thin air reduces available power")
+	sliders[0].value = 3.6
+	check(dry.text.contains("No power"), "flameout at cutoff")
+	check_near(screen.facts.stages[0].thrust_ground, 36000, 0.01, "static launch estimate unchanged")
+	var pod := VesselDesign.new()
+	pod.add(&"jet_fuselage", -1, Transform3D.IDENTITY)
+	var motor := pod.put_around(&"turbojet", 0, 1, 0, 1.0)[0]
+	var fixed := pod.attach(&"intake_fixed", &"Bottom", motor, &"Top")
+	pod.order_stages()
+	desk.set_design(pod)
+	check_equal(screen.facts.get_mistake(), "", "direct nacelle mount")
+	check_near(screen.facts.stages[0].thrust_ground, 38000, 0.01, "fixed cone supplies direct jet")
+	desk.nodes[fixed].call(&"set_intake_mach", 2.8)
+	check_near(desk.nodes[fixed].get_node("Spike").position.y, 0, 0.001, "fixed cone does not translate")
+	check_near(screen._preview_mach, 0, 0.001, "new design starts at rest")
+	hall.close()
+	hall.free()
+	Actions.activate(Actions.Set.MAP)
+
+
 func test_hangar_static_power() -> void:
 	var hall := Hangar.new()
 	tree.root.add_child(hall)

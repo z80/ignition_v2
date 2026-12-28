@@ -3,7 +3,7 @@ extends "res://parts/rocket_part.gd"
 ## One indexed skin per part, including the recesses. UV is the original side elevation
 ## even after reflection; UV2 selects finishes without adding surfaces to the wind mesh.
 
-enum Form { COCKPIT, FUSELAGE, TURBOJET, AFTERBURNER }
+enum Form { COCKPIT, FUSELAGE, TURBOJET, AFTERBURNER, STANDARD, FIXED, ADJUSTABLE }
 enum Finish { SKIN, BORE, PETALS, SCOOP, DUCT }
 
 const AIRFRAME := preload("res://parts/models/airframe.gd")
@@ -47,6 +47,7 @@ const INTAKE := [
 
 @export var form := Form.COCKPIT
 
+static var _spikes: Dictionary[int, ArrayMesh] = {}
 static var _skins: Dictionary[int, ArrayMesh] = {}
 static var _hulls: Dictionary[int, ConvexPolygonShape3D] = {}
 static var _intakes: Dictionary[int, ConvexPolygonShape3D] = {}
@@ -56,15 +57,26 @@ func describe(place: Transform3D) -> Dictionary:
 	var part := super.describe(place)
 	if form == Form.AFTERBURNER:
 		part["afterburner"] = true
+	if form >= Form.STANDARD:
+		part["intake"] = form - Form.STANDARD + 1
 	return part
+
+
+func set_intake_mach(mach: float) -> void:
+	if form == Form.ADJUSTABLE:
+		$Spike.position.y = -0.56 * smoothstep(1.2, 3.2, mach)
 
 
 func _notification(what: int) -> void:
 	if what != NOTIFICATION_SCENE_INSTANTIATED:
 		return
+	if form >= Form.STANDARD:
+		set_meta(&"inlet_drag", true)
 	if not _skins.has(form):
 		_build_skin()
 	$Model.mesh = _skins[form]
+	if form > Form.STANDARD:
+		$Spike.mesh = _spikes[form]
 	if form == Form.FUSELAGE:
 		$LeftIntake.shape = _intakes[-1]
 		$RightIntake.shape = _intakes[1]
@@ -83,6 +95,21 @@ func _build_skin() -> void:
 			stations = NOZZLE
 		Form.AFTERBURNER:
 			stations = EXTENSION
+		Form.STANDARD, Form.FIXED, Form.ADJUSTABLE:
+			# Lip rolls back to a dark recessed compressor face. Cone translates independently.
+			var lip := 0.98 if form == Form.STANDARD else 1.08
+			stations = [Vector3(0, radius, 0), Vector3(0.48, radius, 0), Vector3(lip - 0.11, 0.56, 0),
+				Vector3(lip, 0.53, 0), Vector3(lip - 0.02, 0.50, 0), Vector3(0.13, 0.46, 0)]
+			if form == Form.STANDARD:
+				stations[3] = Vector3(lip - 0.02, 0.54, 0)
+				stations.insert(4, Vector3(lip, 0.51, 0))
+				stations[5] = Vector3(lip - 0.04, 0.47, 0)
+			else:
+				if form == Form.ADJUSTABLE:
+					# Fixed guide overlaps the moving collar throughout its 0.56 m stroke.
+					stations.append(Vector3(0.13, 0.195, 0))
+					stations.append(Vector3(0.73, 0.195, 0))
+				_build_spike()
 	var exhaust := form == Form.TURBOJET or form == Form.AFTERBURNER
 	var contacts := PackedVector3Array()
 	var previous := PackedVector3Array()
@@ -102,6 +129,8 @@ func _build_skin() -> void:
 			if i % 3 == 0 and (r > 0.0 or i == 0):
 				contacts.append(Vector3(station.y * sin(angle), p.y, station.y * cos(angle)) if exhaust else p)
 		var finish := Finish.SKIN
+		if form >= Form.STANDARD and k >= (6 if form == Form.STANDARD else 5):
+			finish = Finish.BORE
 		if exhaust:
 			if k <= 3:
 				finish = Finish.BORE
@@ -114,7 +143,9 @@ func _build_skin() -> void:
 			surface.set_smooth_group(2 + finish)
 			AIRFRAME._join(surface, previous, ring)
 		previous = ring
-	AIRFRAME._cap(surface, previous, Vector3.UP * height, false)
+	AIRFRAME._cap(surface, previous, Vector3.UP * previous[0].y, false)
+	if form > Form.STANDARD:
+		contacts.append(Vector3.UP * height)
 	if form == Form.FUSELAGE:
 		_build_intake(surface, -1)
 		_build_intake(surface, 1)
@@ -127,6 +158,30 @@ func _build_skin() -> void:
 	surface.generate_normals()
 	surface.index()
 	_skins[form] = surface.commit()
+
+
+func _build_spike() -> void:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var shoulder := 0.89 if form == Form.ADJUSTABLE else 0.62
+	var previous := PackedVector3Array()
+	var base := 0.70 if form == Form.ADJUSTABLE else 0.125
+	for station: Vector2 in [Vector2(base, 0.21), Vector2(shoulder - 0.08, 0.21),
+			Vector2(shoulder, 0.295), Vector2(shoulder + 0.06, 0.295), Vector2(height, 0.0)]:
+		var ring := PackedVector3Array()
+		for i in AIRFRAME.SIDES:
+			var angle := TAU * i / AIRFRAME.SIDES
+			ring.append(Vector3(station.y * sin(angle), station.x, station.y * cos(angle)))
+		if not previous.is_empty():
+			AIRFRAME._join(surface, previous, ring)
+		previous = ring
+	var paint := ShaderMaterial.new()
+	paint.shader = PAINT
+	paint.set_shader_parameter("form", 7)
+	surface.set_material(paint)
+	surface.generate_normals()
+	surface.index()
+	_spikes[form] = surface.commit()
 
 
 func _build_intake(surface: SurfaceTool, side: int) -> void:

@@ -39,6 +39,8 @@ var _goals: VBoxContainer
 var _plan: Button
 var _stages: VBoxContainer
 var _power_columns: Dictionary[Label, Dictionary] = {}
+var _preview_mach := 0.0
+var _preview_km := 0.0
 var _tunnel: VBoxContainer
 var _fuel: HSlider
 var _fuel_label: Label
@@ -71,7 +73,11 @@ func _ready() -> void:
 	_make_bar()
 	_make_files()
 	desk.changed.connect(refresh)
-	desk.design_opened.connect(func() -> void: _fuel.value = 100.0)
+	desk.design_opened.connect(func() -> void:
+		_fuel.value = 100.0
+		_preview_mach = 0.0
+		_preview_km = 0.0
+		_refresh_stages())
 	desk.hand_changed.connect(_refresh_bar)
 	desk.hand_changed.connect(_show_wing)
 	desk.crew_changed.connect(_refresh_crew)
@@ -636,9 +642,49 @@ func _refresh_stages() -> void:
 			title.mouse_filter = Control.MOUSE_FILTER_PASS
 		for order in numbers.size():
 			_make_stage(order, numbers[order], by_stage[numbers[order]], ship)
+	if _power_columns.values().any(func(s: Dictionary) -> bool: return s.jet_count > 0):
+		_make_jet_preview()
 	if is_empty:
 		_label(_stages, "Engines, decouplers and parachutes appear here.", 13, DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_refresh_power()
+
+
+func _make_jet_preview() -> void:
+	var box := VBoxContainer.new()
+	_stages.add_child(box)
+	var title := _label(box, "Jet preview  ·  full throttle", 14, ORANGE)
+	title.tooltip_text = "Home atmosphere, level airflow. Does not change the wind tunnel or launch conditions."
+	title.mouse_filter = Control.MOUSE_FILTER_PASS
+	for speed in [true, false]:
+		var row := HBoxContainer.new()
+		box.add_child(row)
+		var caption := _label(row, "", 14)
+		caption.custom_minimum_size.x = 94
+		var slider := HSlider.new()
+		row.add_child(slider)
+		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slider.focus_mode = Control.FOCUS_NONE
+		slider.max_value = 3.8 if speed else 15.0
+		slider.step = 0.1 if speed else 0.5
+		slider.value = _preview_mach if speed else _preview_km
+		caption.text = "Mach %.1f" % slider.value if speed else "%.1f km" % slider.value
+		slider.value_changed.connect(func(value: float) -> void:
+			if speed:
+				_preview_mach = value
+				caption.text = "Mach %.1f" % value
+			else:
+				_preview_km = value
+				caption.text = "%.1f km" % value
+			_refresh_power())
+
+
+func _preview_stages(boost: bool) -> Dictionary:
+	var core := facts.core.copy()
+	core.afterburner = boost
+	var result := {}
+	for estimate: Dictionary in core.get_stages(_preview_mach, _preview_km * 1000.0):
+		result[estimate.stage] = estimate
+	return result
 
 
 func _make_power(box: VBoxContainer, stage: Dictionary) -> void:
@@ -664,8 +710,20 @@ func _make_power(box: VBoxContainer, stage: Dictionary) -> void:
 func _refresh_power() -> void:
 	# All tanks scale together, so at fixed static flow every burn lasts the same fraction of its full time.
 	var fuel := _fuel.value * 0.01 if _tunnel.visible else 1.0
+	var preview := {}
+	for part in desk.nodes:
+		if part.has_meta(&"inlet_drag"):
+			part.call(&"set_intake_mach", _preview_mach)
 	for column: Label in _power_columns:
 		var stage := _power_columns[column]
+		if stage.jet_count > 0 and (_preview_mach > 0.0 or _preview_km > 0.0):
+			var boost: bool = stage.get("boost", false)
+			if not preview.has(boost):
+				preview[boost] = _preview_stages(boost)
+			stage = preview[boost].get(stage.stage, {})
+			if stage.is_empty() or stage.duration <= 0.0:
+				column.text = "0.0 kN\n0.00\n0.00 kg/s\nNo power"
+				continue
 		var mass: float = stage.ground_mass - (1.0 - fuel) * stage.ground_fuel
 		var thrust: float = stage.thrust_ground if fuel > 0.0 else 0.0
 		var flow: float = stage.ground_flow if fuel > 0.0 else 0.0
@@ -684,7 +742,14 @@ func _make_stage(order: int, number: int, members: Array, ship: int) -> void:
 	box.add_child(head)
 	_label(head, "%d." % (order + 1), 15, ORANGE).custom_minimum_size.x = 26.0
 	if ship == 0 and not about.is_empty() and about.thrust_space == 0.0 and about.thrust_ground > 0.0:
-		_label(head, "Static  ·  Sea level  ·  Full throttle", 14)
+		if about.jet_count > 0:
+			var system := "Integral" if not desk.design.parts.any(func(p: VesselDesign.Part) -> bool: return p.get_info().intake > 0) else "Intake"
+			var bypass := "  ·  Bypass" if about.adjustable > 0.0 else ""
+			var supply := _label(head, "%s supply %d%%%s" % [system, roundi(100.0 * about.air_supply), bypass], 14)
+			supply.tooltip_text = "One intake per jet. Direct mounts feed their own jet first. Adjustable cones include automatic bypass."
+			supply.mouse_filter = Control.MOUSE_FILTER_PASS
+		else:
+			_label(head, "Static  ·  Sea level  ·  Full throttle", 14)
 		_make_power(box, about)
 	elif not about.is_empty():
 		var strong: float = (about["thrust_ground"] if order == 0 and ship == 0 else about["thrust_space"]) / (about["mass"] * 9.81)

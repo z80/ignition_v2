@@ -501,6 +501,51 @@ Vessel jet_plane() {
 	return v;
 }
 
+TEST_CASE("aircraft: intake supply, direct priority, bypass and drag") {
+	Vessel v = jet_plane();
+	VesselPart cone;
+	cone.parent = 0;
+	cone.intake = VesselPart::Adjustable;
+	cone.dry_mass = 160;
+	cone.height = 2;
+	cone.radius = 0.6;
+	cone.center = { 1.2, 0.5, 0 };
+	v.parts.push_back(cone);
+	CHECK(v.stages()[0].thrust_ground == doctest::Approx(36000));
+	CHECK(v.stages(true)[0].ground_flow == doctest::Approx(2.7));
+	v.flight.motion.v.y = 3.0 * air.sound;
+	Controls power = stick();
+	power.throttle = 1;
+	const auto fast = v.forces(air, power, v.mass(), 1);
+	CHECK(fast.thrust > 40000);
+	CHECK(v.stage_estimates(false, false, air, 3)[0].thrust_ground == doctest::Approx(fast.thrust));
+	v.consume(air, power, 1);
+	CHECK(v.parts[0].fuel == doctest::Approx(30 - fast.flow));
+	CHECK(v.engine_output(1, air, 3.6 * air.sound, 1, true).thrust == 0);
+	const auto idle = v.forces(air, stick(0), v.mass(), 1);
+	CHECK(idle.force.y < 0);
+	CHECK(idle.torque.z < 0);
+	v.parts[3].intake = VesselPart::Fixed;
+	CHECK(v.engine_output(1, air, 2.5 * air.sound, 1, false).thrust > 0);
+	CHECK(v.engine_output(1, air, 2.8 * air.sound, 1, false).thrust == 0);
+	v.parts[3].intake = VesselPart::Standard;
+	CHECK(v.engine_output(1, air, 2.2 * air.sound, 1, false).thrust == 0);
+	v.parts.push_back(v.parts[1]);
+	CHECK(v.inlet(1, 0).supply == 0.5);
+	CHECK(v.inlet(4, 0).supply == 0.5);
+	cone.parent = 1;
+	cone.center.x = 0;
+	v.parts.push_back(cone);
+	CHECK(v.inlet(1, 3).adjustable == 1);
+	CHECK(v.inlet(4, 3).recovery == 0);
+	CHECK(v.inlet(4, 0).supply == 1);
+	cone.parent = 0;
+	v.parts.push_back(cone);
+	CHECK(v.inlet(4, 0).supply == 1);
+	CHECK(v.inlet(4, 0).recovery == doctest::Approx(0.95));
+	CHECK(v.inlet(4, 0).adjustable == 0.5);
+}
+
 TEST_CASE("aircraft: turbojet burns dry or reheated fuel through one fixed nozzle") {
 	Vessel v = jet_plane();
 	v.parts[1].gimbal = 0.3;

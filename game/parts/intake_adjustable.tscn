@@ -1,0 +1,26 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/models/jet_airframe.gd" id="1"]
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
+
+[node name="AdjustableIntake" type="Node3D"]
+script = ExtResource("1")
+title = "Adjustable cone"
+description = "Servo spike and automatic bypass. 90% static power, cutoff at Mach 3.6. Fits a tank wall or jet nose."
+category = 2
+price = 650.0
+dry_mass = 160.0
+radius = 0.6
+height = 2.05
+wall_distance = 0.6
+form = 6
+
+[node name="Model" type="MeshInstance3D" parent="."]
+
+[node name="Spike" type="MeshInstance3D" parent="."]
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+
+[node name="Bottom" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("point")

@@ -1,0 +1,26 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/models/jet_airframe.gd" id="1"]
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
+
+[node name="FixedIntake" type="Node3D"]
+script = ExtResource("1")
+title = "Fixed shock cone"
+description = "Fixed spike for supersonic flight. 95% static power, cutoff at Mach 2.8. Fits a tank wall or jet nose."
+category = 2
+price = 220.0
+dry_mass = 75.0
+radius = 0.6
+height = 1.55
+wall_distance = 0.6
+form = 5
+
+[node name="Model" type="MeshInstance3D" parent="."]
+
+[node name="Spike" type="MeshInstance3D" parent="."]
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+
+[node name="Bottom" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("point")

@@ -175,7 +175,83 @@ bool Vessel::has_reheat(int engine) const {
 	return false;
 }
 
-VesselPart::Output VesselPart::engine_output(const AirState &air, double forward, double throttle, bool use_reheat) const {
+// One intake supplies one jet. Re-evaluate physical connections after separation or docking.
+Vessel::Inlet Vessel::inlet(int engine, double mach) const {
+	const auto &jet = parts[engine];
+	const auto recovery = [mach](VesselPart::Intake kind) {
+		const double ram = std::min(mach * mach, 1.44);
+		if (kind == VesselPart::Fixed) {
+			return (0.95 + 0.48 * ram) * std::clamp((2.8 - mach) / 0.9, 0.0, 1.0);
+		}
+		if (kind == VesselPart::Adjustable) {
+			// Compressor bypass progressively takes over as the spike travels aft.
+			const double bypass = std::clamp((mach - 1.2) / 1.0, 0.0, 1.0);
+			return (0.90 + 0.46 * ram + 0.20 * bypass) * std::clamp((3.6 - mach) / 0.8, 0.0, 1.0);
+		}
+		return (1.0 + 0.42 * ram) * std::clamp((2.2 - mach) / 0.6, 0.0, 1.0);
+	};
+	int demand = 0, count = 0;
+	double total = 0.0, adjustable = 0.0;
+	bool fitted = false;
+	for (int i = 0; i < static_cast<int>(parts.size()); ++i) {
+		const auto &p = parts[i];
+		if (p.member != jet.member) {
+			continue;
+		}
+		if (p.turbojet && p.running) {
+			++demand;
+		}
+		if (p.intake == VesselPart::None) {
+			continue;
+		}
+		fitted = true;
+		const double power = recovery(p.intake);
+		const double servo = p.intake == VesselPart::Adjustable ? 1.0 : 0.0;
+		// A wall mount has the fuselage as parent. A coaxial stack can be built either way.
+		int owner = p.parent;
+		if (owner < 0 || !parts[owner].turbojet) {
+			owner = -1;
+			for (int j = 0; j < static_cast<int>(parts.size()); ++j) {
+				if (parts[j].parent == i && parts[j].turbojet && parts[j].member == p.member) {
+					owner = j;
+					break;
+				}
+			}
+		}
+		if (owner >= 0 && parts[owner].member == p.member) {
+			const auto &motor = parts[owner];
+			const auto axis = motor.turn * Vec3(0, 1, 0);
+			const auto joint = motor.center + axis * (0.5 * motor.height);
+			if (axis.dot(p.turn * Vec3(0, 1, 0)) > 0.999 && (p.center - axis * (0.5 * p.height) - joint).length() < 0.05) {
+				if (owner == engine) {
+					return { power, 1.0, servo };
+				}
+				if (motor.running) {
+					--demand;
+					continue;
+				}
+			}
+		}
+		total += power;
+		adjustable += servo;
+		++count;
+	}
+	// Legacy designs retain the original integral scoops until a separate system is fitted.
+	if (!fitted) {
+		return { recovery(VesselPart::Standard), 1.0, 0.0 };
+	}
+	const double divisor = std::max({ 1, count, demand });
+	return { total / divisor, count / divisor, adjustable / divisor };
+}
+
+VesselPart::Output Vessel::engine_output(int engine, const AirState &air, double forward, double throttle, bool boost) const {
+	const auto &part = parts[engine];
+	const double mach = std::max(0.0, forward) / std::max(1.0, air.sound);
+	const double recovery = part.turbojet && part.running ? inlet(engine, mach).recovery : 1.0;
+	return part.engine_output(air, forward, throttle, boost && has_reheat(engine), recovery);
+}
+
+VesselPart::Output VesselPart::engine_output(const AirState &air, double forward, double throttle, bool use_reheat, double recovery) const {
 	if (!running || afterburner || thrust <= 0.0 || exhaust_space <= 0.0) {
 		return {};
 	}
@@ -185,13 +261,8 @@ VesselPart::Output VesselPart::engine_output(const AirState &air, double forward
 		if (air.underwater || air.density <= 0.02 || air.height >= 25000.0 || forward <= -80.0 || throttle <= 0.0) {
 			return {};
 		}
-		// Game inlet curve: increasing mass flow up to Mach 1.2 pays for
-		// the transonic drag rise in both thrust and fuel. Lose compression in reverse
-		// or past Mach 1.6, with complete flameout at Mach 2.2.
-		const double mach = std::max(forward, 0.0) / std::max(air.sound, 1.0);
-		const double ram = 1.0 + 0.42 * std::min(mach * mach, 1.44);
-		const double inlet = std::min(1.0, 1.0 + forward / 80.0) * std::clamp((2.2 - mach) / 0.6, 0.0, 1.0);
-		const double power = throttle * std::min(air.density / 1.225, 1.0) * inlet * ram;
+		const double inlet = std::min(1.0, 1.0 + forward / 80.0) * recovery;
+		const double power = throttle * std::min(air.density / 1.225, 1.0) * inlet;
 		const bool wet = use_reheat && throttle >= reheat_throttle && power > 0.0;
 		return { thrust * power * (wet ? 1.55 : 1.0), full * power * (wet ? 2.4 : 1.0), wet };
 	}
@@ -231,7 +302,7 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 		VesselPart &p = parts[i];
 		strength += Vec3(1, 1, 1) * p.wheel_torque;
 		p.burns = p.reheat = false;
-		const auto engine = p.engine_output(air, speed.y, controls.throttle, controls.afterburner && has_reheat(i));
+		const auto engine = engine_output(i, air, speed.y, controls.throttle, controls.afterburner);
 		if (engine.flow <= 0.0) {
 			continue;
 		}
@@ -351,6 +422,14 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 			out.torque += Vec3(-spin.x, -0.1 * spin.y, -spin.z) * (drag * reach * 1.5);
 		}
 		for (const VesselPart &p : parts) {
+			if (p.intake != VesselPart::None) {
+				// Open ducts use effective drag area, not a solid disk in the cached wind mesh.
+				const double cd = p.intake == VesselPart::Standard ? 0.035 : (p.intake == VesselPart::Fixed ? 0.041 : 0.048);
+				const double side = 1.0 - std::abs(flow.dot(p.turn * Vec3(0, 1, 0)));
+				const Vec3 drag = flow * (out.pressure * mach_factor(out.mach) * pi * p.radius * p.radius * (cd + 0.5 * side));
+				out.force += drag;
+				out.torque += (p.center - m.center).cross(drag);
+			}
 			for (const Fin &fin : p.fins) {
 				Vec3 at = fin.at, normal = fin.normal;
 				if (fin.role != Fin::Automatic && fin.deflection != 0.0) {
@@ -407,7 +486,7 @@ void Vessel::consume(const AirState &air, const Controls &controls, double dt) {
 	}
 	for (int i = 0; i < static_cast<int>(parts.size()); ++i) {
 		VesselPart &p = parts[i];
-		const auto engine = p.engine_output(air, forward, controls.throttle, controls.afterburner && has_reheat(i));
+		const auto engine = engine_output(i, air, forward, controls.throttle, controls.afterburner);
 		if (engine.flow > 0.0) {
 			const std::vector<int> tanks = reachable_tanks(i);
 			double fuel = 0.0;
@@ -1318,12 +1397,15 @@ std::vector<Vessel::StageInfo> Vessel::stages(bool afterburner) const {
 			out[i].ground_mass = ground[i].ground_mass;
 			out[i].ground_fuel = ground[i].ground_fuel;
 			out[i].ground_flow = ground[i].ground_flow;
+			out[i].jets = ground[i].jets;
+			out[i].supply = ground[i].supply;
+			out[i].adjustable = ground[i].adjustable;
 		}
 	}
 	return out;
 }
 
-std::vector<Vessel::StageInfo> Vessel::stage_estimates(bool vacuum, bool afterburner) const {
+std::vector<Vessel::StageInfo> Vessel::stage_estimates(bool vacuum, bool afterburner, const AirState &air, double mach) const {
 	std::vector<StageInfo> out;
 	Vessel copy = *this;
 	if (vacuum) {
@@ -1353,7 +1435,13 @@ std::vector<Vessel::StageInfo> Vessel::stage_estimates(bool vacuum, bool afterbu
 			if (fuel <= 1e-6) {
 				continue;
 			}
-			const auto ground = p.engine_output({ 1.225, 1.0 }, 0.0, 1.0, afterburner && copy.has_reheat(i));
+			const auto ground = copy.engine_output(i, air, mach * air.sound, 1.0, afterburner);
+			if (p.turbojet && info.duration == 0.0) {
+				const auto mix = copy.inlet(i, mach);
+				++info.jets;
+				info.supply += mix.supply;
+				info.adjustable += mix.adjustable;
+			}
 			thrust += p.is_air_breathing() ? 0.0 : p.thrust;
 			thrust_ground += ground.thrust;
 			flow += ground.flow;

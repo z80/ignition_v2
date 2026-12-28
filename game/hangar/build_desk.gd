@@ -566,6 +566,8 @@ func find_targets(mouse: Vector2) -> void:
 		_find_wall(mouse)
 	else:
 		_find_point(mouse)
+		if _targets.is_empty() and first.get_info().dual_mount():
+			_find_wall(mouse)
 	if not _targets.is_empty():
 		_problem = _find_problem()
 

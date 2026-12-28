@@ -59,6 +59,7 @@ struct VesselPart {
 	bool burns = false; // Actually drawing fuel in the last force sample.
 	bool propeller = false;
 	bool turbojet = false;
+	enum Intake { None, Standard, Fixed, Adjustable } intake = None;
 	bool afterburner = false; // Unpowered exhaust extension, not an engine.
 	static constexpr double reheat_throttle = 0.85;
 	bool reheat = false; // Turbojet actually using its extension in the last force sample.
@@ -68,7 +69,7 @@ struct VesselPart {
 		double thrust = 0.0, flow = 0.0; // N, kg/s, assuming fuel is available.
 		bool reheat = false;
 	};
-	Output engine_output(const AirState &air, double forward, double throttle, bool use_reheat = false) const;
+	Output engine_output(const AirState &air, double forward, double throttle, bool use_reheat, double recovery) const;
 
 	std::vector<Jet> jets;
 	double jet_exhaust = 700.0; // m/s
@@ -191,6 +192,11 @@ public:
 	// Activates the next stage. What falls off becomes vessels of their own.
 	std::vector<Vessel> activate_stage();
 	bool has_thrust() const; // An engine is running and has fuel.
+	struct Inlet {
+		double recovery = 0.0, supply = 0.0, adjustable = 0.0;
+	};
+	Inlet inlet(int engine, double mach) const;
+	VesselPart::Output engine_output(int engine, const AirState &air, double forward, double throttle, bool boost) const;
 	bool has_reheat(int engine) const; // An extension is fitted to this turbojet's aft face.
 	bool has_engines() const; // Running or not, with or without fuel.
 	bool has_sleeping_engines() const; // A later stage has one.
@@ -205,11 +211,15 @@ public:
 		double mass = 0.0; // kg, at its beginning.
 		// Static sea-level history can differ from vacuum after an air-breathing stage.
 		double ground_mass = 0.0, ground_fuel = 0.0; // kg at ignition, including all tanks.
+		int jets = 0;
+		double supply = 0.0, adjustable = 0.0;
 		double ground_flow = 0.0; // kg/s at ignition, engines with reachable fuel only.
 	};
 	// First the one that burns now. Stages follow as soon as their time has come, so boosters fall off
 	// while the engine between them goes on.
 	std::vector<StageInfo> stages(bool afterburner = false) const;
+	std::vector<StageInfo> stage_estimates(bool vacuum, bool afterburner = false,
+			const AirState &air = { 1.225, 1.0 }, double mach = 0.0) const;
 	// The time has come for the next stage: nothing burns any more and it brings an engine, or everything
 	// that it drops has burnt out.
 	bool next_stage_is_due() const;
@@ -257,7 +267,6 @@ public:
 	void forget_held_attitude() { holding = false; }
 
 private:
-	std::vector<StageInfo> stage_estimates(bool vacuum, bool afterburner = false) const;
 	std::vector<int> reachable_tanks(int engine) const;
 	bool is_docked(int child) const; // To the part on which it hangs.
 	std::vector<int> groups() const; // For each part the first one between the same docking ports.

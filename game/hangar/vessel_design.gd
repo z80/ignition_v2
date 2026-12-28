@@ -744,7 +744,7 @@ func find_loose() -> Array[int]:
 		var info := part.get_info()
 		var above := parts[part.parent]
 		if part.point == &"":
-			if not info.goes_on_walls:
+			if not info.goes_on_walls and not (info.dual_mount() and above.get_info().has_walls):
 				out.append(k)
 		elif part.at.origin.distance_to(fit(above.at, above.get_info().get_point_at(part.parent_point, above.stretch), info.get_point_at(part.point, part.stretch)).origin) > 0.05:
 			out.append(k)

@@ -108,8 +108,20 @@ This is one test at 40 m/s in sea-level air and 5° angle of attack, without eng
 - **Accelerate:** climb clear of the hills before levelling off. Use small taps of **W/S** to control pitch and **Q/E** to keep the wings level. Mach 1 is the speed of sound. Leave the gear up and the afterburner active for the high-speed run.
 - **Save fuel:** press **J** again to disarm. Below 85% throttle an armed afterburner goes idle; increasing power lights it again. **X** cuts power and disarms it.
 
-**Compare power in the hangar.** Under **Stages**, compare **Dry** (afterburner off) with **Boost** (on). Both assume full throttle at rest in sea-level air. **Thrust / weight** compares engine push with the aircraft's weight; **Fuel flow** is kilograms used each second. Drag **Fuel** in the wind tunnel to preview how lighter tanks raise thrust / weight but shorten endurance. Empty tanks give no thrust. This doesn't change launch fuel or predict range in flight.
+**Compare power in the hangar.** Under **Stages**, compare **Dry** (afterburner off) with **Boost** (on). Both start at full throttle at rest in sea-level air. **Thrust / weight** compares engine push with the aircraft's weight; **Fuel flow** is kilograms used each second. Drag **Fuel** in the wind tunnel to preview how lighter tanks raise thrust / weight but shorten endurance. Empty tanks give no thrust. This doesn't change launch fuel or predict range in flight.
 - **Land:** press **L** to lower the wheels and check for **DOWN**. Approach with wings level around 60 m/s. Cut power, ease the nose up to soften touchdown and hold **B** to stop. Leave more braking room than for Skylark.
+
+**Choose an intake.** Under **Engines**, snap an intake onto the free front socket of a turbojet or place it on a tank wall. For a nacelle, put the turbojet on the wall first, then snap the intake to its nose. To try a shared intake on Peregrine, place one on top of the fuselage just behind the cockpit. No ductwork is needed.
+
+| Intake | Mass | Price | Static power | Mach cutoff |
+|---|---:|---:|---:|---:|
+| Standard intake | 45 kg | 100 | 100% | 2.2 |
+| Fixed shock cone | 75 kg | 220 | 95% | 2.8 |
+| Adjustable cone | 160 kg | 650 | 90% | 3.6 |
+
+With no add-ons, jets use their original integral supply. Fitting intakes replaces that supply. Allow one per active jet. Direct connections get priority, then remaining jets share independent intakes. Extra intakes cost mass and drag even with the engine off. A cutoff is not a guaranteed top speed.
+
+In **Stages → Jet preview**, drag **Mach** and altitude to compare power and endurance without changing the wind tunnel or launch conditions. Watch the adjustable spike slide aft between Mach 1.2 and 3.2. Bypass works automatically; **J** still controls only the afterburner.
 
 **Build your own jet.** Start with the *Jet cockpit* in *Cabins*, add the *Jet fuselage* from *Tanks* and mount the *Turbojet* from *Engines* at the rear. The *Afterburner* snaps onto the nozzle and is optional. It gives 55% more thrust but uses 2.4 times as much fuel. Use the same landing gear and control roles as on Skylark. The *Swept wing* in *Air* has a thin, sharp section: drag its front tip for leading-edge sweep and its rear tip for tip chord. Recheck balance when adding or removing the afterburner.
 

@@ -218,7 +218,7 @@ func _update_shape() -> void:
 			faces.append_array(place * part.wind_faces)
 			has_control_surfaces = has_control_surfaces or part.flap != null
 		for model: MeshInstance3D in part.get_own("MeshInstance3D"):
-			if not part is WingPart and not model.has_meta(&"rotor"):
+			if not part is WingPart and not model.has_meta(&"rotor") and not part.has_meta(&"inlet_drag"):
 				faces.append_array(place * part._relative(model) * model.mesh.get_faces())
 			model.material_overlay = null
 	aircraft = cockpit and not landing_gear.is_empty()
@@ -473,6 +473,8 @@ func _process(delta: float) -> void:
 	running_jets.clear()
 	for part_name in _parts:
 		var about: Dictionary = core.get_part_state(part_name)
+		if _parts[part_name].has_meta(&"inlet_drag"):
+			_parts[part_name].call(&"set_intake_mach", instruments.get("mach", 0.0))
 		if about.has("deflection") and _parts[part_name] is WingPart:
 			(_parts[part_name] as WingPart).set_deflection(about.deflection)
 		for module in _parts[part_name].get_modules():

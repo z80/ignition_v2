@@ -32,6 +32,8 @@ func read(new_design: VesselDesign, nodes: Array[RocketPart]) -> void:
 		if nodes[k] is WingPart:
 			faces.append_array(part.at * (nodes[k] as WingPart).wind_faces)
 			continue
+		if nodes[k].has_meta(&"inlet_drag"):
+			continue # Open ducts have their own drag term in the flight core.
 		for model: MeshInstance3D in nodes[k].get_own("MeshInstance3D"):
 			if not model.has_meta(&"rotor"):
 				faces.append_array(part.at * nodes[k]._relative(model) * model.mesh.get_faces())
@@ -51,6 +53,7 @@ func read(new_design: VesselDesign, nodes: Array[RocketPart]) -> void:
 		for estimate: Dictionary in boosted.get_stages():
 			var dry := get_stage(estimate.stage)
 			if not dry.is_empty() and estimate.thrust_ground > dry.thrust_ground:
+				estimate["boost"] = true
 				dry["boosted"] = estimate
 	speed_change = 0.0
 	lift = 0.0

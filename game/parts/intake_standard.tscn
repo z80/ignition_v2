@@ -1,0 +1,24 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/models/jet_airframe.gd" id="1"]
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
+
+[node name="StandardIntake" type="Node3D"]
+script = ExtResource("1")
+title = "Standard intake"
+description = "Light, rounded inlet. One jet per intake. Mount on a tank wall or a jet nose. Cuts out at Mach 2.2."
+category = 2
+price = 100.0
+dry_mass = 45.0
+radius = 0.6
+height = 0.98
+wall_distance = 0.6
+form = 4
+
+[node name="Model" type="MeshInstance3D" parent="."]
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+
+[node name="Bottom" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("point")

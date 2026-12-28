@@ -16,6 +16,7 @@ var fuel := 0.0
 var thrust := 0.0
 var thrust_ground := 0.0
 var exhaust_speed := 0.0
+var intake := 0
 var is_solid := false
 var gas := 0.0 ## Cold gas, kg.
 var has_jets := false
@@ -41,6 +42,11 @@ var can_stretch := false
 var points: Array[Dictionary] = [] ## "name", "kind", "size", "at" (Transform3D) for each.
 
 
+## A nacelle keeps its stack axis, even when mounted beside a tank.
+func dual_mount() -> bool:
+	return intake > 0 or id == &"turbojet"
+
+
 func read(new_id: StringName, new_scene: PackedScene, dimensions := {}) -> bool:
 	var part := new_scene.instantiate() as RocketPart
 	if part == null:
@@ -64,6 +70,7 @@ func read(new_id: StringName, new_scene: PackedScene, dimensions := {}) -> bool:
 	for point in part.get_points():
 		points.append({"name": StringName(point.name), "kind": point.kind, "size": point.size, "at": point.transform})
 	var about := part.describe(Transform3D.IDENTITY)
+	intake = about.get("intake", 0)
 	fuel = about.get("capacity", 0.0)
 	thrust = about.get("thrust", 0.0)
 	exhaust_speed = about.get("exhaust_space", 0.0)

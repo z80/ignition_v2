@@ -31,7 +31,22 @@ void fragment() {
 	float rough = 0.44;
 	float metal = 0.095;
 	vec3 paint = IVORY;
-	if (finish == 1 || finish == 2) {
+	if (form == 7) {
+		paint = mix(GRAPHITE, ALLOY, 0.28 + 0.32 * smoothstep(0.7, 1.75, y));
+		paint = mix(paint, ORANGE, band(y - 1.16, 0.015));
+		paint = mix(paint, ALLOY, fill(r - 0.034));
+		metal = 0.78;
+		rough = 0.28;
+	} else if (form >= 4 && finish == 0) {
+		float panels = abs(sin(8.0 * atan(x, z + 0.00001)));
+		paint = mix(IVORY, GRAPHITE, smoothstep(0.79, 0.81, y));
+		paint = mix(paint, ALLOY, smoothstep(0.92, 0.94, y));
+		paint = mix(paint, ORANGE, band(y - 0.735, 0.036));
+		if (form == 6) {
+			paint = mix(paint, GRAPHITE, band(y - 0.355, 0.155) * smoothstep(0.08, 0.15, panels));
+			paint = mix(paint, ALLOY, band(y - 0.49, 0.018));
+		}
+	} else if (finish == 1 || finish == 2) {
 		// Sixteen leaves. Use the same angle on both sides of a reflected shell.
 		float angle = atan(x, z + 0.00001);
 		float leaf = 0.5 - 0.5 * cos(angle * 16.0);

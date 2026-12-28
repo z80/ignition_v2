@@ -141,7 +141,7 @@ public:
 	godot::PackedStringArray get_part_names() const;
 	// For flames, nozzles and parachutes: a Dictionary for each part.
 	godot::Dictionary get_part_state(const godot::StringName &name) const;
-	godot::Array get_stages() const;
+	godot::Array get_stages(double mach = -1.0, double height = 0.0) const;
 	bool has_thrust() const { return vessel.has_thrust(); }
 
 	// Everything that instruments show.

@@ -42,6 +42,7 @@ ign::VesselPart to_part(const Dictionary &d) {
 	p.solid = d.get("solid", false);
 	p.propeller = d.get("propeller", false);
 	p.turbojet = d.get("turbojet", false);
+	p.intake = static_cast<ign::VesselPart::Intake>(std::clamp(int(d.get("intake", 0)), 0, 3));
 	p.afterburner = d.get("afterburner", false);
 	p.thrust = p.afterburner ? 0.0 : number("thrust", 0.0);
 	p.exhaust_space = number("exhaust_space", 0.0);
@@ -95,6 +96,7 @@ Dictionary from_part(const ign::VesselPart &p) {
 	d["running"] = p.running;
 	d["propeller"] = p.propeller;
 	d["turbojet"] = p.turbojet;
+	d["intake"] = int(p.intake);
 	d["afterburner"] = p.afterburner;
 	d["chute_armed"] = p.chute_armed;
 	d["chute_open"] = p.chute_open;
@@ -904,9 +906,15 @@ Dictionary IgnVessel::get_part_state(const StringName &name) const {
 	return Dictionary();
 }
 
-Array IgnVessel::get_stages() const {
+Array IgnVessel::get_stages(double mach, double height) const {
 	Array out;
-	for (const ign::Vessel::StageInfo &info : vessel.stages(controls.afterburner)) {
+	// The optional preview is a level run in the home atmosphere, not a delta-v estimate.
+	ign::AirState air;
+	air.height = std::max(0.0, height);
+	air.pressure = std::exp(-air.height / 2800.0);
+	air.density = 1.225 * air.pressure;
+	const auto stages = mach < 0.0 ? vessel.stages(controls.afterburner) : vessel.stage_estimates(false, controls.afterburner, air, mach);
+	for (const ign::Vessel::StageInfo &info : stages) {
 		Dictionary d;
 		d["stage"] = info.stage;
 		d["speed_change"] = info.speed_change;
@@ -916,6 +924,9 @@ Array IgnVessel::get_stages() const {
 		d["ground_mass"] = info.ground_mass;
 		d["ground_fuel"] = info.ground_fuel;
 		d["ground_flow"] = info.ground_flow;
+		d["jet_count"] = info.jets;
+		d["air_supply"] = info.supply / std::max(1, info.jets);
+		d["adjustable"] = info.adjustable / std::max(1, info.jets);
 		d["mass"] = info.mass;
 		out.push_back(d);
 	}
@@ -977,7 +988,7 @@ Dictionary IgnVessel::get_instruments(IgnWorldView *world) const {
 		installed = installed || fitted;
 		reheat = reheat || (fitted && p.reheat);
 		if (p.running) {
-			strongest += p.is_air_breathing() ? p.engine_output(air, forward, 1.0, fitted && controls.afterburner).thrust : p.thrust;
+			strongest += p.is_air_breathing() ? vessel.engine_output(i, air, forward, 1.0, controls.afterburner).thrust : p.thrust;
 		}
 	}
 	d["has_reheat"] = installed;
@@ -1594,7 +1605,7 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("activate_stage"), &IgnVessel::activate_stage);
 	ClassDB::bind_method(D_METHOD("get_part_names"), &IgnVessel::get_part_names);
 	ClassDB::bind_method(D_METHOD("get_part_state", "name"), &IgnVessel::get_part_state);
-	ClassDB::bind_method(D_METHOD("get_stages"), &IgnVessel::get_stages);
+	ClassDB::bind_method(D_METHOD("get_stages", "mach", "height"), &IgnVessel::get_stages, DEFVAL(-1.0), DEFVAL(0.0));
 	ClassDB::bind_method(D_METHOD("has_thrust"), &IgnVessel::has_thrust);
 	ClassDB::bind_method(D_METHOD("get_instruments", "world"), &IgnVessel::get_instruments);
 	ClassDB::bind_method(D_METHOD("get_landing", "world", "brake_to"), &IgnVessel::get_landing, DEFVAL(-1.0));
