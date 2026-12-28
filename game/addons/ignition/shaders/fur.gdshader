@@ -1,6 +1,6 @@
 shader_type spatial;
 // One layer of fur. Many of them lie over each other, see fur.gd; each shows only the hairs that are long enough to reach it.
-// UV, UV2.x: place on the figure while it stands, m. COLOR.a: length of the hair in parts of 0.1 m.
+// UV, UV2.x: place on the figure while it stands, m. COLOR.a: length of the hair in parts of 0.2 m.
 render_mode cull_back, diffuse_lambert_wrap, specular_disabled, alpha_to_coverage;
 
 #include "noise.gdshaderinc"
@@ -8,6 +8,7 @@ render_mode cull_back, diffuse_lambert_wrap, specular_disabled, alpha_to_coverag
 uniform float layer = 0.5; // 0: skin, 1: tips.
 
 varying vec3 place;
+varying float locks; // 0 to 1: how long the hair is around here.
 
 vec3 lean(vec3 p) {
 	return vec3(sin(41.0 * p.y + 2.0 * sin(23.0 * p.x)), 0.4 * sin(37.0 * p.x + 29.0 * p.z), sin(43.0 * p.x + 2.0 * sin(31.0 * p.y)));
@@ -15,14 +16,14 @@ vec3 lean(vec3 p) {
 
 void vertex() {
 	place = vec3(UV, UV2.x);
-	float far = COLOR.a * 0.1 * layer;
+	locks = noise(place * 34.0);
+	float far = COLOR.a * 0.2 * layer;
 	// Hanging, in locks, and a little in the wind.
 	vec3 bent = vec3(0.0, -0.55, 0.0) + 0.42 * lean(place) + 0.10 * vec3(sin(TIME * 2.1 + place.y * 19.0), 0.0, sin(TIME * 1.7 + place.x * 23.0));
 	VERTEX += (NORMAL + bent * layer) * far;
 }
 
 void fragment() {
-	float locks = noise(place * 34.0);
 	float reach = 0.52 + 0.75 * locks; // How long this lock is.
 	float size = 0.0068;
 	vec3 p = place / size;

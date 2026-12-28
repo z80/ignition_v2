@@ -308,12 +308,13 @@ func test_fur() -> void:
 		var figure := Figure.make(who, false, false, true)
 		var fur: MeshInstance3D = figure.find_child("Fur", true, false)
 		check(fur != null, "%s wears some fur" % who)
-		var layers := 0
-		var look: Material = fur.material_override
-		while look:
-			layers += 1
-			look = look.next_pass
-		check_equal(layers, Fur.LAYERS, "layers")
+		for part: Array in [["Fur", Fur.LAYERS], ["FurFar", Fur.FAR_LAYERS]]:
+			var layers := 0
+			var look: Material = (figure.find_child(part[0], true, false) as MeshInstance3D).material_override
+			while look:
+				layers += 1
+				look = look.next_pass
+			check_equal(layers, part[1], "layers of %s" % part[0])
 		check(fur.skin != null and fur.get_node_or_null(fur.skeleton) is Skeleton3D, "it moves with the body")
 		check(figure.find_children("*", "MeshInstance3D", true, false)[0].name != &"Fur", "the body comes first")
 		figure.free()
