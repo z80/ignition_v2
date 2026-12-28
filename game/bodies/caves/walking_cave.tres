@@ -1,0 +1,14 @@
+[gd_resource type="IgnCaveSettings" format=3]
+
+[resource]
+resource_name = "Walking Cave"
+complexity = 0.5
+passage_width = 5.0
+passage_height = 4.0
+chamber_count = 3
+chamber_size = 12.0
+branch_probability = 0.22
+loop_probability = 0.5
+winding = 0.5
+maximum_slope = 12.0
+minimum_roof_thickness = 3.0

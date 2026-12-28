@@ -50,6 +50,7 @@ struct TerrainStamp {
 	uint32_t seed = 1;
 	int variant = 0; // Works: which kind, see Works::Kind.
 	bool keeps_free = false; // Nothing grows or lies on its inner part.
+	std::shared_ptr<const CaveSettings> cave_settings;
 	double soot = 0.0; // How black the ground is in the middle, 0 to 1.
 };
 
@@ -68,6 +69,7 @@ struct TerrainScatter {
 	double highest = 1e6;
 	double farthest = 90.0; // From the equator, degrees.
 	double industry = 0.0; // Villages: how often there are works beside one, 0 to 1.
+	std::shared_ptr<const CaveSettings> cave_settings;
 	bool is_listed() const { return kind == TerrainStamp::Kind::Cave || kind == TerrainStamp::Kind::Canyon || kind == TerrainStamp::Kind::Volcano || kind == TerrainStamp::Kind::Village; }
 };
 

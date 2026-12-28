@@ -139,6 +139,60 @@ func test_volcanoes_and_canyons() -> void:
 	check_equal(placed, home.terrain.get_placed(home.radius_km), "the same every time")
 
 
+func test_cave_settings() -> void:
+	var stamp := IgnTerrainStamp.new()
+	var scatter := IgnTerrainScatter.new()
+	stamp.kind = 5
+	scatter.kind = 5
+	var recipe := IgnCaveSettings.new()
+	stamp.cave_settings = recipe
+	scatter.cave_settings = recipe
+	var changes := [0, 0]
+	stamp.changed.connect(func(): changes[0] += 1)
+	scatter.changed.connect(func(): changes[1] += 1)
+	recipe.complexity = 0.95
+	check_equal(changes, [1, 1], "both owners observe shared settings")
+	stamp.cave_settings = null
+	recipe.chamber_count = 0
+	check_equal(changes, [2, 2], "only current owners observe edits")
+	for file in DirAccess.get_files_at("res://bodies/caves"):
+		if file.ends_with(".tres"):
+			var preset := load("res://bodies/caves/" + file) as IgnCaveSettings
+			check(preset != null, "load cave preset: " + file)
+
+
+func test_cave_inspector_edits() -> void:
+	# A flat host with one straight passage isolates the nested property edit.
+	var terrain := IgnTerrainDef.new()
+	var stamp := IgnTerrainStamp.new()
+	stamp.kind = 5
+	stamp.size = 110.0
+	stamp.height = 12.0
+	stamp.roughness = 0.0
+	var recipe := IgnCaveSettings.new()
+	recipe.complexity = 0.0
+	recipe.winding = 0.0
+	recipe.chamber_count = 0
+	stamp.cave_settings = recipe
+	terrain.stamps = [stamp]
+	var system := HOME.duplicate(true)
+	for body: IgnBodyDef in system.bodies:
+		if body.id == &"home":
+			body.terrain = terrain
+	world.system = system
+	world.place(&"home", 0.0, 0.0, 1.7)
+	var eye := Vector3(80.0, -12.0, 0.0)
+	var before := world.look_for_ground(eye, Vector3.UP)
+	check(before > 1.0, "inside a covered passage, not in rock")
+	recipe.passage_height = 7.0
+	world.place(&"home", 0.0, 0.0, 1.7)
+	var after := world.look_for_ground(eye, Vector3.UP)
+	check_near(after - before, 3.0, 0.01, "nested edit raises the roof")
+	recipe.passage_height = 4.0
+	world.place(&"home", 0.0, 0.0, 1.7)
+	check_near(world.look_for_ground(eye, Vector3.UP), before, 0.001, "restoring height restores the roof")
+
+
 func test_walking_caves() -> void:
 	for body: StringName in [&"home", &"rust"]:
 		world.place(body, 0.0, 0.0, 1.7)

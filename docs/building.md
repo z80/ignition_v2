@@ -121,7 +121,13 @@ Ctrl+S saves the planet too. Rocks and plants are the `things` of the terrain; t
 `game/bodies/home_system.tres`. Its `scatters` spread craters, volcanoes, caves and canyons over the planet: *Smallest*, *Largest*, the *Share* of the ground they cover,
 *Height* in parts of their size, and for volcanoes, caves and canyons the *Lowest* and *Highest Ground* where they may stand.
 
-**Place: Cave** marks the entrance. Choose a hillside and point *Turn* uphill (0° east, 90° north). *Size* sets the footprint (40 to 250 m), *Height* requests a descent limited to a walking grade, and *Raise* moves the entrance vertically. *Seed* changes the layout, *Roughness* the rock. Manual placement permits openings through the roof; the automatic rule checks for cover.
+**Place: Cave** marks the entrance. Choose a hillside and point *Turn* uphill (0° east, 90° north). *Size* sets the footprint (40 to 2,000 m), *Height* requests a descent limited to a walking grade, and *Raise* moves the entrance vertically. *Seed* changes the layout, *Roughness* the rock. Manual placement permits openings through the roof; the automatic rule samples roof cover before accepting a site.
+
+Under **Cave Generation → Cave Settings**, create an `IgnCaveSettings` or load a preset from `res://bodies/caves/` on either a stamp or a scatter rule. A missing resource uses the walking defaults. Shared resources update every owner; use **Make Unique** before changing just one. Scatter uses *Smallest*, *Largest* and the rule's *Seed* instead of individual sizes and seeds.
+
+- *Complexity* changes how many branch and loop opportunities the plan has. Zero gives a single route. *Branch Probability* and *Loop Probability* decide how often each opportunity is used. *Winding* controls the bends, independently of the branch count.
+- *Passage Width* and *Passage Height* are nominal metres before surface noise. *Chamber Count* and *Chamber Size* (diameter) set rooms explicitly; large rooms in a short cave can merge. *Maximum Slope* caps the descent. *Minimum Roof Thickness* is a placement filter for scattered caves, not a guarantee for manual ones.
+- Presets: Small Grotto, Walking Cave, Limestone Labyrinth, Volcanic Lava Tube, Deep Cavern System and Water Eroded Tunnel. The last is a shape preset only: it does not simulate water or create a second opening.
 
 ## The map of the Solar System
 

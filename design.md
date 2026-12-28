@@ -722,9 +722,9 @@ Details that must be right:
 
 **Walking caves (implemented)** (`core/cave`, `TerrainStamp::Kind::Cave`).
 
-- The stamp marks the entrance. Its turn points inward. The seed determines a winding passage, a returning gallery, spurs and three chambers. A shared ramp, at most one in five, becomes a level floor. Only the rock walls and ceilings are rough.
+- The stamp marks the entrance. Its turn points inward. Seed and size belong to the placement. Its optional `IgnCaveSettings` resource controls the cross-section, winding, chambers, slope, roof cover, branching and loops. Complexity sets how many chances there are for branches and returning galleries. A shared ramp, limited to 12° by default, becomes a level floor. Only the rock walls and ceilings are rough.
 - A single plan per cave is used for carving, terrain and collision meshes, exposed rock and shelter from daylight. Rock and shelter are sampled in three dimensions, so plants can grow above the roof. Darkness is estimated from distance inward, not a light simulation. The walker's lamp also switches on underground by day.
-- One cave by hand on each of Earth and Mars; press **0** in the planet explorer to visit the hillside north-east of the launch pad. The listed rules also find uphill entrances and sample roof cover before accepting a site. With the current seeds: 187 more on Earth and 462 on Mars.
+- One cave by hand on each of Earth and Mars; press **0** in the planet explorer to visit the hillside north-east of the launch pad. The listed rules also find uphill entrances and sample roof cover before accepting a site. With the current seeds: 197 more on Earth (walking caves) and 384 on Mars (lava tubes). The plan indexes passages in 16 m slices along the inward axis for local SDF queries, including on kilometre-scale networks.
 
 **Next, after trying the walking caves: tunnels made by water.** Winding passages from a sinkhole to a cliff or the sea. The sea is one sphere, so they fill with water below its level by themselves; rivers above it would need another kind of water.
 

@@ -29,13 +29,18 @@ bool same(const ign::TerrainLayer &a, const ign::TerrainLayer &b) {
 			a.warp == b.warp && a.seed == b.seed && a.coverage == b.coverage && a.patch_size == b.patch_size && a.lowest == b.lowest &&
 			a.highest == b.highest && a.fade == b.fade;
 }
+bool same(const std::shared_ptr<const ign::CaveSettings> &a, const std::shared_ptr<const ign::CaveSettings> &b) {
+	return a == b || (a && b && *a == *b);
+}
 bool same(const ign::TerrainScatter &a, const ign::TerrainScatter &b) {
 	return a.kind == b.kind && a.smallest == b.smallest && a.largest == b.largest && a.share == b.share && a.height == b.height &&
-			a.roughness == b.roughness && a.seed == b.seed && a.lowest == b.lowest && a.highest == b.highest && a.farthest == b.farthest && a.industry == b.industry;
+			a.roughness == b.roughness && a.seed == b.seed && a.lowest == b.lowest && a.highest == b.highest && a.farthest == b.farthest && a.industry == b.industry &&
+			same(a.cave_settings, b.cave_settings);
 }
 bool same(const ign::TerrainStamp &a, const ign::TerrainStamp &b) {
 	return a.kind == b.kind && (a.direction - b.direction).length_squared() == 0.0 && a.size == b.size && a.height == b.height &&
-			a.raise == b.raise && a.turn == b.turn && a.roughness == b.roughness && a.seed == b.seed && a.variant == b.variant && a.keeps_free == b.keeps_free && a.soot == b.soot;
+			a.raise == b.raise && a.turn == b.turn && a.roughness == b.roughness && a.seed == b.seed && a.variant == b.variant && a.keeps_free == b.keeps_free && a.soot == b.soot &&
+			same(a.cave_settings, b.cave_settings);
 }
 template <typename T>
 bool same(const std::vector<T> &a, const std::vector<T> &b) {

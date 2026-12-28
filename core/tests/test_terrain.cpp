@@ -223,12 +223,54 @@ TEST_CASE("canyons and volcanoes are placed by a rule, where they may stand") {
 	CHECK(t.ground(site.direction) == doctest::Approx(bare.ground(site.direction)));
 }
 
+TEST_CASE("cave size, layout and passage dimensions are independent") {
+	CaveSettings recipe;
+	recipe.winding = 0.0;
+	recipe.complexity = 0.0;
+	recipe.chamber_count = 0;
+	recipe.passage_width = 8.0;
+	recipe.passage_height = 6.0;
+	recipe.maximum_slope = 0.0;
+	const auto tube = plan_cave(1500, 300, 0, 8, recipe);
+	CHECK(tube.run > 1000.0);
+	CHECK(tube.drop == 0.0);
+	CHECK(tube.slabs.size() > 50);
+	for (double x = 16; x < tube.run; x += 16) {
+		const double y = tube.floor(x);
+		CHECK(tube.distance({ x, y + 1, 3.9 }) < 0.0);
+		CHECK(tube.distance({ x, y + 1, 4.5 }) > 0.0);
+		CHECK(tube.distance({ x, y + 5.8, 0 }) < 0.0);
+		CHECK(tube.distance({ x, y + 6.5, 0 }) > 0.0);
+		CHECK(tube.intersects({ x, y, 0 }, 0.5));
+		CHECK(tube.slabs[tube.slab(x)].size() < 10);
+	}
+	recipe.complexity = 1.0;
+	recipe.branch_probability = 1.0;
+	recipe.loop_probability = 1.0;
+	recipe.chamber_count = 12;
+	recipe.chamber_size = 22.0;
+	recipe.winding = 0.75;
+	const auto maze = plan_cave(1500, 300, 0, 8, recipe);
+	const auto other = plan_cave(1500, 300, 0, 9, recipe);
+	CHECK(maze.run == tube.run);
+	CHECK(maze.passages.size() > 2 * tube.passages.size());
+	CHECK(maze.passages[1].way.z != other.passages[1].way.z);
+	int rooms = 0;
+	for (const auto &p : maze.passages) {
+		if (p.inverse_length_squared == 0.0) {
+			++rooms;
+			CHECK(p.radius == 11.0);
+		}
+	}
+	CHECK(rooms == 12);
+}
+
 TEST_CASE("seeded walking caves have continuous floors and clearance") {
 	for (double size : { 40.0, 110.0, 250.0 }) {
 		for (uint32_t seed : { 1u, 427u, 81u, 311u }) {
 			const Cave cave = plan_cave(size, 100.0, 1.0, seed);
 			const Cave again = plan_cave(size, 100.0, 1.0, seed);
-			CHECK(cave.drop <= 0.13 * cave.run);
+			CHECK(cave.drop <= 0.65 * cave.run * std::tan(12.0 * pi / 180.0));
 			REQUIRE(cave.passages.size() == again.passages.size());
 			int chambers = 0;
 			for (const auto &passage : cave.passages) {

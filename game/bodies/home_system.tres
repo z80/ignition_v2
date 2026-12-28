@@ -1,5 +1,7 @@
 [gd_resource type="IgnSystemDef" format=3 uid="uid://cqahp4y4p416e"]
 
+[ext_resource type="IgnCaveSettings" path="res://bodies/caves/walking_cave.tres" id="walking"]
+[ext_resource type="IgnCaveSettings" path="res://bodies/caves/volcanic_lava_tube.tres" id="lava_tube"]
 [ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/bare_boulders.tres" id="thing_bare_boulders"]
 [ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/bare_pebbles.tres" id="thing_bare_pebbles"]
 [ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/bare_stones.tres" id="thing_bare_stones"]
@@ -292,8 +294,12 @@ seed = 8
 lowest_ground = 180.0
 highest_ground = 1400.0
 
+[sub_resource type="IgnCaveSettings" id="home_manual_settings"]
+loop_probability = 1.0
+
 [sub_resource type="IgnTerrainStamp" id="home_cave"]
 kind = 5
+cave_settings = SubResource("home_manual_settings")
 latitude = 7.4083552
 longitude = -177.2925388
 size = 110.0
@@ -304,6 +310,7 @@ seed = 427
 
 [sub_resource type="IgnTerrainScatter" id="home_caves"]
 kind = 5
+cave_settings = ExtResource("walking")
 smallest = 120.0
 largest = 200.0
 share = 0.00016
@@ -471,8 +478,11 @@ height = 0.11
 roughness = 0.6
 seed = 18
 
+[sub_resource type="IgnCaveSettings" id="rust_manual_settings"]
+
 [sub_resource type="IgnTerrainStamp" id="rust_cave"]
 kind = 5
+cave_settings = SubResource("rust_manual_settings")
 latitude = 9.6626491
 longitude = 21.5077883
 size = 110.0
@@ -483,6 +493,7 @@ seed = 427
 
 [sub_resource type="IgnTerrainScatter" id="rust_caves"]
 kind = 5
+cave_settings = ExtResource("lava_tube")
 smallest = 100.0
 largest = 160.0
 share = 0.00036

@@ -47,6 +47,61 @@ void IgnTerrainLayer::_bind_methods() {
 	IGN_BIND(IgnTerrainLayer, Variant::FLOAT, fade, PROPERTY_HINT_RANGE, "0.1,10000,0.1,exp,suffix:m");
 }
 
+ign::CaveSettings IgnCaveSettings::to_core() const {
+	ign::CaveSettings out;
+	out.complexity = std::clamp(complexity, 0.0, 1.0);
+	out.passage_width = std::clamp(passage_width, 3.0, 20.0);
+	out.passage_height = std::clamp(passage_height, 3.0, 20.0);
+	out.chamber_count = std::clamp(chamber_count, 0, 30);
+	out.chamber_size = std::clamp(chamber_size, 5.0, 50.0);
+	out.branch_probability = std::clamp(branch_probability, 0.0, 1.0);
+	out.loop_probability = std::clamp(loop_probability, 0.0, 1.0);
+	out.winding = std::clamp(winding, 0.0, 1.0);
+	out.maximum_slope = std::clamp(maximum_slope, 0.0, 30.0);
+	out.minimum_roof_thickness = std::clamp(minimum_roof_thickness, 1.0, 30.0);
+	return out;
+}
+
+void IgnCaveSettings::_bind_methods() {
+	IGN_BIND(IgnCaveSettings, Variant::FLOAT, complexity, PROPERTY_HINT_RANGE, "0,1,0.01");
+	IGN_BIND(IgnCaveSettings, Variant::FLOAT, passage_width, PROPERTY_HINT_RANGE, "3,20,0.1,suffix:m");
+	IGN_BIND(IgnCaveSettings, Variant::FLOAT, passage_height, PROPERTY_HINT_RANGE, "3,20,0.1,suffix:m");
+	IGN_BIND(IgnCaveSettings, Variant::INT, chamber_count, PROPERTY_HINT_RANGE, "0,30,1");
+	IGN_BIND(IgnCaveSettings, Variant::FLOAT, chamber_size, PROPERTY_HINT_RANGE, "5,50,0.1,suffix:m");
+	IGN_BIND(IgnCaveSettings, Variant::FLOAT, branch_probability, PROPERTY_HINT_RANGE, "0,1,0.01");
+	IGN_BIND(IgnCaveSettings, Variant::FLOAT, loop_probability, PROPERTY_HINT_RANGE, "0,1,0.01");
+	IGN_BIND(IgnCaveSettings, Variant::FLOAT, winding, PROPERTY_HINT_RANGE, "0,1,0.01");
+	IGN_BIND(IgnCaveSettings, Variant::FLOAT, maximum_slope, PROPERTY_HINT_RANGE, "0,30,0.1,degrees");
+	IGN_BIND(IgnCaveSettings, Variant::FLOAT, minimum_roof_thickness, PROPERTY_HINT_RANGE, "1,30,0.1,suffix:m");
+}
+
+namespace {
+
+void replace_settings(Resource *owner, Ref<IgnCaveSettings> &settings, const Ref<IgnCaveSettings> &value) {
+	if (settings == value) {
+		return;
+	}
+	const Callable changed(owner, "emit_changed");
+	if (settings.is_valid() && settings->is_connected("changed", changed)) {
+		settings->disconnect("changed", changed);
+	}
+	settings = value;
+	if (settings.is_valid()) {
+		settings->connect("changed", changed);
+	}
+	owner->emit_changed();
+}
+
+} // namespace
+
+void IgnTerrainStamp::set_cave_settings(const Ref<IgnCaveSettings> &value) {
+	replace_settings(this, cave_settings, value);
+}
+
+void IgnTerrainScatter::set_cave_settings(const Ref<IgnCaveSettings> &value) {
+	replace_settings(this, cave_settings, value);
+}
+
 ign::TerrainStamp IgnTerrainStamp::to_core() const {
 	ign::TerrainStamp out;
 	out.kind = static_cast<ign::TerrainStamp::Kind>(kind);
@@ -61,6 +116,9 @@ ign::TerrainStamp IgnTerrainStamp::to_core() const {
 	out.turn = turn * degree;
 	out.roughness = roughness;
 	out.seed = static_cast<uint32_t>(seed);
+	if (out.kind == ign::TerrainStamp::Kind::Cave && cave_settings.is_valid()) {
+		out.cave_settings = std::make_shared<const ign::CaveSettings>(cave_settings->to_core());
+	}
 	return out;
 }
 
@@ -77,6 +135,8 @@ void IgnTerrainStamp::_bind_methods() {
 	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, turn, PROPERTY_HINT_RANGE, "-180,180,0.1,degrees");
 	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, roughness, PROPERTY_HINT_RANGE, "0,1,0.01");
 	IGN_BIND(IgnTerrainStamp, Variant::INT, seed, PROPERTY_HINT_RANGE, "0,10000,1,or_greater");
+	ADD_GROUP("Cave Generation", "");
+	IGN_BIND(IgnTerrainStamp, Variant::OBJECT, cave_settings, PROPERTY_HINT_RESOURCE_TYPE, "IgnCaveSettings");
 }
 
 ign::TerrainScatter IgnTerrainScatter::to_core() const {
@@ -92,6 +152,9 @@ ign::TerrainScatter IgnTerrainScatter::to_core() const {
 	out.industry = industry;
 	out.roughness = roughness;
 	out.seed = static_cast<uint32_t>(seed);
+	if (out.kind == ign::TerrainStamp::Kind::Cave && cave_settings.is_valid()) {
+		out.cave_settings = std::make_shared<const ign::CaveSettings>(cave_settings->to_core());
+	}
 	return out;
 }
 
@@ -104,7 +167,9 @@ void IgnTerrainScatter::_bind_methods() {
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, height, PROPERTY_HINT_RANGE, "0,1,0.01");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, roughness, PROPERTY_HINT_RANGE, "0,1,0.01");
 	IGN_BIND(IgnTerrainScatter, Variant::INT, seed, PROPERTY_HINT_RANGE, "0,10000,1,or_greater");
-	ADD_GROUP("Where, for canyons, volcanoes and villages", "");
+	ADD_GROUP("Cave Generation", "");
+	IGN_BIND(IgnTerrainScatter, Variant::OBJECT, cave_settings, PROPERTY_HINT_RESOURCE_TYPE, "IgnCaveSettings");
+	ADD_GROUP("Where, for listed landmarks", "");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, lowest_ground, PROPERTY_HINT_RANGE, "-100000,100000,1,suffix:m");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, highest_ground, PROPERTY_HINT_RANGE, "-100000,100000,1,suffix:m");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, farthest_from_equator, PROPERTY_HINT_RANGE, "0,90,0.1,degrees");

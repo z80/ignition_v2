@@ -33,6 +33,28 @@ protected:
 	static void _bind_methods();
 };
 
+// A reusable shape recipe, independent of the entrance or scatter seed.
+class IgnCaveSettings : public godot::Resource {
+	GDCLASS(IgnCaveSettings, godot::Resource)
+
+	IGN_PROPERTY(double, complexity, 0.5)
+	IGN_PROPERTY(double, passage_width, 5.0)
+	IGN_PROPERTY(double, passage_height, 4.0)
+	IGN_PROPERTY(int, chamber_count, 3)
+	IGN_PROPERTY(double, chamber_size, 12.0)
+	IGN_PROPERTY(double, branch_probability, 0.22)
+	IGN_PROPERTY(double, loop_probability, 0.5)
+	IGN_PROPERTY(double, winding, 0.5)
+	IGN_PROPERTY(double, maximum_slope, 12.0)
+	IGN_PROPERTY(double, minimum_roof_thickness, 3.0)
+
+public:
+	ign::CaveSettings to_core() const;
+
+protected:
+	static void _bind_methods();
+};
+
 // One object at one place: hill, crater, flat ground for a launch site, cave and so on.
 class IgnTerrainStamp : public godot::Resource {
 	GDCLASS(IgnTerrainStamp, godot::Resource)
@@ -50,7 +72,12 @@ class IgnTerrainStamp : public godot::Resource {
 	IGN_PROPERTY(double, roughness, 0.2)
 	IGN_PROPERTY(int, seed, 1)
 
+private:
+	godot::Ref<IgnCaveSettings> cave_settings;
+
 public:
+	void set_cave_settings(const godot::Ref<IgnCaveSettings> &value);
+	godot::Ref<IgnCaveSettings> get_cave_settings() const { return cave_settings; }
 	ign::TerrainStamp to_core() const;
 
 protected:
@@ -69,13 +96,18 @@ class IgnTerrainScatter : public godot::Resource {
 	IGN_PROPERTY(double, height, 0.2)
 	IGN_PROPERTY(double, roughness, 0.2)
 	IGN_PROPERTY(int, seed, 1)
-	// Only for canyons, volcanoes and villages.
+	// Only for listed landmarks.
 	IGN_PROPERTY(double, lowest_ground, -100000.0)
 	IGN_PROPERTY(double, highest_ground, 100000.0)
 	IGN_PROPERTY(double, farthest_from_equator, 90.0)
 	IGN_PROPERTY(double, industry, 0.0)
 
+private:
+	godot::Ref<IgnCaveSettings> cave_settings;
+
 public:
+	void set_cave_settings(const godot::Ref<IgnCaveSettings> &value);
+	godot::Ref<IgnCaveSettings> get_cave_settings() const { return cave_settings; }
 	ign::TerrainScatter to_core() const;
 
 protected:

@@ -36,7 +36,7 @@ double reach_of(const TerrainStamp &s) {
 		case Kind::Crater:
 			return 2.0 * s.size;
 		case Kind::Cave:
-			return 1.2 * std::clamp(s.size, 40.0, 250.0) + 5.0;
+			return 1.2 * std::clamp(s.size, Cave::min_size, Cave::max_size) + 32.0;
 		case Kind::Arch:
 			return 1.3 * s.size + std::abs(s.height);
 		default:
@@ -198,7 +198,8 @@ Terrain::Region::Placed Terrain::prepare(const TerrainStamp &stamp) const {
 	out.base = layers_height(up, 0.0) + stamp.raise;
 	if (stamp.kind == Kind::Cave) {
 		out.base = ground(up) + stamp.raise;
-		out.cave = std::make_shared<Cave>(plan_cave(stamp.size, stamp.height, stamp.roughness, stamp.seed));
+		const CaveSettings settings = stamp.cave_settings ? *stamp.cave_settings : CaveSettings{};
+		out.cave = std::make_shared<Cave>(plan_cave(stamp.size, stamp.height, stamp.roughness, stamp.seed, settings));
 	}
 	if (stamp.kind == Kind::Village) {
 		out.village = remember_village(stamp.size, stamp.seed);
@@ -227,7 +228,11 @@ bool Terrain::fit_cave(TerrainStamp &stamp, Region::Placed &placed) const {
 	placed = prepare(stamp);
 	const Cave &cave = *placed.cave;
 	const Vec3 origin = up * (radius + placed.base);
-	const Region host = collect(origin, placed.reach, 0.0);
+	const double cover = stamp.cave_settings ? std::clamp(stamp.cave_settings->minimum_roof_thickness, 1.0, 30.0) : 3.0;
+	// Keep cell-based scatters local even when the whole network spans kilometres.
+	const double reach = std::min(placed.reach, 160.0);
+	Vec3 center = origin;
+	Region host = collect(center, reach, 0.0);
 	for (const Cave::Passage &s : cave.passages) {
 		const int steps = 1 + static_cast<int>(s.way.length() / 6.0);
 		for (int i = 0; i <= steps; ++i) {
@@ -235,9 +240,13 @@ bool Terrain::fit_cave(TerrainStamp &stamp, Region::Placed &placed) const {
 			if (at.x < 0.42 * cave.run && at.x < 27.0) {
 				continue; // Open approach to the first bend.
 			}
-			const Vec3 roof = origin + placed.east * at.x + up * (cave.floor(at.x) + 1.2 + s.radius + 3.0);
+			const Vec3 roof = origin + placed.east * at.x + placed.north * at.z + up * (cave.floor(at.x) + s.height + cover);
+			if ((roof - center).length() + s.radius > reach) {
+				center = roof;
+				host = collect(center, reach, 0.0);
+			}
 			for (double side : { -0.8, 0.0, 0.8 }) {
-				if (value(host, roof + placed.north * (at.z + side * s.radius)) > 0.0) {
+				if (value(host, roof + placed.north * (side * s.radius)) > 0.0) {
 					return false;
 				}
 			}
@@ -261,6 +270,10 @@ void Terrain::list(const TerrainScatter &s, uint32_t number) {
 			stamp.kind = s.kind;
 			stamp.direction = Vec3(wide * std::cos(angle), y, wide * std::sin(angle));
 			stamp.size = size * mix(0.6, 1.0, random.next());
+			if (stamp.kind == Kind::Cave) {
+				stamp.size = std::clamp(std::max(s.smallest, stamp.size), Cave::min_size, Cave::max_size);
+				stamp.cave_settings = s.cave_settings;
+			}
 			stamp.height = stamp.size * s.height * mix(0.75, 1.15, random.next());
 			stamp.turn = random.next() * tau;
 			stamp.roughness = s.roughness;
