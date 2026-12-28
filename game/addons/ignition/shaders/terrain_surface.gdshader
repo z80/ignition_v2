@@ -22,6 +22,7 @@ uniform float snow_height = 100000.0;
 varying float ground_height;
 varying vec3 pattern; // Position that repeats every 4096 m.
 varying vec3 place;
+varying vec2 cave; // Exposed rock, shelter from daylight.
 varying float burnt; // Black from an engine or an explosion, 0 to 1.
 varying float lava; // Dark rock of a volcano, 0 to 1.
 varying float field; // Near a village: a garden up to 0.2, a field above.
@@ -29,6 +30,7 @@ varying float path_or_tone; // Trodden earth, 0 to 1. In a field: 0 ripe grain, 
 
 void vertex() {
 	ground_height = UV.x;
+	cave = CUSTOM0.xy;
 	burnt = 1.0 - COLOR.r;
 	lava = 1.0 - COLOR.g;
 	path_or_tone = 1.0 - COLOR.b;
@@ -103,6 +105,8 @@ void fragment() {
 	snow *= smoothstep(0.42, 0.25, steep + 0.2 * grain);
 	snow *= 1.0 - 0.8 * path * smoothstep(0.02, 0.15, field + path);
 
+	rock = mix(rock, 1.0, cave.x);
+	snow *= 1.0 - cave.x;
 	float share[6];
 	float rest = 1.0;
 	share[4] = snow;
@@ -192,6 +196,9 @@ void fragment() {
 		sunlit = mix(sunlit, water_sun, cover);
 		other = mix(other, water_other, cover);
 	}
+	// A roof also blocks diffuse skylight (emission), not just the shadow map.
+	sunlit *= 1.0 - smoothstep(0.55, 1.0, cave.y);
+	other *= 1.0 - 0.998 * cave.y;
 	under_lamps = surface;
 	ALBEDO = vec3(1.0);
 	EMISSION = other;

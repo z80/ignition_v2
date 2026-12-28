@@ -155,7 +155,15 @@ void TerrainView::take_over(ign::TerrainNode *node) {
 		RenderingServer *server = RenderingServer::get_singleton();
 		Cube cube;
 		cube.mesh = server->mesh_create();
-		server->mesh_add_surface_from_arrays(cube.mesh, RenderingServer::PRIMITIVE_TRIANGLES, arrays);
+		uint64_t format = 0;
+		if (!mesh.underground.empty()) {
+			PackedFloat32Array cave;
+			cave.resize(2 * count);
+			std::memcpy(cave.ptrw(), mesh.underground.data(), mesh.underground.size() * sizeof(float));
+			arrays[Mesh::ARRAY_CUSTOM0] = cave;
+			format = static_cast<uint64_t>(Mesh::ARRAY_CUSTOM_RG_FLOAT) << Mesh::ARRAY_FORMAT_CUSTOM0_SHIFT;
+		}
+		server->mesh_add_surface_from_arrays(cube.mesh, RenderingServer::PRIMITIVE_TRIANGLES, arrays, Array(), Dictionary(), format);
 		server->mesh_surface_set_material(cube.mesh, 0, material);
 		cube.instance = server->instance_create2(cube.mesh, scenario);
 		server->instance_set_visible(cube.instance, false);

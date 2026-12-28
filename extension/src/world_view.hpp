@@ -100,6 +100,7 @@ public:
 	// Highest ground below or above a point of the world.
 	godot::Vector3 get_ground(const godot::Vector3 &point) const;
 	// Distance to the ground in a direction, or -1. For clicking into the landscape.
+	double get_cave_darkness(const godot::Vector3 &point) const;
 	double look_for_ground(const godot::Vector3 &from, const godot::Vector3 &direction) const;
 	godot::Vector2 get_place(const godot::Vector3 &point) const; // Latitude and longitude, degrees.
 	godot::Vector3 get_point(double latitude_deg, double longitude_deg) const; // On the ground.

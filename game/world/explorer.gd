@@ -33,6 +33,8 @@ const PLACES: Array[Dictionary] = [
 		"sun": 20.0, "morning": true, "look": "", "beside": 70.0, "pitch": -2.0},
 	{"name": "Forest", "body": "home", "latitude": 8.0, "longitude": -177.0, "height": 1.7,
 		"sun": 35.0, "morning": true, "look": "", "beside": 70.0, "pitch": -2.0},
+	{"name": "Hillside cave", "body": "home", "latitude": 7.4083552, "longitude": -177.2925388, "height": 1.7,
+		"sun": 35.0, "morning": false, "heading": 11.285, "look": "", "pitch": -8.0},
 ]
 
 var _last_up := Vector3.UP
@@ -106,8 +108,8 @@ func _keep_level() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		var number: int = event.physical_keycode - KEY_1
-		if number >= 0 and number < PLACES.size():
+		var number: int = 9 if event.physical_keycode == KEY_0 else event.physical_keycode - KEY_1
+		if number >= 0 and number < PLACES.size() and event.physical_keycode <= KEY_9:
 			go_to(PLACES[number])
 			return
 		if event.physical_keycode == KEY_ENTER:
@@ -151,7 +153,11 @@ func go_to(place: Dictionary) -> void:
 		ahead = world.get_direction(place["look"] if body == place["body"] else String(body))
 	else:
 		var sun := world.get_direction(world.system.bodies[0].id)
-		var level := Vector3(sun.x, 0.0, sun.z).normalized().rotated(Vector3.UP, deg_to_rad(place["beside"]))
+		var level := Vector3(sun.x, 0.0, sun.z).normalized()
+		if place.has("heading"):
+			level = Vector3.RIGHT.rotated(Vector3.UP, deg_to_rad(place["heading"]))
+		else:
+			level = level.rotated(Vector3.UP, deg_to_rad(place["beside"]))
 		ahead = level.rotated(level.cross(Vector3.UP), deg_to_rad(place["pitch"]))
 	basis = Basis.looking_at(ahead, Vector3.FORWARD if absf(ahead.y) > 0.999 else Vector3.UP)
 	if on_the_ground:
@@ -182,7 +188,7 @@ func _describe() -> String:
 	var walks := walker and walker.is_active()
 	var height := world.get_height_of(walker.global_position) if walks else world.get_height_above_ground()
 	var keys := "Enter fly   WASD walk   Shift run   Space jump%s   V view   mouse look" % (", hold for the jetpack" if walker.has_jetpack else "") if walks \
-		else "Enter walk   1-9 places   WASD, Shift, Ctrl move   Alt faster   right mouse button look"
+		else "Enter walk   1-9 places   0 cave   WASD, Shift, Ctrl move   Alt faster   right mouse button look"
 	return "%s   height %s   sun %.1f°   time x%s\n%s   , . time" % [
 		String(world.get_reference()).capitalize(), _length(height), world.get_sun_elevation(), String.num(world.time_warp, 0), keys]
 

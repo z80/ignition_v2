@@ -45,6 +45,15 @@ TerrainMesh build_terrain_mesh(const Terrain &terrain, const Vec3 &center, doubl
 			least_steep = 3.0; // Its walls begin suddenly.
 		}
 	}
+	const auto near_cave = [&](const Vec3 &at, double reach) {
+		for (const auto &p : region.placed) {
+			if (p.cave && p.cave->intersects(p.local(at, terrain.radius), reach + 0.6)) {
+				return true;
+			}
+		}
+		return false;
+	};
+	const bool caves = near_cave(center, 1.0 * size);
 	const auto examine = [&](const auto &self, int x, int y, int z, int step) -> void {
 		if (step == 1) {
 			return;
@@ -69,7 +78,8 @@ TerrainMesh build_terrain_mesh(const Terrain &terrain, const Vec3 &center, doubl
 			}
 			steepest = std::max(1.4 * std::sqrt(slope) / (step * cell), least_steep);
 		}
-		if (rock != air && nearest > steepest * 0.5 * 1.7320508 * step * cell) {
+		if (rock != air && nearest > steepest * 0.5 * 1.7320508 * step * cell &&
+				(!caves || !near_cave(place(x + step / 2, y + step / 2, z + step / 2), 0.867 * step * cell))) {
 			for (int i = x; i <= x + step; ++i) {
 				for (int j = y; j <= y + step; ++j) {
 					for (int k = z; k <= z + step; ++k) {
@@ -246,6 +256,11 @@ TerrainMesh build_terrain_mesh(const Terrain &terrain, const Vec3 &center, doubl
 		out.normals.insert(out.normals.end(), { static_cast<float>(n.x), static_cast<float>(n.y), static_cast<float>(n.z) });
 		const double height = (center + p).length() - terrain.radius;
 		out.heights.push_back(static_cast<float>(height));
+		if (caves) {
+			const auto cave = terrain.underground(region, center + p);
+			out.underground.push_back(static_cast<float>(cave.rock));
+			out.underground.push_back(static_cast<float>(cave.darkness));
+		}
 		if (burnt) {
 			out.soot.push_back(static_cast<float>(terrain.soot(region, (center + p).normalized())));
 			out.lava.push_back(static_cast<float>(terrain.lava(region, (center + p).normalized())));

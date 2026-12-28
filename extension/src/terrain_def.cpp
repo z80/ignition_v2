@@ -97,7 +97,7 @@ ign::TerrainScatter IgnTerrainScatter::to_core() const {
 
 void IgnTerrainScatter::_bind_methods() {
 	IGN_BIND(IgnTerrainScatter, Variant::BOOL, enabled, PROPERTY_HINT_NONE, "");
-	IGN_BIND(IgnTerrainScatter, Variant::INT, kind, PROPERTY_HINT_ENUM, "Hill:0,Mesa:1,Crater:2,Canyon:4,Volcano:7,Village:8");
+	IGN_BIND(IgnTerrainScatter, Variant::INT, kind, PROPERTY_HINT_ENUM, "Hill:0,Mesa:1,Crater:2,Canyon:4,Cave:5,Volcano:7,Village:8");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, smallest, PROPERTY_HINT_RANGE, "1,100000,0.1,exp,suffix:m");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, largest, PROPERTY_HINT_RANGE, "1,1000000,0.1,exp,suffix:m");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, share, PROPERTY_HINT_RANGE, "0,0.3,0.00001");

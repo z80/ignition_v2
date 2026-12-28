@@ -237,6 +237,10 @@ func _place(camera: Camera3D, mouse: Vector2, kind: int) -> void:
 	var away := camera.global_position.distance_to(world.get_point(place.x, place.y))
 	stamp.size = clampf(snappedf(away * 0.2, 1.0), 5.0, 30000.0)
 	stamp.height = snappedf(stamp.size * ([0.4, 0.5, 0.25, 0.0, 0.12, 0.6, 0.8, 0.23, 0.0, 0.02, 0.0] as Array[float])[kind], 0.1)
+	if kind == 5: # A cave starts at the click. Turn points into the hill.
+		stamp.size = clampf(stamp.size, 40.0, 250.0)
+		stamp.height = snappedf(0.11 * stamp.size, 0.1)
+		stamp.roughness = 0.55
 	stamp.seed = randi() % 10000
 	var after := terrain.stamps.duplicate()
 	after.append(stamp)

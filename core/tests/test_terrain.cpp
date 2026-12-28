@@ -223,6 +223,72 @@ TEST_CASE("canyons and volcanoes are placed by a rule, where they may stand") {
 	CHECK(t.ground(site.direction) == doctest::Approx(bare.ground(site.direction)));
 }
 
+TEST_CASE("seeded walking caves have continuous floors and clearance") {
+	for (double size : { 40.0, 110.0, 250.0 }) {
+		for (uint32_t seed : { 1u, 427u, 81u, 311u }) {
+			const Cave cave = plan_cave(size, 100.0, 1.0, seed);
+			const Cave again = plan_cave(size, 100.0, 1.0, seed);
+			CHECK(cave.drop <= 0.13 * cave.run);
+			REQUIRE(cave.passages.size() == again.passages.size());
+			int chambers = 0;
+			for (const auto &passage : cave.passages) {
+				chambers += passage.way.length_squared() == 0.0;
+				for (int i = 0; i <= 20; ++i) {
+					Vec3 p = passage.start + passage.way * (i / 20.0);
+					p.y = cave.floor(p.x);
+					CHECK(std::abs(cave.distance(p)) < 1e-6);
+					CHECK(cave.distance(p - Vec3(0, 0.2, 0)) > 0.0);
+					const Vec3 eye = p + Vec3(0, 1.6, 0);
+					CHECK(cave.distance(eye) < -0.27);
+					CHECK(cave.distance(eye) == again.distance(eye));
+					CHECK(cave.intersects(eye, 0.0));
+				}
+			}
+			CHECK(chambers == 3);
+		}
+	}
+}
+
+TEST_CASE("a cave cuts an earlier hill but leaves grass above the roof") {
+	Terrain t;
+	TerrainStamp hill;
+	hill.size = 500.0;
+	hill.height = 30.0;
+	hill.roughness = 0.0;
+	t.stamps.push_back(hill);
+	TerrainStamp stamp;
+	stamp.kind = TerrainStamp::Kind::Cave;
+	stamp.size = 110.0;
+	stamp.height = 12.0;
+	stamp.seed = 427;
+	t.stamps.push_back(stamp);
+	t.finish();
+	const Vec3 origin = stamp.direction * (t.radius + hill.height);
+	const auto region = t.collect(origin, 130.0, 0.0);
+	const auto &placed = region.placed.back();
+	REQUIRE(static_cast<bool>(placed.cave));
+	CHECK(placed.base == doctest::Approx(hill.height));
+	const auto &cave = *placed.cave;
+	for (const auto &passage : cave.passages) {
+		const Vec3 p = passage.start + passage.way * 0.5;
+		const Vec3 floor = origin + placed.east * p.x + placed.north * p.z + stamp.direction * cave.floor(p.x);
+		CHECK(t.value(floor + stamp.direction * 1.5) > 0.0);
+		CHECK(t.value(floor - stamp.direction * 0.5) < 0.0);
+		CHECK(t.has_overhangs(floor, 0.5));
+		if (p.x > 0.8 * cave.run) {
+			CHECK(t.underground(region, floor).darkness > 0.95);
+			const Vec3 above = floor.normalized() * (t.radius + t.ground(floor));
+			CHECK(t.underground(region, above).rock == 0.0);
+		}
+	}
+	const Vec3 at = origin + placed.east * (0.5 * cave.run) - stamp.direction * 8.0;
+	const auto mesh = build_terrain_mesh(t, at, 16.0);
+	REQUIRE_FALSE(mesh.empty());
+	REQUIRE(mesh.underground.size() == 2 * mesh.heights.size());
+	CHECK(*std::max_element(mesh.underground.begin(), mesh.underground.end()) > 0.99f);
+	CHECK((t.with_dug({})->collect(at, 0, 0).placed.back().cave == placed.cave));
+}
+
 TEST_CASE("caves and arches have a roof") {
 	Terrain t;
 	TerrainStamp cave;

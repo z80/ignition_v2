@@ -720,10 +720,13 @@ Details that must be right:
 - Each kind is one `MultiMesh`; wings and tails beat in the shader. All together take about 0.3 ms per picture.
 - Nobody is hurt: they flee from the storm of an engine, from explosions, and from people who come closer than 7 m.
 
-**Next, agreed with the user,** in this order, each to be tried before the next one:
+**Walking caves (implemented)** (`core/cave`, `TerrainStamp::Kind::Cave`).
 
-1. **Caves for walking:** a flat bottom, an entrance in a hillside, chambers, darkness with a head lamp, rock instead of grass. Tried out: the cave of today is solid and can be entered, but its floor is too rough, grass grows in it, and blue daylight is everywhere.
-2. **Tunnels made by water:** winding passages from a sinkhole to a cliff or the sea. The sea is one sphere, so they fill with water below its level by themselves; rivers above it would need another kind of water.
+- The stamp marks the entrance. Its turn points inward. The seed determines a winding passage, a returning gallery, spurs and three chambers. A shared ramp, at most one in five, becomes a level floor. Only the rock walls and ceilings are rough.
+- A single plan per cave is used for carving, terrain and collision meshes, exposed rock and shelter from daylight. Rock and shelter are sampled in three dimensions, so plants can grow above the roof. Darkness is estimated from distance inward, not a light simulation. The walker's lamp also switches on underground by day.
+- One cave by hand on each of Earth and Mars; press **0** in the planet explorer to visit the hillside north-east of the launch pad. The listed rules also find uphill entrances and sample roof cover before accepting a site. With the current seeds: 187 more on Earth and 462 on Mars.
+
+**Next, after trying the walking caves: tunnels made by water.** Winding passages from a sinkhole to a cliff or the sea. The sea is one sphere, so they fill with water below its level by themselves; rivers above it would need another kind of water.
 
 Old save games need no care for now: the user deletes them.
 

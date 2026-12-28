@@ -139,6 +139,39 @@ func test_volcanoes_and_canyons() -> void:
 	check_equal(placed, home.terrain.get_placed(home.radius_km), "the same every time")
 
 
+func test_walking_caves() -> void:
+	for body: StringName in [&"home", &"rust"]:
+		world.place(body, 0.0, 0.0, 1.7)
+		var planet := world.get_body_def()
+		var count := 0
+		for landmark: Dictionary in planet.terrain.get_placed(planet.radius_km):
+			if landmark.kind == 5:
+				count += 1
+		print("Caves on %s: %d scattered" % [body, count])
+		check(count > 0, "scattered caves on " + String(body))
+		var found := false
+		for stamp: IgnTerrainStamp in planet.terrain.stamps:
+			if stamp.kind != 5:
+				continue
+			found = true
+			world.place(body, stamp.latitude, stamp.longitude, 1.7)
+			check(world.get_cave_darkness(Vector3.ZERO) < 0.01, "daylight at entrance")
+			var inward := Vector3.RIGHT.rotated(Vector3.UP, deg_to_rad(stamp.turn))
+			var deep := false
+			for across in range(-12, 13):
+				var eye := inward * 94.6 + inward.cross(Vector3.UP) * across + Vector3.DOWN * 12.0
+				if world.get_cave_darkness(eye) < 0.95:
+					continue
+				var floor_below := world.look_for_ground(eye, Vector3.DOWN)
+				var roof := world.look_for_ground(eye, Vector3.UP)
+				if floor_below > 1.4 and floor_below < 2.0 and roof > 2.5:
+					deep = true
+					check(world.get_cave_darkness(world.get_ground(eye)) < 0.01, "daylight above the chamber")
+					break
+			check(deep, "dark chamber with headroom and a floor on " + String(body))
+		check(found, "manual cave on " + String(body))
+
+
 func test_nobody_stands_in_the_sea() -> void:
 	var wet := 0
 	for i in 72:

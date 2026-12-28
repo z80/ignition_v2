@@ -88,6 +88,10 @@ std::vector<SurfaceObject> fill_cell(const Terrain &terrain, const SurfaceRule &
 			continue;
 		}
 		const Vec3 place = up * (terrain.radius + height);
+		// Test the actual surface, not the entire column above a cave.
+		if (overhangs && terrain.underground(region, place).rock > 0.3) {
+			continue;
+		}
 		const double e = 0.3;
 		const double a = terrain.value(region, place + Vec3(e, -e, -e)), b = terrain.value(region, place + Vec3(-e, -e, e));
 		const double c = terrain.value(region, place + Vec3(-e, e, -e)), d = terrain.value(region, place + Vec3(e, e, e));

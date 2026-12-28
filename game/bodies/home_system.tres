@@ -292,11 +292,32 @@ seed = 8
 lowest_ground = 180.0
 highest_ground = 1400.0
 
+[sub_resource type="IgnTerrainStamp" id="home_cave"]
+kind = 5
+latitude = 7.4083552
+longitude = -177.2925388
+size = 110.0
+height = 12.0
+turn = 11.285
+roughness = 0.55
+seed = 427
+
+[sub_resource type="IgnTerrainScatter" id="home_caves"]
+kind = 5
+smallest = 120.0
+largest = 200.0
+share = 0.00016
+height = 0.15
+roughness = 0.55
+seed = 29
+lowest_ground = 35.0
+highest_ground = 2300.0
+
 [sub_resource type="IgnTerrainDef" id="home_terrain"]
 things = Array[IgnSurfaceRule]([ExtResource("thing_grass"), ExtResource("thing_flowers"), ExtResource("thing_bushes"), ExtResource("thing_broad_trees"), ExtResource("thing_spruces"), ExtResource("thing_palms"), ExtResource("thing_stones"), ExtResource("thing_boulders"), ExtResource("thing_pebbles")])
 layers = Array[IgnTerrainLayer]([SubResource("home_continents"), SubResource("home_basins"), SubResource("home_hills"), SubResource("home_mountains")])
-scatters = Array[IgnTerrainScatter]([SubResource("home_volcanoes"), SubResource("home_canyons"), SubResource("home_villages")])
-stamps = Array[IgnTerrainStamp]([SubResource("beach_arch"), SubResource("launch_site"), SubResource("east_volcano"), SubResource("island_volcano"), SubResource("north_canyon"), SubResource("home_village"), SubResource("home_track"), SubResource("home_factory"), SubResource("home_solar"), SubResource("home_wind"), SubResource("bay_village"), SubResource("bay_nuclear"), SubResource("factory_road"), SubResource("solar_road_1"), SubResource("solar_road_2"), SubResource("bay_road_1"), SubResource("bay_road_2"), SubResource("bay_road_3"), SubResource("bay_road_4"), SubResource("nuclear_road")])
+scatters = Array[IgnTerrainScatter]([SubResource("home_volcanoes"), SubResource("home_canyons"), SubResource("home_villages"), SubResource("home_caves")])
+stamps = Array[IgnTerrainStamp]([SubResource("beach_arch"), SubResource("launch_site"), SubResource("east_volcano"), SubResource("island_volcano"), SubResource("north_canyon"), SubResource("home_village"), SubResource("home_track"), SubResource("home_factory"), SubResource("home_solar"), SubResource("home_wind"), SubResource("bay_village"), SubResource("bay_nuclear"), SubResource("factory_road"), SubResource("solar_road_1"), SubResource("solar_road_2"), SubResource("bay_road_1"), SubResource("bay_road_2"), SubResource("bay_road_3"), SubResource("bay_road_4"), SubResource("nuclear_road"), SubResource("home_cave")])
 sea = true
 ground_color = Color(0.30, 0.35, 0.19, 1)
 dry_color = Color(0.47, 0.46, 0.24, 1)
@@ -450,14 +471,33 @@ height = 0.11
 roughness = 0.6
 seed = 18
 
+[sub_resource type="IgnTerrainStamp" id="rust_cave"]
+kind = 5
+latitude = 9.6626491
+longitude = 21.5077883
+size = 110.0
+height = 12.0
+turn = 42.927
+roughness = 0.55
+seed = 427
+
+[sub_resource type="IgnTerrainScatter" id="rust_caves"]
+kind = 5
+smallest = 100.0
+largest = 160.0
+share = 0.00036
+height = 0.15
+roughness = 0.62
+seed = 39
+
 [sub_resource type="IgnTerrainDef" id="rust_terrain"]
 things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_boulders"), ExtResource("thing_bare_pebbles")])
 ground_material = 4
 dry_material = 3
 rock_material = 7
 layers = Array[IgnTerrainLayer]([SubResource("rust_highlands"), SubResource("rust_ridges"), SubResource("rust_dunes")])
-scatters = Array[IgnTerrainScatter]([SubResource("rust_craters"), SubResource("rust_volcanoes"), SubResource("rust_canyons")])
-stamps = Array[IgnTerrainStamp]([SubResource("rust_canyon"), SubResource("rust_mesa"), SubResource("rust_giant")])
+scatters = Array[IgnTerrainScatter]([SubResource("rust_craters"), SubResource("rust_volcanoes"), SubResource("rust_canyons"), SubResource("rust_caves")])
+stamps = Array[IgnTerrainStamp]([SubResource("rust_canyon"), SubResource("rust_mesa"), SubResource("rust_giant"), SubResource("rust_cave")])
 ground_color = Color(0.6, 0.36, 0.22, 1)
 dry_color = Color(0.7, 0.47, 0.3, 1)
 rock_color = Color(0.42, 0.25, 0.18, 1)

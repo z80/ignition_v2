@@ -385,7 +385,7 @@ func _process(delta: float) -> void:
 		_model.global_position = place
 	_model.visible = not through_the_eyes
 	_update_camera()
-	var dark := Night.darkness(world)
+	var dark := maxf(Night.darkness(world), world.get_cave_darkness(place + up * eye_height))
 	_lamp.visible = dark > 0.02
 	if _lamp.visible:
 		_lamp.light_energy = 0.4 * dark

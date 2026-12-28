@@ -36,6 +36,7 @@ double reach_of(const TerrainStamp &s) {
 		case Kind::Crater:
 			return 2.0 * s.size;
 		case Kind::Cave:
+			return 1.2 * std::clamp(s.size, 40.0, 250.0) + 5.0;
 		case Kind::Arch:
 			return 1.3 * s.size + std::abs(s.height);
 		default:
@@ -195,6 +196,10 @@ Terrain::Region::Placed Terrain::prepare(const TerrainStamp &stamp) const {
 	out.east = east * std::cos(stamp.turn) + north * std::sin(stamp.turn);
 	out.north = up.cross(out.east);
 	out.base = layers_height(up, 0.0) + stamp.raise;
+	if (stamp.kind == Kind::Cave) {
+		out.base = ground(up) + stamp.raise;
+		out.cave = std::make_shared<Cave>(plan_cave(stamp.size, stamp.height, stamp.roughness, stamp.seed));
+	}
 	if (stamp.kind == Kind::Village) {
 		out.village = remember_village(stamp.size, stamp.seed);
 	}
@@ -202,6 +207,43 @@ Terrain::Region::Placed Terrain::prepare(const TerrainStamp &stamp) const {
 		out.works = std::make_shared<Works>(plan_works(stamp.variant, stamp.size, stamp.seed));
 	}
 	return out;
+}
+
+// Sample the uncarved host, including the cell-based craters on Mars. The
+// candidate hasn't joined prepared yet, so these queries cannot see itself.
+bool Terrain::fit_cave(TerrainStamp &stamp, Region::Placed &placed) const {
+	const Vec3 up = stamp.direction;
+	const Vec3 east = up.any_perpendicular(), north = up.cross(east);
+	const auto height = [&](Vec3 offset) { return ground((up * radius + offset).normalized()); };
+	const double dx = height(east * 10) - height(east * -10);
+	const double dz = height(north * 10) - height(north * -10);
+	const double slope = std::hypot(dx, dz) / 20.0;
+	if (slope < 0.065 || slope > 0.55) {
+		return false;
+	}
+	const Vec3 inward = (east * dx + north * dz).normalized();
+	const Vec3 zero = std::abs(up.y) < 0.99999 ? Vec3(0, 1, 0).cross(up).normalized() : Vec3(1, 0, 0);
+	stamp.turn = std::atan2(inward.dot(up.cross(zero)), inward.dot(zero));
+	placed = prepare(stamp);
+	const Cave &cave = *placed.cave;
+	const Vec3 origin = up * (radius + placed.base);
+	const Region host = collect(origin, placed.reach, 0.0);
+	for (const Cave::Passage &s : cave.passages) {
+		const int steps = 1 + static_cast<int>(s.way.length() / 6.0);
+		for (int i = 0; i <= steps; ++i) {
+			const Vec3 at = s.start + s.way * (static_cast<double>(i) / steps);
+			if (at.x < 0.42 * cave.run && at.x < 27.0) {
+				continue; // Open approach to the first bend.
+			}
+			const Vec3 roof = origin + placed.east * at.x + up * (cave.floor(at.x) + 1.2 + s.radius + 3.0);
+			for (double side : { -0.8, 0.0, 0.8 }) {
+				if (value(host, roof + placed.north * (at.z + side * s.radius)) > 0.0) {
+					return false;
+				}
+			}
+		}
+	}
+	return true;
 }
 
 void Terrain::list(const TerrainScatter &s, uint32_t number) {
@@ -237,6 +279,13 @@ void Terrain::list(const TerrainScatter &s, uint32_t number) {
 			const bool is_taken = std::any_of(prepared.begin(), prepared.end(), [&](const Region::Placed &p) { return distance(p.stamp) < 0.9 * (p.stamp.size + stamp.size); }) ||
 					std::any_of(stamps.begin(), stamps.end(), [&](const TerrainStamp &o) { return distance(o) < o.size + stamp.size + (o.keeps_free ? away : 0.0); });
 			if (!is_taken) {
+				if (stamp.kind == Kind::Cave) {
+					Region::Placed cave;
+					if (fit_cave(stamp, cave) && cave.base >= s.lowest && cave.base <= s.highest) {
+						prepared.push_back(std::move(cave));
+					}
+					continue;
+				}
 				prepared.push_back(prepare(stamp));
 				if (stamp.kind == Kind::Village && s.industry > 0.0) {
 					villages_with_works.push_back({ stamp, random.next() < s.industry });
@@ -676,15 +725,11 @@ double Terrain::value(const Region &region, const Vec3 &p) const {
 				f -= s.height * (volcano(u) * rim - 0.16 * s.roughness * (0.5 - gullies) * on_side * wide);
 			} break;
 			case Kind::Cave: {
-				// A tube that leads down from the ground.
-				const Vec3 local = p - s.direction * (radius + placed.base);
-				const double tube = 0.2 * s.size;
-				const Vec3 start = s.direction * (0.3 * tube) - placed.east * (0.5 * s.size);
-				const Vec3 way = placed.east * s.size - s.direction * std::max(s.height, tube);
-				const double t = std::clamp((local - start).dot(way) / way.length_squared(), 0.0, 1.0);
-				double cave = (local - start - way * t).length() - tube * (1.0 + 0.5 * t);
-				cave += 2.0 * s.roughness * tube * broken(local * (1.2 / tube), s.seed);
-				f = -smooth_min(-f, cave, 0.3 * tube);
+				const Vec3 local = placed.local(p, radius);
+				if (placed.cave->intersects(local, 6.0)) {
+					const double d = placed.cave->distance(local);
+					f = mix(f, -smooth_min(-f, d, 0.6), smooth(5.0, 2.0, d));
+				}
 			} break;
 			case Kind::Arch: {
 				const Vec3 local = p - s.direction * (radius + placed.base);
@@ -701,9 +746,28 @@ double Terrain::value(const Region &region, const Vec3 &p) const {
 	return f;
 }
 
+Terrain::Underground Terrain::underground(const Region &region, const Vec3 &point) const {
+	Underground out;
+	for (const Region::Placed &p : region.placed) {
+		if (!p.cave) {
+			continue;
+		}
+		const Vec3 local = p.local(point, radius);
+		if (!p.cave->intersects(local, 2.0)) {
+			continue;
+		}
+		const double rock = smooth(1.6, 0.35, p.cave->distance(local));
+		out.rock = std::max(out.rock, rock);
+		// Approximate the loss of daylight with distance from the mouth.
+		out.darkness = std::max(out.darkness, rock * smooth(12.0, std::min(42.0, 0.84 * p.cave->run), local.x));
+	}
+	return out;
+}
+
 bool Terrain::has_overhangs(const Vec3 &center, double reach) const {
 	for (const Region::Placed &p : prepared) {
-		if (is_three_dimensional(p.stamp.kind) && (p.stamp.direction * (radius + p.base) - center).length() < reach + p.reach) {
+		if (is_three_dimensional(p.stamp.kind) && (p.stamp.direction * (radius + p.base) - center).length() < reach + p.reach &&
+				(!p.cave || p.cave->intersects(p.local(center, radius), reach + 1.0))) {
 			return true;
 		}
 	}

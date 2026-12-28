@@ -95,6 +95,7 @@ Beyond 47° north and south the villagers wear winter clothes (`COLD` in `world/
 | Keys | Effect |
 |---|---|
 | 1 to 9 | Beach, sunset, above the coast, mountains, orbit, far away, above the Moon, canyon on Mars, forest |
+| 0 | Hillside cave on Earth. Press Enter to walk in. |
 | F5, F9 | Save, load |
 | W A S D, Shift, Ctrl | Move, up, down. The speed grows with the height |
 | Alt | Five times faster |
@@ -117,8 +118,10 @@ Select `World` in `world/first_planet.tscn`. In the toolbar above the 3D view:
 
 Ctrl+S saves the planet too. Rocks and plants are the `things` of the terrain; their rules are in
 `game/world/nature/rules`. Continents, mountains and dunes are the `layers` of its terrain, in
-`game/bodies/home_system.tres`. Its `scatters` spread craters, volcanoes and canyons over the planet: *Smallest*, *Largest*, the *Share* of the ground they cover,
-*Height* in parts of their size, and for volcanoes and canyons the *Lowest* and *Highest Ground* where they may stand.
+`game/bodies/home_system.tres`. Its `scatters` spread craters, volcanoes, caves and canyons over the planet: *Smallest*, *Largest*, the *Share* of the ground they cover,
+*Height* in parts of their size, and for volcanoes, caves and canyons the *Lowest* and *Highest Ground* where they may stand.
+
+**Place: Cave** marks the entrance. Choose a hillside and point *Turn* uphill (0° east, 90° north). *Size* sets the footprint (40 to 250 m), *Height* requests a descent limited to a walking grade, and *Raise* moves the entrance vertically. *Seed* changes the layout, *Roughness* the rock. Manual placement permits openings through the roof; the automatic rule checks for cover.
 
 ## The map of the Solar System
 

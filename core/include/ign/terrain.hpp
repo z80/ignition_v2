@@ -8,6 +8,7 @@
 #include <memory>
 #include <vector>
 
+#include "ign/cave.hpp"
 #include "ign/math.hpp"
 #include "ign/village.hpp"
 
@@ -54,20 +55,20 @@ struct TerrainStamp {
 
 // Many stamps, placed at random by a rule. They are never stored.
 struct TerrainScatter {
-	TerrainStamp::Kind kind = TerrainStamp::Kind::Crater; // Hill, Mesa, Crater, Canyon, Volcano or Village.
+	TerrainStamp::Kind kind = TerrainStamp::Kind::Crater; // Hill, Mesa, Crater, Canyon, Cave, Volcano or Village.
 	double smallest = 20.0; // Radius, m. Larger ones are rarer, but cover the same area.
 	double largest = 10000.0;
 	double share = 0.05; // Part of the ground that each class of size covers.
 	double height = 0.2; // Relative to the radius.
 	double roughness = 0.2;
 	uint32_t seed = 1;
-	// Only for canyons, volcanoes and villages: heights of the ground on which they may stand. There are few of them, so their
+	// Only for listed landmarks: heights of the ground on which they may stand. There are few of them, so their
 	// places are chosen once for the whole planet: at such a height, not one on the other, and not at a launch site.
 	double lowest = -1e6;
 	double highest = 1e6;
 	double farthest = 90.0; // From the equator, degrees.
 	double industry = 0.0; // Villages: how often there are works beside one, 0 to 1.
-	bool is_listed() const { return kind == TerrainStamp::Kind::Canyon || kind == TerrainStamp::Kind::Volcano || kind == TerrainStamp::Kind::Village; }
+	bool is_listed() const { return kind == TerrainStamp::Kind::Cave || kind == TerrainStamp::Kind::Canyon || kind == TerrainStamp::Kind::Volcano || kind == TerrainStamp::Kind::Village; }
 };
 
 class Terrain {
@@ -104,12 +105,21 @@ public:
 			double base; // Height of the layers below it.
 			double reach;
 			Vec3 east, north; // Turned.
+			std::shared_ptr<const Cave> cave;
+			Vec3 local(const Vec3 &point, double radius) const {
+				const Vec3 offset = point - stamp.direction * (radius + base);
+				return { offset.dot(east), offset.dot(stamp.direction), offset.dot(north) };
+			}
 			std::shared_ptr<const Village> village; // Only of a village.
 			std::shared_ptr<const Works> works; // Only of works.
 		};
 		std::vector<Placed> placed;
 		double detail = 0.0; // Forms smaller than twice this are left out.
 	};
+	struct Underground {
+		double rock = 0.0, darkness = 0.0;
+	};
+	Underground underground(const Region &region, const Vec3 &point) const;
 	Region collect(const Vec3 &center, double reach, double detail) const;
 
 	// About the distance to the ground, m. Below 0 in the rock.
@@ -132,7 +142,7 @@ public:
 
 	// Nothing grows or lies here. `is_small`: grass and pebbles, which may be between the houses of a village.
 	bool is_kept_free(const Vec3 &direction, bool is_small = false) const;
-	// Canyons, volcanoes and villages that a rule has placed.
+	// Landmarks that a rule has placed.
 	std::vector<TerrainStamp> listed() const;
 	// All villages, also those placed by hand.
 	std::vector<Region::Placed> villages() const;
@@ -144,6 +154,7 @@ public:
 
 private:
 	Region::Placed prepare(const TerrainStamp &stamp) const;
+	bool fit_cave(TerrainStamp &stamp, Region::Placed &placed) const;
 	void add_dug();
 	void list(const TerrainScatter &rule, uint32_t number);
 	void add_works(const TerrainStamp &village, double lowest);

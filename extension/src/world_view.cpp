@@ -668,6 +668,18 @@ Vector3 IgnWorldView::get_ground(const Vector3 &point) const {
 	return to_godot(axes.conjugate() * (on - position));
 }
 
+double IgnWorldView::get_cave_darkness(const Vector3 &point) const {
+	if (bodies.empty() || !bodies[reference].terrain) {
+		return 0.0;
+	}
+	const auto &terrain = bodies[reference].terrain->get_terrain();
+	const ign::Vec3 at = to_planet(point);
+	if (!terrain.has_overhangs(at, 1.0)) {
+		return 0.0;
+	}
+	return terrain.underground(terrain.collect(at, 0.0, 0.0), at).darkness;
+}
+
 double IgnWorldView::look_for_ground(const Vector3 &from, const Vector3 &direction) const {
 	if (bodies.empty()) {
 		return -1.0;
@@ -1053,7 +1065,9 @@ void IgnWorldView::adapt_eye(double height, double sun_up) {
 	// A low sun lights little ground, but dazzles.
 	const double facing = std::max(sun_up, 0.15) * (1.0 - far) + far;
 	const auto brightness = [](const Color &c) { return 0.3 * c.r + 0.6 * c.g + 0.1 * c.b; };
-	const double light = brightness(sunlight_here) * facing + brightness(skylight_here) + (sun_up < 0.0 ? far : 0.0);
+	const Camera3D *camera = is_inside_tree() && far < 0.1 ? find_camera() : nullptr;
+	const double shelter = camera ? get_cave_darkness(camera->get_global_position()) : 0.0;
+	const double light = (brightness(sunlight_here) * facing + brightness(skylight_here) + (sun_up < 0.0 ? far : 0.0)) * (1.0 - shelter);
 	exposure_here = exposure * std::clamp(std::pow(std::max({ light, lamplight, 1e-6 }), -0.3), 0.8, 9.0);
 	if (environment.is_valid()) {
 		RenderingServer::get_singleton()->environment_set_tonemap(environment->get_rid(),
@@ -1193,6 +1207,7 @@ void IgnWorldView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_reference"), &IgnWorldView::get_reference);
 	ClassDB::bind_method(D_METHOD("get_height"), &IgnWorldView::get_height);
 	ClassDB::bind_method(D_METHOD("get_height_above_ground"), &IgnWorldView::get_height_above_ground);
+	ClassDB::bind_method(D_METHOD("get_cave_darkness", "point"), &IgnWorldView::get_cave_darkness);
 	ClassDB::bind_method(D_METHOD("get_ground", "point"), &IgnWorldView::get_ground);
 	ClassDB::bind_method(D_METHOD("look_for_ground", "from", "direction"), &IgnWorldView::look_for_ground);
 	ClassDB::bind_method(D_METHOD("get_place", "point"), &IgnWorldView::get_place);
