@@ -1718,18 +1718,15 @@ def more_people(count):
 
 
 def in_thick_coat(pose, title, is_long=False):
-    """Arms and feet a little to the sides, where they would be in the fur. Smaller steps in a long, tight coat."""
+    """Keep arms clear of the fur without widening the stance. Shorten strides in tight coats."""
     out = dict(pose)
     hanging = {"walk": (39, 39), "idle": (39, 39), "run": (36, 36), "wave": (0, 39), "look_up": (10, 39), "brace": (6, 16), "limp": (0, 12), "limp_idle": (0, 12), "get_up": (20, 20)}.get(title, (0, 0))
-    apart = 3 if is_long else 11
     for side, sign, more in (("L", 1, hanging[0]), ("R", -1, hanging[1])):
         out[f"upperarm{side}"] = [(Z, sign*more)] + out.get(f"upperarm{side}", [])
         if is_long:
             short = {"tumble": .24, "get_up": .24, "lie": .5}.get(title, .52)
             for bone in (f"thigh{side}", f"shin{side}", f"foot{side}"):
                 out[bone] = [(axis, short*angle if axis == X or title == "tumble" else angle) for axis, angle in out.get(bone, [])]
-        out[f"thigh{side}"] = [(Z, sign*apart)] + out.get(f"thigh{side}", [])
-        out[f"foot{side}"] = out.get(f"foot{side}", []) + [(Z, -sign*apart)]
     return out
 
 
