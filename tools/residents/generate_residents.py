@@ -180,6 +180,7 @@ HAIR_ENDS = {"mane": .55, "waves": .50, "ponytail": .40, "waist": .33, "braid": 
 # Its distance from the middle of the body at each height: over the back and the hips, or over a wide skirt.
 HAIR_BACK = [(1.10, -.190), (.96, -.170), (.82, -.156), (.69, -.152), (.58, -.172), (.50, -.182), (.40, -.170), (.28, -.150), (.16, -.140)]
 HAIR_SKIRT = [(1.10, -.190), (.96, -.170), (.82, -.156), (.69, -.155), (.58, -.182), (.50, -.232), (.40, -.270), (.30, -.308), (.16, -.308)]
+HAIR_COAT = [(1.10, -.205), (1.02, -.232), (.96, -.238), (.82, -.236), (.69, -.230), (.58, -.245), (.50, -.262), (.40, -.280), (.28, -.290), (.16, -.290)]
 HAIR_TAIL = [(1.34, -.300), (1.22, -.338), (1.08, -.318), (.95, -.280), (.82, -.240), (.69, -.212), (.40, -.190)]
 
 
@@ -197,7 +198,9 @@ def hair_path(o):
         return np.interp(y, heights, depths)
     out = []
     for y in np.linspace(top, end, count + 1):
-        z = depth(HAIR_SKIRT if o.get("skirt") else HAIR_BACK, y) - (.024 if style == "braid" else 0)
+        z = depth(HAIR_SKIRT if o.get("skirt") and not o.get("winter") else HAIR_BACK, y) - (.024 if style == "braid" else 0)
+        if o.get("winter"):
+            z = min(z, depth(HAIR_COAT, y))  # Outside of the fur.
         out.append((0, float(y), float(min(z, depth(HAIR_TAIL, y)) if style == "ponytail" else z)))
     return out
 
@@ -226,8 +229,9 @@ class Person:
         self.pieces = []
         self.build()
 
-    def add(self, fn, low, high, cell, colour, bones, rough=0.6, weigh=None):
-        self.pieces.append(dict(fn=fn, low=low, high=high, cell=cell, colour=colour, bones=bones, rough=rough, weigh=weigh))
+    def add(self, fn, low, high, cell, colour, bones, rough=0.6, weigh=None, fur=0.0):
+        """`fur`: how long the hair on it is, m; a number or a function of the place. The game grows it, see fur.gdshader."""
+        self.pieces.append(dict(fn=fn, low=low, high=high, cell=cell, colour=colour, bones=bones, rough=rough, weigh=weigh, fur=fur))
 
     def paint(self, base, region, colour, low, high, cell, bones, rough=.7, lift=.0025):
         """A thin layer of another colour on a shape, with sharp borders."""
@@ -390,6 +394,7 @@ class Person:
         # Hair
         style = o["style"]
         rnd = np.random.default_rng(o.get("seed", 1))
+        ahead = .085 if o.get("winter") and o.get("fur", fem) else 0.0  # In front of a thick coat.
         def shell(p, grow=.020, line=.075, dip=.0):
             outer = ell(p, (0, hc + .035, -.018), (.208 + grow, .208 + grow, .205 + grow))
             front = (p[..., 2] - .055)*.80 - (p[..., 1] - hc - line - dip*np.abs(p[..., 0])/.2)*.60
@@ -491,7 +496,7 @@ class Person:
                     for j in range(9):
                         d = smin(d, cap(p, pts[j], pts[j + 1], thick[j], thick[j + 1]), k=.016)
                 for s in (1, -1):
-                    pts = [(s*.205, hc + .06, -.02), (s*.206, hc - .06, .015), (s*.180, hc - .20, .055), (s*.128, .890, .112), (s*.112, .800, .128)]
+                    pts = [(s*.205, hc + .06, -.02), (s*.206, hc - .06, .015), (s*.180, hc - .20, .055 + .5*ahead), (s*.128, .890, .112 + ahead), (s*.112, .800, .128 + ahead)]
                     for j in range(4):
                         d = smin(d, cap(p, pts[j], pts[j + 1], (.040, .036, .029, .024)[j], (.036, .029, .024, .008)[j]), k=.02)
                 return d
@@ -502,7 +507,7 @@ class Person:
                     d = smin(d, cap(p, (s*.01, hc + .225, .085), (s*.155, hc + .095, .125), .038, .026), k=.02)
                     d = smin(d, *[np.linalg.norm(p - V(s*(.208 + .024*np.sin(i*2.1 + s)), hc + .07 - i*.060, -.025 + .020*np.cos(i*1.7)), axis=-1) - (.058 - .002*i) for i in range(5)], k=.03)
                     # Forwards over the shoulder.
-                    front = [(s*.200, 1.00, .020), (s*.165, .94, .078), (s*.145, .885, .108), (s*.128, .835, .122), (s*.122, .79, .118)]
+                    front = [(s*.200, 1.00, .020 + .6*ahead), (s*.165, .94, .078 + ahead), (s*.145, .885, .108 + ahead), (s*.128, .835, .122 + ahead), (s*.122, .79, .118 + ahead)]
                     d = smin(d, *[np.linalg.norm(p - V(c[0] + .010*(-1)**i, c[1], c[2]), axis=-1) - (.046, .040, .036, .031, .020)[i] for i, c in enumerate(front)], k=.028)
                 back = self.hair
                 for i, x in enumerate(np.linspace(-1, 1, 6)):
@@ -792,19 +797,13 @@ class Person:
         bottom, main, trim = srgb(o["bottom"]), srgb(o["coat_colour"]), srgb(o.get("trim", "#e9e2d4"))
         hc = 1.205
 
-        def tufts(p, fine=1.0):
-            """-1 to 1: locks of fur, longer downwards."""
-            q_ = p*V(1.0, .62, 1.0)*fine
-            x, y, z = q_[..., 0], q_[..., 1], q_[..., 2]
-            a_ = np.sin(58*x + 2.1*np.sin(33*y + 1))*np.sin(61*y + 1.9*np.sin(37*z))*np.sin(55*z + 2.3*np.sin(31*x + 2))
-            b_ = np.sin(113*x + 1.7*np.sin(71*z))*np.sin(107*y + 1.5*np.sin(67*x))*np.sin(119*z + 1.3*np.sin(73*y))
-            return np.clip(1.5*a_ + .8*b_, -1, 1)
+        def lumps(p, fine=1.0):
+            """-1 to 1: soft waves in the fur."""
+            x, y, z = p[..., 0]*fine, p[..., 1]*fine, p[..., 2]*fine
+            return np.sin(23*x + 1.4*np.sin(15*y + 1))*np.sin(19*y + 1.3*np.sin(17*z))*np.sin(21*z + 1.5*np.sin(13*x + 2))
 
         def fur_colour(colour):
-            def paint(p, n):
-                t = tufts(p)[:, None]
-                return np.clip(colour*(.90 + .26*t) + .035*np.maximum(t, 0), 0, 1)
-            return paint
+            return lambda p, n: np.clip(colour*(.96 + .10*lumps(p)[:, None]), 0, 1)
 
         # Trousers or tights.
         if o.get("skirt"):
@@ -815,31 +814,43 @@ class Person:
 
         fluffy = o.get("fur", fem)
         hem = o.get("hem_of_coat", .30 if fem else .36)
-        arm = .056 if fluffy else .054
-        thick = .036 if fluffy else .030
+        arm = .070 if fluffy else .054
+        thick = .054 if fluffy else .030
         flare = o.get("flare", .115 if fem else .040)
 
         def coat(p):
             a_, _ = self.limbs(p, arm, .05)
             y = p[..., 1]
             t = np.clip((.70 - y)/.42, 0, 1)
-            below = (np.hypot(p[..., 0], p[..., 2]*1.10) - (.150*wide + flare*t))*.86
+            below = (np.hypot(p[..., 0], p[..., 2]*(1.02 if fluffy else 1.10)) - ((.168 if fluffy else .150)*wide + flare*t))*.86
             below = smax(smax(below, y - .70, k=.03), hem - y, k=.03)
             d = smin(smin(self.torso(p, fem, wide, thick), a_, k=.035), below, k=.05)
-            d = smin(d, cap(p, (0, .90, -.01), (0, .985, -.008), .108 if fluffy else .098), k=.03)  # A high collar.
+            d = smin(d, cap(p, (0, .90, -.01), (0, .985, -.008), .112 if fluffy else .098), k=.03)  # A high collar.
             if o.get("belt_of_coat"):
-                d = d + .016*np.exp(-((y - .655)/.030)**2)
+                d = d + (.030 if fluffy else .016)*np.exp(-((y - .655)/.040)**2)
             if fluffy:
-                d = d - .0105*tufts(p)
+                d = d - .009*lumps(p)
             else:
                 # Quilted: the filling bulges between the seams.
                 d = d - .0085*np.abs(np.cos(y*38))*np.clip((y - hem)/.05, 0, 1)
             return d*.92
 
         cell = .0092
-        self.add(coat, (-.50, hem - .06, -.34), (.50, 1.12, .34), cell, fur_colour(main) if fluffy else main, upper + ["thighL", "thighR"], .95 if fluffy else .75)
+        def coat_fur(v):
+            """Shorter at the neck, under a belt, and on the back below long hair."""
+            out = np.full(len(v), .062)
+            out *= 1 - .45*np.clip((v[:, 1] - .93)/.06, 0, 1)
+            if self.hair_bones:
+                out *= 1 - .45*np.clip((-v[:, 2] - .05)/.06, 0, 1)*np.clip((v[:, 1] - self.hair[-1][1])/.05, 0, 1)*np.clip((.20 - np.abs(v[:, 0]))/.05, 0, 1)
+            if o.get("belt_of_coat"):
+                out *= np.clip(np.abs(v[:, 1] - .655)/.030 - .75, .06, 1)
+            if o.get("scarf"):
+                out *= np.clip((.93 - v[:, 1])/.05, .15, 1)
+            out *= np.clip((.318 - np.abs(v[:, 0]))/.025, .08, 1)  # Nothing of it comes through the cuffs.
+            return out
+        self.add(coat, (-.52, hem - .06, -.38), (.52, 1.14, .38), cell, fur_colour(main) if fluffy else main, upper + ["thighL", "thighR"], .95 if fluffy else .75, fur=coat_fur if fluffy else 0.0)
         if o.get("belt_of_coat"):
-            self.paint(coat, lambda p: np.maximum(np.abs(p[..., 1] - .655) - .020, np.abs(p[..., 0]) - .19*wide), srgb(o["belt_of_coat"]), (-.30, .61, -.30), (.30, .70, .30), .0070, ["hips", "spine"], .5, .010)
+            self.paint(coat, lambda p: np.maximum(np.abs(p[..., 1] - .655) - .020, np.abs(p[..., 0]) - .20*wide), srgb(o["belt_of_coat"]), (-.32, .61, -.32), (.32, .70, .32), .0070, ["hips", "spine"], .5, .014)
         if not fluffy:
             # Zip, pockets, and a stripe.
             self.paint(coat, lambda p: np.maximum.reduce([np.abs(p[..., 0]) - .011, hem + .02 - p[..., 1], -p[..., 2]]), V(.85, .86, .88)*.6, (-.05, hem, .0), (.05, 1.02, .30), .0060, ["hips", "spine", "chest"], .4, .005)
@@ -850,17 +861,18 @@ class Person:
         def cuffs(p):
             out = []
             for s in (1, -1):
-                out.append(cap(p, (s*.352, .640, .009), (s*.368, .616, .011), .060 if fluffy else .056))
-            return (union(*out) - .010*tufts(p, 1.3))*.9
-        self.add(cuffs, (-.46, .53, -.09), (.46, .73, .11), .0085, fur_colour(trim), ["forearmL", "forearmR"], .95)
+                out.append(cap(p, (s*(.336 if fluffy else .352), .662 if fluffy else .640, .009), (s*(.350 if fluffy else .368), .642 if fluffy else .616, .011), .072 if fluffy else .054))
+            return union(*out) - .004*lumps(p, 1.5)
+        self.add(cuffs, (-.48, .51, -.11), (.48, .74, .13), .0085, fur_colour(trim), ["forearmL", "forearmR"], .95, fur=.044 if fluffy else .030)
 
         def mittens(p):
             out = []
             for s in (1, -1):
-                h = ell(p, (s*.390, .574, .014), (.047, .060, .042))
-                out.append(smin(h, cap(p, (s*.372, .590, .040), (s*.370, .566, .066), .021, .017), k=.018))
+                far, down = (.012, -.022) if fluffy else (0, 0)  # Out of the fur.
+                h = ell(p, (s*(.390 + far), .574 + down, .014), (.050, .064, .045))
+                out.append(smin(h, cap(p, (s*(.372 + far), .590 + down, .044), (s*(.370 + far), .562 + down, .072), .022, .018), k=.018))
             return union(*out)
-        self.add(mittens, (-.47, .48, -.06), (.47, .66, .11), .0078, srgb(o.get("mittens", "#8c2f39")), ["handL", "handR"], .9)
+        self.add(mittens, (-.49, .45, -.06), (.49, .66, .12), .0078, srgb(o.get("mittens", "#8c2f39")), ["handL", "handR"], .9)
 
         # Boots.
         boots = srgb(o.get("boots", "#3a2a20"))
@@ -870,18 +882,19 @@ class Person:
         def boot(p):
             out = []
             for s in (1, -1):
-                foot = smin(ell(p, (s*.093, .050, .045), (.064, .052, .108)), cap(p, (s*.09, .07, -.010), (s*.09, top_of_boot, -.006), .064, {"thick": .070, "fur": .076, "warmers": .056}[kind]), k=.03)
+                foot = smin(ell(p, (s*.093, .050, .045), (.064, .052, .108)), cap(p, (s*.09, .07, -.010), (s*.09, top_of_boot, -.006), .064, {"thick": .070, "fur": .070, "warmers": .056}[kind]), k=.03)
                 out.append(smax(foot, -p[..., 1], k=.006))
             d = union(*out)
-            return (d - .0085*tufts(p, 1.2))*.9 if kind == "fur" else d
-        self.add(boot, (-.20, -.02, -.10), (.20, top_of_boot + .09, .19), .0085, fur_colour(boots) if kind == "fur" else boots, ["footL", "footR", "shinL", "shinR"], .9 if kind == "fur" else .5)
+            return d - .004*lumps(p, 1.5) if kind == "fur" else d
+        self.add(boot, (-.20, -.02, -.10), (.20, top_of_boot + .09, .19), .0085, fur_colour(boots) if kind == "fur" else boots, ["footL", "footR", "shinL", "shinR"], .9 if kind == "fur" else .5,
+                 fur=(lambda v: .046*np.clip((v[:, 1] - .03)/.06, .1, 1)) if kind == "fur" else 0.0)
         self.add(lambda p: smax(union(*[ell(p, (s*.093, .034, .045), (.069, .050, .113)) for s in (1, -1)]), np.abs(p[..., 1] - .014) - .014, k=.004), (-.20, -.01, -.09), (.20, .05, .19), .0085, V(.10, .09, .085), ["footL", "footR"], .8)
         if kind != "fur":
             low_, high_ = (.195, .235) if kind == "thick" else (.110, .262)
             def warmers(p):
-                rings = [cap(p, (s*.09, y, -.004), (s*.09, y + .012, -.004), .074 if kind == "thick" else .072) for s in (1, -1) for y in np.arange(low_, high_, .034)]
-                return (smin(*rings, k=.02) - .011*tufts(p, 1.2))*.9
-            self.add(warmers, (-.20, low_ - .10, -.12), (.20, high_ + .11, .12), .0085, fur_colour(srgb(o.get("warmers", o.get("trim", "#e9e2d4")))), ["shinL", "shinR"], .95)
+                rings = [cap(p, (s*.09, y, -.004), (s*.09, y + .012, -.004), .070 if kind == "thick" else .068) for s in (1, -1) for y in np.arange(low_, high_, .034)]
+                return smin(*rings, k=.02) - .004*lumps(p, 1.5)
+            self.add(warmers, (-.20, low_ - .10, -.12), (.20, high_ + .11, .12), .0085, fur_colour(srgb(o.get("warmers", o.get("trim", "#e9e2d4")))), ["shinL", "shinR"], .95, fur=.028 if kind == "thick" else .050)
 
         # What is on the head.
         cover = o.get("cover", "hood")
@@ -900,44 +913,43 @@ class Person:
                 x, y = .178*np.cos(angle), hc - .012 + .196*np.sin(angle)
                 z = .205 - .55*np.maximum(np.abs(x) - .06, 0)**1.35 - .35*np.maximum(np.abs(y - hc) - .12, 0)
                 d = np.sqrt((p[..., 0] - x)**2 + (p[..., 1] - y)**2 + (p[..., 2] - z)**2) - .040
-                return (d - .013*tufts(p, 1.15))*.9
-            self.add(rim, (-.29, hc - .30, .0), (.29, hc + .28, .32), .0085, fur_colour(trim), ["head"], .95)
+                return d + .008
+            self.add(rim, (-.29, hc - .30, .0), (.29, hc + .28, .32), .0085, fur_colour(trim), ["head"], .95, fur=.038)
         elif cover in ("round", "flaps"):
             hat_colour = srgb(o.get("hat_colour", o["coat_colour"]))
             def fur_hat(p):
-                q_ = p - V(0, hc + .150, -.030)
+                q_ = p - V(0, hc + .172, -.034)
                 y = q_[..., 1]*np.cos(.13) + q_[..., 2]*np.sin(.13)
                 z = q_[..., 2]*np.cos(.13) - q_[..., 1]*np.sin(.13)
                 q_ = np.stack([q_[..., 0], y, z], -1)
                 d = smax(ell(q_, (0, .010, 0), (.268, .190, .266)), -y - .055, k=.05)
                 if cover == "flaps":
                     for s in (1, -1):  # Over the ears, with long hair coming out below.
-                        d = smin(d, cap(p, (s*.238, hc + .06, -.030), (s*.232, hc - .105, .000), .046, .036), k=.03)
-                return (d - .0125*tufts(p, 1.1))*.9
-            self.add(fur_hat, (-.34, hc - .20, -.36), (.34, hc + .39, .30), .0092, fur_colour(hat_colour), ["head"], .95)
+                        d = smin(d, cap(p, (s*.240, hc + .07, -.045), (s*.236, hc - .085, -.025), .046, .038), k=.03)
+                return d - .006*lumps(p, 1.2)
+            self.add(fur_hat, (-.34, hc - .20, -.36), (.34, hc + .39, .30), .0092, fur_colour(hat_colour), ["head"], .95,
+                     fur=lambda v: .060 - .024*np.clip((v[:, 2] - .10)/.08, 0, 1)*np.clip((hc + .17 - v[:, 1])/.05, 0, 1))
         else:
             # Knitted, with a pompom.
             wool = srgb(o.get("hat_colour", o["accent"]))
             def cap_of_wool(p):
                 q_ = p - V(0, hc + .130, -.028)
                 d = smax(ell(q_, (0, .020, 0), (.243, .205, .245)), -q_[..., 1] - .035 - .20*q_[..., 2], k=.02)
-                rib = np.arctan2(q_[..., 0], q_[..., 2] + 1e-9)
-                band = smax(ell(q_, (0, .0, 0), (.258, .230, .260)), np.abs(q_[..., 1] + .010 + .20*q_[..., 2]) - .040, k=.015)
-                return smin(d - .0035*np.cos(rib*34), band - .0035*np.cos(rib*34), k=.01)
-            def wool_colour(p, n):
-                y = p[:, 1] - hc - .130 + .20*(p[:, 2] + .028)
-                c = np.tile(wool, (len(p), 1))
-                c[np.abs(y + .010) < .030] = trim
-                c[np.abs(y - .085) < .016] = trim
-                return c
-            self.add(cap_of_wool, (-.31, hc + .03, -.33), (.31, hc + .39, .27), .0090, wool_colour, ["head"], .95)
-            self.add(lambda p: (np.linalg.norm(p - V(0, hc + .385, -.030), axis=-1) - .062 - .014*tufts(p, 1.3))*.9, (-.10, hc + .28, -.13), (.10, hc + .49, .07), .0080, fur_colour(trim), ["head"], .95)
+                return d - .004*np.cos(np.arctan2(q_[..., 0], q_[..., 2] + 1e-9)*20)
+
+            def turned_up(p):
+                q_ = p - V(0, hc + .130, -.028)
+                return smax(ell(q_, (0, .0, 0), (.262, .240, .264)), np.abs(q_[..., 1] + .004 + .20*q_[..., 2]) - .036, k=.02)
+            self.add(cap_of_wool, (-.31, hc + .03, -.33), (.31, hc + .39, .27), .0090, wool, ["head"], .95)
+            self.add(turned_up, (-.33, hc + .0, -.35), (.33, hc + .24, .29), .0090, fur_colour(trim), ["head"], .95, fur=.026)
+            self.add(lambda p: (np.linalg.norm(p - V(0, hc + .385, -.030), axis=-1) - .050), (-.10, hc + .28, -.13), (.10, hc + .49, .07), .0080, fur_colour(trim), ["head"], .95, fur=.042)
         if o.get("scarf"):
             def scarf(p):
-                d = np.hypot(np.hypot(p[..., 0], p[..., 2] + .004) - .108, (p[..., 1] - .985)*.85) - .036
-                return smin(d, cap(p, (.060, .955, .105), (.078, .775, .150), .030, .034), k=.02)
+                far, down = (.128, .095) if fluffy else (.108, 0)
+                d = np.hypot(np.hypot(p[..., 0], p[..., 2] + .004) - far, (p[..., 1] - .985)*.85) - .038
+                return smin(d, cap(p, (.060, .955, far), (.078, .775, .150 + down), .030, .036), k=.02)
             wool = srgb(o["scarf"])
-            self.add(scarf, (-.19, .70, -.19), (.19, 1.05, .22), .0085, lambda p, n: np.where(np.sin(p[:, 1:2]*110) > .55, trim, wool), ["chest"], .9)
+            self.add(scarf, (-.21, .70, -.21), (.21, 1.05, .32), .0085, lambda p, n: np.where(np.sin(p[:, 1:2]*110) > .55, trim, wool), ["chest"], .9)
 
     def weigh_hood(self, v):
         """The hood follows the head, its foot lies on the shoulders."""
@@ -1001,7 +1013,7 @@ def basic_body_weights(person, piece, v):
     fem, wide = person.o["sex"] == "f", person.o.get("wide", 1.0)
     bones = piece["bones"]
     dist = np.full((len(v), len(bones)), 9.0)
-    torso = np.maximum(person.torso(v, fem, wide, .026), 0)
+    torso = np.maximum(person.torso(v, fem, wide, .060 if person.o.get("winter") else .026), 0)
     skirt_zone = (v[:, 1] < .66) & (np.hypot(v[:, 0], v[:, 2]) < .31)
     trousers = "chest" not in bones and "shinL" in bones
     if not trousers and "shinL" not in bones:
@@ -1028,7 +1040,7 @@ def body_weights(person, piece, v):
     for side_, s_ in (("L", 1), ("R", -1)):
         if f"forearm{side_}" in bones:
             a_, c_, r = LIMBS[f"forearm{side_}"]
-            sleeve = (np.maximum(cap(v, a_, c_, r), 0) < .022) & (v[:, 0]*s_ > .20) & (v[:, 1] < .74)
+            sleeve = (np.maximum(cap(v, a_, c_, r), 0) < (.042 if person.o.get("winter") else .022)) & (v[:, 0]*s_ > .20) & (v[:, 1] < .74)
             for b in ("hips", "spine", "chest", "thighL", "thighR"):
                 if b in bones:
                     w_[sleeve, bones.index(b)] = 0
@@ -1058,7 +1070,7 @@ def simplify(piece, v, f_, share):
 def mesh_with_weights(self, triangles=20000):
     """Built from small cells first, then reduced to about this many triangles."""
     seg = {n: (V(*b[1]), V(*b[2])) for n, b in self.bones.items()}
-    rows = {k: [] for k in ("v", "n", "c", "f", "j", "w", "rough", "piece")}
+    rows = {k: [] for k in ("v", "n", "c", "f", "j", "w", "rough", "piece", "fur", "furry")}
     base = 0
     if self.o.get("coarse"):
         for piece in self.pieces:
@@ -1090,7 +1102,9 @@ def mesh_with_weights(self, triangles=20000):
         pad = 4 - w4.shape[1]
         for k, value in (("v", v), ("n", n), ("c", np.broadcast_to(c, (len(v), 3))), ("f", f_ + base),
                          ("j", np.pad(j4, ((0, 0), (0, pad)))), ("w", np.pad(w4, ((0, 0), (0, pad)))),
-                         ("rough", np.full(len(v), piece["rough"])), ("piece", np.full(len(f_), number))):
+                         ("rough", np.full(len(v), piece["rough"])), ("piece", np.full(len(f_), number)),
+                         ("fur", piece["fur"](v) if callable(piece["fur"]) else np.full(len(v), float(piece["fur"]))),
+                         ("furry", np.full(len(f_), callable(piece["fur"]) or piece["fur"] > 0))):
             rows[k].append(value)
         base += len(v)
     m = {k: np.concatenate(x) for k, x in rows.items()}
@@ -1176,7 +1190,22 @@ def write_glb(file, person, m, animations):
         inverse[i, :3, 3] = -joint_at[name]
     bind = put(inverse.transpose(0, 2, 1).astype(np.float32), "MAT4", 5126)
     nodes.append({"name": "Body", "mesh": 0, "skin": 0})
-    nodes.append({"name": person.o["name"], "children": [0, len(names)]})
+    meshes = [{"name": "Body", "primitives": [{"attributes": attributes, "indices": indices, "material": 0}]}]
+    if m["furry"].any():
+        # What fur grows on, once more: the game draws it in many layers. UV and UV2.x: the place while standing, colour.a: length of the hair in parts of 0.1 m.
+        used, faces_ = np.unique(m["f"][m["furry"]], return_inverse=True)
+        fur = {
+            "POSITION": put(m["v"][used].astype(np.float32), "VEC3", 5126, 34962, True),
+            "NORMAL": put(m["n"][used].astype(np.float32), "VEC3", 5126, 34962),
+            "COLOR_0": put(np.concatenate([m["c"][used]*(.75 + .25*m["ao"][used][:, None]), np.clip(m["fur"][used][:, None]/.1, 0, 1)], 1).astype(np.float32), "VEC4", 5126, 34962),
+            "TEXCOORD_0": put(m["v"][used][:, :2].astype(np.float32), "VEC2", 5126, 34962),
+            "TEXCOORD_1": put(np.stack([m["v"][used][:, 2], np.zeros(len(used))], 1).astype(np.float32), "VEC2", 5126, 34962),
+            "JOINTS_0": put(m["j"][used].astype(np.uint16), "VEC4", 5123, 34962),
+            "WEIGHTS_0": put(m["w"][used].astype(np.float32), "VEC4", 5126, 34962),
+        }
+        nodes.append({"name": "Fur", "mesh": 1, "skin": 0})
+        meshes.append({"name": "Fur", "primitives": [{"attributes": fur, "indices": put(faces_.reshape(-1).astype(np.uint32), "SCALAR", 5125, 34963), "material": 0}]})
+    nodes.append({"name": person.o["name"], "children": [0, *range(len(names), len(nodes))]})
     clips = []
     for title, (duration, keys) in animations.items():
         times_ = put(np.linspace(0, duration, len(keys)).astype(np.float32), "SCALAR", 5126, None, True)
@@ -1198,8 +1227,8 @@ def write_glb(file, person, m, animations):
         blob.append(0)
     scene_ = {
         "asset": {"version": "2.0", "generator": "Ignition resident prototype"}, "scene": 0,
-        "scenes": [{"nodes": [len(names) + 1]}], "nodes": nodes,
-        "meshes": [{"primitives": [{"attributes": attributes, "indices": indices, "material": 0}]}],
+        "scenes": [{"nodes": [len(nodes) - 1]}], "nodes": nodes,
+        "meshes": meshes,
         "materials": [{"name": "Resident", "pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": .65}}],
         "skins": [{"joints": list(range(len(names))), "inverseBindMatrices": bind, "skeleton": 0}],
         "animations": clips, "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(blob)}],
@@ -1547,18 +1576,19 @@ VILLAGERS = [
 
 # The same people where it is cold: what is different then.
 WINTER = {
-    "Greta": dict(coat_colour="#f1ece2", cover="round", boot="fur", boots="#d8cbb4", mittens="#c0392b", bottom="#3d6b8f", belt_of_coat="#6b3a2a", trim="#fbf8f2"),
-    "Lotte": dict(coat_colour="#8a4a26", cover="flaps", hat_colour="#6e3a1e", boot="warmers", boots="#5a3a22", warmers="#f0e6d2", mittens="#f0e6d2", hem_of_coat=.455, flare=.050, bottom="#35507a", trim="#f0e6d2"),
-    "Wilma": dict(coat_colour="#4a2f22", cover="round", hat_colour="#e8dcc8", boot="fur", boots="#e8dcc8", mittens="#e9b949", belt_of_coat="#e9b949", skirt=True, tights="#4a3a32", trim="#e8dcc8"),
-    "Anouk": dict(coat_colour="#aab3bd", cover="flaps", hat_colour="#8e98a4", boot="fur", boots="#8e98a4", mittens="#3a6ea5", hem_of_coat=.40, flare=.080, bottom="#2c3550", trim="#e6eaee"),
-    "Freya": dict(coat_colour="#f3f3f5", cover="pompom", hat_colour="#8c2f39", boot="warmers", boots="#2a2a30", warmers="#f3f3f5", mittens="#8c2f39", scarf="#8c2f39", hem_of_coat=.455, flare=.060, skirt=True, tights="#2f2a38", trim="#f7f4ee"),
-    "Imani": dict(coat_colour="#e2a8b4", cover="round", hat_colour="#f4e4e2", boot="fur", boots="#f4e4e2", mittens="#2f6f73", belt_of_coat="#2f6f73", hem_of_coat=.26, bottom="#2f6f73", trim="#f4e4e2"),
-    "Carmen": dict(coat_colour="#23232a", cover="flaps", hat_colour="#23232a", boot="warmers", boots="#7a3b3b", warmers="#c9c3ba", mittens="#c23b6b", scarf="#c23b6b", hem_of_coat=.34, bottom="#43506b", trim="#c9c3ba"),
+    # White, black, ginger, pink and light blue.
+    "Greta": dict(coat_colour="#f6f4f1", cover="round", boot="fur", boots="#f6f4f1", mittens="#c0392b", bottom="#3d6b8f", belt_of_coat="#c0392b", trim="#ffffff"),
+    "Lotte": dict(coat_colour="#f5802a", cover="flaps", boot="warmers", boots="#2a2a30", warmers="#f5802a", mittens="#f7f4ee", hem_of_coat=.455, flare=.050, bottom="#35507a", trim="#f9f3ea"),
+    "Wilma": dict(coat_colour="#26262c", cover="round", hat_colour="#f4f4f6", boot="fur", boots="#f4f4f6", mittens="#c0392b", belt_of_coat="#c0392b", skirt=True, tights="#2a2a30", trim="#f4f4f6"),
+    "Anouk": dict(coat_colour="#a9d3f0", cover="flaps", boot="fur", boots="#f4f8fc", mittens="#3a6ea5", hem_of_coat=.40, flare=.080, bottom="#2c3550", trim="#f4f8fc"),
+    "Freya": dict(coat_colour="#f7f7fa", cover="pompom", hat_colour="#d6457d", boot="warmers", boots="#2a2a30", warmers="#f5b3c8", mittens="#d6457d", scarf="#d6457d", hem_of_coat=.455, flare=.060, skirt=True, tights="#2f2a38", trim="#fdf6f8"),
+    "Imani": dict(coat_colour="#f29ab8", cover="round", hat_colour="#fbe3ea", boot="fur", boots="#fbe3ea", mittens="#2f6f9f", belt_of_coat="#f7f4f6", hem_of_coat=.26, bottom="#2f3f6f", trim="#fbe3ea"),
+    "Carmen": dict(coat_colour="#26262c", cover="flaps", hat_colour="#26262c", boot="warmers", boots="#26262c", warmers="#9fcbe8", mittens="#9fcbe8", scarf="#9fcbe8", hem_of_coat=.34, bottom="#43506b", trim="#9fcbe8"),
     "Jasper": dict(coat_colour="#b8433a", cover="hood", boots="#4a2f1e", mittens="#2a2a30", bottom="#2f3a52", trim="#d9c7a4"),
     "Pablo": dict(coat_colour="#4c5a3a", cover="hood", boots="#3a2a20", mittens="#8c5a22", bottom="#4a3a2a", trim="#c9b08a", hem_of_coat=.31),
     "Samir": dict(coat_colour="#2f5f8f", cover="pompom", hat_colour="#e0a23a", boots="#5a3a22", mittens="#e0a23a", scarf="#e0a23a", bottom="#3b3f4c", trim="#efe9dc"),
     "Gus": dict(coat_colour="#d98a2b", cover="hood", boots="#2a2a30", mittens="#2f3d52", bottom="#2f3d52", trim="#efe6d2"),
-    "Nils": dict(coat_colour="#5a4632", fur=True, cover="flaps", hat_colour="#3f3022", boot="fur", boots="#4a3828", mittens="#7a99b8", bottom="#3a332c", trim="#b8a07c", hem_of_coat=.34, flare=.045),
+    "Nils": dict(coat_colour="#5d6672", fur=True, cover="flaps", hat_colour="#3b414a", boot="fur", boots="#3b414a", mittens="#7a99b8", bottom="#2b3038", trim="#c9d0d8", hem_of_coat=.34, flare=.045),
     "Otis": dict(coat_colour="#3f6f6a", cover="hood", boots="#2a2a30", mittens="#c0503a", bottom="#33383f", trim="#d8d0c0", hem_of_coat=.33),
     "Toni": dict(coat_colour="#6d3f6f", cover="hood", boots="#4a2f1e", mittens="#efe7d3", bottom="#3a3440", trim="#e6dccb"),
 }
@@ -1606,6 +1636,17 @@ def more_people(count):
     return out
 
 
+def in_thick_coat(pose, title):
+    """Arms and feet a little to the sides, where they would be in the fur."""
+    out = dict(pose)
+    hanging = {"walk": (24, 24), "idle": (24, 24), "run": (22, 22), "wave": (0, 24), "look_up": (6, 24), "brace": (6, 16), "limp": (0, 12), "limp_idle": (0, 12), "get_up": (20, 20)}.get(title, (0, 0))
+    for side, sign, more in (("L", 1, hanging[0]), ("R", -1, hanging[1])):
+        out[f"upperarm{side}"] = [(Z, sign*more)] + out.get(f"upperarm{side}", [])
+        out[f"thigh{side}"] = [(Z, sign*4)] + out.get(f"thigh{side}", [])
+        out[f"foot{side}"] = out.get(f"foot{side}", []) + [(Z, -sign*4)]
+    return out
+
+
 def make(task):
     look, style, suffix, triangles, file = task
     person = Person(**look, coarse=triangles < 10000, **({"suit": True} if suffix else {}))
@@ -1625,6 +1666,8 @@ def make(task):
         "limp": (1.3, [limp(k / 16) for k in range(17)]),
         "limp_idle": (3.0, [limp_idle(k / 12) for k in range(13)]),
     }
+    if look.get("winter") and look.get("fur", look["sex"] == "f"):
+        clips = {title: (duration, [(in_thick_coat(pose, title), lift) for pose, lift in keys]) for title, (duration, keys) in clips.items()}
     write_glb(file, person, mesh, clips)
     return f"{file} {len(mesh['f'])} triangles"
 

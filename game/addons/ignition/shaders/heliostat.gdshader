@@ -1,6 +1,6 @@
 shader_type spatial;
 // The mirrors around a solar tower. Each turns so that it throws the sunlight onto the top of the tower; at night they lie
-// flat. Everything with UV2.y = 1 turns around the point (0, 3, 0) of its own mirror.
+// flat. Everything with UV2.y = 1 turns around the point (0, 4, 0) of its own mirror.
 render_mode cull_back, diffuse_lambert;
 
 uniform vec3 to_sun = vec3(0.0, 1.0, 0.0); // In the world.
@@ -18,13 +18,13 @@ void vertex() {
 	is_glass = UV2.y > 0.5 && UV2.x > 12.5 ? 1.0 : 0.0;
 	if (UV2.y > 0.5) {
 		mat3 model = mat3(MODEL_MATRIX);
-		vec3 pivot = (MODEL_MATRIX * vec4(0.0, 3.0, 0.0, 1.0)).xyz;
+		vec3 pivot = (MODEL_MATRIX * vec4(0.0, 4.0, 0.0, 1.0)).xyz;
 		vec3 to_tower = normalize(target - pivot);
 		vec3 wanted = normalize(to_tower + to_sun);
 		vec3 looks = normalize(mix(up, wanted, works));
 		vec3 side = normalize(cross(up, looks) + vec3(0.0001, 0.0, 0.0002));
 		vec3 high = cross(looks, side);
-		vec3 own = VERTEX - vec3(0.0, 3.0, 0.0);
+		vec3 own = VERTEX - vec3(0.0, 4.0, 0.0);
 		vec3 world = pivot + side * own.x + high * own.y + looks * own.z;
 		VERTEX = (inverse(MODEL_MATRIX) * vec4(world, 1.0)).xyz;
 		NORMAL = normalize(transpose(model) * (NORMAL.z > 0.0 ? looks : -looks));

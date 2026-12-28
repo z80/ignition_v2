@@ -693,11 +693,11 @@ func _cooler() -> void:
 			_turned(Vector3(x, 6.1, z), [[1.9, 0.5]] + [[0.0, 0.5]], 18, Paint.PLAIN, DARK, Basis(), false)
 
 
-## Its glass turns to the sun by heliostat.gdshader: everything with UV2.y = 1, around the point (0, 3, 0).
+## Its glass turns to the sun by heliostat.gdshader: everything with UV2.y = 1, around the point (0, 4, 0).
 func _mirror() -> void:
-	_turned(Vector3(0.0, -0.5, 0.0), [[0.24, 0.0], [0.18, 3.3]], 8, Paint.METAL, STEEL)
-	var half := Vector2(2.7, 2.1)
-	var middle := Vector3(0.0, 3.0, 0.0)
+	_turned(Vector3(0.0, -0.5, 0.0), [[0.30, 0.0], [0.22, 4.3]], 8, Paint.METAL, STEEL)
+	var half := Vector2(4.0, 3.1)
+	var middle := Vector3(0.0, 4.0, 0.0)
 	for side: float in [-1.0, 1.0]:
 		for part: float in [-1.0, 1.0]: # Two halves with a gap for the post.
 			var x0 := 0.16 if part > 0.0 else -half.x

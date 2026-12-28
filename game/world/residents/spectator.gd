@@ -38,8 +38,10 @@ var _wears_winter := false
 var _clips: AnimationPlayer
 var _skin: MeshInstance3D
 var _dirt: StandardMaterial3D
-var _target: Vector3
+var _route: Array[Vector3] = [] ## The corners of his way that are still ahead.
 var _is_going := false
+var _blocked := 0.0 ## s for which he has walked without getting anywhere.
+var _rest := 0.0 ## s until he tries again.
 var _wait := 0.0 ## s until he thinks of something new.
 var _mood := &"idle"
 var _facing := Vector3.BACK
@@ -152,11 +154,19 @@ func live(delta: float) -> void:
 				step = step.limit_length(0.75)
 		else:
 			clip = &"limp_idle" if is_hurt and _mood == &"idle" else _mood
+	var wanted_speed := step.length()
 	step += _pushed + crowd.keep_apart(self)
 	if step != Vector3.ZERO:
-		position += step * delta
-		position = crowd.keep_out(position)
+		var before := position
+		position = crowd.keep_out(before + step * delta)
+		if position != before + step * delta and not crowd.keep_out(position).is_equal_approx(position):
+			position = before # Between two things there is no room: he stays where he is instead of trembling.
+		var moved := Vector2(position.x - before.x, position.z - before.z).length()
 		position.y = crowd.get_ground(position)
+		if wanted_speed > 0.1 and _is_going:
+			_blocked = _blocked + delta if moved < wanted_speed * delta * 0.4 else maxf(_blocked - 2.0 * delta, 0.0)
+			if _blocked > 0.7:
+				_give_up()
 	_play(clip, tempo)
 	var waves := clip == &"wave" or clip == &"cheer"
 	if clip != &"wave":
@@ -171,6 +181,27 @@ func live(delta: float) -> void:
 		_facing = Vector3(basis.z.x, 0.0, basis.z.z).normalized() # Exactly above the one at whom he looks.
 	var wanted := Basis.looking_at(-_facing, Vector3.UP) * Basis(Vector3.RIGHT, lean)
 	basis = basis.orthonormalized().slerp(wanted, 1.0 - exp(-7.0 * delta))
+
+
+## Something is in the way. He stands there for a moment, and then goes somewhere else.
+func _give_up() -> void:
+	_blocked = 0.0
+	_is_going = false
+	_route.clear()
+	_rest = _own.randf_range(2.5, 5.0)
+	_wait = _rest
+	_mood = &"idle"
+
+
+## Towards the next corner of his way. ZERO: he has arrived.
+func _follow_route() -> Vector3:
+	while not _route.is_empty():
+		var way := _route[0] - position
+		way.y = 0.0
+		if way.length() > (0.6 if _route.size() == 1 else 1.0):
+			return way.normalized()
+		_route.pop_front()
+	return Vector3.ZERO
 
 
 func _find_way() -> Vector3:
@@ -191,6 +222,7 @@ func to_parent_place(place: Vector3) -> Vector3:
 ## What to do next. Returns where he walks, m/s.
 func _think(delta: float) -> Vector3:
 	_wait -= delta
+	_rest -= delta
 	if _dizzy > 0.0:
 		_mood = &"idle"
 		return Vector3.ZERO
@@ -224,9 +256,14 @@ func _think(delta: float) -> Vector3:
 		Crowd.Event.WAITS, Crowd.Event.READY:
 			var way := stand - position
 			way.y = 0.0
-			if way.length() > (0.6 if _is_going else 2.5) and not crowd.is_near_glow(stand, self):
-				_is_going = true
-				return crowd.around(position, way.normalized()) * (RUN if way.length() > 14.0 else WALK * 1.3)
+			if way.length() > (0.6 if _is_going else 2.5) and _rest < 0.0 and not crowd.is_near_glow(stand, self):
+				if not _is_going or _route.is_empty() or _route[-1] != stand:
+					_route = crowd.find_route(position, stand)
+				var ahead := _follow_route()
+				if ahead != Vector3.ZERO:
+					_is_going = true
+					return crowd.around(position, ahead) * (RUN if way.length() > 14.0 else WALK * 1.3)
+				_rest = 4.0
 			_is_going = false
 			if _greet():
 				return Vector3.ZERO
@@ -251,9 +288,8 @@ func _think(delta: float) -> Vector3:
 	if not _is_going:
 		_greet()
 	if _is_going:
-		var way := _target - position
-		way.y = 0.0
-		if way.length() < 0.8 or _wait < -40.0:
+		var ahead := _follow_route()
+		if ahead == Vector3.ZERO or _wait < -60.0:
 			_is_going = false
 			_wait = _own.randf_range(4.0, 14.0)
 			_mood = [&"idle", &"idle", &"idle", &"look_up"][_own.randi() % 4]
@@ -264,11 +300,13 @@ func _think(delta: float) -> Vector3:
 				return Vector3.ZERO
 			_facing = _to_sight() if _own.randf() < 0.6 else _facing.rotated(Vector3.UP, _own.randf_range(-1.5, 1.5))
 			return Vector3.ZERO
-		return crowd.around(position, way.normalized()) * WALK
+		return crowd.around(position, ahead) * WALK
 	if _wait < 0.0:
-		_is_going = true
 		_wait = 0.0
-		_target = _find_way()
+		_route = crowd.find_route(position, _find_way())
+		_is_going = not _route.is_empty()
+		if not _is_going:
+			_wait = 3.0
 	return Vector3.ZERO
 
 

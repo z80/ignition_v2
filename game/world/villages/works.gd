@@ -176,15 +176,15 @@ func _build_mirrors() -> void:
 	var far := MIRRORS.x
 	var ring := 0
 	while far < MIRRORS.y:
-		var step := 8.4 + far * 0.012
+		var step := 13.0 + far * 0.022
 		var count := int(TAU * far / step)
 		for k in count:
 			var angle := TAU * (k + 0.5 * (ring % 2)) / count
 			var at := Vector2(cos(angle), sin(angle)) * far
-			if at.x > 0.0 and absf(at.y) < 8.5:
+			if at.x > 0.0 and absf(at.y) < 10.0:
 				continue # Here is the road.
 			entries.append([_at(at.x, at.y), get_colors(_chance)])
-		far += 8.0 + far * 0.020
+		far += 12.5 + far * 0.030
 		ring += 1
 	_add_group(_model(&"mirror"), entries, _mirrors)
 	for k in range(0, entries.size(), 90):
@@ -194,12 +194,12 @@ func _build_mirrors() -> void:
 ## The posts of some mirrors. In a body of their own, which is complete before it enters the world: that is much quicker.
 func _make_solid(entries: Array) -> void:
 	var post := CylinderShape3D.new()
-	post.radius = 0.5
-	post.height = 5.0
+	post.radius = 0.6
+	post.height = 6.6
 	var posts := StaticBody3D.new()
 	for entry: Array in entries:
 		var number := posts.create_shape_owner(posts)
-		posts.shape_owner_set_transform(number, (entry[0] as Transform3D).translated_local(Vector3.UP * 2.5))
+		posts.shape_owner_set_transform(number, (entry[0] as Transform3D).translated_local(Vector3.UP * 3.3))
 		posts.shape_owner_add_shape(number, post)
 	add_child(posts)
 

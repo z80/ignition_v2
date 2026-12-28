@@ -30,7 +30,9 @@ static func make(who: String, needs_suit: bool, is_hurt := false, is_cold := fal
 	var skeleton: Skeleton3D = out.find_child("Skeleton3D")
 	if needs_suit:
 		_add_helmet(skeleton)
-	_let_hair_swing(skeleton)
+	_let_hair_swing(skeleton, is_cold)
+	if is_cold:
+		Fur.grow_on(out)
 	if is_hurt:
 		Injuries.put_on(out)
 	return out
@@ -56,7 +58,7 @@ static func needs_suit(def: IgnBodyDef) -> bool:
 
 
 ## Long hair hangs on bones that follow the head a little late.
-static func _let_hair_swing(skeleton: Skeleton3D) -> void:
+static func _let_hair_swing(skeleton: Skeleton3D, is_cold := false) -> void:
 	var last := 0
 	while skeleton.find_bone("hair%d" % (last + 1)) >= 0:
 		last += 1
@@ -91,7 +93,7 @@ static func _let_hair_swing(skeleton: Skeleton3D) -> void:
 			places.append(["thigh" + side, Vector3(0.0, 0.10, 0.0), 0.075, 0.26])
 	for place: Array in places:
 		var body := SpringBoneCollisionCapsule3D.new()
-		body.radius = place[2]
+		body.radius = place[2] + (0.06 if is_cold else 0.0) # Over a thick coat.
 		body.height = place[3]
 		springs.add_child(body)
 		body.bone_name = place[0]

@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 37**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 38**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -589,7 +589,7 @@ Rules that make it efficient and smooth:
 - **Built like this:** a main street with one well, two or three lanes, 15 to 40 houses of six kinds, one mill that turns, gardens, lamps, and fields around it. Under a village, four fifths of the hills are levelled.
 - **Nothing destroys a house.** Houses are solid, and no crater reaches them (`Villages.get_free_radius`). The ground between them can be dug up as everywhere.
 - **At night** two thirds of the windows get light, one after the other, and the lamps. From far away and from orbit each village is a point of light.
-- **The people:** 14 villagers with hats, dungarees and aprons, always in the village nearest to the camera. `Crowd` is what they share with those at the launch site (`Spectators`): they walk, wave, speak, watch rockets, are blown away and get up again. They have phrases of their own, gather around a ship that stands in their village ("Is that thing yours?"), and half of them stay at home at night.
+- **The people:** 14 villagers with hats, dungarees and aprons, always in the village nearest to the camera. `Crowd` is what they share with those at the launch site (`Spectators`): they walk, wave, speak, watch rockets, are blown away and get up again. Their ways lead along a net of the streets and paths (`find_route`), and whoever is blocked stops for a moment and goes somewhere else. Before, they walked against a wall in about 3 % of the time. They have phrases of their own, gather around a ship that stands in their village ("Is that thing yours?"), and half of them stay at home at night.
 - **Measured:** a new village takes about 10 ms, spread over three pictures; its people 0.3 ms per picture. 60 pictures per second in the village.
 - **Not yet:** houses cannot be entered, and the editor shows only the ground of a village.
 
@@ -600,7 +600,7 @@ Rules that make it efficient and smooth:
 | Kind | What stands there | On Earth |
 |---|---|---:|
 | Factory | A hall of 60 m with a saw tooth roof, offices with solar cells, silos, containers, trucks | about 100 |
-| Solar tower | About 600 mirrors in rings, each turned so that it throws the sunlight onto the top of a tower of 75 m, which shines; two tanks for molten salt, a hall for the generator, a cooler. At night the mirrors lie flat. Only up to 45° from the equator | about 40 |
+| Solar tower | About 280 large mirrors in rings, each turned so that it throws the sunlight onto the top of a tower of 75 m, which shines; two tanks for molten salt, a hall for the generator, a cooler. At night the mirrors lie flat. Only up to 45° from the equator | about 40 |
 | Nuclear plant | Reactor with a dome, turbine hall, offices, a stack, transformers behind a fence, two open cooling towers of 62 m with steam | about 50 |
 | Wind turbines | Five in a row, 90 m high, that look into the wind; everywhere the same wind as for the steam | about 100 |
 
@@ -614,7 +614,8 @@ Rules that make it efficient and smooth:
 
 ![A village in the snow and its people](docs/images/winter.jpg)
 
-- Men: quilted parkas with a hood and a rim of fur, or a cap with a pompom, thick boots, mittens. Women: fluffy coats of different length and colour, some with a belt or a scarf; round hats of fur, some with flaps, that leave the hair outside; boots of fur or leg warmers. It is the same 14 people, so everybody has two sets of clothes.
+- Men: quilted parkas with a hood and a rim of fur, or a cap with a pompom, thick boots, mittens. Women: thick, fluffy coats of different length in white, black, ginger, pink and light blue (**no brown**, the user finds it repelling), some with a belt or a scarf; round hats of fur, some with flaps, that leave the hair outside; boots of fur or leg warmers. Their arms are held a little to the sides. It is the same 14 people, so everybody has two sets of clothes.
+- **Fur is not modelled** (that looked like crumpled paper). The generator makes a smooth shape and says how long the hair on it is, 3 to 6 cm; `fur.gdshader` draws it in 14 layers, up to 45 m away. All 14 people right in front of the camera cost 0.6 ms.
 - Half of what they say there while waving is about the cold.
 - Grass, flowers, bushes, broad trees and palms have a limit too (*Farthest From Equator* of a rule), so nothing green grows out of the snow except spruces.
 
@@ -1559,6 +1560,7 @@ Learned, and to be kept in mind:
 - The editor and exported games use two different builds of the extension. An outdated one makes an exported game crash at once. Therefore every export builds it first (`addons/ignition/editor/export_module.gd`), and `tools/check.py` exports the game and starts it.
 - Godot crashes at the end of the *first* command-line import of a project with an extension ([#111645](https://github.com/godotengine/godot/issues/111645)). `tools/check.py` avoids it.
 - With Vulkan, the vertical axis of `PROJECTION_MATRIX` is flipped. Size calculations in shaders need `abs()`.
+- **Stars leave dark dots in smoke by day** if the air hides them only after the smoke was drawn. `space_sky.gdshader` does not draw them any more where the sky is bright.
 - **A far limit can be avoided completely.** Bodies and orbit lines calculate their own depth (`no_far_limit.gdshaderinc`) and are never left out because of their distance. This works with any camera, also that of the editor, and nearer things still cover farther ones. Section 6.4 uses the same for whole planets.
 - Soft edges of screen-wide lines must be interpolated without perspective; otherwise long pieces near the camera look thin and dotted.
 - Orbit lines get additional points where a viewer at the focus would see corners.

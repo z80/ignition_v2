@@ -79,6 +79,11 @@ func find_free_place(_from: RandomNumberGenerator, now: Vector3) -> Vector3:
 	return now
 
 
+## The corners of a way to a place, the last one is the place itself. Empty: nobody can get there.
+func find_route(_from: Vector3, to: Vector3) -> Array[Vector3]:
+	return [to]
+
+
 ## The next stop on a walk around something: never through it.
 func find_place_around(_middle: Vector3, now: Vector3, from: RandomNumberGenerator) -> Vector3:
 	return find_free_place(from, now)

@@ -262,3 +262,61 @@ func test_winter_clothes() -> void:
 	for k in 40:
 		heard += int(people.get_next_words("Greta", &"waving") in cold)
 	check(heard > 5 and heard < 35, "%d of 40 lines are about the cold" % heard)
+
+
+func test_nobody_walks_against_a_wall() -> void:
+	await _visit(7.0, 7.0)
+	people.sleepers = 0.0
+	# From every place to every other one there is a way that leads through no wall.
+	var chance := RandomNumberGenerator.new()
+	chance.seed = 3
+	var found := 0
+	for k in 40:
+		var from := people.keep_out(Vector3(chance.randf_range(-90.0, 90.0), 0.0, chance.randf_range(-90.0, 90.0)))
+		var spot := people._strolls[chance.randi() % people._strolls.size()]
+		var to := people.keep_out(Vector3(spot.x, 0.0, spot.y))
+		var route := people.find_route(from, to)
+		if route.is_empty():
+			continue
+		found += 1
+		check(Vector2(route[-1].x - to.x, route[-1].z - to.z).length() < 0.1, "it ends where he wants to go")
+		var before := from
+		for corner in route:
+			check(people._is_open(before, corner), "nothing in the way")
+			before = corner
+	check(found >= 34, "%d of 40 ways" % found)
+	# Nobody trembles in front of a house: whoever walks for some seconds gets somewhere.
+	Engine.time_scale = 4.0
+	var stuck := 0
+	for round_of in 14:
+		var began := {}
+		var always := {}
+		for one in people.people:
+			began[one] = one.position
+			always[one] = one.visible
+		for i in 60:
+			await tree.process_frame
+			for one in people.people:
+				always[one] = always[one] and one._clips.current_animation in [&"walk", &"run"]
+		for one in people.people:
+			stuck += int(always[one] and one.position.distance_to(began[one]) < 0.3)
+	check_equal(stuck, 0, "times that somebody walked without getting anywhere")
+
+
+func test_fur() -> void:
+	for who in Figure.VILLAGERS:
+		var figure := Figure.make(who, false, false, true)
+		var fur: MeshInstance3D = figure.find_child("Fur", true, false)
+		check(fur != null, "%s wears some fur" % who)
+		var layers := 0
+		var look: Material = fur.material_override
+		while look:
+			layers += 1
+			look = look.next_pass
+		check_equal(layers, Fur.LAYERS, "layers")
+		check(fur.skin != null and fur.get_node_or_null(fur.skeleton) is Skeleton3D, "it moves with the body")
+		check(figure.find_children("*", "MeshInstance3D", true, false)[0].name != &"Fur", "the body comes first")
+		figure.free()
+		figure = Figure.make(who, false)
+		check(figure.find_child("Fur", true, false) == null, "none in summer")
+		figure.free()

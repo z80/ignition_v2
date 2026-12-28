@@ -25,6 +25,7 @@ var village: Village
 var _walls: Array[Dictionary] = [] ## "at" (x, z), "turn", "half" (Vector2), "reach".
 var _posts: Array[Vector3] = [] ## x, z, radius: well, trees, lamps.
 var _strolls: PackedVector2Array = [] ## Places on the streets and paths.
+var _streets := AStar2D.new() ## How they hang together. Same numbers.
 var _ship := 0 ## Instance id of the ship at which they look.
 var _guard := 0.0
 var _has_coats := false
@@ -85,7 +86,6 @@ func _move_to(new_village: Village) -> void:
 	_undressed = people.duplicate()
 	_walls.clear()
 	_posts.clear()
-	_strolls.clear()
 	for house: Dictionary in village.plan["houses"]:
 		var half: Vector2 = house["half"] + Vector2(0.4, 0.4)
 		_walls.append({"at": house["at"], "turn": float(house["turn"]), "half": half, "reach": half.length()})
@@ -93,19 +93,14 @@ func _move_to(new_village: Village) -> void:
 		var room: float = {&"well": 1.5, &"tree": 0.55, &"lamp": 0.35, &"bale": 1.1, &"cart": 1.7}.get(Village.THINGS[thing["kind"]], 0.0)
 		if room > 0.0:
 			_posts.append(Vector3(thing["at"].x, thing["at"].y, room))
-	for way: PackedVector2Array in village.plan["ways"]:
-		for k in way.size() - 1:
-			for t in ceili(way[k].distance_to(way[k + 1]) / 5.0):
-				var place := way[k].lerp(way[k + 1], t * 5.0 / way[k].distance_to(way[k + 1]))
-				if place.length() < village.built:
-					_strolls.append(place)
+	_build_streets()
 	var chance := RandomNumberGenerator.new()
 	chance.seed = int(village.latitude * 1000.0)
 	for someone in people:
 		someone.tumble = null
 		someone.soot = 0.0
-		var at := _strolls[chance.randi() % _strolls.size()] * chance.randf_range(0.35, 1.0)
-		someone.group = keep_out(Vector3(at.x, 0.0, at.y))
+		var at := _strolls[chance.randi() % _strolls.size()]
+		someone.group = keep_out(Vector3(at.x + chance.randf_range(-1.0, 1.0), 0.0, at.y + chance.randf_range(-1.0, 1.0)))
 		someone.stand = someone.group
 		someone.go_to_stand()
 
@@ -198,37 +193,141 @@ func keep_out(place: Vector3) -> Vector3:
 	return Vector3(flat.x, place.y, flat.y)
 
 
-## Along a wall instead of against it.
-func around(place: Vector3, way: Vector3) -> Vector3:
-	var ahead := place + way * 1.4
-	var free := keep_out(ahead)
-	if free.is_equal_approx(ahead):
-		return way
-	var out := free - ahead
-	out.y = 0.0
-	out = out.normalized()
-	var along := way - out * way.dot(out)
-	if along.length() < 0.25:
-		along = out.cross(Vector3.UP)
-	return (along.normalized() + out * 0.25).normalized()
-
-
-## Somewhere on the streets, if nothing is in the way.
+## Somewhere on the streets, not too far away.
 func find_free_place(from: RandomNumberGenerator, now: Vector3) -> Vector3:
-	if _strolls.is_empty():
-		return now
-	var out := now
 	for attempt in 12:
-		var spot := _strolls[from.randi() % _strolls.size()]
-		out = keep_out(Vector3(spot.x + from.randf_range(-1.2, 1.2), 0.0, spot.y + from.randf_range(-1.2, 1.2)))
-		var way := Vector2(out.x - now.x, out.z - now.z)
-		if way.length() < 4.0 or way.length() > 45.0:
-			continue
-		var is_open := true
-		for k in range(1, ceili(way.length() / 2.0)):
-			var between := Vector3(now.x, 0.0, now.z).lerp(Vector3(out.x, 0.0, out.z), k * 2.0 / way.length())
-			is_open = is_open and keep_out(between).is_equal_approx(between)
-		if is_open:
+		if _strolls.is_empty():
 			break
-	out.y = get_ground(out)
+		var spot := _strolls[from.randi() % _strolls.size()]
+		var out := Vector3(spot.x + from.randf_range(-1.2, 1.2), 0.0, spot.y + from.randf_range(-1.2, 1.2))
+		var far := Vector2(out.x - now.x, out.z - now.z).length()
+		if far > 4.0 and far < 45.0 and _is_free(out):
+			return out
+	return now
+
+
+## Straight on if nothing is in the way, otherwise along the streets.
+func find_route(from: Vector3, to: Vector3) -> Array[Vector3]:
+	var goal := keep_out(Vector3(to.x, 0.0, to.z))
+	var far := Vector2(goal.x - from.x, goal.z - from.z).length()
+	if far < 0.6:
+		return []
+	if far < 60.0 and _is_open(from, goal):
+		return [to]
+	var first := _find_node(from)
+	var last := _find_node(goal)
+	if first < 0 or last < 0:
+		return []
+	var out: Array[Vector3] = []
+	for spot in _streets.get_point_path(first, last):
+		out.append(Vector3(spot.x, 0.0, spot.y))
+	if out.is_empty():
+		return out
+	# No detour at the beginning: the farthest corner that he can see is the first one.
+	while out.size() > 1 and Vector2(out[1].x - from.x, out[1].z - from.z).length() < 14.0 and _is_open(from, out[1]):
+		out.pop_front()
+	out.append(to)
 	return out
+
+
+## The nearest place on the streets to which the way is free, or -1.
+func _find_node(place: Vector3) -> int:
+	var near := []
+	for k in _strolls.size():
+		var away := _strolls[k].distance_squared_to(Vector2(place.x, place.z))
+		if away < 8000.0:
+			near.append([away, k])
+	near.sort()
+	for one: Array in near.slice(0, 60):
+		var spot := _strolls[one[1]]
+		if _is_open(place, Vector3(spot.x, 0.0, spot.y)):
+			return one[1]
+	return -1
+
+
+func _is_free(place: Vector3) -> bool:
+	return keep_out(place).is_equal_approx(place)
+
+
+## Can somebody walk straight from here to there?
+func _is_open(from: Vector3, to: Vector3) -> bool:
+	var a := Vector3(from.x, 0.0, from.z)
+	var b := Vector3(to.x, 0.0, to.z)
+	var count := ceili(a.distance_to(b) / 0.6)
+	for k in range(1, count):
+		if not _is_free(a.lerp(b, float(k) / count)):
+			return false
+	return true
+
+
+## Streets and paths as a net, for [method find_route].
+func _build_streets() -> void:
+	_streets.clear()
+	_strolls.clear()
+	for way: PackedVector2Array in village.plan["ways"]:
+		var before := -1
+		for k in way.size() - 1:
+			var steps := ceili(way[k].distance_to(way[k + 1]) / 5.0)
+			for t in steps + (1 if k == way.size() - 2 else 0):
+				var place := way[k].lerp(way[k + 1], float(t) / steps)
+				if place.length() > village.built or not _is_free(Vector3(place.x, 0.0, place.y)):
+					before = -1
+					continue
+				var number := _strolls.size()
+				_strolls.append(place)
+				_streets.add_point(number, place)
+				if before >= 0:
+					_streets.connect_points(before, number)
+				before = number
+	# Around the well, which stands in the middle of the main street.
+	var first := _strolls.size()
+	for k in 8:
+		var spot := Vector2.from_angle(TAU * k / 8.0) * 3.0
+		_strolls.append(spot)
+		_streets.add_point(first + k, spot)
+		if k > 0:
+			_streets.connect_points(first + k - 1, first + k)
+	_streets.connect_points(first + 7, first)
+	# Where they meet.
+	for a in _strolls.size():
+		for b in range(a + 2, _strolls.size()):
+			if _strolls[a].distance_squared_to(_strolls[b]) < 20.0 and not _streets.are_points_connected(a, b):
+				_connect_if_open(a, b)
+	_join_parts(first)
+
+
+func _connect_if_open(a: int, b: int) -> bool:
+	var is_open := _is_open(Vector3(_strolls[a].x, 0.0, _strolls[a].y), Vector3(_strolls[b].x, 0.0, _strolls[b].y))
+	if is_open:
+		_streets.connect_points(a, b)
+	return is_open
+
+
+## A path that ends a little before the next one, for example because a tree stands there: over the grass. What cannot be
+## reached from the well at all is left out.
+func _join_parts(well: int) -> void:
+	for attempt in 6:
+		var joined: Dictionary[int, bool] = {well: true}
+		var queue: Array[int] = [well]
+		while not queue.is_empty():
+			for next in _streets.get_point_connections(queue.pop_back()):
+				if not joined.has(next):
+					joined[next] = true
+					queue.append(next)
+		if joined.size() == _strolls.size():
+			return
+		var gaps := []
+		for a in _strolls.size():
+			if not joined.has(a):
+				for b in joined:
+					var far := _strolls[a].distance_squared_to(_strolls[b])
+					if far < 900.0:
+						gaps.append([far, a, b])
+		gaps.sort()
+		var is_better := false
+		for gap: Array in gaps.slice(0, 25):
+			if _connect_if_open(gap[1], gap[2]):
+				is_better = true
+				break
+		if not is_better:
+			return
