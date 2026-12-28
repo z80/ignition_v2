@@ -1730,10 +1730,20 @@ def in_thick_coat(pose, title, is_long=False):
     return out
 
 
-def close_stance(pose):
-    """Bring regular shoes nearly together without tilting the soles or changing the stride."""
+def stance_angle(vertices):
+    """Fit the stance to the finished shoes, which vary slightly after simplification."""
+    shoes = vertices[vertices[:, 1] < .09, 0]
+    gap = shoes[shoes > 0].min() - shoes[shoes < 0].max()
+    # Skinning closes about another millimetre at the inner edge of the shoe.
+    # Leave a hairline of clearance even as the feet pass during a run.
+    leg = BONES["thighL"][1][1] - BONES["footL"][1][1]
+    return np.degrees(np.arcsin(max(0.0, gap - .0015) / (2 * leg)))
+
+
+def close_stance(pose, angle):
+    """Bring regular shoes together without tilting the soles or changing the stride."""
     out = dict(pose)
-    for side, inward in (("L", -4.4), ("R", 4.4)):
+    for side, inward in (("L", -angle), ("R", angle)):
         # Apply the lean after each forward swing, then cancel it at the next joint.
         # This keeps the lateral spacing even when one knee bends past the other.
         thigh, shin, foot = (bone + side for bone in ("thigh", "shin", "foot"))
@@ -1743,10 +1753,7 @@ def close_stance(pose):
     return out
 
 
-def make(task):
-    look, style, suffix, triangles, file = task
-    person = Person(**look, coarse=triangles < 10000, **({"suit": True} if suffix else {}))
-    mesh = person.mesh(triangles)
+def animation_clips(look, style, vertices):
     clips = {
         "walk": (0.9, [walk(k / 16, style) for k in range(17)]),
         "idle": (3.0, [breathe(k / 12) for k in range(13)]),
@@ -1765,10 +1772,18 @@ def make(task):
     if look.get("winter") and look.get("fur", look["sex"] == "f"):
         clips = {title: (duration, [(in_thick_coat(pose, title, look.get("long", False)), tuple(.24*x for x in lift) if look.get("long") and title == "get_up" else lift) for pose, lift in keys]) for title, (duration, keys) in clips.items()}
     elif look["sex"] == "f" and not look.get("winter"):
-        for title in ("idle", "walk", "wave", "cheer", "look_up", "brace", "limp_idle", "limp"):
+        angle = stance_angle(vertices)
+        for title in ("idle", "walk", "run", "wave", "cheer", "look_up", "brace", "limp_idle", "limp"):
             duration, keys = clips[title]
-            clips[title] = duration, [(close_stance(pose), lift) for pose, lift in keys]
-    write_glb(file, person, mesh, clips)
+            clips[title] = duration, [(close_stance(pose, angle), lift) for pose, lift in keys]
+    return clips
+
+
+def make(task):
+    look, style, suffix, triangles, file = task
+    person = Person(**look, coarse=triangles < 10000, **({"suit": True} if suffix else {}))
+    mesh = person.mesh(triangles)
+    write_glb(file, person, mesh, animation_clips(look, style, mesh["v"]))
     return f"{file} {len(mesh['f'])} triangles"
 
 
