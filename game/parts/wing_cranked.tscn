@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/wing_part.gd" id="1"]
+
+[node name="CrankedWing" type="Node3D"]
+script = ExtResource("1")
+title = "Cranked arrow"
+description = "Set inner and outer sweep independently, then shape the trailing edge with the kink and tip chords."
+category = 4
+goes_on_walls = true
+wall_distance = -0.025
+pattern = 5
+
+[node name="Model" type="MeshInstance3D" parent="."]
+
+[node name="Collision" type="CollisionShape3D" parent="."]

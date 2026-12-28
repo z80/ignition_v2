@@ -894,9 +894,25 @@ func test_jet_landing() -> void:
 
 
 func test_raven_takeoff() -> void:
+	await _takeoff_raven(ReadyMade.get_design(&"Raven"))
+
+
+func test_a71_cranked_takeoff() -> void:
+	var design := ReadyMade.get_design(&"Raven")
+	for part in design.parts:
+		if part.id == &"wing_swept" and part.get_info().wing.get("role") == 4:
+			var dims := part.get_info().wing.duplicate()
+			dims.merge({"profile": 1, "inner_angle": 8, "outer_angle": 3, "outer": 39, "knee": 68})
+			dims.sweep = 51
+			part.id = &"wing_cranked"
+			part.variant = PartCatalogue.get_info(part.id).resized(dims).on_mount(part.at)
+	await _takeoff_raven(design)
+
+
+func _takeoff_raven(design: VesselDesign) -> void:
 	scene.enter_hangar()
 	var hall: Hangar = scene.hangar
-	hall.desk.set_design(ReadyMade.get_design(&"Raven"))
+	hall.desk.set_design(design)
 	var facts := hall.screen.facts
 	check(facts.is_ready() and facts.get_mistake().is_empty(), "editable runway design")
 	check_equal(facts.stages[0].jet_count, 2, "paired nacelles")

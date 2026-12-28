@@ -886,31 +886,57 @@ func wing_handles() -> Array[Dictionary]:
 		return out
 	var settings := wing.settings
 	var span: float = settings.span
-	var axis := wing.span_axis
-	var up: Vector3 = wing.panel.normal
-	var along := up.cross(axis).normalized() * (-1.0 if settings.port else 1.0)
-	var tip := (wing.panel.at as Vector3) * (span / axis.dot(wing.panel.at))
-	var width: float = settings.get("tip", settings.chord * settings.get("clip", 100.0) * 0.01)
+	var sign_z := -1.0 if settings.port else 1.0
+	var axis := wing.span_point(1.0) / span
+	var along := Vector3.UP.rotated(Vector3.RIGHT if settings.has("profile") else axis, deg_to_rad(settings.incidence) * sign_z)
+	var end := wing.section(1.0)
+	var tip := wing.span_point(1.0) + Vector3.UP * end.x
 	var sweep := deg_to_rad(settings.get("sweep", 0.0))
 	var sideways := axis - Vector3.UP * tan(sweep)
-	var lift := Vector3(-axis.z, 0, axis.x) * (-1.0 if settings.port else 1.0)
-	var tilt: bool = _drag.get("key", "") == "dihedral" if not _drag.is_empty() else Input.is_key_pressed(KEY_SHIFT)
-	if tilt:
+	var tilt: bool = Input.is_key_pressed(KEY_SHIFT) if _drag.is_empty() else _drag.key in ["dihedral", "inner_angle", "outer_angle"]
+	if settings.has("outer"):
+		var share: float = settings.kink * 0.01
+		sideways = axis - Vector3.UP * lerpf(tan(deg_to_rad(settings.outer)), tan(sweep), share)
+	if tilt and settings.has("profile"):
+		var bend: float = settings.bend * 0.01
+		var sense := sign_z if settings.profile == WingPart.Profile.GULL else -sign_z
+		var elbow := wing.span_point(bend)
+		var lift := Vector3(-elbow.z, 0, elbow.x) * (sense * deg_to_rad(1.0))
+		_handle(out, wing, "inner_angle", "Inner", elbow + Vector3.UP * wing.section(bend).x, lift)
+		var outer := wing.span_point(1.0) - elbow
+		_handle(out, wing, "outer_angle", "Outer", tip, Vector3(outer.z, 0, -outer.x) * (sense * deg_to_rad(1.0)))
+	elif tilt:
+		var lift := Vector3(-axis.z, 0, axis.x) * sign_z
 		_handle(out, wing, "dihedral", "Dihedral", tip, lift * span * deg_to_rad(1.0))
 	else:
 		_handle(out, wing, "span", "Span", tip, sideways)
 	_handle(out, wing, "chord", "Chord", along * settings.chord * 0.5, along * 0.5)
+	if settings.has("kink"):
+		var fraction: float = settings.kink * 0.01
+		var section := wing.section(fraction)
+		var elbow := wing.span_point(fraction) + Vector3.UP * section.x
+		_handle(out, wing, "kink", "Break", elbow, sideways * span * 0.01)
+		if settings.has("outer"):
+			_handle(out, wing, "sweep", "Inner sweep", elbow + along * section.y * 0.5,
+				Vector3.DOWN * span * fraction * deg_to_rad(1.0) / pow(cos(sweep), 2))
 	if wing.pattern != WingPart.Pattern.RECTANGULAR:
-		var forward := tip + along * width * 0.5
-		var rear := tip - along * width * 0.5
-		if wing.pattern == WingPart.Pattern.SWEPT:
+		var forward := tip + along * end.y * 0.5
+		var rear := tip - along * end.y * 0.5
+		if wing.pattern in [WingPart.Pattern.SWEPT, WingPart.Pattern.CRANKED]:
 			_handle(out, wing, "tip", "Tip", rear, -(Vector3.UP + along) * 0.5)
-			rear = forward # Sweep moves the leading edge; chord moves the trailing edge.
-		elif wing.pattern == WingPart.Pattern.TAPERED:
+			rear = forward
+		elif settings.has("tip"):
 			_handle(out, wing, "tip", "Tip", forward, along * 0.5)
+		elif wing.pattern == WingPart.Pattern.DOUBLE_DELTA:
+			_handle(out, wing, "clip", "Clip", rear, -(Vector3.UP + along) * settings.chord * 0.005)
+			rear = forward
 		else:
 			_handle(out, wing, "clip", "Clip", forward, (Vector3.UP + along) * settings.chord * 0.005)
-		_handle(out, wing, "sweep", "Sweep", rear, Vector3.DOWN * span * deg_to_rad(1.0) / pow(cos(sweep), 2))
+		if settings.has("outer"):
+			var length: float = span * (1.0 - settings.kink * 0.01)
+			_handle(out, wing, "outer", "Outer sweep", rear, Vector3.DOWN * length * deg_to_rad(1.0) / pow(cos(deg_to_rad(settings.outer)), 2))
+		else:
+			_handle(out, wing, "sweep", "Sweep", rear, Vector3.DOWN * span * deg_to_rad(1.0) / pow(cos(sweep), 2))
 	return out
 
 
@@ -918,7 +944,7 @@ func _handle(out: Array[Dictionary], wing: WingPart, key: String, label: String,
 	var world := wing.global_transform * point
 	var pixel := _on_screen(world)
 	var delta := _on_screen(world + wing.global_basis * per_unit * 0.1)
-	if not pixel.is_finite() or not delta.is_finite() or pixel.distance_to(delta) < 0.02:
+	if not pixel.is_finite() or not delta.is_finite() or pixel.distance_to(delta) < 0.002:
 		return
 	var vector := (delta - pixel) * 10.0
 	var pos := pixel

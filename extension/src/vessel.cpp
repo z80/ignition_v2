@@ -876,6 +876,22 @@ PackedStringArray IgnVessel::get_part_names() const {
 	return out;
 }
 
+// A single assigned role can follow several local hinges on a bent or curved edge.
+// Keep the scalar form for the original one-panel wings.
+static void write_deflections(Dictionary &out, const StringName &key, const ign::VesselPart &part) {
+	PackedFloat64Array angles;
+	for (const auto &fin : part.fins) {
+		if (fin.role != ign::Fin::Automatic) {
+			angles.push_back(fin.deflection);
+		}
+	}
+	if (angles.size() == 1) {
+		out[key] = angles[0];
+	} else if (!angles.is_empty()) {
+		out[key] = angles;
+	}
+}
+
 Dictionary IgnVessel::get_part_state(const StringName &name) const {
 	const std::string wanted = String(name).utf8().get_data();
 	size_t jet = 0;
@@ -883,11 +899,7 @@ Dictionary IgnVessel::get_part_state(const StringName &name) const {
 		const ign::VesselPart &p = vessel.parts[i];
 		if (p.name == wanted) {
 			Dictionary d = from_part(p);
-			for (const ign::Fin &fin : p.fins) {
-				if (fin.role != ign::Fin::Automatic) {
-					d["deflection"] = fin.deflection;
-				}
-			}
+			write_deflections(d, "deflection", p);
 			const bool installed = vessel.has_reheat(i);
 			d["has_reheat"] = installed;
 			d["reheat"] = installed && p.reheat && controls.afterburner && controls.throttle >= ign::VesselPart::reheat_throttle;
@@ -1105,11 +1117,7 @@ Dictionary IgnVessel::test_aircraft(const Vector3 &turn, double fuel) {
 	result["response"] = to_godot(command.torque - base.torque);
 	Dictionary angles;
 	for (const auto &part : plane.parts) {
-		for (const auto &fin : part.fins) {
-			if (fin.role != ign::Fin::Automatic) {
-				angles[StringName(part.name.c_str())] = fin.deflection;
-			}
-		}
+		write_deflections(angles, StringName(part.name.c_str()), part);
 	}
 	result["angles"] = angles;
 	return result;

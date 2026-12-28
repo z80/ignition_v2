@@ -5,7 +5,7 @@
 [node name="SweptWing" type="Node3D"]
 script = ExtResource("1")
 title = "Swept wing"
-description = "Thin, sharp-edged section for fast flight. Sweep sets the leading edge. Drag the rear tip to adjust chord."
+description = "Thin section for fast flight. Negative leading-edge sweep brings the tips forward."
 category = 4
 goes_on_walls = true
 wall_distance = -0.025

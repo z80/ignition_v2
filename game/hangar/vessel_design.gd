@@ -775,12 +775,12 @@ func get_reach() -> Vector2:
 
 ## Project wing vertices and the hangar's usual cylinders onto the wing and
 ## mounting axes. A long thin wing must not act like a tank as wide as its span.
-static func _interval(info: PartInfo, at: Transform3D, stretch: float, axis: Vector3) -> Vector2:
+static func _interval(info: PartInfo, at: Transform3D, stretch: float, axis: Vector3, piece := 0) -> Vector2:
 	if not info.wing.is_empty():
 		var local := at.basis.transposed() * axis
 		var lo := INF
 		var hi := -INF
-		for point in info.wing_points:
+		for point in info.wing_hulls[piece]:
 			var d := point.dot(local)
 			lo = minf(lo, d)
 			hi = maxf(hi, d)
@@ -802,13 +802,24 @@ static func _axes(info: PartInfo, at: Transform3D) -> PackedVector3Array:
 static func overlap(a: PartInfo, a_at: Transform3D, a_stretch: float, b: PartInfo, b_at: Transform3D, b_stretch: float) -> bool:
 	const TOUCH := 0.07 # m that do not count.
 	if not a.wing.is_empty() or not b.wing.is_empty():
-		for axis in _axes(a, a_at) + _axes(b, b_at):
-			var first := _interval(a, a_at, a_stretch, axis)
-			var second := _interval(b, b_at, b_stretch, axis)
-			var allowance := minf(TOUCH, 0.25 * minf(first.y - first.x, second.y - second.x))
-			if first.y <= second.x + allowance or second.y <= first.x + allowance:
-				return false
-		return true
+		# A single hull bridges the empty space under a gull bend or behind a sweep break.
+		var a_axes := _axes(a, a_at)
+		var b_axes := _axes(b, b_at)
+		for ia in maxi(1, a.wing_hulls.size()):
+			var left := a_axes.slice(ia * 6, ia * 6 + 6) if not a.wing.is_empty() else a_axes
+			for ib in maxi(1, b.wing_hulls.size()):
+				var right := b_axes.slice(ib * 6, ib * 6 + 6) if not b.wing.is_empty() else b_axes
+				var intersects := true
+				for axis in left + right:
+					var first := _interval(a, a_at, a_stretch, axis, ia)
+					var second := _interval(b, b_at, b_stretch, axis, ib)
+					var allowance := minf(TOUCH, 0.25 * minf(first.y - first.x, second.y - second.x))
+					if first.y <= second.x + allowance or second.y <= first.x + allowance:
+						intersects = false
+						break
+				if intersects:
+					return true
+		return false
 	var a_line := _line(a, a_at, a_stretch)
 	var b_line := _line(b, b_at, b_stretch)
 	var way := a_at.basis.y.normalized()

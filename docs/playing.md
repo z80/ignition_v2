@@ -47,9 +47,18 @@ sentence says what is still missing. Rockets are saved as files in the folder `r
 
 Panning, zooming or focusing keeps your view on that section while you build. Orbiting alone does not turn off automatic framing.
 
-**Wings.** Choose *Air* and click a rectangular, tapered, delta or swept wing. Drag a slider or type a number on the left.
+**Wings.** Choose *Air*, pick a wing and open **Shape**. Drag a slider or type a number on the left.
 Half-span is the length of one side from the tank wall. Chord is the front-to-back width. Positive dihedral raises the tips;
 positive incidence raises the leading edge. A delta with a tip of 0% ends in a point. The area, mass and price shown are for one wing.
+
+- **Swept wing:** set a negative leading-edge sweep for forward sweep.
+- **Double delta:** adjust both leading-edge sweeps and **Break at**. The rear edge stays straight. The editor limits inner sweep to keep a positive chord at the break.
+- **Cranked arrow:** adjust the leading-edge sweeps, tip chord and **Break / root** (chord at the break as a percentage of root chord).
+- **Compound taper:** place the break and set its chord to taper the inboard and outboard portions differently along a common mid-chord sweep.
+- **Elliptical wing:** blend a straight taper into a rounded ellipse with **Ellipticity**. A zero tip chord gives a closed point.
+- **Ogival delta:** change **Curvature** to bow the leading edge. Zero curvature gives a straight edge.
+
+On any wing, open **Profile**. **Straight** uses one dihedral angle. **Gull** rises to a bend and then slopes down; **Inverted gull** drops first and then rises. Both angle fields are positive magnitudes. Set the outer angle to zero for level tips. **Bend at** is independent of the sweep break. Half-span is measured along the unfolded wing. One **Controls** assignment operates the whole selected trailing edge, including across a bend.
 
 Press **H** for horizontal building. **Mirror** turns on automatically. Click the side of a tank to fit a pair. Click a mounted wing to edit it again.
 **Apply in place** keeps both mounts; clicking another wall moves them. Right click or **Cancel** restores the old pair.
@@ -63,7 +72,7 @@ Branches are reflected with their children. Attach a tank to one of two mirrored
 The view is remembered in the saved design. A cockpit with wheeled gear starts on the runway. Other vehicles still launch vertically from the pad.
 
 Hover over a mounted wing in horizontal view. Drag the centre tip handle to change span, or hold **Shift** before dragging it
-to change dihedral. The other handles adjust root chord, tip size and sweep where the pattern allows. Right click to cancel a
+to change dihedral. On a gull profile, hold **Shift** for separate inner and outer angles. The other handles adjust root chord, tip size, break position and sweep where the pattern allows. Right click to cancel a
 drag. Releasing the handle commits one edit for the whole pair; **Ctrl+Z** undoes it. For numeric dimensions, click the skin
 away from the handles. Use **F** to move closer and **Home** to frame the whole vehicle.
 

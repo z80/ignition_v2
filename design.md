@@ -836,9 +836,9 @@ The hangar regression with a tapered main pair, rectangular tail pair and single
 - **Jet cockpit** reduces manual stick travel as dynamic pressure rises. It also allows the standard wheels to retract above 4 m when unloaded. Stowed wheels keep their mass but no longer contribute visible geometry, tyre contact, hub collision or aerodynamic drag. Deployment is instantaneous; there is no animated wheel well. The HUD indicates Mach, boost, wheel position and a low descending gear-up warning. Gear position and the armed switch survive saving.
 - **Flight checks.** The automated Peregrine test rolls on dry thrust, arms boost, lifts off before the end of the strip, retracts the wheels, climbs over the hills and exceeds Mach 1.02 near level using stick commands. A separate test starts on short final at 60 m/s, glides to touchdown and brakes to rest on the runway. These are separate checks, not a complete jet circuit or an aircraft autopilot.
 
-**Next, in order:**
+**A7.1 — procedural planforms and vertical profiles.** Double delta, cranked arrow, compound taper, elliptical and ogival delta join the original four patterns. Signed leading-edge sweep on the swept wing allows forward sweep. All nine have straight, gull and inverted gull profiles. Sweep and vertical breaks are independent percentages of developed span. There is no station editor. Curves use sampled sections; each interval supplies a local force, moment arm and convex contact hull. Remove internal end caps from the rendered and wind skins. A single control assignment drives local hinged pieces along the trailing edge. Mass follows developed area and thickness, not projected span. Existing designs default to straight. The entire aircraft remains a single rigid body with unchanged impact destruction rules.
 
-- **A7** — cranked patterns, structural limits and spaceplanes.
+**Later:** Structural failure (A7.2) is deferred. A7.3 covers aerodynamic heating and functional heat protection for all parts, including rockets. Wing fuel storage, engine groups and spaceplanes remain future work.
 
 ### 6.10 Map, manoeuvres and transfers
 

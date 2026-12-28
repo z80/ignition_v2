@@ -628,12 +628,13 @@ func test_wing_patterns_and_bounds() -> void:
 		check(skin.get_faces().size() > 100, "visible skin and wind triangles")
 		check_near(skin.get_aabb().size.x, 4, 0.001, "rendered span")
 		if id == &"wing_swept":
-			check_near(wing.settings.sweep, 15.0, 0.001, "minimum leading edge sweep")
+			wing.configure({"span": 4.0, "chord": 2.0, "tip": 1.0, "sweep": -20.0})
+			check_near(wing.settings.sweep, -20.0, 0.001, "forward leading edge sweep")
 			var front := -INF
 			for point in wing.points:
 				if point.x > 3.99:
 					front = maxf(front, point.y)
-			check_near(front, 1.0 - 4.0 * tan(deg_to_rad(15.0)), 0.001, "sweep at leading edge")
+			check_near(front, 1.0 - 4.0 * tan(deg_to_rad(-20.0)), 0.001, "sweep at leading edge")
 		if id == &"wing_delta":
 			check_equal(wing.points.size(), 25, "pointed tip")
 			wing.configure({"span": 4.0, "chord": 2.0, "clip": 25.0})
@@ -1078,6 +1079,110 @@ func test_jet_exhaust_socket() -> void:
 	check(desk.place(), "refit from catalogue")
 	check(facts.core.get_part_state(&"Turbojet").has_reheat and facts.stages.size() == 1, "one engine and one stage")
 	check_equal(hall.screen._power_columns.size(), 2, "refitting the extension restores boost comparison")
+	hall.close()
+	hall.free()
+	Actions.activate(Actions.Set.MAP)
+
+
+func test_a71_planforms_and_profiles() -> void:
+	var tested := 0
+	for info in PartCatalogue.get_all():
+		if info.wing.is_empty():
+			continue
+		var wing := PartCatalogue.make(info.id) as WingPart
+		for profile in 3:
+			var dims := {"profile": profile, "role": 4, "start": 5, "end": 97, "incidence": 4.5, "trim": 3}
+			wing.configure(dims)
+			var data := wing.describe(Transform3D.IDENTITY)
+			var label := "%s profile %d" % [info.id, profile]
+			var total := 0.0
+			var moment := Vector3.ZERO
+			for fin: Dictionary in data.fins:
+				check(fin.area > 0 and fin.normal.is_normalized(), label + " valid panel")
+				total += fin.area
+				moment += fin.at * fin.area
+			check_near(total, wing.area, 0.0001, label + " area conserved")
+			check_near(total, info.area, 0.002, label + " equal developed area")
+			check((moment / total).distance_to(data.center) < 0.0001, label + " first moment")
+			check_equal(wing.hulls.size(), wing.get_own("CollisionShape3D").size(), label + " piecewise contact")
+			check(wing.flap != null and wing.control_area > 0, label + " hinged")
+			if profile:
+				var sign_z := 1 if profile == 1 else -1
+				check(wing.panels.front().normal.x * sign_z < 0 and wing.panels.back().normal.x * sign_z > 0, label + " opposite slopes")
+				check(wing.span_point(0.32).z * sign_z > 0, label + " bend direction")
+			var original := wing.points.duplicate()
+			dims.port = true
+			wing.configure(dims)
+			var error := 0.0
+			for i in original.size():
+				error = maxf(error, original[i].distance_to(RocketPart.FLIP * wing.points[i]))
+			check_near(error, 0.0, 0.0001, label + " mirrored skin")
+			tested += 1
+		wing.configure({"dihedral": 16})
+		var triangles := 48 * wing.panels.size() + 44
+		if wing.section(1.0).y == 0.0:
+			triangles -= 46 # A pointed tip needs 24 side faces and no end cap.
+		check_equal(wing.wind_faces.size(), triangles * 3, "only external faces on a tilted " + info.title)
+		wing.configure({})
+		if info.id == &"wing_elliptical":
+			check_near(wing.area, PI * wing.settings.chord * wing.settings.span / 4.0, 0.02, "ellipse area")
+		if info.id == &"wing_double_delta":
+			var elbow := wing.section(0.4)
+			var aft := lerpf(-wing.settings.chord * 0.5, wing.section(1).x, 0.4)
+			check_near(elbow.x - elbow.y * 0.5, aft, 0.0001, "double delta has straight rear edge")
+		if info.id == &"wing_ogival":
+			check(wing.section(0.5).y < wing.settings.chord * 0.5, "curved leading edge")
+		wing.free()
+	check_equal(tested, 27, "nine plans with three vertical profiles")
+
+
+func test_a71_editor() -> void:
+	var hall := Hangar.new()
+	tree.root.add_child(hall)
+	hall.open(_airframe())
+	var desk := hall.desk
+	var screen := hall.screen
+	desk.toggle_layout()
+	screen._show_category(RocketPart.Category.AIR)
+	desk.take_new(&"wing_cranked")
+	screen._wing_tab(false, true)
+	screen._wing_profile.item_selected.emit(2)
+	screen._wing_fields.bend.value = 42
+	screen._wing_fields.inner_angle.value = 14
+	check(screen._wing_fields.bend.get_parent().visible, "bend controls shown")
+	screen._wing_tab(false)
+	screen._wing_fields.kink.value = 45
+	screen._wing_fields.chord.value = 2.6
+	screen._wing_tab(true)
+	screen._wing_role.item_selected.emit(1)
+	screen._wing_fields.start.value = 10
+	desk.put_on_wall(1, 0, 3.7, 0.9)
+	check(desk.place(), "place mirrored cranked pair")
+	var saved := JSON.stringify(desk.design.to_dictionary())
+	var copy := VesselDesign.from_dictionary(JSON.parse_string(saved))
+	check_equal(JSON.stringify(copy.to_dictionary()), saved, "profiles and control settings round trip")
+	var right := desk.nodes[3] as WingPart
+	check_equal(right.settings.profile, 2, "inverted gull")
+	check_equal(right.hinges.size(), 3, "control follows sweep and profile bends")
+	screen.facts.core.is_shape_ready()
+	screen._test_stick(1)
+	var angles: PackedFloat64Array = screen.aircraft.angles[right.name]
+	check_equal(angles.size(), right.hinges.size(), "all local hinge angles returned")
+	for i in angles.size():
+		var hinge := right.hinges[i]
+		check(absf(angles[i]) > 0 and hinge.mesh.basis.is_equal_approx(Basis(hinge.axis, angles[i])), "visible hinge follows simulation")
+	hall.camera._process(1.0)
+	hall._process(0.0)
+	desk._handle_part = 3
+	var handles := desk.wing_handles().filter(func(h: Dictionary) -> bool: return h.key == "kink")
+	check_equal(handles.size(), 1, "break handle available")
+	var handle: Dictionary = handles[0]
+	desk._start_drag(handle, handle.pos)
+	desk._drag_to(handle.pos + handle.vector * 5)
+	desk.finish_drag(true)
+	check_near(desk.design.parts[4].get_info().wing.kink, 50.0, 0.01, "opposite break follows handle")
+	desk.undo()
+	check_equal(JSON.stringify(desk.design.to_dictionary()), saved, "undo mirrored break")
 	hall.close()
 	hall.free()
 	Actions.activate(Actions.Set.MAP)

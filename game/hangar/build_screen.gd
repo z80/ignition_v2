@@ -29,6 +29,8 @@ var _wing: VBoxContainer
 var _wing_fields: Dictionary[String, SpinBox] = {}
 var _wing_role: OptionButton
 var _shape_tab: Button
+var _profile_tab: Button
+var _wing_profile: OptionButton
 var _surface_tab: Button
 var _wing_hint: Label
 var _wing_stats: Label
@@ -289,8 +291,9 @@ func _show_wing() -> void:
 	var tabs := HBoxContainer.new()
 	_wing.add_child(tabs)
 	_shape_tab = _button(tabs, "Shape", _wing_tab.bind(false))
+	_profile_tab = _button(tabs, "Profile", _wing_tab.bind(false, true))
 	_surface_tab = _button(tabs, "Controls", _wing_tab.bind(true))
-	for tab: Button in [_shape_tab, _surface_tab]:
+	for tab: Button in [_shape_tab, _profile_tab, _surface_tab]:
 		tab.toggle_mode = true
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tab.add_theme_color_override("font_pressed_color", ORANGE)
@@ -298,13 +301,19 @@ func _show_wing() -> void:
 	_wing_preview.custom_minimum_size.y = 92.0
 	_wing_preview.draw.connect(_draw_wing)
 	_wing.add_child(_wing_preview)
+	_wing_profile = OptionButton.new()
+	_wing_profile.focus_mode = Control.FOCUS_NONE
+	_wing.add_child(_wing_profile)
+	for profile in WingPart.PROFILES:
+		_wing_profile.add_item(profile)
+	_wing_profile.item_selected.connect(_adjust_wing.bind("profile"))
 	_wing_role = OptionButton.new()
 	_wing_role.focus_mode = Control.FOCUS_NONE
 	_wing.add_child(_wing_role)
 	for role in WingPart.ROLES.size():
 		_wing_role.add_item(WingPart.ROLES[role] + [" · no steering", " · roll", " · pitch", " · yaw", " · pitch + roll"][role])
 	_wing_role.item_selected.connect(_select_role)
-	for field: Array in WingPart.controls(info.pattern) + WingPart.SURFACE:
+	for field: Array in WingPart.controls(info.pattern) + WingPart.BEND_FIELDS + WingPart.SURFACE:
 		var key: String = field[0]
 		var row := HBoxContainer.new()
 		_wing.add_child(row)
@@ -323,6 +332,8 @@ func _show_wing() -> void:
 		value.value = info.wing.get(key, field[6])
 		row.add_child(value)
 		value.share(slider)
+		if field in WingPart.BEND_FIELDS:
+			value.set_meta(&"bend", true)
 		if field in WingPart.SURFACE:
 			value.set_meta(&"control", true)
 		_wing_fields[key] = value
@@ -341,8 +352,10 @@ func _show_wing() -> void:
 	_wing_tab(info.wing.has("role"))
 
 
-func _wing_tab(surface: bool) -> void:
-	_shape_tab.set_pressed_no_signal(not surface)
+func _wing_tab(surface: bool, profile := false) -> void:
+	_shape_tab.set_pressed_no_signal(not surface and not profile)
+	_profile_tab.set_pressed_no_signal(profile)
+	_wing_profile.visible = profile
 	_surface_tab.set_pressed_no_signal(surface)
 	_wing_role.visible = surface
 	_sync_wing()
@@ -370,12 +383,24 @@ func _sync_wing() -> void:
 	var info := desk.held.parts[0].get_info()
 	var role: int = info.wing.get("role", 0)
 	_wing_role.select(role)
+	var profile: int = info.wing.get("profile", 0)
+	_wing_profile.select(profile)
 	for key in _wing_fields:
-		var control := _wing_fields[key].has_meta(&"control")
-		_wing_fields[key].get_parent().visible = (_wing_role.visible and role != 0) if control else not _wing_role.visible
+		var show_field := _shape_tab.button_pressed
+		if _wing_fields[key].has_meta(&"control"):
+			show_field = _wing_role.visible and role != 0
+		elif _wing_fields[key].has_meta(&"bend"):
+			show_field = _wing_profile.visible and profile != 0
+		elif key == "dihedral":
+			show_field = profile == 0 and not _wing_role.visible
+		_wing_fields[key].get_parent().visible = show_field
 		if info.wing.has(key):
 			_wing_fields[key].set_value_no_signal(info.wing[key])
 	_wing_hint.text = "Use Mirror for a left/right pair. Pick up a wing to edit it again."
+	if _wing_profile.visible:
+		_wing_hint.text = ["Positive dihedral raises the tips. Negative dihedral lowers them.",
+			"Rise to the bend, then slope down. Set the outer angle to zero for flat tips.",
+			"Drop to the bend, then slope up. Check ground clearance before launch."][profile]
 	if _wing_role.visible:
 		_wing_hint.text = ["Choose a role above to hinge the trailing edge. Fixed wings still generate lift.",
 			"Fit a mirrored pair near the tips. They move in opposite directions.",
@@ -390,35 +415,37 @@ func _draw_wing() -> void:
 	if not desk.held or not _wing.visible:
 		return
 	var info := desk.held.parts[0].get_info()
-	var plan := PackedVector2Array()
-	var front := PackedVector2Array()
-	for p in info.wing_points:
-		plan.append(Vector2(p.x, -p.y))
-		front.append(Vector2(p.x, p.z if info.wing.port else -p.z))
-	var moving := PackedVector2Array()
-	for p in info.control_points:
-		moving.append(Vector2(p.x, -p.y))
-	_draw_profile(plan, Rect2(0, 0, 156, 90), "TOP", moving)
-	_draw_profile(front, Rect2(160, 0, 116, 90), "FRONT")
+	_draw_profile(info, Rect2(0, 0, 156, 90), true)
+	_draw_profile(info, Rect2(160, 0, 116, 90), false)
 
 
-func _draw_profile(points: PackedVector2Array, rect: Rect2, caption: String, moving := PackedVector2Array()) -> void:
-	var hull := Geometry2D.convex_hull(points)
-	var bounds := Rect2(hull[0], Vector2.ZERO)
-	for p in hull:
-		bounds = bounds.expand(p)
+## Project each panel separately. One convex outline would fill in bends and concave edges.
+func _draw_profile(info: PartInfo, rect: Rect2, top: bool) -> void:
+	var bounds := Rect2(Vector2.ZERO, Vector2.ZERO)
+	var outlines: Array[PackedVector2Array] = []
+	for vertices: PackedVector3Array in info.wing_hulls + info.control_hulls:
+		var points := PackedVector2Array()
+		for p in vertices:
+			var position_2d := Vector2(p.x, -p.y if top else (p.z if info.wing.port else -p.z))
+			points.append(position_2d)
+			bounds = bounds.expand(position_2d)
+		outlines.append(Geometry2D.convex_hull(points))
 	var fit := minf((rect.size.x - 18.0) / bounds.size.x, 58.0 / bounds.size.y)
-	for k in hull.size():
-		hull[k] = rect.get_center() + Vector2(0, 7) + (hull[k] - bounds.get_center()) * fit
 	_wing_preview.draw_style_box(_box(Color(0.065, 0.095, 0.14)), rect)
-	_wing_preview.draw_string(get_theme_default_font(), rect.position + Vector2(7, 15), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, DIM)
-	_wing_preview.draw_colored_polygon(hull.slice(0, -1), Color(0.28, 0.55, 0.72))
-	if not moving.is_empty():
-		var flap := Geometry2D.convex_hull(moving)
-		for k in flap.size():
-			flap[k] = rect.get_center() + Vector2(0, 7) + (flap[k] - bounds.get_center()) * fit
-		_wing_preview.draw_colored_polygon(flap.slice(0, -1), ORANGE)
-	_wing_preview.draw_polyline(hull, PALE, 1.5, true)
+	_wing_preview.draw_string(get_theme_default_font(), rect.position + Vector2(7, 15), "TOP" if top else "FRONT", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, DIM)
+	for i in outlines.size():
+		var hull := outlines[i]
+		var moving := i >= info.wing_hulls.size()
+		if hull.size() < 4:
+			continue
+		for k in hull.size():
+			hull[k] = rect.get_center() + Vector2(0, 7) + (hull[k] - bounds.get_center()) * fit
+		_wing_preview.draw_colored_polygon(hull.slice(0, -1), ORANGE if moving else Color(0.28, 0.55, 0.72))
+		if not moving:
+			for k in hull.size() - 1:
+				var outer := is_equal_approx(hull[k].x, hull[k + 1].x)
+				if not outer or i == 0 and hull[k].x < rect.get_center().x or i == info.wing_hulls.size() - 1 and hull[k].x > rect.get_center().x:
+					_wing_preview.draw_line(hull[k], hull[k + 1], PALE, 1.25, true)
 
 
 # --- The rocket
