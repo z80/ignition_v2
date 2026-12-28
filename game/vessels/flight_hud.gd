@@ -114,23 +114,25 @@ func _draw() -> void:
 	if only_words:
 		return
 
-	# Orbit, top right.
 	var right := size.x - 270 * s
-	_panel(Rect2(right, 10 * s, 260 * s, 128 * s))
-	var row := 34 * s
-	for line: Array in [
-		["Highest point", length(i["apoapsis"]) if is_finite(i["apoapsis"]) else "leaves", i["time_to_apoapsis"]],
-		["Lowest point", length(i["periapsis"]) if i["periapsis"] > -0.9 * _radius() else "–", i["time_to_periapsis"]],
-	]:
-		_text(Vector2(right + 12 * s, row), line[0], 15 * s, DIM)
-		_text(Vector2(right + 104 * s, row), line[1], 19 * s, PALE, HORIZONTAL_ALIGNMENT_RIGHT, 144 * s)
-		if is_finite(line[2]) and line[2] > 0.0 and i["ground_height"] > 100.0:
-			_text(Vector2(right + 104 * s, row + 18 * s), "in " + time(line[2]), 13 * s, DIM, HORIZONTAL_ALIGNMENT_RIGHT, 144 * s)
-		row += 42 * s
-	_text(Vector2(right + 12 * s, row), "Orbit speed", 15 * s, DIM)
-	_text(Vector2(right + 104 * s, row), speed(i["orbit_speed"]), 19 * s, PALE, HORIZONTAL_ALIGNMENT_RIGHT, 144 * s)
+	if pilot.vessel.aircraft:
+		_draw_aircraft(s, right, i)
+	else:
+		_panel(Rect2(right, 10 * s, 260 * s, 128 * s))
+		var row := 34 * s
+		for line: Array in [
+			["Highest point", length(i["apoapsis"]) if is_finite(i["apoapsis"]) else "leaves", i["time_to_apoapsis"]],
+			["Lowest point", length(i["periapsis"]) if i["periapsis"] > -0.9 * _radius() else "–", i["time_to_periapsis"]],
+		]:
+			_text(Vector2(right + 12 * s, row), line[0], 15 * s, DIM)
+			_text(Vector2(right + 104 * s, row), line[1], 19 * s, PALE, HORIZONTAL_ALIGNMENT_RIGHT, 144 * s)
+			if is_finite(line[2]) and line[2] > 0.0 and i["ground_height"] > 100.0:
+				_text(Vector2(right + 104 * s, row + 18 * s), "in " + time(line[2]), 13 * s, DIM, HORIZONTAL_ALIGNMENT_RIGHT, 144 * s)
+			row += 42 * s
+		_text(Vector2(right + 12 * s, row), "Orbit speed", 15 * s, DIM)
+		_text(Vector2(right + 104 * s, row), speed(i["orbit_speed"]), 19 * s, PALE, HORIZONTAL_ALIGNMENT_RIGHT, 144 * s)
 
-	_draw_plan(s, right)
+		_draw_plan(s, right)
 
 	# Time, top left.
 	_panel(Rect2(10 * s, 10 * s, 210 * s, (58 + _get_crew_height()) * s))
@@ -392,9 +394,36 @@ func _draw_bar(rect: Rect2, part: float, color: Color, s: float) -> void:
 	draw_rect(Rect2(rect.position.x, rect.end.y - high, rect.size.x, high), color)
 
 
+func _draw_aircraft(s: float, right: float, i: Dictionary) -> void:
+	var ship := pilot.vessel
+	var nose: Vector3 = i.nose
+	var heading := fposmod(rad_to_deg(atan2(nose.dot(i.east), nose.dot(i.north))), 360.0)
+	var flight: Vector3 = i.air_velocity
+	var alpha := "–" if flight.y < 2.0 else "%+.1f°" % rad_to_deg(atan2(-flight.z, flight.y))
+	var roll := atan2(-ship.global_basis.x.dot(i.up), ship.global_basis.z.dot(i.up))
+	_panel(Rect2(right, 10 * s, 260 * s, 128 * s))
+	var row := 36 * s
+	for pair: Array in [["Heading", "%03d°" % (roundi(heading) % 360)], ["Bank", "%+.1f°" % rad_to_deg(roll)],
+			["Angle of attack", alpha], ["Above ground", "%.1f m" % i.ground_height]]:
+		_text(Vector2(right + 12 * s, row), pair[0], 15 * s, DIM)
+		_text(Vector2(right + 128 * s, row), pair[1], 18 * s, PALE, HORIZONTAL_ALIGNMENT_RIGHT, 118 * s)
+		row += 29 * s
+
+
 func _draw_stages(s: float, core: IgnVessel) -> void:
 	var y := size.y - 24 * s
 	var i := pilot.vessel.instruments
+	if pilot.vessel.aircraft:
+		var ship := pilot.vessel
+		var wheels := "Parked" if ship.is_resting else ("Rolling" if ship.wheels_down > 0 else "Airborne")
+		var brakes := "BRAKING" if ship.brakes else "%s: wheel brakes" % Actions.label(&"wheel_brake")
+		_panel(Rect2(10 * s, y - 55 * s, 270 * s, 69 * s))
+		_text(Vector2(22 * s, y - 30 * s), "%s   ·   %s" % [wheels, brakes], 16 * s, ORANGE if ship.brakes else PALE)
+		_text(Vector2(22 * s, y - 6 * s), "Fuel %.1f kg   ·   %.1f kN" % [i.total_fuel, i.thrust / 1000.0], 16 * s, PALE)
+		var fraction: float = i.total_fuel / maxf(i.total_capacity, 1.0)
+		draw_rect(Rect2(22 * s, y + 2 * s, 238 * s, 4 * s), Color(1, 1, 1, 0.15))
+		draw_rect(Rect2(22 * s, y + 2 * s, 238 * s * fraction, 4 * s), ORANGE)
+		return
 	var rows := []
 	var burning := true
 	for stage: Dictionary in _stages:

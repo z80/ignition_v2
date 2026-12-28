@@ -60,7 +60,7 @@ Wings start fixed. Open **Controls** to give the trailing edge a steering role.
 **Horizontal construction.** The nose points towards the door. Mirror puts a copy on the opposite side **at the same height**;
 radial 2x puts it half a turn round the tank instead. A centreline mount, for example a vertical tail, stays single in Mirror.
 Branches are reflected with their children. Attach a tank to one of two mirrored side decouplers to fit both tanks at once.
-The view is remembered in the saved design. The launch pad still launches vertically.
+The view is remembered in the saved design. A cockpit with wheeled gear starts on the runway. Other vehicles still launch vertically from the pad.
 
 Hover over a mounted wing in horizontal view. Drag the centre tip handle to change span, or hold **Shift** before dragging it
 to change dihedral. The other handles adjust root chord, tip size and sweep where the pattern allows. Right click to cancel a
@@ -86,7 +86,19 @@ With **Balance** on, yellow marks the centre of mass and blue the pitch neutral 
 
 ![Roll response with full tanks](images/aircraft_tunnel.jpg)
 
-This is one test at 40 m/s in sea-level air and 5° angle of attack, without engine thrust or steering assistance. It does not guarantee takeoff, level flight or recovery from a stall. The launch checklist is still for the upright rocket pad.
+This is one test at 40 m/s in sea-level air and 5° angle of attack, without engine thrust or steering assistance. It does not guarantee takeoff, level flight or recovery from a stall. The aircraft checklist checks installed parts; it cannot certify that the plane will fly.
+
+**Try a plane.** In the hangar choose **Open → Skylark**. You can pick up any part and change it. Choose **To the runway** to start facing north on the marked strip next to the hangar. The cockpit has no reaction wheels. Attitude hold starts off, and the rocket autopilot does not fly the plane.
+
+![Skylark and the landing gear catalogue](images/skylark_hangar.jpg)
+
+- **Take off:** press **Space** once. Use small taps of **A/D** to steer. With the supplied trim, let the speed build to about 36 m/s; the nose should lift by itself. Avoid holding full elevator.
+- **Fly:** **W/S** pitch down/up, **Q/E** roll left/right, **A/D** control the rudder. Use **Shift/Ctrl** to raise/lower power, **Z** for full power and **X** to cut it. The camera follows your heading. The upper right shows heading, bank, angle of attack and height above the terrain.
+- **Return:** the ground rises to the northeast. For a left circuit, climb clear, turn west, fly south past the hangar, then turn left again to line up from the south on heading 000°. Aim for about 35–36 m/s on final. Ease the nose up to slow the descent, level the wings, cut power and hold **B** to brake after touchdown. Use **F** once stopped to get out.
+
+![Skylark climbing clear of the runway](images/skylark_climb.jpg)
+
+**Build your own.** Start with the cockpit in *Cabins*. The tractor propeller in *Engines* attaches to the front. The fuel fuselage in *Tanks* goes behind it and the tail cone in *Air* closes the rear. Fit the wings and controls, then choose *Landing*. Mount the steerable nose gear underneath the cockpit. Mirror the main legs 45° below the fuselage sides, just aft of the yellow mass marker. Check that all three wheels reach the same ground plane and the propeller has clearance. Try both full and low fuel in the wind tunnel.
 
 **Dock a ship** takes a whole ship from the list into the hand and puts it onto a free docking port, on top or at a side.
 Only ships that have a free port themselves are in the list, your own too. Each docked ship keeps its own name, crew,
@@ -120,12 +132,13 @@ The orange sentence at the top always says what comes next.
 | Keys | Effect |
 |---|---|
 | Space | Next stage. The first press starts the engine |
+| B | Hold wheel brakes on an aircraft |
 | W S, A D, Q E | Nose down and up, left and right, roll |
 | Shift, Ctrl | More and less thrust |
 | Z, X | Full thrust, engines off |
 | T | **ATT**: holds the attitude, or lets the vessel turn freely |
 | 1, 2, 3 | **AIM**: turns the nose along the flight, against it (for braking), or to the orange ring of the guide |
-| G | **AP**: the autopilot steers, throttles and drops stages |
+| G | **AP**: rocket autopilot steers, throttles and drops stages |
 | N | Plans the next step: to the Moon, landing, home |
 | L | Landing legs |
 | M | Map: path, launch pad and where you will land. Drag to turn, wheel to zoom, double click to bring something to the middle |

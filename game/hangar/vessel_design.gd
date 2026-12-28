@@ -384,6 +384,8 @@ func build_parts(root: Node3D) -> Array[RocketPart]:
 			node.configure(part.get_info().wing)
 		elif part.reflected:
 			node.reflect_part()
+		if node.has_method(&"align_axle"):
+			node.align_axle(part.at)
 		node.name = part.name
 		node.stage = part.stage
 		node.stretch = part.stretch
@@ -705,7 +707,13 @@ func is_lander() -> bool:
 
 
 ## "to the Moon and back", for lists.
+func uses_runway() -> bool:
+	return parts.any(func(p: Part) -> bool: return p.id == &"cockpit") and parts.any(func(p: Part) -> bool: return p.id in [&"main_gear", &"nose_gear"])
+
+
 func describe_goal() -> String:
+	if uses_runway():
+		return "Runway"
 	if is_lander():
 		return "a lander, to be docked"
 	var goal := DESTINATIONS.get(destination, DESTINATIONS[&""]) as String

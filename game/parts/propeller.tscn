@@ -1,0 +1,42 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/models/airframe.gd" id="1"]
+[ext_resource type="Script" path="res://parts/modules/propeller_module.gd" id="2"]
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
+
+[sub_resource type="CylinderShape3D" id="sweep"]
+height = 0.12
+radius = 1.08
+
+[node name="Propeller" type="Node3D"]
+script = ExtResource("1")
+title = "Tractor propeller"
+description = "Three blades pull a light plane through the air. Fit it ahead of the cockpit and leave room for the tips."
+category = 2
+price = 320.0
+dry_mass = 155.0
+radius = 0.6
+height = 0.9
+form = 3
+
+[node name="Model" type="MeshInstance3D" parent="."]
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+
+[node name="Engine" type="Node3D" parent="."]
+position = Vector3(0, 0.615, 0)
+script = ExtResource("2")
+thrust = 8200.0
+exhaust_speed_space = 104000.0
+exhaust_speed_ground = 104000.0
+swing = 0.0
+
+[node name="Blades" type="MeshInstance3D" parent="Engine" groups=["rotor"]]
+metadata/rotor = true
+
+[node name="Sweep" type="CollisionShape3D" parent="Engine"]
+shape = SubResource("sweep")
+
+[node name="Bottom" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("point")

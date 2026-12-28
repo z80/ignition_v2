@@ -8,7 +8,7 @@ var _list: VBoxContainer
 
 
 func _init() -> void:
-	super("Choose a rocket", 700.0, 560.0)
+	super("Choose a vehicle", 700.0, 560.0)
 	_list = MenuLook.list(box)
 
 
@@ -22,7 +22,7 @@ func refresh() -> void:
 	for title in own:
 		_add(VesselDesign.load_file(VesselDesign.path_of(title)))
 	if own.is_empty():
-		MenuLook.label(_list, "Rockets that you save in the hangar appear here.", 15, MenuLook.DIM)
+		MenuLook.label(_list, "Vehicles that you save in the hangar appear here.", 15, MenuLook.DIM)
 
 
 func _add(design: VesselDesign) -> void:

@@ -33,7 +33,8 @@ func read(new_design: VesselDesign, nodes: Array[RocketPart]) -> void:
 			faces.append_array(part.at * (nodes[k] as WingPart).wind_faces)
 			continue
 		for model: MeshInstance3D in nodes[k].get_own("MeshInstance3D"):
-			faces.append_array(part.at * nodes[k]._relative(model) * model.mesh.get_faces())
+			if not model.has_meta(&"rotor"):
+				faces.append_array(part.at * nodes[k]._relative(model) * model.mesh.get_faces())
 	core.set_parts(list)
 	if not faces.is_empty():
 		core.set_shape(faces, nodes.any(func(node: RocketPart) -> bool: return node is WingPart))
@@ -115,6 +116,20 @@ func get_goals() -> Array:
 	var out := []
 	var people := design.get_people()
 	out.append(["On board: %s" % " and ".join(people) if not people.is_empty() else "A place for the crew", design.has(&"is_command")])
+	if design.parts.any(func(p: VesselDesign.Part) -> bool: return p.id == &"cockpit"):
+		var roles := 0
+		var main := 0
+		var nose := false
+		var prop := false
+		for part in design.parts:
+			roles |= [0, 1, 2, 4, 3][int(part.get_info().wing.get("role", 0))]
+			main += int(part.id == &"main_gear")
+			nose = nose or part.id == &"nose_gear"
+			prop = prop or part.id == &"propeller"
+		out.append(["Propeller and fuel supply", prop and not stages.is_empty()])
+		out.append(["Roll, pitch and yaw controls", roles == 7])
+		out.append(["Nose wheel and two main wheels", nose and main >= 2])
+		return out
 	out.append(["Takes off: pushes %.1f times its weight" % lift, lift >= 1.15])
 	var target: String = {&"moon": "the Moon and back", &"rust": "Mars and back"}.get(design.destination, "orbit")
 	out.append(["For %s: %d of %d m/s" % [target, roundi(speed_change), roundi(get_needed_speed())], speed_change >= get_needed_speed()])
@@ -214,6 +229,15 @@ func get_advice() -> String:
 		return mistake
 	if not design.has(&"is_command"):
 		return "Somebody has to fly it: add a capsule."
+	if design.parts.any(func(p: VesselDesign.Part) -> bool: return p.id == &"cockpit"):
+		var checks := get_goals()
+		if not checks[1][1]:
+			return "Attach the propeller ahead of the cockpit and a fuel fuselage behind it."
+		if not checks[2][1]:
+			return "Use wing Controls for roll, pitch and yaw. Check the responses in horizontal view."
+		if not checks[3][1]:
+			return "Fit nose gear underneath and mirror the main wheels just behind the yellow mass marker."
+		return "Check full and empty fuel balance, then try the runway."
 	var is_lander := design.is_lander()
 	if not _has(&"chute") and not is_lander:
 		return "Put a parachute on top of the capsule."

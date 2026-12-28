@@ -257,6 +257,14 @@ func update(vessel: Vessel) -> void:
 	is_idle = false
 	if i.is_empty():
 		return
+	if vessel.aircraft:
+		if vessel.state == Vessel.State.RESTING:
+			text = "%s: take off   ·   %s / %s: steer   ·   Hold %s: brakes" % [Actions.label(&"stage"), Actions.label(&"yaw_left"), Actions.label(&"yaw_right"), Actions.label(&"wheel_brake")]
+		elif vessel.wheels_down > 0:
+			text = "%s: cut power   ·   %s: brakes   ·   %s: gently raise nose" % [Actions.label(&"throttle_cut"), Actions.label(&"wheel_brake"), Actions.label(&"pitch_up")]
+		else:
+			text = ""
+		return
 	var top := vessel._top_of_air()
 	if vessel.state == Vessel.State.RESTING:
 		_on_the_ground(vessel, i)

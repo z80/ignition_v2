@@ -46,12 +46,22 @@ func make_all() -> void:
 		if part is WingPart:
 			middle = (part.get_node("Model") as MeshInstance3D).get_aabb().get_center()
 			look = Vector3(-0.12, -0.20, -1.0).normalized()
+		if part.has_method(&"align_axle"):
+			part.rotation.z = -PI / 2
+			part.align_axle(Transform3D(Basis(Vector3.UP, PI / 2), Vector3.ZERO))
+			middle = Vector3.DOWN * (part.axle.x + 0.24) * 0.5
+		elif info.id == &"propeller":
+			look = Vector3(-0.30, -1.0, -0.32).normalized()
 		if info.legs:
 			middle = Vector3(0.0, 0.9, 0.0)
 		camera.global_transform = Transform3D(Basis.looking_at(look), middle - look * 12.0)
 		camera.size = maxf(maxf(info.height, 1.8 if info.legs else 0.0), info.radius * 2.0) * 1.22 + 0.15
 		if part is WingPart:
 			camera.size = (part.get_node("Model") as MeshInstance3D).get_aabb().get_longest_axis_size() * 1.20
+		elif part.has_method(&"align_axle"):
+			camera.size = part.axle.x + 0.62
+		elif info.id == &"propeller":
+			camera.size = 2.52
 		await RenderingServer.frame_post_draw
 		await RenderingServer.frame_post_draw
 		if not is_inside_tree():

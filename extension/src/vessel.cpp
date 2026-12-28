@@ -17,6 +17,12 @@ Quaternion to_godot(const ign::Quat &q) { return Quaternion(q.x, q.y, q.z, q.w);
 Array to_array(const ign::Vec3 &v) { return Array::make(v.x, v.y, v.z); }
 ign::Vec3 from_array(const Array &a) { return a.size() == 3 ? ign::Vec3(a[0], a[1], a[2]) : ign::Vec3(); }
 
+ign::AirState engine_air(IgnWorldView *world, const ign::Flight &flight) {
+	ign::AirState air = world->air_at(flight);
+	air.underwater = world->height_over_sea(flight) < 0.0;
+	return air;
+}
+
 ign::VesselPart to_part(const Dictionary &d) {
 	ign::VesselPart p;
 	const auto number = [&](const char *name, double usual) { return static_cast<double>(d.get(name, usual)); };
@@ -34,6 +40,7 @@ ign::VesselPart to_part(const Dictionary &d) {
 	p.eject = to_core(d.get("eject", Vector3(0, -1, 0)));
 	p.eject_speed = number("eject_speed", 0.9);
 	p.solid = d.get("solid", false);
+	p.propeller = d.get("propeller", false);
 	p.thrust = number("thrust", 0.0);
 	p.exhaust_space = number("exhaust_space", 0.0);
 	p.exhaust_ground = number("exhaust_ground", 0.0);
@@ -84,6 +91,7 @@ Dictionary from_part(const ign::VesselPart &p) {
 	d["fuel"] = p.fuel;
 	d["capacity"] = p.capacity;
 	d["running"] = p.running;
+	d["propeller"] = p.propeller;
 	d["chute_armed"] = p.chute_armed;
 	d["chute_open"] = p.chute_open;
 	d["gas"] = p.gas;
@@ -471,7 +479,7 @@ Dictionary IgnVessel::get_launch_window(IgnWorldView *world, const Ref<IgnVessel
 bool IgnVessel::fly(IgnWorldView *world, double delta) {
 	ERR_FAIL_NULL_V(world, false);
 	take_shape();
-	const auto air = [&](const ign::Flight &f) { return world->air_at(f); };
+	const auto air = [&](const ign::Flight &f) { return engine_air(world, f); };
 	const ign::System &system = world->system_core();
 	vessel.flight = ign::seen_from(system, vessel.flight, system.choose_reference(vessel.flight.motion.r, vessel.flight.reference, vessel.flight.time, vessel.flight.reference));
 	double left = delta;
@@ -484,7 +492,7 @@ bool IgnVessel::fly(IgnWorldView *world, double delta) {
 		}
 	}
 	const ign::MassProperties m = vessel.mass();
-	last = vessel.forces(world->air_at(vessel.flight), controls, m, 0.02);
+	last = vessel.forces(air(vessel.flight), controls, m, 0.02);
 	return true;
 }
 
@@ -494,6 +502,9 @@ bool IgnVessel::coast(IgnWorldView *world, double delta) {
 	vessel.flight = ign::fly(world->system_core(), vessel.flight, vessel.flight.time + delta, {}, {}, &hit);
 	vessel.momentum = ign::Vec3();
 	last = ign::Vessel::Forces();
+	for (auto &p : vessel.parts) {
+		p.burns = false;
+	}
 	return hit < 0;
 }
 
@@ -512,7 +523,7 @@ int IgnVessel::drift(IgnWorldView *world, double until, bool burns_up) {
 	ERR_FAIL_NULL_V(world, FLIES);
 	take_shape();
 	const ign::System &system = world->system_core();
-	const auto air = [&](const ign::Flight &f) { return world->air_at(f); };
+	const auto air = [&](const ign::Flight &f) { return engine_air(world, f); };
 	ign::Controls nobody = controls;
 	nobody.throttle = 0.0;
 	nobody.turn = ign::Vec3();
@@ -558,7 +569,7 @@ int IgnVessel::drift(IgnWorldView *world, double until, bool burns_up) {
 			return HITS;
 		}
 	}
-	last = vessel.forces(world->air_at(vessel.flight), nobody, vessel.mass(), 0.02);
+	last = vessel.forces(air(vessel.flight), nobody, vessel.mass(), 0.02);
 	return FLIES;
 }
 
@@ -619,6 +630,9 @@ void IgnVessel::keep(IgnWorldView *world) {
 	vessel.flight.motion.v = system.spin(vessel.flight.reference).cross(vessel.flight.motion.r);
 	vessel.q = (body * rest_turn).normalized();
 	last = ign::Vessel::Forces();
+	for (auto &p : vessel.parts) {
+		p.burns = false;
+	}
 }
 
 double IgnVessel::get_yield(IgnWorldView *world, const Vector3 &at, const Vector3 &direction) const {
@@ -790,12 +804,14 @@ PackedVector3Array IgnVessel::get_push(IgnWorldView *world, double delta) {
 	ERR_FAIL_NULL_V(world, out);
 	take_shape();
 	ign::AirState air = world->air_at(vessel.flight);
-	// An engine has its own oxygen and goes on under water, but every 10 m weigh as much as all the air.
-	air.pressure += std::max(-world->height_over_sea(vessel.flight), 0.0) / 10.1;
+	const double sea_height = world->height_over_sea(vessel.flight);
+	air.underwater = sea_height < 0.0;
+	// Rockets carry oxygen, but every 10 m of water weigh as much as all the air.
+	air.pressure += std::max(-sea_height, 0.0) / 10.1;
 	const ign::MassProperties m = vessel.mass();
 	// Whoever only floats does not hold an attitude against the sea.
 	ign::Controls wanted = controls;
-	if (world->height_over_sea(vessel.flight) < 0.5 && controls.throttle == 0.0) {
+	if (sea_height < 0.5 && controls.throttle == 0.0) {
 		wanted.hold = ign::Controls::Hold::Off;
 	}
 	last = vessel.forces(air, wanted, m, delta);
@@ -808,7 +824,7 @@ PackedVector3Array IgnVessel::get_push(IgnWorldView *world, double delta) {
 	const ign::Vec3 v = vessel.flight.motion.v - planet.cross(r);
 	ign::Vec3 a = system.gravity(system.snapshot(vessel.flight.time), vessel.flight.reference, r) + ign::turning_frame_acceleration(planet, r, v);
 	ign::Vec3 torque = to_world * (vessel.q * last.torque);
-	const double depth = 0.8 - world->height_over_sea(vessel.flight);
+	const double depth = 0.8 - sea_height;
 	if (depth > 0.0) {
 		// Floats: empty tanks and capsules are light.
 		const double under = std::min(depth / 1.6, 1.0);
@@ -863,7 +879,7 @@ Dictionary IgnVessel::get_part_state(const StringName &name) const {
 					d["deflection"] = fin.deflection;
 				}
 			}
-			d["burns"] = p.running && p.thrust > 0.0 && last.flow > 0.0;
+			d["burns"] = p.running && p.burns;
 			if (!p.jets.empty()) {
 				PackedFloat32Array open;
 				for (size_t k = 0; k < p.jets.size(); ++k) {
@@ -932,9 +948,18 @@ Dictionary IgnVessel::get_instruments(IgnWorldView *world) const {
 	d["turn"] = to_godot(to_world * vessel.q);
 	d["mass"] = m.mass;
 	d["thrust"] = last.thrust;
-	double strongest = 0.0;
+	d["rocket_thrust"] = last.rocket_thrust;
+	const ign::AirState air = engine_air(world, f);
+	const auto relative = vessel.q.conjugate() * (f.motion.v - air.velocity);
+	d["air_velocity"] = to_godot(relative);
+	const double forward = relative.y;
+	double strongest = 0.0, total_fuel = 0.0, total_capacity = 0.0;
 	for (const ign::VesselPart &p : vessel.parts) {
-		strongest += p.running ? p.thrust : 0.0;
+		total_fuel += p.fuel;
+		total_capacity += p.capacity;
+		if (p.running) {
+			strongest += p.propeller ? p.engine_output(air, forward, 1.0).thrust : p.thrust;
+		}
 	}
 	const double gravity = body.mu / f.motion.r.length_squared();
 	const double r = f.motion.r.length(), highest = orbit.is_closed() ? orbit.apoapsis() : r;
@@ -946,7 +971,9 @@ Dictionary IgnVessel::get_instruments(IgnWorldView *world) const {
 	d["load"] = last.force.length() / (m.mass * ign::standard_gravity);
 	d["air_pressure"] = last.pressure;
 	d["mach"] = last.mach;
-	d["air_density"] = world->air_at(f).density;
+	d["air_density"] = air.density;
+	d["total_fuel"] = total_fuel;
+	d["total_capacity"] = total_capacity;
 	d["fuel"] = vessel.fuel_of_engines();
 	d["fuel_capacity"] = vessel.capacity_of_engines();
 	d["stage"] = vessel.current_stage();

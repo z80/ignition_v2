@@ -35,6 +35,8 @@ struct Jet {
 	Vec3 push; // On the vessel, N.
 };
 
+struct AirState;
+
 struct VesselPart {
 	std::string name;
 	Quat turn; // Its own axes to those of the vessel.
@@ -49,12 +51,18 @@ struct VesselPart {
 	Vec3 eject = Vec3(0, -1, 0); // Where it flies when it separates, axes of the vessel.
 	double eject_speed = 0.9; // m/s, for the lighter half.
 
-	double thrust = 0.0; // In space, N.
-	double exhaust_space = 0.0, exhaust_ground = 0.0; // Speed of the exhaust, m/s.
+	double thrust = 0.0; // N in space, or static at sea level for a propeller.
+	double exhaust_space = 0.0, exhaust_ground = 0.0; // m/s. For props, rated thrust divided by fuel flow only.
 	double gimbal = 0.0; // rad
 	Vec3 nozzle;
 	bool running = false;
+	bool burns = false; // Actually drawing fuel in the last force sample.
+	bool propeller = false;
 	bool solid = false; // Burns at full thrust until it is empty, whatever the throttle says.
+	struct Output {
+		double thrust = 0.0, flow = 0.0; // N, kg/s, assuming fuel is available.
+	};
+	Output engine_output(const AirState &air, double forward, double throttle) const;
 
 	std::vector<Jet> jets;
 	double jet_exhaust = 700.0; // m/s
@@ -85,6 +93,7 @@ struct AirState {
 	double sound = 340.0; // m/s
 	Vec3 velocity; // Of the air, in the same axes as the flight.
 	double height = 0.0; // Above the ground; parachutes wait for it.
+	bool underwater = false; // Sea level is not necessarily the ground.
 };
 
 struct Controls {
@@ -115,6 +124,7 @@ public:
 		Vec3 torque; // N m around the centre of mass, axes of the vessel.
 		Vec3 push; // The part of the force that comes from the engines.
 		double thrust = 0.0, flow = 0.0; // Of all engines: N, kg/s.
+		double rocket_thrust = 0.0; // Only exhaust jets cause blast and smoke.
 		double pressure = 0.0; // Of the oncoming air, Pa.
 		double mach = 0.0;
 	};
@@ -176,12 +186,12 @@ public:
 	bool has_engines() const; // Running or not, with or without fuel.
 	bool has_sleeping_engines() const; // A later stage has one.
 	double burn_time(double speed_change) const; // s at full thrust, over several stages if necessary.
-	double fuel_of_engines() const; // kg that the running engines can reach.
+	double fuel_of_engines(bool rockets_only = false) const; // kg that the running engines can reach.
 	double capacity_of_engines() const;
 	struct StageInfo {
 		int stage;
 		double speed_change = 0.0; // m/s, in space.
-		double duration = 0.0; // s at full thrust
+		double duration = 0.0; // s at full thrust, static sea-level conditions for propellers.
 		double thrust_space = 0.0, thrust_ground = 0.0; // N, at its beginning.
 		double mass = 0.0; // kg, at its beginning.
 	};
@@ -235,6 +245,7 @@ public:
 	void forget_held_attitude() { holding = false; }
 
 private:
+	std::vector<StageInfo> stage_estimates(bool vacuum) const;
 	std::vector<int> reachable_tanks(int engine) const;
 	bool is_docked(int child) const; // To the part on which it hangs.
 	std::vector<int> groups() const; // For each part the first one between the same docking ports.

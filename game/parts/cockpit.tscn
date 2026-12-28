@@ -1,0 +1,29 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/models/airframe.gd" id="1"]
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
+
+[node name="Cockpit" type="Node3D"]
+script = ExtResource("1")
+title = "Cockpit"
+description = "One seat under a bubble canopy. Fit a propeller to the nose and use control surfaces to steer."
+category = 0
+price = 420.0
+dry_mass = 310.0
+radius = 0.6
+height = 2.0
+seats = 1
+has_walls = true
+form = 0
+
+[node name="Model" type="MeshInstance3D" parent="."]
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+
+[node name="Top" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0)
+script = ExtResource("point")
+
+[node name="Bottom" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("point")

@@ -5,6 +5,7 @@ extends Node
 var vessel: Vessel
 
 var _engine: AudioStreamPlayer
+var _prop: AudioStreamPlayer
 var _wind: AudioStreamPlayer
 var _separate: AudioStreamPlayer
 var _dock: AudioStreamPlayer
@@ -13,6 +14,7 @@ var _gas: AudioStreamPlayer
 
 func _ready() -> void:
 	_engine = _player(1.0, Sound.ENGINES)
+	_prop = _player(1.0, Sound.ENGINES, _propeller_loop())
 	_wind = _player(3.4, Sound.EFFECTS)
 	_separate = AudioStreamPlayer.new()
 	_separate.stream = preload("res://vessels/sounds/separate.wav")
@@ -27,6 +29,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_engine.stop()
+	_prop.stop()
 	_wind.stop()
 	_separate.stop()
 	_dock.stop()
@@ -55,11 +58,31 @@ func _player(pitch: float, bus: StringName, stream: AudioStreamWAV = preload("re
 	return out
 
 
+## One seamless revolution cycle with an engine fundamental and three blade passes.
+func _propeller_loop() -> AudioStreamWAV:
+	var sample := AudioStreamWAV.new()
+	sample.mix_rate = 24000
+	sample.format = AudioStreamWAV.FORMAT_16_BITS
+	var data := PackedByteArray()
+	data.resize(1200)
+	for i in 600:
+		var a := TAU * i / 600.0
+		var motor := 0.22 * sin(a) + 0.23 * sin(2 * a) + 0.08 * sin(4 * a)
+		var blades := 0.25 * sin(3 * a) + 0.12 * sin(6 * a) + 0.05 * sin(9 * a)
+		data.encode_s16(i * 2, roundi((motor + blades) * 28000))
+	sample.data = data
+	return sample
+
+
 func _process(delta: float) -> void:
 	var engine := 0.0
+	var prop := 0.0
 	var wind := 0.0
 	if vessel and is_instance_valid(vessel) and vessel.state != Vessel.State.DESTROYED and not vessel.instruments.is_empty():
-		var strong: float = vessel.instruments["thrust"]
+		var strong: float = vessel.instruments["rocket_thrust"]
+		if vessel.instruments["thrust"] > strong:
+			prop = 0.05 + vessel.core.throttle * 0.15
+			_prop.pitch_scale = lerpf(_prop.pitch_scale, 0.43 + vessel.core.throttle * 0.57, minf(delta * 4, 1))
 		engine = clampf(strong / 60000.0, 0.0, 1.0) * 0.6 + (0.25 if strong > 0.0 else 0.0)
 		wind = clampf(vessel.instruments["air_pressure"] / 9000.0, 0.0, 1.0) * 0.5 + clampf(vessel.air_show.heat, 0.0, 1.2) * 0.35
 	var gas := 0.0
@@ -70,6 +93,7 @@ func _process(delta: float) -> void:
 					gas += open
 	_adjust(_gas, clampf(gas * 0.12, 0.0, 0.45), delta * 2.0)
 	_adjust(_engine, engine, delta)
+	_adjust(_prop, prop, delta)
 	_adjust(_wind, wind, delta)
 
 

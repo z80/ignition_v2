@@ -814,9 +814,18 @@ Horizontal balance uses the A0 pitch neutral point instead of the rocket's combi
 
 The hangar regression with a tapered main pair, rectangular tail pair and single clipped delta rudder illustrates the distinction: at full tanks the mass centre is 0.39 m ahead of neutral and the elevators can balance the pitch moment. At 10% fuel it is 0.91 m ahead, still restoring but beyond elevator authority at this test point. This does not demonstrate level flight or takeoff.
 
+**A5 — powered flight and rolling gear.** A cockpit and wheeled gear select the runway independently of editor orientation. The ready-made **Skylark** uses the same sockets, mirror links and control settings as user designs. One seat, no reaction wheels. The 4.8 m fuselage holds 130 kg of fuel; a tractor propeller pulls from the nose. The tail cone is a separate fairing. Airframe and tyre dimensions, masses, tyre forces and power are game tuning, not specifications for a real aircraft.
+
+![Skylark on the runway](docs/images/skylark_runway.jpg)
+
+- The fixed-pitch propeller uses a smooth falloff from 8.2 kN static thrust to zero at 130 m/s forward through the air. Throttle and density scale available power. Fuel is charged for power rather than useful pull; the existing effective exhaust-speed field encodes rated consumption, not a rocket specific impulse. No thrust in vacuum or underwater. Propellers do not earn orbital delta-v, rocket plumes or blast. Only the cowling and spinner enter the wind table. A separate swept disk protects the rotating blades in ground collisions.
+- **Propeller wash** lifts dust and pushes people, separately from rocket smoke. Spectators, villagers and the player lean into the outer wash or tumble in the stronger stream. There is no crater or debris jet. The disk projects a widening cone backwards. The runway and terrain are sampled along and across it; only points inside that cone lift dust. Nose-up brings the wash down; nose-down lifts it away. The effect follows actual propeller thrust. Dust stays in the local ground frame and disperses after shutdown. There is no material lookup.
+- In the flight scene select **PropellerWash**. **Wash Cone** controls half-angle (12°), reach (35 m), sampling stations (8) and wind speed for people (36 m/s at the disk at full Skylark power). **Dust** controls turbulence (0.25), lifetime (2.5 s), drift speed (55 m/s), drag (0.7/s), lift speed, puff size, opacity, tint, particle limit and emission rate.
+- The single 500 m by 34 m runway is fixed to the home launch site. Each deployed wheel ray samples the physical surface under the axle. A spring and damper carry the load; forward rolling resistance, side grip, nose steering and brakes act at the contact point. The solid hub limits suspension travel. This is fixed landing gear, not retractable. The aircraft remains a normal vessel using the same atmosphere, moving world and flight core.
+- The test pilot in `test_skylark_runway_circuit` commands only throttle, normalised stick axes and brakes. No attitude hold, autopilot, direct pose updates or corrective forces. The test checks a three-wheel roll, climb before the end of the runway, two left turns with a downwind leg to the west, touchdown and a stop on the strip. The nearby hills to the northeast make a low right turn a poor choice. A separate test checks launch from the hangar, saving and loading, nose steering and braking. This is a reference flight, not an aircraft autopilot.
+
 **Next, in order:**
 
-- **A5** — cockpit, propeller, rolling gear, runway and a ready-made aircraft. Demonstrate takeoff, circuit and landing without hidden stabilisation.
 - **A6** — dedicated swept patterns, air-breathing jets, afterburners and refined profiles.
 - **A7** — cranked patterns, structural limits and spaceplanes.
 

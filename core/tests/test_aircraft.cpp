@@ -337,4 +337,144 @@ TEST_CASE("aircraft: hinges mix mirrored controls, limit travel and require air"
 	CHECK(fins[0].deflection == 18 * deg);
 }
 
+Vessel prop_plane() {
+	Vessel v;
+	VesselPart tank;
+	tank.dry_mass = 300;
+	tank.fuel = tank.capacity = 10;
+	VesselPart prop;
+	prop.parent = 0;
+	prop.dry_mass = 50;
+	prop.propeller = prop.running = true;
+	prop.thrust = 5200;
+	prop.exhaust_space = prop.exhaust_ground = 104000;
+	prop.nozzle = { 0, 2, 0 };
+	v.parts = { tank, prop };
+	return v;
+}
+
+TEST_CASE("aircraft: propeller pulls along the nose and fades with forward airspeed") {
+	Vessel v = prop_plane();
+	v.parts[1].gimbal = 0.2; // Even a steering command cannot tilt a prop.
+	v.parts[0].wheel_torque = 10;
+	Controls c = stick(1);
+	c.throttle = 1;
+	AirState wind = air;
+	wind.velocity = { 0, 200, 0 };
+	const auto at = [&](double forward) {
+		v.flight.motion.v = wind.velocity + Vec3(0, forward, 0);
+		return v.forces(wind, c, v.mass(), 0.02);
+	};
+	const auto still = at(0);
+	CHECK(still.thrust == doctest::Approx(5200));
+	CHECK(still.rocket_thrust == 0);
+	CHECK(still.push.y == doctest::Approx(5200));
+	CHECK(still.push.x == 0);
+	CHECK(still.push.z == 0);
+	CHECK(still.flow == doctest::Approx(0.05));
+	CHECK(v.parts[1].burns);
+	CHECK(at(-40).thrust == doctest::Approx(5200));
+	CHECK(at(40).thrust / still.thrust == doctest::Approx(0.8).epsilon(0.05));
+	const auto fast = at(100);
+	CHECK(fast.thrust > 0);
+	CHECK(fast.thrust < 0.3 * still.thrust);
+	CHECK(at(130).thrust == 0);
+	CHECK(at(160).flow == 0);
+	CHECK_FALSE(v.parts[1].burns);
+	v.consume(wind, c, 1);
+	CHECK(v.parts[0].fuel == 10);
+}
+
+TEST_CASE("aircraft: propeller needs air, throttle and accessible fuel") {
+	Vessel v = prop_plane();
+	Controls c = stick();
+	const auto step = [&](AirState now, double throttle, double power) {
+		c.throttle = throttle;
+		const double before = v.parts[0].fuel;
+		const auto f = v.forces(now, c, v.mass(), 1);
+		CHECK(f.thrust == doctest::Approx(5200 * power));
+		CHECK(f.flow == doctest::Approx(0.05 * power));
+		CHECK(v.parts[1].burns == (power > 0));
+		v.consume(now, c, 1);
+		CHECK(before - v.parts[0].fuel == doctest::Approx(f.flow));
+	};
+	step(air, 1, 1);
+	step(air, 0.5, 0.5);
+	step({ 0.6125, 1.0 }, 0.5, 0.25);
+	step(air, 0, 0);
+	step(air, -1, 0);
+	step({}, 1, 0);
+	AirState submerged = air;
+	submerged.underwater = true;
+	step(submerged, 1, 0);
+	v.parts[1].splits = true;
+	step(air, 1, 0);
+	v.parts[1].splits = false;
+	v.parts[0].fuel = 0.01;
+	v.consume(air, c, 1);
+	CHECK(v.parts[0].fuel == 0);
+	step(air, 1, 0);
+}
+
+TEST_CASE("aircraft: staging shows static endurance but no propeller rocket performance") {
+	Vessel v = prop_plane();
+	v.parts[1].running = false;
+	v.parts[1].stage = 1;
+	CHECK_FALSE(v.has_thrust());
+	CHECK(v.next_stage_is_due());
+	const auto stages = v.stages();
+	REQUIRE(stages.size() == 2);
+	CHECK(stages[1].stage == 1);
+	CHECK(stages[1].thrust_ground == doctest::Approx(5200));
+	CHECK(stages[1].duration == doctest::Approx(200));
+	CHECK(stages[1].thrust_space == 0);
+	CHECK(stages[1].speed_change == 0);
+	v.activate_stage();
+	CHECK(v.has_thrust());
+	CHECK(v.burn_time(10) == 0);
+	Body earth;
+	earth.id = "earth";
+	earth.radius = radius;
+	earth.mu = 9.81 * radius * radius;
+	System system;
+	REQUIRE(system.add(earth) == 0);
+	v.flight = { 0, 0.0, { { 0, 0, radius + 100 }, { 0, 0, -10 } } };
+	const auto ground = [](const Flight &f) { return f.motion.r.length() - radius; };
+	CHECK_FALSE(v.brake(system, ground, 1).stops);
+	const auto burn = v.last_burn(system, [](const Flight &) { return air; }, ground, 1, 20);
+	CHECK(burn.falls);
+	CHECK_FALSE(burn.is_strong);
+	CHECK_FALSE(burn.possible);
+}
+
+TEST_CASE("aircraft: a rocket sharing the propeller tank keeps its vacuum performance") {
+	Vessel v = prop_plane();
+	VesselPart rocket;
+	rocket.parent = 0;
+	rocket.dry_mass = 20;
+	rocket.running = true;
+	rocket.thrust = rocket.exhaust_space = 3000;
+	rocket.exhaust_ground = 2500;
+	v.parts.push_back(rocket);
+	const auto stages = v.stages();
+	REQUIRE(stages.size() == 1);
+	CHECK(stages[0].thrust_ground == doctest::Approx(7700));
+	CHECK(stages[0].duration == doctest::Approx(10 / 1.05));
+	CHECK(stages[0].thrust_space == doctest::Approx(3000));
+	CHECK(stages[0].speed_change == doctest::Approx(3000 * std::log(380.0 / 370.0)));
+	CHECK(v.burn_time(stages[0].speed_change) == doctest::Approx(10));
+	Controls c = stick();
+	c.throttle = 1;
+	CHECK(v.forces(air, c, v.mass(), 1).thrust == doctest::Approx(7700));
+	CHECK(v.parts[1].burns);
+	const auto vacuum = v.forces({}, c, v.mass(), 1);
+	CHECK(vacuum.thrust == doctest::Approx(3000));
+	CHECK(vacuum.rocket_thrust == vacuum.thrust);
+	CHECK(vacuum.flow == doctest::Approx(1));
+	CHECK_FALSE(v.parts[1].burns);
+	CHECK(v.parts[2].burns);
+	v.consume({}, c, 1);
+	CHECK(v.parts[0].fuel == doctest::Approx(9));
+}
+
 } // namespace

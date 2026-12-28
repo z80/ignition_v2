@@ -603,3 +603,181 @@ func test_horizontal_build_launches_on_upright_pad() -> void:
 	var state := vessel.core.get_part_state(name)
 	check_near(absf(state.deflection), deg_to_rad(13), 0.0001, "pilot drives aileron in flight")
 	check(wing.flap.basis.is_equal_approx(Basis(wing.axis, state.deflection)), "rendered angle follows actual hinge")
+
+
+func test_propeller_wash_cone() -> void:
+	var wash := scene.get_node("PropellerWash")
+	var point := Vector3(0, -4, 12)
+	var down := Vector3(0, -4, 12).normalized()
+	check(wash.strength(point, down, 1.08) > 0.0, "nose up reaches ground")
+	check(wash.strength(point, Vector3.BACK, 1.08) == 0.0, "level wash misses the same ground")
+	check(wash.strength(Vector3(0, -2, 12), Vector3.BACK, 1.08) > 0.0, "level cone expands")
+	check(wash.strength(Vector3(0, -2, 12), down.bounce(Vector3.UP), 1.08) == 0.0, "nose down misses ground")
+	check(wash.strength(Vector3.FORWARD, Vector3.BACK, 1.08) == 0.0, "nothing ahead of disk")
+	check(wash.strength(Vector3.BACK * 36, Vector3.BACK, 1.08) == 0.0, "finite reach")
+	wash.half_angle = 20.0
+	check(wash.strength(point, Vector3.BACK, 1.08) > 0.0, "widening the cone changes contact")
+	wash.half_angle = 12.0
+
+
+func test_skylark_steering_and_brakes() -> void:
+	scene.enter_hangar()
+	var hall: Hangar = scene.hangar
+	hall.desk.set_design(ReadyMade.get_design(&"Skylark"))
+	check(hall.screen.facts.is_ready(), "crew, engine, controls and gear")
+	check(hall.screen.facts.speed_change == 0, "no rocket delta-v")
+	check(hall.screen._buttons[&"launch"].text.contains("runway"), "runway offered")
+	hall._on_launch()
+	var save: Dictionary = bytes_to_var(var_to_bytes(scene._write()))
+	scene._read(save)
+	check(vessel.aircraft and scene.fleet.is_on_pad(vessel), "save and reload at the airfield")
+	check_near(vessel.instruments.total_fuel, 130.0, 0.01, "fuel visible before start")
+	check(vessel.global_basis.z.dot(world.get_vertical(vessel.global_position)) > 0.999, "cockpit up")
+	for i in 8:
+		await tree.physics_frame
+	var start := InputEventAction.new()
+	start.action = &"stage"
+	start.pressed = true
+	scene.pilot._unhandled_input(start)
+	await _wait_until(func() -> bool: return vessel.ground_velocity.length() > 7, 1600, "taxi")
+	check(vessel.core.get_part_state(&"Propeller").burns, "running propeller")
+	check(vessel.instruments.thrust > 0 and vessel.instruments.rocket_thrust == 0, "no rocket plume or blast")
+	var wash := scene.get_node("PropellerWash")
+	check(wash.visible and wash.multimesh.visible_instance_count > 0, "propeller lifts runway dust")
+	check(not scene._smoke._smoke.emitting, "propeller does not start rocket smoke")
+	var engine := vessel.running_propellers.front() as EngineModule
+	var axis := -engine.global_basis.y.normalized()
+	var near := engine.global_position + axis * 10.0
+	var far := engine.global_position + axis * 27.0
+	var close_wind: Vector3 = player.storm.call(near)
+	var distant_wind: Vector3 = player.storm.call(far)
+	check(close_wind.dot(axis) * Tumble.COMIC > Tumble.LIFTS_OFF, "strong wash pushes the player downstream")
+	check(distant_wind.length() * Tumble.COMIC < Tumble.LIFTS_OFF, "distant wash is weaker")
+	check(wash.get_wind(near + engine.global_basis.x * 8.0).is_zero_approx(), "no wind outside cone")
+	check(wash.get_wind(engine.global_position - axis).is_zero_approx(), "no wind ahead of propeller")
+	check(scene.blast.get_storm(near).is_zero_approx(), "no rocket blast or digging jet")
+	var people: Spectators = scene.people
+	var guest: Spectator = people.people.front()
+	var saved := guest.transform
+	guest.take_place(people.to_local(far) - Vector3.UP * 0.8)
+	guest.basis = Basis.IDENTITY
+	guest.live(0.35)
+	check(guest.tumble == null and guest.global_basis.y.dot(axis) < -0.08, "leans into distant wash")
+	guest.take_place(people.to_local(near) - Vector3.UP * 0.8)
+	guest.live(0.016)
+	check(guest.tumble != null, "close wash starts a tumble")
+	if guest.tumble:
+		check((people.global_basis * guest.tumble.velocity).dot(axis) > 1.0, "tumbles away from propeller")
+	guest.take_place(saved.origin)
+	guest.transform = saved
+	check(vessel.wheels_down == 3, "all wheels loaded")
+	Input.action_press(&"yaw_right")
+	for i in 60:
+		await tree.physics_frame
+	Input.action_release(&"yaw_right")
+	check(vessel.global_basis.y.dot(scene._strip.global_basis.x) > 0.01, "turn right with nose gear")
+	vessel.core.throttle = 0.0
+	Input.action_press(&"wheel_brake")
+	await _wait_until(_is(Vessel.State.RESTING), 900, "brake to rest")
+	Input.action_release(&"wheel_brake")
+	check(vessel.is_resting and vessel.has_part(&"Propeller"), "stopped intact")
+	wash._process(wash.lifetime + 0.1)
+	check(not wash.visible, "last dust fades after shutdown")
+	check(wash.get_wind(near).is_zero_approx(), "stopped propeller makes no wind")
+
+
+## A test pilot, not a flight mode. Use only normalised controls, throttle and brakes.
+## Runway coordinates: positive X to the west, positive Z to the south. Left pattern
+## over low ground, two 290 m turns connected by the downwind leg, final from south.
+func test_skylark_runway_circuit() -> void:
+	scene.design = ReadyMade.get_design(&"Skylark")
+	scene.start_again()
+	var strip: Node3D = scene._strip
+	for i in 12:
+		await tree.physics_frame
+	vessel.core.is_shape_ready()
+	check(vessel.aircraft and vessel.landing_gear.size() == 3, "tricycle gear")
+	check(not scene.pilot.autopilot and not scene.pilot.holds, "no automatic control")
+	check_equal(vessel.core.hold, IgnVessel.HOLD_OFF, "no attitude hold")
+	var fuel := vessel.get_fuel()
+	var rolled := false
+	var cleared := false
+	Engine.time_scale = 3.0
+	vessel.core.throttle = 1
+	vessel.activate_stage()
+	scene.pilot.set_process(false)
+	var phase := 0 # Roll, initial climb, first turn, downwind, second turn, final.
+	var landed := false
+	var r := 290.0
+	for i in 15600:
+		await tree.physics_frame
+		if vessel.state == Vessel.State.DESTROYED:
+			break
+		var t: Transform3D = strip.global_transform.affine_inverse() * vessel.global_transform
+		var pos := t.origin
+		pos.x = -pos.x
+		var speed := vessel.ground_velocity.length()
+		var up := strip.global_basis.y
+		var vy := vessel.ground_velocity.dot(up)
+		var rates := vessel.global_basis.inverse() * vessel.angular_velocity
+		var pitch := asin(t.basis.y.y)
+		var bank := -atan2(-t.basis.x.y, t.basis.z.y)
+		var track := -atan2(t.basis.y.x, -t.basis.y.z)
+		rolled = rolled or vessel.wheels_down == 3 and speed > 10.0
+		cleared = cleared or pos.y > 20 and pos.z > -250 and phase == 1
+		if phase >= 2 and phase < 5 and vessel.wheels_down > 0:
+			break
+		if phase == 0:
+			if pos.y < 7:
+				continue
+			phase = 1
+		var heading := 0.0
+		var turn := 0.0
+		var height := 52.0
+		if phase == 1 and pos.z < -180:
+			phase = 2
+		if phase == 2:
+			var leg := Vector2(pos.x - r, pos.z + 180)
+			heading = atan2(-leg.y, -leg.x) + atan((leg.length() - r) / 145.0)
+			turn = 0.364
+			if pos.x > r and pos.z > -200:
+				phase = 3
+		if phase == 3:
+			heading = PI + atan((pos.x - 2 * r) / 145.0)
+			if pos.z > 490:
+				phase = 4
+		if phase == 4:
+			var leg := Vector2(pos.x - r, pos.z - 490)
+			heading = atan2(-leg.y, -leg.x) + atan((leg.length() - r) / 145.0)
+			turn = 0.364
+			if pos.x < r and pos.z < 510:
+				phase = 5
+		var slope := 0.0
+		if phase == 5:
+			turn = 0.0
+			heading = -atan(pos.x / 120.0)
+			height = clampf((pos.z - 187) * 0.138 + 1.45, 1.40, 52)
+			slope = -4.5 if height > 8 else -1.7
+			if not landed and vessel.wheels_down > 0:
+				check(absf(pos.x) < 10 and absf(pos.z) < 240, "touchdown on strip: %s" % pos)
+				check(vy > -4.0 and absf(bank) < 0.1, "gentle touchdown with wings level")
+				landed = true
+		if landed:
+			vessel.core.turn = Vector3(-0.15 if speed > 22 else 0, 0, 0)
+			vessel.core.throttle = 0
+			vessel.brakes = speed < 32
+			if vessel.state == Vessel.State.RESTING:
+				check(absf(pos.x) < 14 and absf(pos.z) < 245, "stopped on strip: %s" % pos)
+				break
+			continue
+		# Follow the desired course, damping roll and pitch rates with stick inputs.
+		var target_bank := clampf(1.80 * turn + wrapf(heading - track, -PI, PI) * 1.55 - 0.68 * bank - 0.28 * rates.z, -0.52, 0.52)
+		var target_vy := clampf(slope + (height - pos.y) * 0.39, -6, 4.5)
+		var target_pitch := 0.093 + target_vy / 36.0 + (target_vy - vy) * 0.028 + 0.16 * bank * bank
+		var elevator := clampf((target_pitch - pitch) * 3.7 - rates.x * 0.8 + 0.18 * bank * bank, -0.85, 0.7)
+		var aileron := clampf((target_bank - bank) * 2.3 + rates.y * 1.1, -1, 1)
+		vessel.core.turn = Vector3(elevator, -aileron, 0.16 * bank + 0.6 * aileron - rates.z * 0.38)
+		vessel.core.throttle = clampf(0.70 + (36 - speed) * 0.12 + target_vy * 0.06 + 0.4 * bank * bank, 0.0, 1.0)
+	check(rolled and cleared, "roll on three wheels, climb before runway end")
+	check(landed and vessel.is_resting, "complete circuit and brake to rest; phase %d" % phase)
+	check(vessel.get_fuel() < fuel - 1.0, "propeller consumes fuel")

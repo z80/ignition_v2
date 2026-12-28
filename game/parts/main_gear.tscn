@@ -1,0 +1,21 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/landing_gear.gd" id="gear"]
+
+[sub_resource type="SphereShape3D" id="hub"]
+radius = 0.08
+
+[node name="MainGear" type="Node3D"]
+script = ExtResource("gear")
+title = "Main landing gear"
+description = "Mirror at 45° below the sides of the fuselage, just aft of the mass centre."
+category = 5
+price = 55.0
+dry_mass = 24.0
+radius = 0.17
+height = 0.24
+goes_on_walls = true
+nose = false
+
+[node name="Hub" type="CollisionShape3D" parent="."]
+shape = SubResource("hub")

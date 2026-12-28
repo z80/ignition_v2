@@ -48,13 +48,16 @@ func _process(delta: float) -> void:
 	# Above the middle of the picture, because the attitude ball is at the bottom.
 	var middle := place * vessel.center_of_mass - _up * distance * 0.11
 	var north: Vector3 = vessel.instruments["north"]
+	var heading := place.basis.y.slide(_up)
+	if vessel.aircraft and heading.length_squared() > 0.001:
+		north = heading.normalized()
 	var around := north.rotated(_up, yaw)
 	var look := around.rotated(around.cross(_up).normalized(), pitch)
 	var dark := Night.darkness(vessel.world)
 	_glow.visible = dark > 0.02
 	_glow.light_energy = 0.16 * dark
 	_glow.omni_range = distance * 2.0 + 10.0
-	var strong: float = vessel.instruments["thrust"] / maxf(vessel.mass, 1.0) * 0.02 + float(vessel.instruments["air_pressure"]) * 6.0e-6 + vessel.air_show.heat * 0.12
+	var strong: float = vessel.instruments["rocket_thrust"] / maxf(vessel.mass, 1.0) * 0.02 + float(vessel.instruments["air_pressure"]) * 6.0e-6 + vessel.air_show.heat * 0.12
 	_shake = lerpf(_shake, minf(strong, 0.5) if vessel.state != Vessel.State.RESTING else 0.0, minf(delta * 4.0, 1.0))
 	# Close to the ground the noise comes back from it.
 	var close := 1.0 + 2.5 * exp(-maxf(vessel.instruments["ground_height"], 0.0) / 80.0)

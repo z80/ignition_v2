@@ -84,6 +84,11 @@ var air_show := AirShow.new()
 var lowest := Vector3.ZERO ## Lower end, in the axes of the vessel.
 
 var has_control_surfaces := false
+var aircraft := false
+var landing_gear: Array[RocketPart] = []
+var running_propellers: Array[EngineModule] = []
+var brakes := false
+var wheels_down := 0
 var _parts: Dictionary[StringName, RocketPart] = {}
 var _seat_of: Dictionary[String, StringName] = {} ## In which part everybody sits.
 var _shape_outdated := false
@@ -183,9 +188,15 @@ func _update_shape() -> void:
 			child.queue_free()
 	var faces := PackedVector3Array()
 	has_control_surfaces = false
+	landing_gear.clear()
+	wheels_down = 0
+	var cockpit := false
 	for part_name in _parts:
 		var part := _parts[part_name]
 		var place := _place_of(part)
+		if part.has_method(&"align_axle"):
+			landing_gear.append(part)
+		cockpit = cockpit or part.scene_file_path == "res://parts/cockpit.tscn"
 		for shape: CollisionShape3D in part.get_own("CollisionShape3D"):
 			var copy := CollisionShape3D.new()
 			copy.shape = shape.shape
@@ -197,9 +208,10 @@ func _update_shape() -> void:
 			faces.append_array(place * part.wind_faces)
 			has_control_surfaces = has_control_surfaces or part.flap != null
 		for model: MeshInstance3D in part.get_own("MeshInstance3D"):
-			if not part is WingPart:
+			if not part is WingPart and not model.has_meta(&"rotor"):
 				faces.append_array(place * part._relative(model) * model.mesh.get_faces())
 			model.material_overlay = null
+	aircraft = cockpit and not landing_gear.is_empty()
 	core.set_shape(faces, _parts.values().any(func(part: RocketPart) -> bool: return part is WingPart))
 	air_show.set_shape(faces)
 	lowest = Vector3(0.0, INF, 0.0)
@@ -325,6 +337,11 @@ func _physics_process(delta: float) -> void:
 	_update_mass()
 	apply_central_force(push[0])
 	apply_torque(push[1])
+	wheels_down = 0
+	for gear in landing_gear:
+		gear.roll(self, core.turn.z, brakes, delta)
+		if gear.touching:
+			wheels_down += 1
 	ground_velocity = linear_velocity
 
 	# A hit changes the speed much more than all forces can within one step.
@@ -429,6 +446,7 @@ func _process(delta: float) -> void:
 		_approach_ground()
 	if not _is_near:
 		return
+	running_propellers.clear()
 	for part_name in _parts:
 		var about: Dictionary = core.get_part_state(part_name)
 		if about.has("deflection") and _parts[part_name] is WingPart:
@@ -1325,6 +1343,8 @@ func destroy(speed: float) -> void:
 
 func write() -> Dictionary:
 	var out := core.write()
+	if aircraft:
+		out["airfield"] = [home.x, home.y]
 	out["name"] = vessel_name
 	out["id"] = id
 	out["crew"] = crew
@@ -1352,6 +1372,8 @@ func write() -> Dictionary:
 ## For a fresh vessel of the same kind.
 func read(data: Dictionary) -> void:
 	core.read(data)
+	if data.has("airfield"):
+		home = Vector2(data.airfield[0], data.airfield[1])
 	var names := core.get_part_names()
 	_flatten()
 	for part_name: StringName in _parts.keys():

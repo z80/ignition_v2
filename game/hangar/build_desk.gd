@@ -155,6 +155,11 @@ func _show() -> void:
 		for shape: CollisionShape3D in nodes[k].get_own("CollisionShape3D"):
 			var copy := CollisionShape3D.new()
 			copy.shape = shape.shape
+			# In flight the hub is only a bump stop. In the editor pick the entire tyre.
+			if nodes[k].has_method(&"align_axle") and shape.name == &"Hub":
+				var tyre := SphereShape3D.new()
+				tyre.radius = nodes[k].TYRE
+				copy.shape = tyre
 			copy.transform = nodes[k]._relative(shape)
 			body.add_child(copy)
 		nodes[k].add_child(body)

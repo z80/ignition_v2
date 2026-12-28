@@ -50,7 +50,7 @@ func _process(_delta: float) -> void:
 		clear()
 	var time := world.get_time_seconds()
 	var density := vessel.air_density / 1.225
-	var pushes: bool = vessel.instruments["thrust"] > 0.0 and vessel.state != Vessel.State.DESTROYED and vessel.state != Vessel.State.RESTING
+	var pushes: bool = vessel.instruments["rocket_thrust"] > 0.0 and vessel.state != Vessel.State.DESTROYED and vessel.state != Vessel.State.RESTING
 	# Slowly at first: then the clouds lie close together.
 	var speed: float = vessel.instruments["surface_speed"]
 	var strength := 0.3 * smoothstep(0.0012, 0.02, density) * smoothstep(20.0, 160.0, speed) if pushes else 0.0

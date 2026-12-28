@@ -63,11 +63,11 @@ bool Vessel::has_thrust() const {
 	return false;
 }
 
-double Vessel::fuel_of_engines() const {
+double Vessel::fuel_of_engines(bool rockets_only) const {
 	std::vector<bool> counted(parts.size(), false);
 	double sum = 0.0;
 	for (int i = 0; i < static_cast<int>(parts.size()); ++i) {
-		if (parts[i].running) {
+		if (parts[i].running && !(rockets_only && parts[i].propeller)) {
 			for (const int tank : reachable_tanks(i)) {
 				sum += counted[tank] ? 0.0 : parts[tank].fuel;
 				counted[tank] = true;
@@ -154,6 +154,27 @@ double Fin::command(const Vec3 &center, const Vec3 &turn) const {
 	return std::clamp(steer * mix(center).dot(turn) + trim, -steer, steer);
 }
 
+VesselPart::Output VesselPart::engine_output(const AirState &air, double forward, double throttle) const {
+	if (!running || thrust <= 0.0 || exhaust_space <= 0.0) {
+		return {};
+	}
+	throttle = solid && !propeller ? 1.0 : std::clamp(throttle, 0.0, 1.0);
+	const double full = thrust / exhaust_space;
+	if (propeller) {
+		if (air.underwater || air.density <= 0.0 || forward >= 130.0) {
+			return {};
+		}
+		// A fixed-pitch prop loses pull as the air catches up with it. Backwards
+		// flight gives at most static thrust. Fuel follows power, not useful pull.
+		const double x = std::max(forward, 0.0) / 130.0;
+		const double pull = (1.0 - x) * (1.0 - x) * (1.0 + 2.0 * x);
+		const double power = throttle * std::min(air.density / 1.225, 1.0);
+		return { thrust * power * pull, full * power };
+	}
+	const double exhaust = exhaust_space + (exhaust_ground - exhaust_space) * air.pressure;
+	return { std::max(full * exhaust, 0.0) * throttle, full * throttle };
+}
+
 Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, const MassProperties &m, double dt) {
 	Forces out;
 	const Quat to_vessel = q.conjugate();
@@ -163,7 +184,6 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 	const double fast = speed.length();
 	out.pressure = 0.5 * air.density * fast * fast;
 	out.mach = fast / std::max(air.sound, 1.0);
-	const double wanted_throttle = std::clamp(controls.throttle, 0.0, 1.0);
 
 	// How strong each way of steering is.
 	Vec3 strength;
@@ -173,23 +193,27 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 	};
 	std::vector<Burning> burning;
 	for (int i = 0; i < static_cast<int>(parts.size()); ++i) {
-		const VesselPart &p = parts[i];
+		VesselPart &p = parts[i];
 		strength += Vec3(1, 1, 1) * p.wheel_torque;
-		const double throttle = p.solid ? 1.0 : wanted_throttle;
-		if (p.running && p.thrust > 0.0 && throttle > 0.0) {
-			double fuel = 0.0;
-			for (const int tank : reachable_tanks(i)) {
-				fuel += parts[tank].fuel;
+		p.burns = false;
+		const auto engine = p.engine_output(air, speed.y, controls.throttle);
+		if (engine.flow <= 0.0) {
+			continue;
+		}
+		for (const int tank : reachable_tanks(i)) {
+			if (parts[tank].fuel > 0.0) {
+				p.burns = true;
+				break;
 			}
-			if (fuel > 0.0) {
-				const double full = p.thrust / p.exhaust_space; // kg/s
-				const double exhaust = p.exhaust_space + (p.exhaust_ground - p.exhaust_space) * air.pressure; // Deep in water nothing is left.
-				const double thrust = std::max(full * exhaust, 0.0) * throttle;
-				burning.push_back({ i, thrust });
-				out.flow += full * throttle;
-				const double arm = std::abs(m.center.y - p.nozzle.y);
-				strength += Vec3(1, 0, 1) * (thrust * std::sin(p.gimbal) * arm);
-			}
+		}
+		if (!p.burns) {
+			continue;
+		}
+		burning.push_back({ i, engine.thrust });
+		out.flow += engine.flow;
+		if (!p.propeller) {
+			const double arm = std::abs(m.center.y - p.nozzle.y);
+			strength += Vec3(1, 0, 1) * (engine.thrust * std::sin(p.gimbal) * arm);
 		}
 	}
 	constexpr double lift_slope = 3.2; // Per radian, for the short wings of rockets.
@@ -266,11 +290,15 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 		// The nozzle swings: a push to the side below the centre of mass turns the nose the other way.
 		const VesselPart &p = parts[b.part];
 		const double side = p.nozzle.y < m.center.y ? 1.0 : -1.0;
-		const double tilt_x = part_of.z * p.gimbal * side, tilt_z = -part_of.x * p.gimbal * side;
+		const double gimbal = p.propeller ? 0.0 : p.gimbal;
+		const double tilt_x = part_of.z * gimbal * side, tilt_z = -part_of.x * gimbal * side;
 		const Vec3 way = Vec3(std::sin(tilt_x), std::cos(tilt_x) * std::cos(tilt_z), std::sin(tilt_z));
 		add(way * b.thrust, p.nozzle);
 		out.push += way * b.thrust;
 		out.thrust += b.thrust;
+		if (!p.propeller) {
+			out.rocket_thrust += b.thrust;
+		}
 	}
 	if (out.pressure > 1e-6) {
 		const Vec3 flow = speed * (-1.0 / fast);
@@ -324,6 +352,7 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 }
 
 void Vessel::consume(const AirState &air, const Controls &controls, double dt) {
+	const double forward = (q.conjugate() * (flight.motion.v - air.velocity)).y;
 	double flow = 0.0;
 	size_t jet = 0;
 	for (const VesselPart &p : parts) {
@@ -340,14 +369,14 @@ void Vessel::consume(const AirState &air, const Controls &controls, double dt) {
 	}
 	for (int i = 0; i < static_cast<int>(parts.size()); ++i) {
 		VesselPart &p = parts[i];
-		const double throttle = p.solid ? 1.0 : std::clamp(controls.throttle, 0.0, 1.0);
-		if (p.running && p.thrust > 0.0 && throttle > 0.0) {
+		const auto engine = p.engine_output(air, forward, controls.throttle);
+		if (engine.flow > 0.0) {
 			const std::vector<int> tanks = reachable_tanks(i);
 			double fuel = 0.0;
 			for (const int tank : tanks) {
 				fuel += parts[tank].fuel;
 			}
-			const double burns = std::min(p.thrust / p.exhaust_space * throttle * dt, fuel);
+			const double burns = std::min(engine.flow * dt, fuel);
 			for (const int tank : tanks) { // All tanks sink at the same rate.
 				parts[tank].fuel = fuel > 0.0 ? std::max(parts[tank].fuel - burns * parts[tank].fuel / fuel, 0.0) : 0.0;
 				parts[tank].fuel = parts[tank].fuel < 1e-6 ? 0.0 : parts[tank].fuel;
@@ -396,7 +425,7 @@ bool Vessel::has_sleeping_engines() const {
 
 double Vessel::burn_time(double speed_change) const {
 	double time = 0.0;
-	for (const StageInfo &stage : stages()) {
+	for (const StageInfo &stage : stage_estimates(true)) {
 		if (stage.speed_change >= speed_change && stage.speed_change > 0.0) {
 			// The mass falls, so the second half of the fuel gives more speed.
 			const double part = speed_change / stage.speed_change;
@@ -412,12 +441,12 @@ Vessel::Braking Vessel::brake(const System &system, const std::function<double(c
 	Braking out;
 	double thrust = 0.0, flow = 0.0;
 	for (const VesselPart &p : parts) {
-		if (p.running && p.thrust > 0.0) {
+		if (p.running && !p.propeller && p.thrust > 0.0) {
 			thrust += p.thrust * throttle;
 			flow += p.thrust / p.exhaust_space * throttle;
 		}
 	}
-	double heavy = mass().mass, fuel = fuel_of_engines();
+	double heavy = mass().mass, fuel = fuel_of_engines(true);
 	Flight f = flight;
 	const Vec3 turning = system.spin(f.reference);
 	for (int i = 0; i < 1200; ++i) {
@@ -460,7 +489,7 @@ double Vessel::braking_throttle(const System &system, const std::function<double
 
 Vessel::LastBurn Vessel::last_burn(const System &system, const Air &real_air, const std::function<double(const Flight &)> &ground, double reserve, double horizon) const {
 	LastBurn out;
-	const double heavy = mass().mass, fuel = fuel_of_engines();
+	const double heavy = mass().mass, fuel = fuel_of_engines(true);
 	const double area = wind.empty() ? 0.0 : std::abs(wind.at(Vec3(0, 1, 0)).force.y);
 	const Vec3 turning = system.spin(flight.reference);
 	const double mu = system.body(flight.reference).mu;
@@ -490,7 +519,7 @@ Vessel::LastBurn Vessel::last_burn(const System &system, const Air &real_air, co
 		double thrust = 0.0;
 		flow = 0.0;
 		for (const VesselPart &p : parts) {
-			if (p.running && p.thrust > 0.0) {
+			if (p.running && !p.propeller && p.thrust > 0.0) {
 				const double full = p.thrust / p.exhaust_space;
 				flow += full;
 				thrust += std::max(full * (p.exhaust_space + (p.exhaust_ground - p.exhaust_space) * std::min(now.pressure, 1.5)), 0.0);
@@ -883,6 +912,7 @@ void Vessel::sleep(int id, bool asleep) {
 		if (asleep) {
 			p.kept_stage = p.stage;
 			p.kept_running = p.running;
+			p.burns = false;
 			p.stage = -1;
 			p.running = false;
 		} else {
@@ -1239,8 +1269,29 @@ bool Vessel::next_stage_is_due() const {
 }
 
 std::vector<Vessel::StageInfo> Vessel::stages() const {
+	// Shared tanks last longer in vacuum. Simulate the two fuel histories
+	// separately so neither propeller flow nor its effective exhaust enters delta-v.
+	auto out = stage_estimates(true);
+	if (std::any_of(parts.begin(), parts.end(), [](const VesselPart &p) { return p.propeller; })) {
+		const auto ground = stage_estimates(false);
+		for (size_t i = 0; i < out.size() && i < ground.size(); ++i) {
+			out[i].duration = ground[i].duration;
+			out[i].thrust_ground = ground[i].thrust_ground;
+		}
+	}
+	return out;
+}
+
+std::vector<Vessel::StageInfo> Vessel::stage_estimates(bool vacuum) const {
 	std::vector<StageInfo> out;
 	Vessel copy = *this;
+	if (vacuum) {
+		for (VesselPart &p : copy.parts) {
+			if (p.propeller) {
+				p.thrust = 0.0;
+			}
+		}
+	}
 	StageInfo info;
 	info.stage = copy.current_stage() + 1;
 	info.mass = copy.mass().mass;
@@ -1250,7 +1301,7 @@ std::vector<Vessel::StageInfo> Vessel::stages() const {
 		std::vector<double> drain(copy.parts.size(), 0.0);
 		for (int i = 0; i < static_cast<int>(copy.parts.size()); ++i) {
 			const VesselPart &p = copy.parts[i];
-			if (!p.running || p.thrust <= 0.0) {
+			if (!p.running || p.thrust <= 0.0 || p.exhaust_space <= 0.0) {
 				continue;
 			}
 			const std::vector<int> tanks = copy.reachable_tanks(i);
@@ -1261,15 +1312,15 @@ std::vector<Vessel::StageInfo> Vessel::stages() const {
 			if (fuel <= 1e-6) {
 				continue;
 			}
-			thrust += p.thrust;
-			thrust_ground += p.thrust * p.exhaust_ground / p.exhaust_space;
+			thrust += p.propeller ? 0.0 : p.thrust;
+			thrust_ground += p.propeller ? p.thrust : p.thrust * p.exhaust_ground / p.exhaust_space;
 			flow += p.thrust / p.exhaust_space;
 			for (const int tank : tanks) {
 				drain[tank] += p.thrust / p.exhaust_space * copy.parts[tank].fuel / fuel;
 			}
 		}
 		const bool due = copy.next_stage_is_due();
-		if (thrust > 0.0 && !due) {
+		if (flow > 0.0 && !due) {
 			for (size_t i = 0; i < drain.size(); ++i) {
 				if (drain[i] > 0.0) {
 					shortest = std::min(shortest, copy.parts[i].fuel / drain[i]);
@@ -1284,7 +1335,9 @@ std::vector<Vessel::StageInfo> Vessel::stages() const {
 				copy.parts[i].fuel = std::max(copy.parts[i].fuel - drain[i] * shortest, 0.0);
 				copy.parts[i].fuel = copy.parts[i].fuel < 1e-4 ? 0.0 : copy.parts[i].fuel;
 			}
-			info.speed_change += thrust / flow * std::log(before / copy.mass().mass);
+			if (vacuum) {
+				info.speed_change += thrust / flow * std::log(before / copy.mass().mass);
+			}
 			info.duration += shortest;
 			continue;
 		}

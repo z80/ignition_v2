@@ -2,6 +2,7 @@
 
 [ext_resource type="IgnSystemDef" path="res://bodies/home_system.tres" id="1"]
 [ext_resource type="Script" path="res://world/first_flight.gd" id="2"]
+[ext_resource type="Script" path="res://vessels/effects/propeller_wash.gd" id="wash"]
 [ext_resource type="Shader" path="res://addons/ignition/shaders/space_sky.gdshader" id="3"]
 [ext_resource type="Texture2D" path="res://world/textures/starmap_2020_4k.jpg" id="4"]
 [ext_resource type="Script" path="res://world/residents/spectators.gd" id="7"]
@@ -76,6 +77,9 @@ monument = NodePath("LaunchSite/Monument")
 wildlife = NodePath("Wildlife")
 villages = NodePath("Villages")
 villagers = NodePath("Villages/People")
+
+[node name="PropellerWash" type="MultiMeshInstance3D" parent="."]
+script = ExtResource("wash")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("environment")

@@ -1,0 +1,23 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/models/airframe.gd" id="1"]
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
+
+[node name="TailCone" type="Node3D"]
+script = ExtResource("1")
+title = "Tail cone"
+description = "A light, pointed fairing for the rear of a fuselage."
+category = 4
+price = 35.0
+dry_mass = 20.0
+radius = 0.6
+height = 1.2
+form = 2
+
+[node name="Model" type="MeshInstance3D" parent="."]
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+
+[node name="Top" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.2, 0)
+script = ExtResource("point")

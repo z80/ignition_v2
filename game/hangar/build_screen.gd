@@ -235,7 +235,7 @@ func _on_picture(id: StringName, picture: Texture2D) -> void:
 
 func _describe(info: PartInfo) -> void:
 	if info == null:
-		_about.text = "[color=#b8c4d6]Click a part, then click where it belongs. Green balls show where it fits.\n\nClick a part of the rocket to take it off again, with everything below it.[/color]"
+		_about.text = "[color=#b8c4d6]Click a part, then click where it belongs. Green balls show where it fits.\n\nClick a part of the vehicle to take it off again, with everything below it.[/color]"
 		return
 	var lines := ["[b]%s[/b]" % info.title, "[color=#b8c4d6]%s[/color]" % info.description, ""]
 	var mass := "%d kg" % roundi(info.dry_mass)
@@ -250,7 +250,10 @@ func _describe(info: PartInfo) -> void:
 		lines.append("Fixed surface · no steering" if not role else "%s · ±%.0f° · trim %.1f°" % [WingPart.ROLES[role], info.wing.travel, info.wing.trim])
 	if info.seats > 0:
 		lines.append("Places: %d%s" % [info.seats, ", behind thick walls" if info.is_sheltered else ""])
-	if info.thrust > 0.0:
+	if info.id == &"propeller":
+		lines.append("Static thrust: %.1f kN · needs air" % (info.thrust / 1000.0))
+		lines.append("Full power: %.3f kg/s at sea level" % (info.thrust / info.exhaust_speed))
+	elif info.thrust > 0.0:
 		lines.append("Thrust: %d kN, on the ground %d" % [roundi(info.thrust / 1000.0), roundi(info.thrust_ground / 1000.0)])
 		lines.append("Exhaust: %d m/s" % roundi(info.exhaust_speed))
 	lines.append("Price: %d" % roundi(info.price))
@@ -416,7 +419,7 @@ func _make_rocket_panel() -> void:
 	box.get_parent().grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	var modes := HBoxContainer.new()
 	box.add_child(modes)
-	_buttons[&"horizontal"] = _button(modes, "Horizontal", desk.toggle_layout, "Turn the build view only. Launch still uses the upright pad.")
+	_buttons[&"horizontal"] = _button(modes, "Horizontal", desk.toggle_layout, "Turn the build view. A cockpit with wheels uses the runway; rockets use the pad.")
 	_buttons[&"mirror"] = _button(modes, "Mirror", desk.toggle_mirror, "Reflect wall parts across the centre plane. Centreline parts stay single.")
 	for mode: StringName in [&"horizontal", &"mirror"]:
 		var button := _buttons[mode]
@@ -425,7 +428,7 @@ func _make_rocket_panel() -> void:
 		button.add_theme_color_override("font_pressed_color", ORANGE)
 		button.add_theme_stylebox_override("pressed", _box(Color(0.24, 0.30, 0.38), 6.0))
 	_name = LineEdit.new()
-	_name.placeholder_text = "Name of the rocket"
+	_name.placeholder_text = "Vehicle name"
 	_name.max_length = 40
 	_name.add_theme_font_size_override("font_size", 18)
 	_name.text_changed.connect(func(text: String) -> void: desk.design.title = text)
@@ -570,6 +573,7 @@ func refresh() -> void:
 	_reset_tunnel()
 	if not _name.has_focus():
 		_name.text = desk.design.title
+	_goal.visible = not desk.design.parts.any(func(p: VesselDesign.Part) -> bool: return p.id == &"cockpit")
 	_goal.select(maxi(VesselDesign.DESTINATIONS.keys().find(desk.design.destination), 0))
 	_refresh_goals()
 	_refresh_stages()
@@ -644,7 +648,9 @@ func _make_stage(order: int, number: int, members: Array, ship: int) -> void:
 		var strong: float = (about["thrust_ground"] if order == 0 and ship == 0 else about["thrust_space"]) / (about["mass"] * 9.81)
 		var text := _label(head, "+%d m/s   %.1f x weight   %s" % [roundi(about["speed_change"]), strong, FlightHud.time(about["duration"])], 14)
 		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		if order == 0 and ship == 0 and strong < 1.15:
+		if about.thrust_space == 0.0 and about.thrust_ground > 0.0:
+			text.text = "%.1f kN static   ·   %s" % [about.thrust_ground / 1000.0, FlightHud.time(about.duration)]
+		elif order == 0 and ship == 0 and strong < 1.15:
 			text.add_theme_color_override("font_color", RED)
 	# Twins are one line.
 	var counts := {}
@@ -699,7 +705,7 @@ func _make_bar() -> void:
 	bar.add_theme_constant_override("separation", 6)
 	bottom.add_child(bar)
 	_button(bar, "New", _new, "An empty hall")
-	_button(bar, "Open", _open_files, "Your rockets and the ready-made ones")
+	_button(bar, "Open", _open_files, "Your vehicles and the ready-made ones")
 	_buttons[&"save"] = _button(bar, "Save", _save, "Under the name at the top right")
 	_buttons[&"payload"] = _button(bar, "Dock a ship", _open_payloads, "Another rocket hangs on a free docking port of this one, for example a lander")
 	bar.add_child(VSeparator.new())
@@ -747,6 +753,7 @@ func _refresh_bar() -> void:
 	_buttons[&"symmetry"].text = ("Radial" if desk.mirror else "%dx" % desk.symmetry) + "  (%s)" % Actions.label(&"symmetry")
 	_buttons[&"symmetry"].tooltip_text = "How many parts go around a wall at once"
 	_buttons[&"usual"].visible = desk.design.own_stages
+	_buttons[&"launch"].text = "  To the runway  " if desk.design.uses_runway() else "  To the launch pad  "
 	_buttons[&"launch"].disabled = desk.design.is_empty() or not desk.design.has(&"is_command") or desk.held != null
 	_buttons[&"save"].disabled = desk.design.is_empty() or desk.held != null
 	_buttons[&"payload"].disabled = desk.design.is_empty() or desk.held != null
@@ -797,7 +804,7 @@ func _make_files() -> void:
 	_files.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
 	var box := VBoxContainer.new()
 	_files.add_child(box)
-	_file_title = _label(box, "Open a rocket", 20)
+	_file_title = _label(box, "Open a vehicle", 20)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -818,7 +825,7 @@ func _open_payloads() -> void:
 
 func _open_files(for_payload := false) -> void:
 	_for_payload = for_payload
-	_file_title.text = "Dock a ship" if for_payload else "Open a rocket"
+	_file_title.text = "Dock a ship" if for_payload else "Open a vehicle"
 	for child in _file_list.get_children():
 		child.queue_free()
 	_label(_file_list, "Ready-made", 14, DIM)
@@ -866,7 +873,7 @@ func _new() -> void:
 
 func _save() -> void:
 	if desk.design.title.strip_edges() == "":
-		say("Give the rocket a name first, at the top right.")
+		say("Give the vehicle a name first, at the top right.")
 		_name.grab_focus()
 		return
 	var error := desk.design.save()

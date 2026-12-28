@@ -46,7 +46,7 @@ func take(new_vessel: Vessel) -> void:
 	else:
 		guide = FlightGuide.new()
 		autopilot = false
-		holds = true
+		holds = not vessel.aircraft
 		aim = Aim.NONE
 		_was_flying = false
 	if vessel.state == Vessel.State.RESTING:
@@ -63,6 +63,7 @@ func let_go() -> void:
 		return
 	if is_instance_valid(vessel) and vessel.state != Vessel.State.DESTROYED:
 		vessel.core.turn = Vector3.ZERO
+		vessel.brakes = false
 		vessel.is_followed = false
 		vessel.get_pilot()._become(self)
 	vessel = null
@@ -196,6 +197,7 @@ func _process(delta: float) -> void:
 		autopilot = false
 		aim = Aim.NONE
 	core.turn = turn
+	vessel.brakes = Input.is_action_pressed(&"wheel_brake")
 	if autopilot:
 		_fly_by_itself(delta)
 	else:
@@ -370,6 +372,10 @@ func toggle_any_aim() -> void:
 
 
 func toggle_autopilot() -> void:
+	if vessel and vessel.aircraft:
+		message = "The orbital autopilot cannot fly an aircraft. Use the stick and throttle."
+		_message_left = 4.0
+		return
 	autopilot = not autopilot
 	_was_flying = false
 	if autopilot and guide.is_idle:

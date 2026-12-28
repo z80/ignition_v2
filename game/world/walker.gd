@@ -28,7 +28,7 @@ const FAR_FROM_ORIGIN := 1000.0
 ## Layer of things that can be walked through, but where nobody shall appear.
 const NO_PLACE := 1 << 12
 
-## Wind at a point, m/s, see [method Blast.get_storm].
+## Wind at a point, m/s, see [method Blast.wind_for_people].
 var storm := func(_point: Vector3) -> Vector3: return Vector3.ZERO
 
 var camera: Camera3D
@@ -45,6 +45,7 @@ var _jumped := false
 var _swims := false
 var _lamp: SpotLight3D ## Shines by itself in the dark.
 var _flies := false
+var _brace := Vector3.ZERO # Lean against the wind without moving the camera.
 var _tumble: Tumble ## Not null while he is blown away.
 var is_hurt := false ## Limps, see [Injuries]. Has an effect when he enters.
 var glows := false ## Blue, after too much radiation. The same.
@@ -102,6 +103,7 @@ func enter(point: Vector3, look: Vector3) -> void:
 	velocity = Vector3.ZERO
 	_tumble = null
 	_needs_room = true
+	_brace = Vector3.ZERO
 	_forward = look
 	_facing = look
 	_put_on_the_right_figure()
@@ -165,6 +167,7 @@ func _physics_process(delta: float) -> void:
 		_needs_room = false
 		_find_room(up)
 	var wind: Vector3 = storm.call(global_position + up * 0.8) * Tumble.COMIC
+	_brace = wind.slide(up)
 	if _tumble or wind.length() > Tumble.LIFTS_OFF:
 		if _tumble == null:
 			blow_away(wind * 0.25 + up * 2.0)
@@ -381,6 +384,9 @@ func _process(delta: float) -> void:
 		_model.global_basis = _model.global_basis.orthonormalized().slerp(lies.basis, 1.0 - exp(-40.0 * delta))
 		_model.global_position = place + up * Tumble.MIDDLE - _model.global_basis.y * Tumble.MIDDLE
 	else:
+		if _brace.length() > 4.5:
+			var lean := deg_to_rad(clampf((_brace.length() - 4.0) * 3.0, 0.0, 34.0))
+			wanted = Basis.looking_at(_brace, up) * Basis(Vector3.RIGHT, lean)
 		_model.global_basis = _model.global_basis.orthonormalized().slerp(wanted, 1.0 - exp(-14.0 * delta))
 		_model.global_position = place
 	_model.visible = not through_the_eyes

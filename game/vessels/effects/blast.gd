@@ -18,6 +18,7 @@ var fleet: Fleet
 
 ## Another who knows how far it is to what cannot be dug away, or an empty one. Gets body and place, returns m.
 var get_shield := Callable()
+var propeller_wind := Callable() # Only people feel this, not the crater or debris systems.
 
 var _jets: Array[Dictionary] = [] ## Of this picture: "at", "up", "thrust" (what arrives at the ground, N).
 var _shields: Array[Dictionary] = [] ## "body", "place" (latitude, longitude), "radius": nothing is dug here.
@@ -69,22 +70,22 @@ func _blow(vessel: Vessel, delta: float) -> void:
 	if height > LAST * 1.4 and i["vertical_speed"] > 0.5:
 		_is_low[id] = false
 		_dig_what_was_blown(vessel)
-	if i["thrust"] <= 0.0 or down < 0.35:
+	if i["rocket_thrust"] <= 0.0 or down < 0.35:
 		return
 	var tail := vessel.to_global(Vector3(vessel.center_of_mass.x, vessel.lowest.y, vessel.center_of_mass.z))
 	var at := world.get_ground(tail + way * maxf(height, 0.0) / down)
-	_jets.append({"at": at, "up": up, "thrust": float(i["thrust"]) * down * exp(-maxf(height, 0.0) / 45.0)})
+	_jets.append({"at": at, "up": up, "thrust": float(i["rocket_thrust"]) * down * exp(-maxf(height, 0.0) / 45.0)})
 
 	var near := clampf(1.0 - height / DIGS_BELOW, 0.0, 1.0) * down
 	if near <= 0.0 or _is_low.get(id, false):
 		if near > 0.0 and i["vertical_speed"] > -0.5:
-			_blown[id] = _blown.get(id, 0.0) + float(i["thrust"]) * near * delta * vessel.warp
+			_blown[id] = _blown.get(id, 0.0) + float(i["rocket_thrust"]) * near * delta * vessel.warp
 		return
-	_blown[id] = _blown.get(id, 0.0) + float(i["thrust"]) * near * delta * vessel.warp
+	_blown[id] = _blown.get(id, 0.0) + float(i["rocket_thrust"]) * near * delta * vessel.warp
 	if height < LAST and vessel.state != Vessel.State.RESTING:
 		if i["vertical_speed"] < -0.2:
 			# The last metres are counted in advance.
-			_blown[id] += float(i["thrust"]) * near * height / maxf(-float(i["vertical_speed"]), 0.7)
+			_blown[id] += float(i["rocket_thrust"]) * near * height / maxf(-float(i["vertical_speed"]), 0.7)
 			# Where it will stand, if it still drifts.
 			var drift := vessel.ground_velocity - up * vessel.ground_velocity.dot(up)
 			_dig_what_was_blown(vessel, drift * 0.5 * height / maxf(-float(i["vertical_speed"]), 0.7))
@@ -175,6 +176,13 @@ func get_storm(point: Vector3) -> Vector3:
 		var pressure := 0.8 * float(jet["thrust"]) / ((far + 3.0) * (far + 3.0))
 		out += way / far * sqrt(2.0 * pressure / 1.2)
 	return out
+
+
+func wind_for_people(point: Vector3) -> Vector3:
+	var wind := get_storm(point)
+	if propeller_wind.is_valid():
+		wind += propeller_wind.call(point) as Vector3
+	return wind
 
 
 func _throw_stones() -> void:

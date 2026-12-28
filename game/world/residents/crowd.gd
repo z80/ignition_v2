@@ -208,7 +208,7 @@ func _get_phrases(who: String, _occasion: StringName) -> Phrases:
 # --- What the people know about the place
 
 func get_wind(place: Vector3) -> Vector3:
-	var out := global_basis.inverse() * blast.get_storm(to_global(place)) * Tumble.COMIC
+	var out := global_basis.inverse() * blast.wind_for_people(to_global(place)) * Tumble.COMIC
 	out.y = 0.0
 	return out
 

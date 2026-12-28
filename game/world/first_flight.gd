@@ -41,6 +41,7 @@ var played := 0.0 ## s
 
 var _camera := FlightCamera.new()
 var _launch_view := LaunchCamera.new()
+var _strip := preload("res://world/runway.gd").new()
 var _hud := FlightHud.new()
 var _map := FlightMap.new()
 var _screen := CanvasLayer.new() ## Everything of the flight that lies on the picture.
@@ -80,6 +81,8 @@ func _ready() -> void:
 	blast.fleet = fleet
 	fleet.blast = blast
 	add_child(blast)
+	_strip.position = Vector3(80, 0.24, 0)
+	tower.get_parent().add_child(_strip)
 	_protect_launch_site()
 	agency.world = world
 	agency.fleet = fleet
@@ -100,8 +103,12 @@ func _ready() -> void:
 	blast.get_shield = villages.get_free_radius
 	wildlife.perches = [tower, hangar] as Array[Node3D]
 	wildlife.setup(world, fleet, blast, player)
-	player.storm = blast.get_storm
+	$PropellerWash.fleet = fleet
+	$PropellerWash.world = world
+	blast.propeller_wind = $PropellerWash.get_wind
+	player.storm = blast.wind_for_people
 	blast.exploded.connect(player.feel_explosion)
+	$PropellerWash.runway = _strip
 	_smoke.world = world
 	add_child(_smoke)
 	add_child(_camera)
@@ -975,7 +982,19 @@ func _put_on_pad(what: VesselDesign) -> void:
 	made.wish = what.wish.duplicate()
 	fleet.add(made)
 	made.name_ships()
-	made.put(world.get_place_transform(PAD.x, PAD.y, _get_height_on_pad(made, what), 0.0))
+	if made.aircraft:
+		(tower.get_parent() as Placed).put_right()
+		tower.set_height(0.0)
+		var start := _strip.global_transform * _strip.START
+		var clearance := 0.0
+		for gear in made.landing_gear:
+			var hub: Vector3 = made._place_of(gear) * gear.axle
+			clearance = maxf(clearance, gear.TYRE - hub.z)
+		made.home = world.get_place(start)
+		var axes := _strip.global_basis * Basis(Vector3.RIGHT, Vector3.FORWARD, Vector3.UP)
+		made.put(Transform3D(axes, start + axes.z * (clearance + 0.005)))
+	else:
+		made.put(world.get_place_transform(PAD.x, PAD.y, _get_height_on_pad(made, what), 0.0))
 	_set_vessel(made)
 	people.gather.call_deferred()
 	_camera.distance = maxf(23.0, made.radius * 3.3) # All of it in the picture.
@@ -1103,9 +1122,12 @@ func board(which: Vessel = null, who := "") -> void:
 	fleet.set_world_moves(which.state == Vessel.State.FLYING)
 	_warp_index = 0
 	_camera.make_current()
-	if fleet.is_on_pad(which) and which.design:
+	if which.aircraft:
+		_camera.yaw = 0.0
+		_camera.pitch = -0.19
+	elif fleet.is_on_pad(which) and which.design:
 		_get_height_on_pad(which, which.design) # The bridge of the tower back to the hatch.
-	if fleet.is_on_pad(which) and Settings.get_value("game", "launch_view") == 0:
+	if not which.aircraft and fleet.is_on_pad(which) and Settings.get_value("game", "launch_view") == 0:
 		_look_from_the_crowd()
 	_hint.text = ""
 
