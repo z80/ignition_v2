@@ -294,6 +294,7 @@ of the hall, or on your capsule. After a splashdown in deep water, dolphins ofte
 
 | Place | Where |
 |---|---|
+| Little Apogee, a village | 480 m south-east of the launch pad. Follow the signpost and the track behind the crowd |
 | Volcano, 690 m | 9.5 km east of the launch pad, visible from there. Its crater has a flat floor to land on |
 | Canyon | 6.5 km north-east of the launch pad |
 | Volcano island | 13 km out in the sea, west of the launch pad |
@@ -301,6 +302,11 @@ of the hall, or on your capsule. After a splashdown in deep water, dolphins ofte
 | Red canyon | Mars, 10° north, 20° east |
 
 There are many more on both planets. All volcanoes are asleep.
+
+![The village seen from the launch pad, at the well, at night, from above](images/villages.jpg)
+
+Earth has about 170 villages. At night their windows and lamps are lit, and from orbit each is a point of light. You may land in one: nothing breaks the houses, the
+neighbours come and look, and they have an opinion. Like everybody, they are blown away by an engine, and get up again.
 
 ## Menus
 

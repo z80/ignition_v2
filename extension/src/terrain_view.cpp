@@ -31,7 +31,7 @@ bool same(const ign::TerrainLayer &a, const ign::TerrainLayer &b) {
 }
 bool same(const ign::TerrainScatter &a, const ign::TerrainScatter &b) {
 	return a.kind == b.kind && a.smallest == b.smallest && a.largest == b.largest && a.share == b.share && a.height == b.height &&
-			a.roughness == b.roughness && a.seed == b.seed;
+			a.roughness == b.roughness && a.seed == b.seed && a.lowest == b.lowest && a.highest == b.highest && a.farthest == b.farthest;
 }
 bool same(const ign::TerrainStamp &a, const ign::TerrainStamp &b) {
 	return a.kind == b.kind && (a.direction - b.direction).length_squared() == 0.0 && a.size == b.size && a.height == b.height &&
@@ -146,8 +146,9 @@ void TerrainView::take_over(ign::TerrainNode *node) {
 			colors.resize(count);
 			Color *c = colors.ptrw();
 			for (int i = 0; i < count; ++i) {
-				const float clean = 1.0f - mesh.soot[i];
-				c[i] = Color(clean, 1.0f - mesh.lava[i], clean);
+				// Blue: a path, or in a field its tone. Alpha: a garden up to 0.2, above that a field.
+				const float field = mesh.field[i] * (1.0f - mesh.path[i]);
+				c[i] = Color(1.0f - mesh.soot[i], 1.0f - mesh.lava[i], 1.0f - (field > 0.05f ? mesh.tone[i] : mesh.path[i]), 1.0f - MAX(field, 0.2f * mesh.garden[i]));
 			}
 			arrays[Mesh::ARRAY_COLOR] = colors;
 		}

@@ -17,6 +17,8 @@ const EARLY := Vector2(7.0, 11.0) ## Long shadows behind the main menu.
 @export var people: Spectators ## Who walks around the launch pad.
 @export var monument: Monument
 @export var wildlife: Wildlife ## Birds, butterflies, dolphins.
+@export var villages: Villages
+@export var villagers: Villagers ## Who lives there.
 ## Begins with the main menu. Otherwise at once on foot beside the rocket, for trying things out.
 @export var shows_menu := false
 
@@ -63,6 +65,7 @@ var _question := Question.new()
 var _person := "Lin" ## Who the player is at the moment.
 var _warp_index := 0 ## Of the time on the ground, see [constant Vessel.WARPS].
 var _waits_for_morning := false
+var _village := "" ## Where the player is on foot.
 var _before_launch := {} ## The whole world at that moment, for one flight that shall never have happened.
 
 
@@ -92,6 +95,9 @@ func _ready() -> void:
 	fleet.docking.joined.connect(_on_joined)
 	people.setup(world, fleet, blast, agency)
 	_show_monument()
+	villages.setup(world)
+	villagers.setup(villages, world, fleet, blast, agency)
+	blast.get_shield = villages.get_free_radius
 	wildlife.perches = [tower, hangar] as Array[Node3D]
 	wildlife.setup(world, fleet, blast, player)
 	player.storm = blast.get_storm
@@ -114,9 +120,10 @@ func _ready() -> void:
 	_hud.ships.person_chosen.connect(_become)
 	_hud.ships.place_chosen.connect(_sit_down)
 	_hud.ships.undock_chosen.connect(_undock)
-	var balloons := preload("res://world/residents/balloons.gd").new()
-	balloons.crowd = people
-	screen.add_child(balloons) # Below everything else.
+	for crowd: Crowd in [people, villagers]:
+		var balloons := preload("res://world/residents/balloons.gd").new()
+		balloons.crowd = crowd
+		screen.add_child(balloons) # Below everything else.
 	screen.add_child(_map)
 	screen.add_child(_hud)
 	_people_panel.chosen.connect(_continue_as)
@@ -1243,10 +1250,22 @@ func _process(delta: float) -> void:
 	hangar.dim(0.0 if hangar.is_open() else dark)
 	if tower.is_visible_in_tree():
 		tower.shine(dark)
-	people.has_player = player.is_active() and world.get_reference() == &"home"
-	people.away = _person if player.is_active() else ""
-	if people.has_player:
-		people.player_place = people.to_local(player.global_position)
+	for crowd: Crowd in [people, villagers]:
+		crowd.has_player = player.is_active() and world.get_reference() == &"home"
+		crowd.away = _person if player.is_active() else ""
+		if crowd.has_player:
+			crowd.player_place = crowd.to_local(player.global_position)
+	_greet_village()
+
+
+## Its name, when somebody comes on foot.
+func _greet_village() -> void:
+	var near := villages.find_near(player.global_position, 170.0) if player.is_active() and is_playing else null
+	var title := near.title if near else ""
+	if title != _village and title != "":
+		_say(title, 4.0)
+	if title != "" or villages.find_near(player.global_position, 230.0) == null:
+		_village = title
 
 
 func _update_words() -> void:

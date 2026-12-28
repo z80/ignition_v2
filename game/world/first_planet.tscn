@@ -9,6 +9,7 @@
 [ext_resource type="Script" uid="uid://bsavnln8hdf28" path="res://world/residents/idle.gd" id="7"]
 [ext_resource type="PackedScene" path="res://world/player.tscn" id="8"]
 [ext_resource type="Script" path="res://world/quick_save.gd" id="9"]
+[ext_resource type="Script" path="res://world/villages/villages.gd" id="10"]
 
 [sub_resource type="ShaderMaterial" id="sky_material"]
 shader = ExtResource("3")
@@ -79,6 +80,10 @@ on_the_ground = NodePath("../OnTheGround")
 walker = NodePath("../Player")
 
 [node name="Player" parent="." node_paths=PackedStringArray("world") instance=ExtResource("8")]
+world = NodePath("../World")
+
+[node name="Villages" type="Node3D" parent="." node_paths=PackedStringArray("world")]
+script = ExtResource("10")
 world = NodePath("../World")
 
 [node name="OnTheGround" type="Node3D" parent="." unique_id=1556954870]

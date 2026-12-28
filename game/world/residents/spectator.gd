@@ -1,7 +1,7 @@
 class_name Spectator
 extends Node3D
-## One of the people around the launch pad: walks about, watches rockets, and is blown away if he
-## stands too close. Lives in the coordinates of the launch site: Y is up, the pad is the origin.
+## One of the people of a [Crowd]: walks about, watches rockets, and is blown away if he stands too close.
+## Lives in the coordinates of that place: Y is up, the launch pad or the middle of the village is the origin.
 
 const WALK := 1.15 ## m/s
 const RUN := 3.4
@@ -9,7 +9,7 @@ const SOOT_LASTS := 90.0 ## s
 const Glow := preload("res://world/residents/glow.gd")
 
 var who := ""
-var crowd: Spectators
+var crowd: Crowd
 var stand: Vector3 ## Where he likes to watch from.
 var group: Vector3 ## The middle of those with whom he came.
 var haunt := Vector3.INF ## Something around which he always walks, if he has nothing else to do.
@@ -55,7 +55,7 @@ var _applause := 0 ## Counts the rounds of it during a launch.
 var _own := RandomNumberGenerator.new()
 
 
-func setup(new_who: String, new_crowd: Spectators, number: int) -> void:
+func setup(new_who: String, new_crowd: Crowd, number: int) -> void:
 	who = new_who
 	name = who
 	crowd = new_crowd
@@ -68,7 +68,7 @@ func setup(new_who: String, new_crowd: Spectators, number: int) -> void:
 	_skin = _figure.find_children("*", "MeshInstance3D", true, false)[0]
 	_skin.visibility_range_end = 900.0
 	position = _find_way()
-	_facing = -Vector3(position.x, 0.0, position.z).normalized()
+	_facing = _to_sight()
 	_wait = _own.randf_range(0.0, 6.0)
 	_play(&"idle")
 	_clips.advance(_own.randf() * 3.0)
@@ -79,7 +79,7 @@ func go_to_stand() -> void:
 	position.y = crowd.get_ground(position)
 	_is_going = false
 	_wait = _own.randf_range(0.0, 3.0)
-	_facing = -Vector3(position.x, 0.0, position.z).normalized()
+	_facing = _to_sight()
 	basis = Basis.looking_at(-_facing, Vector3.UP)
 	Figure.still_hair(_figure)
 
@@ -153,7 +153,14 @@ func live(delta: float) -> void:
 
 
 func _find_way() -> Vector3:
-	return crowd.find_place_around(haunt, position, _own) if haunt.is_finite() else crowd.find_free_place(_own)
+	return crowd.find_place_around(haunt, position, _own) if haunt.is_finite() else crowd.find_free_place(_own, position)
+
+
+## Towards the pad, a ship, or the middle of the village.
+func _to_sight() -> Vector3:
+	var way := crowd.get_sight() - position
+	way.y = 0.0
+	return way.normalized() if way.length() > 0.1 else Vector3.BACK
 
 
 func to_parent_place(place: Vector3) -> Vector3:
@@ -163,12 +170,11 @@ func to_parent_place(place: Vector3) -> Vector3:
 ## What to do next. Returns where he walks, m/s.
 func _think(delta: float) -> Vector3:
 	_wait -= delta
-	var to_pad := -Vector3(position.x, 0.0, position.z).normalized()
 	if _dizzy > 0.0:
 		_mood = &"idle"
 		return Vector3.ZERO
 	# Politely a few steps back from somebody who glows, and then a careful look.
-	var shy := crowd.get_way_from_glow(self, Spectators.RESPECT + (0.9 if _is_shy else 0.0))
+	var shy := crowd.get_way_from_glow(self, Crowd.RESPECT + (0.9 if _is_shy else 0.0))
 	_is_shy = shy != Vector3.ZERO
 	if _is_shy:
 		_is_going = false
@@ -176,7 +182,7 @@ func _think(delta: float) -> Vector3:
 		_mood = &"idle"
 		return crowd.around(position, shy) * WALK * 1.5
 	match crowd.event:
-		Spectators.Event.LAUNCH:
+		Crowd.Event.LAUNCH:
 			var way := crowd.watched - position
 			_facing = Vector3(way.x, 0.0, way.z).normalized()
 			if way.y > Vector2(way.x, way.z).length() * 0.6 and _joy < 0.0:
@@ -194,7 +200,7 @@ func _think(delta: float) -> Vector3:
 			greets = false
 			_is_going = false
 			return Vector3.ZERO
-		Spectators.Event.WAITS, Spectators.Event.READY:
+		Crowd.Event.WAITS, Crowd.Event.READY:
 			var way := stand - position
 			way.y = 0.0
 			if way.length() > (0.6 if _is_going else 2.5) and not crowd.is_near_glow(stand, self):
@@ -205,9 +211,9 @@ func _think(delta: float) -> Vector3:
 				return Vector3.ZERO
 			if _wait < 0.0:
 				_wait = _own.randf_range(2.0, 6.0)
-				_facing = to_pad
+				_facing = _to_sight()
 				greets = false
-				if crowd.event == Spectators.Event.READY:
+				if crowd.event == Crowd.Event.READY:
 					_mood = [&"cheer", &"wave", &"wave", &"idle", &"look_up"][_own.randi() % 5]
 				else:
 					_mood = [&"idle", &"idle", &"idle", &"look_up", &"wave"][_own.randi() % 5]
@@ -235,7 +241,7 @@ func _think(delta: float) -> Vector3:
 				_mood = &"look_up" if _own.randf() < 0.55 else &"idle"
 				_facing = Vector3(haunt.x - position.x, 0.0, haunt.z - position.z).normalized()
 				return Vector3.ZERO
-			_facing = to_pad if _own.randf() < 0.6 else _facing.rotated(Vector3.UP, _own.randf_range(-1.5, 1.5))
+			_facing = _to_sight() if _own.randf() < 0.6 else _facing.rotated(Vector3.UP, _own.randf_range(-1.5, 1.5))
 			return Vector3.ZERO
 		return crowd.around(position, way.normalized()) * WALK
 	if _wait < 0.0:

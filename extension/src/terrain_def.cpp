@@ -9,7 +9,7 @@ namespace {
 constexpr double degree = ign::pi / 180.0;
 // In the order of tools/ground_textures.py.
 const char *materials = "Grass,Meadow,Sand,Ripples,Gravel,Dust,Rock,Layered Rock,Scree,Snow";
-const char *stamp_kinds = "Hill,Mesa,Crater,Flat,Canyon,Cave,Arch,Volcano";
+const char *stamp_kinds = "Hill,Mesa,Crater,Flat,Canyon,Cave,Arch,Volcano,Village,Track";
 
 } // namespace
 
@@ -86,6 +86,7 @@ ign::TerrainScatter IgnTerrainScatter::to_core() const {
 	out.height = height;
 	out.lowest = lowest_ground;
 	out.highest = highest_ground;
+	out.farthest = farthest_from_equator;
 	out.roughness = roughness;
 	out.seed = static_cast<uint32_t>(seed);
 	return out;
@@ -93,16 +94,17 @@ ign::TerrainScatter IgnTerrainScatter::to_core() const {
 
 void IgnTerrainScatter::_bind_methods() {
 	IGN_BIND(IgnTerrainScatter, Variant::BOOL, enabled, PROPERTY_HINT_NONE, "");
-	IGN_BIND(IgnTerrainScatter, Variant::INT, kind, PROPERTY_HINT_ENUM, "Hill:0,Mesa:1,Crater:2,Canyon:4,Volcano:7");
+	IGN_BIND(IgnTerrainScatter, Variant::INT, kind, PROPERTY_HINT_ENUM, "Hill:0,Mesa:1,Crater:2,Canyon:4,Volcano:7,Village:8");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, smallest, PROPERTY_HINT_RANGE, "1,100000,0.1,exp,suffix:m");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, largest, PROPERTY_HINT_RANGE, "1,1000000,0.1,exp,suffix:m");
-	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, share, PROPERTY_HINT_RANGE, "0,0.3,0.001");
+	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, share, PROPERTY_HINT_RANGE, "0,0.3,0.00001");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, height, PROPERTY_HINT_RANGE, "0,1,0.01");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, roughness, PROPERTY_HINT_RANGE, "0,1,0.01");
 	IGN_BIND(IgnTerrainScatter, Variant::INT, seed, PROPERTY_HINT_RANGE, "0,10000,1,or_greater");
-	ADD_GROUP("Where, for canyons and volcanoes", "");
+	ADD_GROUP("Where, for canyons, volcanoes and villages", "");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, lowest_ground, PROPERTY_HINT_RANGE, "-100000,100000,1,suffix:m");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, highest_ground, PROPERTY_HINT_RANGE, "-100000,100000,1,suffix:m");
+	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, farthest_from_equator, PROPERTY_HINT_RANGE, "0,90,0.1,degrees");
 }
 
 void IgnTerrainDef::set_list(Array &list, const Array &value) {
@@ -163,6 +165,61 @@ Array IgnTerrainDef::get_placed(double radius_km) const {
 	return out;
 }
 
+Array IgnTerrainDef::get_villages(double radius_km) const {
+	Array out;
+	for (const ign::Terrain::Region::Placed &p : to_core(radius_km * 1000.0).villages()) {
+		const ign::TerrainStamp &s = p.stamp;
+		Dictionary village;
+		village["latitude"] = std::asin(std::clamp(s.direction.y, -1.0, 1.0)) / degree;
+		village["longitude"] = std::atan2(-s.direction.z, s.direction.x) / degree;
+		village["heading"] = -s.turn / degree; // Then the main street is the x axis of a place.
+		village["height"] = p.base;
+		village["size"] = s.size;
+		village["seed"] = static_cast<int64_t>(s.seed);
+		village["houses"] = static_cast<int>(p.village->houses.size());
+		out.push_back(village);
+	}
+	return out;
+}
+
+Dictionary IgnTerrainDef::get_village_plan(double size, int64_t seed) {
+	const ign::Village plan = ign::plan_village(size, static_cast<uint32_t>(seed));
+	// The street is x, up is y, therefore left of the street is -z.
+	const auto place = [](const ign::Village::Point &p) { return Vector2(static_cast<real_t>(p.x), static_cast<real_t>(-p.y)); };
+	Dictionary out;
+	Array houses, things, ways;
+	for (const ign::Village::House &h : plan.houses) {
+		Dictionary house;
+		house["at"] = place(h.at);
+		house["turn"] = h.turn;
+		house["kind"] = h.kind;
+		house["half"] = Vector2(static_cast<real_t>(h.half_x), static_cast<real_t>(h.half_y));
+		house["seed"] = static_cast<int64_t>(h.seed);
+		houses.push_back(house);
+	}
+	for (const ign::Village::Thing &t : plan.things) {
+		Dictionary thing;
+		thing["at"] = place(t.at);
+		thing["turn"] = t.turn;
+		thing["kind"] = t.kind;
+		thing["seed"] = static_cast<int64_t>(t.seed);
+		things.push_back(thing);
+	}
+	for (const ign::Village::Way &w : plan.ways) {
+		PackedVector2Array way;
+		for (const ign::Village::Point &p : w.points) {
+			way.push_back(place(p));
+		}
+		ways.push_back(way);
+	}
+	out["houses"] = houses;
+	out["things"] = things;
+	out["ways"] = ways;
+	out["square"] = plan.square;
+	out["built"] = plan.built;
+	return out;
+}
+
 void IgnTerrainDef::_bind_methods() {
 	const auto list = [](const char *name, const char *type) {
 		return PropertyInfo(Variant::ARRAY, name, PROPERTY_HINT_ARRAY_TYPE, vformat("%d/%d:%s", Variant::OBJECT, PROPERTY_HINT_RESOURCE_TYPE, type));
@@ -177,6 +234,8 @@ void IgnTerrainDef::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_stamps"), &IgnTerrainDef::get_stamps);
 	ADD_PROPERTY(list("stamps", "IgnTerrainStamp"), "set_stamps", "get_stamps");
 	ClassDB::bind_method(D_METHOD("get_placed", "radius_km"), &IgnTerrainDef::get_placed);
+	ClassDB::bind_method(D_METHOD("get_villages", "radius_km"), &IgnTerrainDef::get_villages);
+	ClassDB::bind_static_method("IgnTerrainDef", D_METHOD("get_village_plan", "size", "seed"), &IgnTerrainDef::get_village_plan);
 	ClassDB::bind_method(D_METHOD("set_things", "things"), &IgnTerrainDef::set_things);
 	ClassDB::bind_method(D_METHOD("get_things"), &IgnTerrainDef::get_things);
 	ADD_PROPERTY(list("things", "IgnSurfaceRule"), "set_things", "get_things");

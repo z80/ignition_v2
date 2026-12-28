@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "ign/math.hpp"
+#include "ign/village.hpp"
 
 namespace ign {
 
@@ -37,7 +38,7 @@ struct TerrainLayer {
 };
 
 struct TerrainStamp {
-	enum class Kind { Hill, Mesa, Crater, Flat, Canyon, Cave, Arch, Volcano };
+	enum class Kind { Hill, Mesa, Crater, Flat, Canyon, Cave, Arch, Volcano, Village, Track };
 	Kind kind = Kind::Hill;
 	Vec3 direction = Vec3(0, 1, 0); // Place, seen from the centre of the planet.
 	double size = 100.0; // Radius, m.
@@ -52,18 +53,19 @@ struct TerrainStamp {
 
 // Many stamps, placed at random by a rule. They are never stored.
 struct TerrainScatter {
-	TerrainStamp::Kind kind = TerrainStamp::Kind::Crater; // Hill, Mesa, Crater, Canyon or Volcano.
+	TerrainStamp::Kind kind = TerrainStamp::Kind::Crater; // Hill, Mesa, Crater, Canyon, Volcano or Village.
 	double smallest = 20.0; // Radius, m. Larger ones are rarer, but cover the same area.
 	double largest = 10000.0;
 	double share = 0.05; // Part of the ground that each class of size covers.
 	double height = 0.2; // Relative to the radius.
 	double roughness = 0.2;
 	uint32_t seed = 1;
-	// Only for canyons and volcanoes: heights of the ground on which they may stand. There are few of them, so their
+	// Only for canyons, volcanoes and villages: heights of the ground on which they may stand. There are few of them, so their
 	// places are chosen once for the whole planet: at such a height, not one on the other, and not at a launch site.
 	double lowest = -1e6;
 	double highest = 1e6;
-	bool is_listed() const { return kind == TerrainStamp::Kind::Canyon || kind == TerrainStamp::Kind::Volcano; }
+	double farthest = 90.0; // From the equator, degrees.
+	bool is_listed() const { return kind == TerrainStamp::Kind::Canyon || kind == TerrainStamp::Kind::Volcano || kind == TerrainStamp::Kind::Village; }
 };
 
 class Terrain {
@@ -83,6 +85,13 @@ public:
 	// How black the ground is here, 0 to 1.
 	struct Region;
 	double soot(const Region &region, const Vec3 &direction) const;
+	// What people have made of the ground: trodden paths, and fields; each 0 to 1. The tone of a field is 0 for ripe
+	// grain, 0.5 for green, 1 for ploughed earth.
+	struct Used {
+		double path = 0.0, field = 0.0, tone = 0.0;
+		double garden = 0.0; // Green ground between the houses, also on a beach.
+	};
+	Used used(const Region &region, const Vec3 &direction) const;
 	// How much of the ground is dark lava, 0 to 1: around the top of a volcano, and in long tongues down its sides.
 	double lava(const Region &region, const Vec3 &direction) const;
 
@@ -93,6 +102,7 @@ public:
 			double base; // Height of the layers below it.
 			double reach;
 			Vec3 east, north; // Turned.
+			std::shared_ptr<const Village> village; // Only of a village.
 		};
 		std::vector<Placed> placed;
 		double detail = 0.0; // Forms smaller than twice this are left out.
@@ -117,9 +127,12 @@ public:
 	// True if a wall steeper than usual may lie above or below this sphere.
 	bool has_cliffs(const Vec3 &center, double reach) const;
 
-	bool is_kept_free(const Vec3 &direction) const;
-	// Canyons and volcanoes that a rule has placed.
+	// Nothing grows or lies here. `is_small`: grass and pebbles, which may be between the houses of a village.
+	bool is_kept_free(const Vec3 &direction, bool is_small = false) const;
+	// Canyons, volcanoes and villages that a rule has placed.
 	std::vector<TerrainStamp> listed() const;
+	// All villages, also those placed by hand.
+	std::vector<Region::Placed> villages() const;
 
 	// Height of the noise layers alone.
 	double layers_height(const Vec3 &direction, double detail) const;

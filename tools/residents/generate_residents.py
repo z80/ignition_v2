@@ -587,6 +587,36 @@ class Person:
         if style == "ponytail":
             self.add(lambda p: np.hypot(np.hypot(p[..., 0], p[..., 1] - hc - .165) - .046, p[..., 2] + .222) - .014, (-.08, hc + .08, -.26), (.08, hc + .25, -.18), .0055, srgb(o.get("accent", "#d04a6a")), ["head"])
 
+        if o.get("hat") and not o.get("suit"):
+            band = srgb(o.get("band", o["accent"]))
+            cap_colour = srgb(o.get("hat_colour", "#e3c178"))
+            middle = V(0, hc + .125, -.030)
+            tilt = -.16  # Pushed back, so the face is free.
+
+            def in_hat(p):
+                q_ = p - middle
+                y, z = q_[..., 1]*np.cos(tilt) - q_[..., 2]*np.sin(tilt), q_[..., 1]*np.sin(tilt) + q_[..., 2]*np.cos(tilt)
+                return np.stack([q_[..., 0], y, z], -1)
+
+            def hat(p):
+                q_ = in_hat(p)
+                crown = ell(q_, (0, .035, 0), (.236, .185, .240)) if o["hat"] == "straw" else ell(q_, (0, .02, 0), (.240, .170, .244))
+                crown = smax(crown, -q_[..., 1] - .012, k=.01)
+                if o["hat"] == "straw":
+                    far = np.hypot(q_[..., 0], q_[..., 2]*.96)
+                    brim = np.maximum(far - .395, np.abs(q_[..., 1] + .010 - .10*np.maximum(far - .25, 0)**1.0*.35) - .010)*.9
+                else:
+                    brim = np.maximum(np.hypot(q_[..., 0]*1.15, q_[..., 2] - .17) - .165, np.abs(q_[..., 1] + .004 + .35*np.maximum(q_[..., 2] - .2, 0)) - .009)*.85
+                return smin(crown, brim, k=.02)
+
+            def hat_colour(p, n):
+                q_ = in_hat(p)
+                c = np.tile(cap_colour, (len(p), 1))*(.93 + .07*np.sign(np.sin(q_[:, 1]*230))[:, None] if o["hat"] == "straw" else 1.0)
+                if o["hat"] == "straw":
+                    c[(q_[:, 1] > .012) & (q_[:, 1] < .058) & (np.hypot(q_[:, 0], q_[:, 2]) < .262)] = band
+                return c
+            self.add(hat, (-.43, hc - .06, -.47), (.43, hc + .37, .42), .0105, hat_colour, ["head"], .85)
+
         self.suit(o, fem, wide) if o.get("suit") else self.clothes(o, fem, wide, skin)
 
     def limbs(self, p, arm, leg, wide=1.0):
@@ -653,6 +683,20 @@ class Person:
         self.add(top, (-.46, .44, -.19), (.46, 1.03, .20), .0095, top_colour, upper, .8)
         if o.get("pattern") == "stripes":
             self.paint(top, lambda p: np.maximum(np.abs((p[..., 1]*17) % 1 - .5)/17 - .0125, .575 - p[..., 1]), accent, (-.46, .56, -.19), (.46, .96, .20), .0062, upper, .8)
+        if o.get("pattern") == "checks":
+            def checks(p):
+                across = np.abs((p[..., 1]*15) % 1 - .5)/15 - .0085
+                along_ = np.abs((p[..., 0]*15 + .5) % 1 - .5)/15 - .0085
+                return np.maximum(np.minimum(across, along_), .575 - p[..., 1])
+            self.paint(top, checks, accent, (-.46, .56, -.19), (.46, .96, .20), .0062, upper, .8)
+        if o.get("dungarees"):
+            def bib(p):
+                y, x = p[..., 1], np.abs(p[..., 0])
+                front = np.maximum.reduce([x - .088 + .12*np.maximum(y - .70, 0), y - .840, -p[..., 2]])
+                straps = np.maximum.reduce([np.abs(x - .066) - .015, .80 - y, np.where(p[..., 2] > 0, y - 1.0, y - 1.0)])
+                behind = np.maximum.reduce([x - .10 + .35*np.maximum(y - .66, 0), y - .80, p[..., 2]])
+                return np.minimum(np.minimum(front, straps), behind)*.9
+            self.paint(top, bib, bottom, (-.24, .56, -.20), (.24, .98, .21), .0068, ["hips", "spine", "chest"], .85, .007)
         if o.get("pattern") == "vest":
             def vest(p):
                 neck = np.maximum(-p[..., 2], np.abs(p[..., 0]) - (p[..., 1] - .79)*.55)*.87
@@ -670,6 +714,9 @@ class Person:
             belt = srgb(o.get("belt", "#2b2430"))
             self.add(skirt, (-.31, .27, -.29), (.31, .69, .29), .0095, bottom, ["hips", "thighL", "thighR"], .8)
             self.paint(skirt, lambda p: .645 - p[..., 1], belt, (-.20, .63, -.20), (.20, .69, .20), .0065, ["hips"], .4, .004)
+            if o.get("apron"):
+                self.paint(skirt, lambda p: np.maximum.reduce([np.abs(p[..., 0]) - .085 - .16*np.maximum(.62 - p[..., 1], 0), o.get("hem", .315) + .035 - p[..., 1], -p[..., 2]]), srgb(o["apron"]),
+                           (-.24, .30, .0), (.24, .69, .30), .0075, ["hips", "thighL", "thighR"], .8, .006)
             tights = srgb(o.get("tights", "#2a2733"))
             self.add(lambda p: self.limbs(p, .03, .043)[1], (-.17, .05, -.09), (.17, .58, .09), .0085, tights, lower, .7)
         else:
@@ -1315,6 +1362,25 @@ CROWD = [
 
 
 
+# They live in the villages: hats against the sun, checked shirts, dungarees and aprons. Years before anybody gets grey.
+VILLAGERS = [
+    dict(name="Greta", sex="f", skin="#f4d0b4", hair="#c98a3a", style="braid", shape="curvy", shirt="#f4f1e6", bottom="#3d6b8f", accent="#c0392b", skirt=True, hem=.24, apron="#f5f2ea", tights="#f2e6d6", belt="#c0392b", hat="straw", iris="#4d7a4a", shoe="#6b3a2a", smile=1.4),
+    dict(name="Lotte", sex="f", skin="#f7dac6", hair="#e6c27a", style="ponytail", shape="slim", glasses="round", frame="#c0503a", shirt="#d9534f", bottom="#35507a", accent="#f7ead0", pattern="checks", dungarees=True, iris="#3f6f9c", shoe="#5a3a22", smile=1.3),
+    dict(name="Wilma", sex="f", skin="#efc3a2", hair="#7a3218", style="waves", shape="hourglass", shirt="#e9b949", bottom="#6d4a2f", accent="#ffffff", skirt=True, hem=.26, apron="#d7e3d0", tights="#4a3a32", belt="#3b2a22", iris="#5a3a22", shoe="#3b2a22", smile=1.2, seed=9),
+    dict(name="Anouk", sex="f", skin="#d9a878", hair="#1d1816", style="waist", shape="slim", shirt="#7fa65a", bottom="#e8dcc0", accent="#e36b5a", pattern="stripes", hat="straw", band="#3a6ea5", iris="#2a1810", shoe="#a3602c", smile=1.5),
+    dict(name="Freya", sex="f", skin="#f6d6c0", hair="#f0d58a", style="waist", shape="curvy", shirt="#5b7fb8", bottom="#8c2f39", accent="#f0c03a", skirt=True, hem=.22, tights="#2f2a38", belt="#f0c03a", iris="#5f8fb0", shoe="#2a2a30", smile=1.1),
+    dict(name="Imani", sex="f", skin="#6b4029", hair="#120d0c", style="curls", shape="hourglass", shirt="#f08a3c", bottom="#2f6f73", accent="#ffe08a", pattern="checks", skirt=True, hem=.28, apron="#f7ead0", tights="#3a2a24", belt="#ffe08a", iris="#24140c", shoe="#f0a33a", smile=1.6, seed=14),
+    dict(name="Carmen", sex="f", skin="#c98f62", hair="#2a1c14", style="braid", shape="curvy", glasses="cat", frame="#2f7f6f", shirt="#c23b6b", bottom="#43506b", accent="#f4f4f0", dungarees=True, hat="straw", band="#c23b6b", iris="#3a2414", shoe="#7a3b3b", smile=1.3),
+    dict(name="Jasper", sex="m", skin="#f3cdb0", hair="#8c5a30", style="tousled", shirt="#b8433a", bottom="#35507a", accent="#f3e6cf", pattern="checks", dungarees=True, hat="straw", band="#2f5f3f", wide=1.12, nose=1.2, iris="#4d7a4a", shoe="#4a2f1e", smile=1.4),
+    dict(name="Pablo", sex="m", skin="#c08a5e", hair="#1b1512", style="sidepart", shirt="#f4f1e6", bottom="#6d4a2f", accent="#7a4a2d", pattern="vest", hat="straw", band="#8c2f39", nose=1.3, brow=1.3, iris="#3a2414", shoe="#3a2a20", smile=1.3),
+    dict(name="Samir", sex="m", skin="#a8714a", hair="#15100f", style="curls", glasses="square", frame="#2a2a30", shirt="#4f8f6a", bottom="#d8cdb8", accent="#e8f0d8", pattern="checks", iris="#2a1810", shoe="#7a4a2d", smile=1.2, seed=6),
+    dict(name="Gus", sex="m", skin="#f0c6aa", hair="#b5482a", style="crop", shirt="#e0a23a", bottom="#2f3d52", accent="#8c5a22", dungarees=True, hat="cap", hat_colour="#7d8a5a", wide=1.24, nose=1.35, brow=1.2, iris="#54708a", shoe="#3a2a20", smile=1.5),
+    dict(name="Nils", sex="m", skin="#f7d8c0", hair="#e2bd6a", style="swept", glasses="round", frame="#5a4632", shirt="#7a99b8", bottom="#55432f", accent="#f4efe0", pattern="stripes", hat=None, wide=.95, iris="#5b8fb5", shoe="#5a3a22", smile=1.1),
+    dict(name="Otis", sex="m", skin="#5d3a26", hair="#120d0c", style="crop", shirt="#d8d0c0", bottom="#3f5f4a", accent="#c0503a", pattern="checks", hat="cap", hat_colour="#5a4632", wide=1.08, nose=1.2, iris="#24140c", shoe="#2a2a30", smile=1.5),
+    dict(name="Toni", sex="m", skin="#e8b98f", hair="#4a2c1c", style="tousled", shirt="#efe7d3", bottom="#7a3b3b", accent="#3d6b8f", dungarees=True, wide=1.0, nose=1.1, iris="#5a3a22", shoe="#4a2f1e", smile=1.6, seed=4),
+]
+
+
 def more_people(count):
     """Others like them, put together at random but always the same."""
     names = ["Lena", "Hugo", "Amara", "Ben", "Sofia", "Igor", "Mei", "Leo", "Ruth", "Kofi", "Elsa", "Dan", "Aisha", "Paul", "Vera", "Raj", "Judy", "Tom", "Noor", "Max", "Rosa", "Emil"]
@@ -1390,6 +1456,10 @@ def main():
         # The first ones can be asked to fly.
         for suffix in ("", "_suit") if number < len(CROWD) else ("",):
             tasks.append((look, style, suffix, 4300 if look["sex"] == "f" and not suffix else 3600, folder / "crowd" / f"{look['name'].lower()}{suffix}.glb"))
+    (folder / "village").mkdir(exist_ok=True)
+    for number, look in enumerate(VILLAGERS):
+        style = STYLES[number*2 % 6 + (1 if look["sex"] == "f" else 0)]
+        tasks.append((look, style, "", 4600 if look["sex"] == "f" else 3900, folder / "village" / f"{look['name'].lower()}.glb"))
     tasks = [task for task in tasks if not wanted or task[0]["name"].lower() in wanted]
     with multiprocessing.Pool(6) as pool:
         for line in pool.imap(make, tasks):

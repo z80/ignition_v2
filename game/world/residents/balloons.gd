@@ -6,7 +6,7 @@ const INK := Color(0.10, 0.12, 0.16)
 const POINTS := 17.0 ## Of the letters, on a screen with 900 lines.
 const WIDEST := 250.0
 
-var crowd: Spectators
+var crowd: Crowd
 
 var _placed: Array[Dictionary] = [] ## What can be seen now, the farthest first.
 

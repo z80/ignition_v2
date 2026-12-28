@@ -66,6 +66,16 @@ Open `world/first_flight.tscn` in the editor and select **LaunchSite/People**:
 
 While the game runs from the editor, the same values can be changed in the *Remote* scene tree and take effect at once.
 
+## Villages
+
+`world/first_flight.tscn`, node **Villages/People**: how many villagers there are, how many of them sleep at night (*Sleepers*), what they say (*Shared Phrases*,
+a resource with one more list, *Landed*, for a ship in their village), and the same speech settings as above.
+
+Where villages stand is a rule of the terrain, see *Editing a planet*. Place one by hand with *Place: Village*, and a path to it with *Place: Track* (*Size* is half its
+length, *Height* its width). *Seed* changes the plan. The editor shows the paths and fields; the houses appear in the game. The village closest to the launch pad is called Little Apogee; the names of the others are in `world/villages/village.gd`.
+
+`tools/village/make_village.gd` builds the houses, and `tools/residents/generate_residents.py` the people (list `VILLAGERS`).
+
 ## Animals
 
 `world/first_flight.tscn`, node **Wildlife**: how many *Gulls*, *Birds*, *Butterflies* and *Dolphins* there are at most, how close somebody may come

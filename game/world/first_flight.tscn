@@ -16,6 +16,11 @@
 [ext_resource type="Resource" path="res://world/residents/phrases/shared.tres" id="40"]
 [ext_resource type="Script" path="res://world/nature/animals/wildlife.gd" id="41"]
 
+[ext_resource type="Script" path="res://world/villages/villages.gd" id="42"]
+[ext_resource type="Script" path="res://world/residents/villagers.gd" id="43"]
+[ext_resource type="Resource" path="res://world/residents/phrases/village.tres" id="44"]
+[ext_resource type="Script" path="res://world/villages/signpost.gd" id="45"]
+
 [sub_resource type="ShaderMaterial" id="sky_material"]
 shader = ExtResource("3")
 shader_parameter/stars = ExtResource("4")
@@ -58,7 +63,7 @@ adjustment_saturation = 1.15
 [sub_resource type="Compositor" id="compositor"]
 compositor_effects = Array[CompositorEffect]([SubResource("air_before"), SubResource("air")])
 
-[node name="FirstFlight" type="Node3D" node_paths=PackedStringArray("world", "player", "tower", "hangar", "people", "monument", "wildlife")]
+[node name="FirstFlight" type="Node3D" node_paths=PackedStringArray("world", "player", "tower", "hangar", "people", "monument", "wildlife", "villages", "villagers")]
 physics_interpolation_mode = 2
 script = ExtResource("2")
 world = NodePath("World")
@@ -68,6 +73,8 @@ hangar = NodePath("LaunchSite/Hangar")
 people = NodePath("LaunchSite/People")
 monument = NodePath("LaunchSite/Monument")
 wildlife = NodePath("Wildlife")
+villages = NodePath("Villages")
+villagers = NodePath("Villages/People")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("environment")
@@ -88,6 +95,13 @@ world = NodePath("../World")
 
 [node name="Wildlife" type="Node3D" parent="."]
 script = ExtResource("41")
+
+[node name="Villages" type="Node3D" parent="."]
+script = ExtResource("42")
+
+[node name="People" type="Node3D" parent="Villages"]
+script = ExtResource("43")
+shared_phrases = ExtResource("44")
 
 [node name="LaunchSite" type="Node3D" parent="." node_paths=PackedStringArray("world")]
 script = ExtResource("9")
@@ -114,6 +128,11 @@ script = ExtResource("12")
 [node name="Monument" type="StaticBody3D" parent="LaunchSite"]
 transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -13, 0, 29)
 script = ExtResource("20")
+
+[node name="Signpost" type="Node3D" parent="LaunchSite"]
+transform = Transform3D(0.777, 0, 0.6301, 0, 1, 0, -0.6301, 0, 0.777, 52.5, 0, 69)
+script = ExtResource("45")
+words = "Little Apogee 300 m"
 
 [node name="People" type="Node3D" parent="LaunchSite"]
 script = ExtResource("7")

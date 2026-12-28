@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 35**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 36**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -559,8 +559,8 @@ $$f(\vec p) = |\vec p| - R - \sum_i n_i(\vec p) \;\; \text{then, in order, each 
 | Resource | Meaning |
 |---|---|
 | `IgnTerrainLayer` | Noise \(n_i\) over the whole planet: smooth hills, ridges, dunes, or a level that deepens the sea. Can be limited to patches and to a range of heights |
-| `IgnTerrainStamp` | One placed object \(s_k\) that acts only inside its own circle: hill, mesa, crater, flat ground, canyon, volcano, cave, arch |
-| `IgnTerrainScatter` | A rule that places many objects by itself: "craters of 3 m to 9 km, each size on 7 % of the ground". Or canyons and volcanoes, only where the ground is between two heights |
+| `IgnTerrainStamp` | One placed object \(s_k\) that acts only inside its own circle: hill, mesa, crater, flat ground, canyon, volcano, cave, arch, village (nearly level ground with paths and fields), track |
+| `IgnTerrainScatter` | A rule that places many objects by itself: "craters of 3 m to 9 km, each size on 7 % of the ground". Or canyons, volcanoes and villages, only where the ground is between two heights |
 
 Rules that make it efficient and smooth:
 
@@ -579,6 +579,19 @@ Rules that make it efficient and smooth:
 - **Placed by a rule:** about 130 volcanoes and 50 canyons on Earth, 60 and 200 on Mars. They are few and large, so they are calculated once, in 1 to 2 ms, when a planet is loaded, and never closer than 2.5 km to a launch site.
 - **Steep walls need care:** a cube of the mesh was left out when its middle was far from the ground, with slopes up to 2 in mind. Near a canyon or a mesa, 27 points are asked now. Before, pieces of a wall were missing.
 - Cubes of up to 1 km cast shadows (before: 64 m), so the wall of a canyon darkens its floor. The time per picture stayed the same.
+
+**Villages (implemented)** (`core/village`, `world/villages`, `world/residents/villagers.gd`).
+
+![The village seen from the launch pad, at the well, at night, from above](docs/images/villages.jpg)
+
+- **One plan for everything.** `plan_village(size, seed)` makes streets, houses, small things and fields. The ground uses it for paths, fields and for what may not grow there; the game puts houses in the same places. Nothing is stored.
+- **Places by a rule:** about 170 on Earth, on dry, nearly level ground between 7 m and 1,100 m, not in the polar snow, not on a canyon or volcano, and always the same. One was placed by hand: **Little Apogee**, 480 m from the launch pad, visible from there. A track and a signpost lead to it.
+- **Built like this:** a main street with one well, two or three lanes, 15 to 40 houses of six kinds, one mill that turns, gardens, lamps, and fields around it. Under a village, four fifths of the hills are levelled.
+- **Nothing destroys a house.** Houses are solid, and no crater reaches them (`Villages.get_free_radius`). The ground between them can be dug up as everywhere.
+- **At night** two thirds of the windows get light, one after the other, and the lamps. From far away and from orbit each village is a point of light.
+- **The people:** 14 villagers with hats, dungarees and aprons, always in the village nearest to the camera. `Crowd` is what they share with those at the launch site (`Spectators`): they walk, wave, speak, watch rockets, are blown away and get up again. They have phrases of their own, gather around a ship that stands in their village ("Is that thing yours?"), and half of them stay at home at night.
+- **Measured:** a new village takes about 10 ms, spread over three pictures; its people 0.3 ms per picture. 60 pictures per second in the village.
+- **Not yet:** houses cannot be entered, and the editor shows only the ground of a village.
 
 Calculated example, craters of 20 m to 40 km covering 3 % of the ground in each size class:
 
@@ -683,9 +696,8 @@ Details that must be right:
 
 **Next, agreed with the user,** in this order, each to be tried before the next one:
 
-1. **Villages.** Flat, dry ground found by a rule, the same every time; houses made of parts; paths; at night lit windows that can be seen from orbit. One of them is close to the launch site: visible from there and to be reached on foot, as a point of interest. **Houses cannot be destroyed;** only the surface of a planet changes. The residents follow the rules of the base: pushed, blown away, tumbling, never hurt. They have phrases of their own ("Is that thing yours?").
-2. **Caves for walking:** a flat bottom, an entrance in a hillside, chambers, darkness with a head lamp, rock instead of grass. Tried out: the cave of today is solid and can be entered, but its floor is too rough, grass grows in it, and blue daylight is everywhere.
-3. **Tunnels made by water:** winding passages from a sinkhole to a cliff or the sea. The sea is one sphere, so they fill with water below its level by themselves; rivers above it would need another kind of water.
+1. **Caves for walking:** a flat bottom, an entrance in a hillside, chambers, darkness with a head lamp, rock instead of grass. Tried out: the cave of today is solid and can be entered, but its floor is too rough, grass grows in it, and blue daylight is everywhere.
+2. **Tunnels made by water:** winding passages from a sinkhole to a cliff or the sea. The sea is one sphere, so they fill with water below its level by themselves; rivers above it would need another kind of water.
 
 Old save games need no care for now: the user deletes them.
 
@@ -859,6 +871,7 @@ Clips: stand, walk, run, fall, wave, cheer, look up, lean against the wind, tumb
 |---|---:|---|
 | People of the agency (6, each in clothes and in a suit) | 22,000 to 24,000 | The player and crews |
 | Crowd (34 more people, 12 of them with a suit) | about 5,000 | Spectators at a launch, and volunteers |
+| Villagers (14) | 5,000 to 6,000 | People of the villages |
 
 Belts, stripes and badges are thin shapes of their own. That keeps their borders sharp although the mesh is simplified.
 
@@ -866,7 +879,7 @@ Belts, stripes and badges are thin shapes of their own. That keeps their borders
 
 ![Watching a launch](docs/images/spectators.jpg)
 
-Implemented in `world/residents/spectators.gd` (the crowd), `spectator.gd` (one person) and `tumble.gd` (being blown away; the player uses it too).
+Implemented in `world/residents/crowd.gd` (what all people on the ground do), `spectators.gd` (the launch site), `villagers.gd` (the villages), `spectator.gd` (one person) and `tumble.gd` (being blown away; the player uses it too).
 
 | When | What they do |
 |---|---|

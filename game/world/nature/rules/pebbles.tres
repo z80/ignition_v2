@@ -25,3 +25,4 @@ casts_shadow = false
 any_side_up = true
 upright = 0.0
 seed = 19
+is_small = true

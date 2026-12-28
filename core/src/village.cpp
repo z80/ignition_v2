@@ -1,0 +1,361 @@
+#include "ign/village.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include "ign/noise.hpp"
+
+namespace ign {
+
+namespace {
+
+using Point = Village::Point;
+using House = Village::House;
+using Thing = Village::Thing;
+
+double mix(double a, double b, double t) { return a + (b - a) * t; }
+
+double distance_to(const std::vector<Point> &line, const Point &p) {
+	double nearest = 1e30;
+	for (size_t i = 0; i + 1 < line.size(); ++i) {
+		const double x = line[i + 1].x - line[i].x, y = line[i + 1].y - line[i].y;
+		const double px = p.x - line[i].x, py = p.y - line[i].y;
+		const double t = std::clamp((px * x + py * y) / std::max(x * x + y * y, 1e-9), 0.0, 1.0);
+		nearest = std::min(nearest, std::hypot(px - x * t, py - y * t));
+	}
+	return nearest;
+}
+
+// In the directions of something that is turned.
+Point local(const Point &p, const Point &at, double turn) {
+	const double x = p.x - at.x, y = p.y - at.y, c = std::cos(turn), s = std::sin(turn);
+	return { x * c + y * s, y * c - x * s };
+}
+Point outside(const Point &p, const Point &at, double turn) {
+	const double c = std::cos(turn), s = std::sin(turn);
+	return { at.x + p.x * c - p.y * s, at.y + p.x * s + p.y * c };
+}
+
+// To the edge of a rectangle; below 0 inside.
+double distance_to_box(const Point &p, double half_x, double half_y) {
+	const double x = std::abs(p.x) - half_x, y = std::abs(p.y) - half_y;
+	return std::hypot(std::max(x, 0.0), std::max(y, 0.0)) + std::min(std::max(x, y), 0.0);
+}
+
+struct Place {
+	Point at;
+	double turn;
+};
+Place walk(const std::vector<Point> &line, double way) {
+	for (size_t i = 0; i + 1 < line.size(); ++i) {
+		const double x = line[i + 1].x - line[i].x, y = line[i + 1].y - line[i].y, length = std::hypot(x, y);
+		if (way <= length || i + 2 == line.size()) {
+			const double t = way / std::max(length, 1e-9);
+			return { { line[i].x + x * t, line[i].y + y * t }, std::atan2(y, x) };
+		}
+		way -= length;
+	}
+	return { line.front(), 0.0 };
+}
+double length_of(const std::vector<Point> &line) {
+	double out = 0.0;
+	for (size_t i = 0; i + 1 < line.size(); ++i) {
+		out += std::hypot(line[i + 1].x - line[i].x, line[i + 1].y - line[i].y);
+	}
+	return out;
+}
+
+struct Size {
+	double half_x, half_y;
+};
+// Half width and depth of each kind of house, as in tools/village/make_village.gd.
+constexpr Size sizes[] = { { 4.2, 3.4 }, { 5.8, 3.4 }, { 4.0, 3.8 }, { 5.2, 4.6 }, { 6.2, 4.2 }, { 4.8, 3.8 }, { 3.4, 3.4 } };
+
+} // namespace
+
+double Village::distance_to_way(const Point &p) const {
+	double nearest = std::hypot(p.x, p.y) - square;
+	for (const Way &way : ways) {
+		nearest = std::min(nearest, distance_to(way.points, p) - way.half_width);
+	}
+	return nearest;
+}
+
+double Village::distance_to_house(const Point &p) const {
+	double nearest = 1e30;
+	for (const House &house : houses) {
+		nearest = std::min(nearest, distance_to_box(local(p, house.at, house.turn), house.half_x, house.half_y));
+	}
+	return nearest;
+}
+
+double Village::inside_field(const Point &p, double &tone) const {
+	double deepest = -1e30;
+	for (const Field &field : fields) {
+		const double inside = -distance_to_box(local(p, field.at, field.turn), field.half_x, field.half_y);
+		if (inside > deepest) {
+			deepest = inside;
+			tone = field.tone;
+		}
+	}
+	return deepest;
+}
+
+Village plan_village(double size, uint32_t seed) {
+	Village out;
+	Random random(hash3(77, 13, 5, seed));
+	const auto between = [&](double a, double b) { return mix(a, b, random.next()); };
+	out.size = size;
+	out.built = 0.62 * size;
+	const double built = out.built;
+
+	// The main street winds a little and leaves the village at both ends, where tracks may begin.
+	const double sway = between(-0.10, 0.10) * size, second = between(-0.05, 0.05) * size;
+	Village::Way street;
+	street.half_width = 1.9;
+	for (int i = -12; i <= 12; ++i) {
+		const double u = i / 12.0, fade = (1.0 - u * u) * (1.0 - u * u);
+		street.points.push_back({ u * size, fade * (sway * std::sin(2.2 * u) + second * std::sin(5.0 * u)) });
+	}
+	out.ways.push_back(street);
+	// Lanes to the sides.
+	const int lanes = size > 205.0 ? 3 : 2;
+	for (int k = 0; k < lanes; ++k) {
+		const double side = k % 2 ? -1.0 : 1.0;
+		const Place start = walk(street.points, 0.5 * length_of(street.points) + (k == 2 ? between(0.30, 0.38) : (k ? between(0.10, 0.18) : between(-0.24, -0.14))) * size);
+		const double turn = start.turn + side * between(1.25, 1.75), bend = between(-0.45, 0.45), length = between(0.78, 0.95) * built;
+		Village::Way lane;
+		lane.half_width = 1.4;
+		Point p = start.at;
+		for (int i = 0; i <= 6; ++i) {
+			lane.points.push_back(p);
+			const double way = turn + bend * i / 6.0;
+			p = { p.x + std::cos(way) * length / 6.0, p.y + std::sin(way) * length / 6.0 };
+		}
+		out.ways.push_back(lane);
+	}
+
+	// Houses along both sides, each where there is room. The door looks to the street.
+	const size_t streets = out.ways.size();
+	std::vector<Village::Way> paths;
+	const auto fits = [&](const House &house, double to_street) {
+		// First what is quick.
+		if (std::hypot(house.at.x, house.at.y) + house.half_x > built || out.distance_to_house(house.at) < 3.2 + house.half_y) {
+			return false;
+		}
+		if (out.distance_to_way(house.at) < to_street + house.half_y) {
+			return false;
+		}
+		for (int i = -2; i <= 2; ++i) {
+			for (int j = -2; j <= 2; ++j) {
+				const Point p = outside({ 0.5 * i * house.half_x, 0.5 * j * house.half_y }, house.at, house.turn);
+				if (out.distance_to_way(p) < to_street || out.distance_to_house(p) < 3.2) {
+					return false;
+				}
+			}
+		}
+		// Also the other way round: nobody's corner inside of this one.
+		return std::none_of(out.houses.begin(), out.houses.end(), [&](const House &other) {
+			for (int i = -1; i <= 1; ++i) {
+				for (int j = -1; j <= 1; ++j) {
+					if (distance_to_box(local(outside({ i * other.half_x, j * other.half_y }, other.at, other.turn), house.at, house.turn), house.half_x, house.half_y) < 3.2) {
+						return true;
+					}
+				}
+			}
+			return false;
+		});
+	};
+	int barns = 0;
+	for (size_t w = 0; w < streets; ++w) {
+		const std::vector<Point> line = out.ways[w].points;
+		const double longest = length_of(line);
+		for (const double side : { 1.0, -1.0 }) {
+			for (double way = w == 0 ? 0.30 * size : 11.0; way < longest - (w == 0 ? 0.30 * size : 0.0); way += 3.0) {
+				House house;
+				const Place at = walk(line, way);
+				const bool at_square = std::hypot(at.at.x, at.at.y) < 30.0;
+				const double pick = random.next();
+				if (random.next() < 0.22) {
+					way += between(4.0, 14.0); // An empty place.
+					continue;
+				}
+				house.kind = at_square && pick < 0.45 ? House::Shop : pick < 0.36 ? House::Cottage : pick < 0.58 ? House::Long : pick < 0.78 ? House::Tall : pick < 0.93 ? House::Corner : House::Barn;
+				if (house.kind == House::Barn && (at_square || barns > 1)) {
+					house.kind = House::Cottage;
+				}
+				house.half_x = sizes[house.kind].half_x;
+				house.half_y = sizes[house.kind].half_y;
+				const double garden = house.kind == House::Shop ? between(1.6, 2.4) : between(3.0, 9.0);
+				const double beside = side * (out.ways[w].half_width + garden + house.half_y);
+				house.at = { at.at.x - std::sin(at.turn) * beside, at.at.y + std::cos(at.turn) * beside };
+				house.turn = at.turn + (side > 0.0 ? 0.0 : pi) + between(-0.16, 0.16);
+				house.seed = hash3(static_cast<int32_t>(w), static_cast<int32_t>(way), side > 0.0 ? 1 : 2, seed);
+				if (!fits(house, 1.2)) {
+					continue;
+				}
+				barns += house.kind == House::Barn;
+				out.houses.push_back(house);
+				// From the door to the street.
+				Village::Way path;
+				path.half_width = house.kind == House::Barn ? 1.3 : 0.55;
+				path.points = { outside({ 0.0, -house.half_y + 0.2 }, house.at, house.turn), at.at };
+				paths.push_back(path);
+				way += 2.0 * house.half_x + between(6.0, 20.0);
+			}
+		}
+	}
+
+	// The mill stands alone at the edge, where it can be seen from far away.
+	House mill;
+	mill.kind = House::Mill;
+	mill.half_x = sizes[House::Mill].half_x;
+	mill.half_y = sizes[House::Mill].half_y;
+	mill.seed = seed;
+	const double begin = tau * random.next();
+	for (int k = 0; k < 24; ++k) {
+		const double angle = begin + tau * k / 24.0;
+		mill.at = { 0.60 * size * std::cos(angle), 0.60 * size * std::sin(angle) };
+		if (out.distance_to_way(mill.at) < 13.0 || out.distance_to_house(mill.at) < 12.0) {
+			continue;
+		}
+		mill.turn = angle - 0.5 * pi; // It looks to the village.
+		// A path to the nearest street.
+		Point nearest;
+		double least = 1e30;
+		for (size_t w = 0; w < streets; ++w) {
+			for (const Point &p : out.ways[w].points) {
+				const double far = std::hypot(p.x - mill.at.x, p.y - mill.at.y);
+				if (far < least && out.distance_to_house({ 0.5 * (p.x + mill.at.x), 0.5 * (p.y + mill.at.y) }) > 2.0) {
+					least = far;
+					nearest = p;
+				}
+			}
+		}
+		if (least < 1e29) {
+			Village::Way path;
+			path.half_width = 0.9;
+			const double x = mill.at.x - nearest.x, y = mill.at.y - nearest.y, bow = between(-0.14, 0.14);
+			for (int i = 0; i <= 8; ++i) {
+				const double t = i / 8.0, side = bow * 4.0 * t * (1.0 - t);
+				path.points.push_back({ nearest.x + x * t - y * side, nearest.y + y * t + x * side });
+			}
+			paths.push_back(path);
+		}
+		out.houses.push_back(mill);
+		break;
+	}
+	out.ways.insert(out.ways.end(), paths.begin(), paths.end());
+
+	// Small things.
+	const auto put = [&](int kind, const Point &at, double turn, double room) {
+		if (out.distance_to_house(at) < room) {
+			return false;
+		}
+		Thing thing;
+		thing.kind = kind;
+		thing.at = at;
+		thing.turn = turn;
+		thing.seed = hash3(static_cast<int32_t>(out.things.size()), kind, 3, seed);
+		out.things.push_back(thing);
+		return true;
+	};
+	put(Thing::Well, { 0.0, 0.0 }, 0.0, 1.0);
+	const double first = tau * random.next();
+	for (int k = 0; k < 3; ++k) {
+		const double angle = first + tau * k / 3.0;
+		put(Thing::Bench, { 5.6 * std::cos(angle), 5.6 * std::sin(angle) }, angle - 0.5 * pi, 0.8);
+	}
+	for (const double side : { -1.0, 1.0 }) {
+		const Place at = walk(street.points, length_of(street.points) * 0.5 + side * 0.90 * size);
+		put(Thing::Sign, { at.at.x - std::sin(at.turn) * 3.6 * side, at.at.y + std::cos(at.turn) * 3.6 * side }, at.turn + (side > 0.0 ? 0.5 * pi : -0.5 * pi), 1.0);
+	}
+	for (size_t w = 0; w < streets; ++w) {
+		const double longest = length_of(out.ways[w].points);
+		const double skip = w == 0 ? 0.36 * size : 16.0;
+		double side = 1.0;
+		for (double way = skip; way < longest - (w == 0 ? skip : 0.0); way += 27.0) {
+			const Place at = walk(out.ways[w].points, way);
+			const double beside = side * (out.ways[w].half_width + 0.6);
+			const Point p = { at.at.x - std::sin(at.turn) * beside, at.at.y + std::cos(at.turn) * beside };
+			if (out.distance_to_way(p) > 0.3) {
+				put(Thing::Lamp, p, at.turn + (side > 0.0 ? 0.0 : pi), 0.5);
+			}
+			side = -side;
+		}
+	}
+	const size_t houses = out.houses.size();
+	for (size_t h = 0; h < houses; ++h) {
+		const House house = out.houses[h];
+		if (house.kind == House::Mill) {
+			continue;
+		}
+		if (house.kind == House::Barn) {
+			put(Thing::Cart, outside({ house.half_x + 2.2, -1.0 }, house.at, house.turn), house.turn + 0.3, 0.9);
+			continue;
+		}
+		// Fences in front, left and right of the path, two metres each.
+		if (house.kind != House::Shop && random.next() < 0.75) {
+			for (int k = 0; k < 4; ++k) {
+				const Point p = outside({ (k < 2 ? -1.0 : 1.0) * (2.1 + 2.0 * (k % 2)), -house.half_y - 2.2 }, house.at, house.turn);
+				if (out.distance_to_way(p) > 0.5) {
+					put(Thing::Fence, p, house.turn, 0.6);
+				}
+			}
+		}
+		for (const double side : { -1.0, 1.0 }) {
+			if (random.next() < 0.6) {
+				const Point p = outside({ side * between(1.6, house.half_x - 0.4), -house.half_y - 0.65 }, house.at, house.turn);
+				if (out.distance_to_way(p) > 0.6) {
+					put(Thing::Bush, p, tau * random.next(), 0.3);
+				}
+			}
+			if (random.next() < 0.5) {
+				const Point p = outside({ side * between(0.0, house.half_x + 1.0), house.half_y + between(4.0, 7.5) }, house.at, house.turn);
+				if (out.distance_to_way(p) > 2.5) {
+					put(Thing::Tree, p, tau * random.next(), 3.0);
+				}
+			}
+		}
+	}
+
+	// Fields around it.
+	const double from = tau * random.next();
+	const int count = 9;
+	for (int k = 0; k < count; ++k) {
+		Village::Field field;
+		const double angle = from + tau * (k + between(-0.12, 0.12)) / count;
+		field.half_x = between(0.17, 0.25) * size;
+		field.half_y = between(0.085, 0.115) * size;
+		field.at = { 0.845 * size * std::cos(angle), 0.845 * size * std::sin(angle) };
+		field.turn = angle + 0.5 * pi + between(-0.12, 0.12);
+		const double pick = random.next();
+		field.tone = pick < 0.45 ? 0.0 : pick < 0.72 ? 0.5 : 1.0;
+		bool is_free = true;
+		for (int i = -4; i <= 4 && is_free; ++i) {
+			for (int j = -2; j <= 2 && is_free; ++j) {
+				const Point p = outside({ 0.25 * i * field.half_x, 0.5 * j * field.half_y }, field.at, field.turn);
+				is_free = out.distance_to_way(p) > 2.0 && out.distance_to_house(p) > 6.0;
+			}
+		}
+		double tone;
+		for (int i = -1; i <= 1 && is_free; ++i) {
+			for (int j = -1; j <= 1 && is_free; ++j) {
+				is_free = out.inside_field(outside({ i * field.half_x, j * field.half_y }, field.at, field.turn), tone) < -3.0;
+			}
+		}
+		if (!is_free) {
+			continue;
+		}
+		out.fields.push_back(field);
+		if (field.tone == 0.0) {
+			for (int i = 0; i < 5; ++i) {
+				const Point p = outside({ between(-0.8, 0.8) * field.half_x, between(-0.75, 0.75) * field.half_y }, field.at, field.turn);
+				put(Thing::Bale, p, tau * random.next(), 2.0);
+			}
+		}
+	}
+	return out;
+}
+
+} // namespace ign

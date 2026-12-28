@@ -138,6 +138,8 @@ public:
 	double get_time_seconds() const { return clock.time(); }
 	// For things that stand at a fixed place: Y up, -Z towards `heading` (degrees from north to east).
 	godot::Transform3D get_place_transform(double latitude_deg, double longitude_deg, double height, double heading) const;
+	// Middle of the reference body, with the axes that turn with it: longitude 0 is +X, the north pole +Y. Good to some centimetres.
+	godot::Transform3D get_planet_transform() const;
 
 	void _ready() override;
 	void _process(double delta) override;

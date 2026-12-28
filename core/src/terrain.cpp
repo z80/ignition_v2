@@ -1,6 +1,9 @@
 #include "ign/terrain.hpp"
 
 #include <algorithm>
+#include <iterator>
+#include <map>
+#include <mutex>
 
 #include "ign/noise.hpp"
 
@@ -50,6 +53,27 @@ double crater(double u) {
 	const double outside = rim * std::pow(1.0 - (std::max(u, 1.0) - 1.0), 3.0);
 	const double bowl = u < 1.0 ? (1.0 + rim) * (u * u * (1.5 - 0.5 * u * u * u) - 1.0) : 0.0;
 	return bowl + outside;
+}
+
+// A plan takes about a millisecond, and the same ones are needed again and again.
+std::shared_ptr<const Village> remember_village(double size, uint32_t seed) {
+	static std::mutex mutex;
+	static std::map<std::pair<double, uint32_t>, std::shared_ptr<const Village>> known;
+	const std::lock_guard<std::mutex> lock(mutex);
+	std::shared_ptr<const Village> &out = known[{ size, seed }];
+	if (!out) {
+		out = std::make_shared<Village>(plan_village(size, seed));
+	}
+	return out;
+}
+
+// So much of the hills is left under a village, between them and level ground.
+constexpr double hills_in_village = 0.2;
+
+// A track winds from one end to the other. In parts of half its length; `along` from -1 to 1.
+double track(const TerrainStamp &s, double along) {
+	const double k = 1.0 - along * along;
+	return 0.35 * s.roughness * k * (noise(Vec3(along * 1.6, 0.37, 0.0), s.seed) + 0.4 * noise(Vec3(along * 4.3, 0.71, 0.0), s.seed + 1u));
 }
 
 // Height of a volcano relative to its rim, over the distance from the centre in radii.
@@ -171,6 +195,9 @@ Terrain::Region::Placed Terrain::prepare(const TerrainStamp &stamp) const {
 	out.east = east * std::cos(stamp.turn) + north * std::sin(stamp.turn);
 	out.north = up.cross(out.east);
 	out.base = layers_height(up, 0.0) + stamp.raise;
+	if (stamp.kind == Kind::Village) {
+		out.village = remember_village(stamp.size, stamp.seed);
+	}
 	return out;
 }
 
@@ -193,8 +220,22 @@ void Terrain::list(const TerrainScatter &s, uint32_t number) {
 			stamp.roughness = s.roughness;
 			stamp.seed = hash3(i, of_size, static_cast<int32_t>(number), s.seed);
 			const double ground = layers_height(stamp.direction, 0.0);
-			if (ground < s.lowest || ground > s.highest) {
+			if (ground < s.lowest || ground > s.highest || std::abs(stamp.direction.y) > std::sin(s.farthest * pi / 180.0)) {
 				continue;
+			}
+			if (stamp.kind == Kind::Village) {
+				// On nearly level, dry ground.
+				stamp.height = 0.0;
+				const Vec3 side = stamp.direction.any_perpendicular(), other = stamp.direction.cross(side);
+				bool is_level = true;
+				for (int k = 0; k < 12 && is_level; ++k) {
+					const double way = tau * k / 12.0, far = (k % 2 ? 1.0 : 0.55) * stamp.size;
+					const double there = layers_height((stamp.direction * radius + (side * std::cos(way) + other * std::sin(way)) * far).normalized(), 0.0);
+					is_level = std::abs(there - ground) < 0.11 * far && there > 0.5 * s.lowest;
+				}
+				if (!is_level) {
+					continue;
+				}
 			}
 			const auto distance = [&](const TerrainStamp &other) { return (other.direction.normalized() - stamp.direction).length() * radius; };
 			const bool is_taken = std::any_of(prepared.begin(), prepared.end(), [&](const Region::Placed &p) { return distance(p.stamp) < 0.9 * (p.stamp.size + stamp.size); }) ||
@@ -204,6 +245,12 @@ void Terrain::list(const TerrainScatter &s, uint32_t number) {
 			}
 		}
 	}
+}
+
+std::vector<Terrain::Region::Placed> Terrain::villages() const {
+	std::vector<Region::Placed> out;
+	std::copy_if(prepared.begin(), prepared.end(), std::back_inserter(out), [](const Region::Placed &p) { return p.village != nullptr; });
+	return out;
 }
 
 std::vector<TerrainStamp> Terrain::listed() const {
@@ -293,6 +340,43 @@ double Terrain::soot(const Region &region, const Vec3 &direction) const {
 		clean *= 1.0 - s.soot * smooth(1.85, 0.6, u);
 	}
 	return 1.0 - clean;
+}
+
+Terrain::Used Terrain::used(const Region &region, const Vec3 &direction) const {
+	Used out;
+	const Vec3 on_ground = direction * radius;
+	// From far away a path is narrower than one cell of the mesh: a pale trace is left of it.
+	const double soft = std::max(0.45, 1.6 * region.detail);
+	const auto trace = [&](double beside, double half_width) {
+		const double ragged = 0.35 * noise(on_ground * 0.7, 5u);
+		return smooth(soft, -std::min(soft, 0.8 * half_width), beside + ragged) * std::min(1.5 * half_width / soft, 1.0);
+	};
+	for (const Region::Placed &placed : region.placed) {
+		const TerrainStamp &s = placed.stamp;
+		if (s.kind != Kind::Village && s.kind != Kind::Track) {
+			continue;
+		}
+		const Vec3 beside = on_ground - s.direction * radius;
+		const double x = beside.dot(placed.east), y = beside.dot(placed.north);
+		if (s.kind == Kind::Track) {
+			const double along = x / s.size;
+			if (std::abs(along) < 1.0) {
+				out.path = std::max(out.path, trace(std::abs(y - track(s, along) * s.size) - 0.5 * s.height, 0.5 * s.height));
+			}
+		} else if (std::hypot(x, y) < 1.2 * s.size) {
+			const double here = trace(placed.village->distance_to_way({ x, y }), 1.2);
+			const double worn = 0.5 * smooth(1.4, 0.0, placed.village->distance_to_house({ x, y }));
+			out.path = std::max(out.path, std::max(here, worn) * smooth(1.0, 0.985, std::hypot(x, y) / s.size));
+			out.garden = smooth(0.98, 0.80, std::hypot(x, y) / s.size + 0.12 * noise(on_ground * (4.0 / s.size), 7u));
+			double tone = 0.0;
+			const double inside = placed.village->inside_field({ x, y }, tone);
+			if (inside > -soft) {
+				out.field = smooth(-soft, soft, inside + 0.5 * noise(on_ground * 0.4, 6u));
+				out.tone = tone;
+			}
+		}
+	}
+	return out;
 }
 
 double Terrain::lava(const Region &region, const Vec3 &direction) const {
@@ -427,6 +511,11 @@ double Terrain::value(const Region &region, const Vec3 &p) const {
 			case Kind::Flat: {
 				f = mix(f, r - radius - placed.base, smooth(1.0, 0.7, u));
 			} break;
+			case Kind::Village: {
+				f = mix(f, r - radius - placed.base, (1.0 - hills_in_village) * smooth(1.0, 0.62, u));
+			} break;
+			case Kind::Track:
+				break; // Only a colour.
 			case Kind::Canyon: {
 				const double along = beside.dot(placed.east) / s.size, across = beside.dot(placed.north) / s.size;
 				// The main valley winds from one end to the other.
@@ -527,8 +616,28 @@ bool Terrain::has_cliffs(const Vec3 &center, double reach) const {
 	return false;
 }
 
-bool Terrain::is_kept_free(const Vec3 &direction) const {
+bool Terrain::is_kept_free(const Vec3 &direction, bool is_small) const {
 	for (const Region::Placed &p : prepared) {
+		if (p.stamp.kind == Kind::Village || p.stamp.kind == Kind::Track) {
+			const Vec3 beside = (direction - p.stamp.direction) * radius;
+			if (beside.length_squared() > 1.2 * 1.2 * p.stamp.size * p.stamp.size) {
+				continue;
+			}
+			const double x = beside.dot(p.east), y = beside.dot(p.north);
+			if (p.stamp.kind == Kind::Track) {
+				const double along = x / p.stamp.size;
+				if (std::abs(along) < 1.0 && std::abs(y - track(p.stamp, along) * p.stamp.size) < 0.5 * p.stamp.height + (is_small ? 0.1 : 45.0)) {
+					return true;
+				}
+				continue;
+			}
+			double tone = 0.0;
+			if (p.village->distance_to_way({ x, y }) < 0.1 || p.village->distance_to_house({ x, y }) < 0.3 || p.village->inside_field({ x, y }, tone) > (is_small ? 0.0 : -3.0) ||
+					(!is_small && std::hypot(x, y) < p.village->built + 6.0)) {
+				return true;
+			}
+			continue;
+		}
 		const bool is_dug = &p - prepared.data() >= static_cast<std::ptrdiff_t>(fixed_count());
 		if (p.stamp.keeps_free && (p.stamp.direction - direction).length() * radius < (is_dug ? 1.1 : 0.7) * p.stamp.size) {
 			return true;

@@ -68,9 +68,10 @@ class IgnTerrainScatter : public godot::Resource {
 	IGN_PROPERTY(double, height, 0.2)
 	IGN_PROPERTY(double, roughness, 0.2)
 	IGN_PROPERTY(int, seed, 1)
-	// Only for canyons and volcanoes.
+	// Only for canyons, volcanoes and villages.
 	IGN_PROPERTY(double, lowest_ground, -100000.0)
 	IGN_PROPERTY(double, highest_ground, 100000.0)
+	IGN_PROPERTY(double, farthest_from_equator, 90.0)
 
 public:
 	ign::TerrainScatter to_core() const;
@@ -112,6 +113,10 @@ public:
 	ign::Terrain to_core(double radius) const;
 	// Canyons and volcanoes that the rules put onto a planet of this radius: kind, latitude, longitude, size, height.
 	godot::Array get_placed(double radius_km) const;
+	// All villages: latitude, longitude, heading of the main street, size, seed, number of houses.
+	godot::Array get_villages(double radius_km) const;
+	// Of one village: houses, things and ways. Places are x and z in m; the main street is the x axis.
+	static godot::Dictionary get_village_plan(double size, int64_t seed);
 
 protected:
 	static void _bind_methods();

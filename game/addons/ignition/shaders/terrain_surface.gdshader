@@ -24,11 +24,15 @@ varying vec3 pattern; // Position that repeats every 4096 m.
 varying vec3 place;
 varying float burnt; // Black from an engine or an explosion, 0 to 1.
 varying float lava; // Dark rock of a volcano, 0 to 1.
+varying float field; // Near a village: a garden up to 0.2, a field above.
+varying float path_or_tone; // Trodden earth, 0 to 1. In a field: 0 ripe grain, 0.5 green, 1 ploughed.
 
 void vertex() {
 	ground_height = UV.x;
 	burnt = 1.0 - COLOR.r;
 	lava = 1.0 - COLOR.g;
+	path_or_tone = 1.0 - COLOR.b;
+	field = 1.0 - COLOR.a;
 	pattern = VERTEX + vec3(UV.y, UV2.x, UV2.y);
 	if (draws_water && ground_height < 0.0) {
 		vec3 center = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz + origin_up * (radius + origin_height);
@@ -79,6 +83,19 @@ void fragment() {
 	// Small spots of one material reach into the other.
 	float spots = (noise_slope(pattern / 0.5, 8191).x + 0.7 * noise_slope(pattern / 2.0, 2047).x - 0.85) * smoothstep(0.1, 0.02, pixel);
 	float scree = 0.8 * smoothstep(0.06, 0.18, steep + 0.2 * grain + 0.1 * (close - 0.5) + 0.12 * spots);
+	// What people have made of it.
+	float path = path_or_tone * (1.0 - smoothstep(0.24, 0.4, field));
+	float garden = smoothstep(0.02, 0.17, field + 0.06 * (close - 0.5));
+	path = smoothstep(0.25, 0.75, path + 0.35 * grain + 0.15 * spots);
+	float tilled = smoothstep(0.35, 0.65, field + 0.2 * grain + 0.1 * spots);
+	float earth = tilled * smoothstep(0.7, 0.8, path_or_tone);
+	float grain_field = tilled * smoothstep(0.3, 0.2, path_or_tone);
+	float green_field = max(tilled - earth - grain_field, 0.0);
+	rock *= 1.0 - max(path, tilled);
+	scree *= 1.0 - max(path, tilled);
+	dry = mix(dry, grain_field > green_field ? 1.0 : 0.0, tilled);
+	shore = max(shore * (1.0 - garden), max(path, earth));
+	dry *= 1.0 - 0.45 * garden * (1.0 - tilled);
 	float snow = smoothstep(0.9, 1.05, (ground_height + 900.0 * (wide - 0.5) + 200.0 * (close - 0.5)) / snow_height);
 	if (sea) {
 		snow = max(snow, smoothstep(0.80, 0.93, abs(p.y) + (wide - 0.5) * 0.3) * smoothstep(-2.0, 2.0, ground_height));
@@ -119,8 +136,9 @@ void fragment() {
 	}
 	float mixing = (share[second] - third) / max(share[first] + share[second] - 2.0 * third, 1e-4);
 
-	vec3 colors[6] = { ground_color, dry_color, rock_color * (0.8 + 0.4 * noise_slope(vec3(0.0, ground_height / 9.0, 0.0) + pattern / 128.0, 31).x),
-		shore_color, snow_color, rock_color };
+	vec3 trodden = mix(shore_color, mix(vec3(0.19, 0.125, 0.072), vec3(0.10, 0.06, 0.036), earth), max(path * 0.85, earth));
+	vec3 colors[6] = { mix(ground_color, vec3(0.17, 0.30, 0.08), 0.8 * green_field), mix(dry_color, vec3(0.62, 0.45, 0.16), 0.85 * grain_field), rock_color * (0.8 + 0.4 * noise_slope(vec3(0.0, ground_height / 9.0, 0.0) + pattern / 128.0, 31).x),
+		trodden, snow_color, rock_color };
 	float layers[6] = { pictures.x, pictures.y, pictures.z, pictures.w, more_pictures.x, more_pictures.y };
 	vec3 dx = dFdx(pattern), dy = dFdy(pattern), planet_normal = to_body * normal;
 	Material m = read_material(layers[first], pattern, dx, dy, planet_normal, pixel);
@@ -139,6 +157,11 @@ void fragment() {
 		m.slope = mix(m.slope, other_one.slope, t);
 	}
 	surface *= (0.85 + 0.3 * close) * (1.0 + 0.4 * grain);
+	if (tilled > 0.0) {
+		// Furrows and rows. They repeat together with the pattern.
+		float rows = sin(TAU * dot(pattern, vec3(1229.0, 614.0, 1638.0) / 4096.0)) * smoothstep(0.9, 0.2, pixel);
+		surface *= 1.0 + rows * (0.30 * earth + 0.13 * grain_field + 0.18 * green_field);
+	}
 	// Basalt: nearly black, a little rusty in places.
 	surface = mix(surface, dot(surface, vec3(0.3, 0.6, 0.1)) * mix(vec3(0.34, 0.33, 0.34), vec3(0.52, 0.36, 0.28), smoothstep(0.62, 0.85, wide + 0.4 * grain)), 0.92 * flow * (1.0 - snow));
 	// Soot lies on top, thinner on the stones that stick out.

@@ -916,6 +916,14 @@ Transform3D IgnWorldView::get_place_transform(double latitude_deg, double longit
 	return Transform3D(to_basis(axes.conjugate() * body_axes * stands), to_godot(axes.conjugate() * (body_axes * on - position)));
 }
 
+Transform3D IgnWorldView::get_planet_transform() const {
+	if (bodies.empty()) {
+		return Transform3D();
+	}
+	const ign::Quat body_axes = turning ? ign::Quat() : star_system->core().orientation(reference, clock.time());
+	return Transform3D(to_basis(axes.conjugate() * body_axes), to_godot(axes.conjugate() * (position * -1.0)));
+}
+
 // --- Drawing
 
 void IgnWorldView::refresh() {
@@ -1167,6 +1175,7 @@ void IgnWorldView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("follow", "vessel"), &IgnWorldView::follow);
 	ClassDB::bind_method(D_METHOD("get_time_seconds"), &IgnWorldView::get_time_seconds);
 	ClassDB::bind_method(D_METHOD("get_place_transform", "latitude", "longitude", "height", "heading"), &IgnWorldView::get_place_transform);
+	ClassDB::bind_method(D_METHOD("get_planet_transform"), &IgnWorldView::get_planet_transform);
 	ClassDB::bind_method(D_METHOD("push", "body", "at", "velocity", "strongest"), &IgnWorldView::push);
 	ClassDB::bind_method(D_METHOD("dig", "body", "latitude", "longitude", "size", "depth", "soot"), &IgnWorldView::dig);
 	ClassDB::bind_method(D_METHOD("get_craters", "body"), &IgnWorldView::get_craters);

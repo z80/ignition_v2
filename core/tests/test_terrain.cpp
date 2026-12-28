@@ -405,6 +405,58 @@ TEST_CASE("the mesh of a deep canyon has no holes, not even where a mesa stands 
 	CHECK(open == 0);
 }
 
+TEST_CASE("a village lies on level ground, and nothing grows on its paths and houses") {
+	Terrain t = example();
+	TerrainStamp village;
+	village.kind = TerrainStamp::Kind::Village;
+	village.direction = Vec3(0.4, 0.5, -0.7).normalized();
+	village.size = 200.0;
+	village.height = 0.0;
+	village.seed = 5;
+	const Terrain before = [&] {
+		Terrain out = t;
+		out.finish();
+		return out;
+	}();
+	t.stamps.push_back(village);
+	TerrainStamp track = village;
+	track.kind = TerrainStamp::Kind::Track;
+	track.direction = (village.direction * t.radius + Vec3(0, 1, 0).cross(village.direction).normalized() * 400.0).normalized();
+	track.height = 3.0;
+	track.roughness = 0.0; // Straight.
+	t.stamps.push_back(track);
+	t.finish();
+	REQUIRE(t.villages().size() == 1);
+	const Terrain::Region::Placed placed = t.villages()[0];
+	const auto direction = [&](const Village::Point &p) { return (placed.stamp.direction * t.radius + placed.east * p.x + placed.north * p.y).normalized(); };
+	const auto used = [&](const Vec3 &d) { return t.used(t.collect(d * t.radius, 0.0, 0.0), d); };
+	double rough = 0.0, rough_before = 0.0;
+	for (const Village::House &house : placed.village->houses) {
+		CHECK(t.is_kept_free(direction(house.at), true));
+		CHECK(t.is_kept_free(direction(house.at), false));
+		rough = std::max(rough, std::abs(t.ground(direction(house.at)) - t.ground(village.direction)));
+		rough_before = std::max(rough_before, std::abs(before.ground(direction(house.at)) - before.ground(village.direction)));
+	}
+	CHECK(rough < 0.4 * rough_before);
+	for (const Village::Way &way : placed.village->ways) {
+		const Village::Point &p = way.points[way.points.size() / 2];
+		if (std::hypot(p.x, p.y) < placed.village->built) {
+			CHECK(t.is_kept_free(direction(p), true));
+			CHECK(used(direction(p)).path > 0.5);
+		}
+	}
+	for (const Village::Field &field : placed.village->fields) {
+		CHECK(used(direction(field.at)).field > 0.9);
+		CHECK(used(direction(field.at)).tone == field.tone);
+	}
+	CHECK(used(track.direction).path > 0.5);
+	const Vec3 far = (placed.stamp.direction * t.radius - placed.east * 260.0).normalized();
+	CHECK(used(far).path + used(far).field + used(far).garden == 0.0);
+	CHECK_FALSE(t.is_kept_free(far, false));
+	// The tracks and villages change nothing where they are not.
+	CHECK(t.ground(far) == doctest::Approx(before.ground(far)));
+}
+
 TEST_CASE("neighbours of the same size share their points exactly") {
 	Terrain t = example();
 	t.finish();

@@ -239,7 +239,7 @@ TerrainMesh build_terrain_mesh(const Terrain &terrain, const Vec3 &center, doubl
 	out.positions.reserve(positions.size() * 3);
 	out.normals.reserve(positions.size() * 3);
 	out.heights.reserve(positions.size());
-	const bool burnt = std::any_of(region.placed.begin(), region.placed.end(), [](const Terrain::Region::Placed &p) { return p.stamp.soot > 0.0 || p.stamp.kind == TerrainStamp::Kind::Volcano; });
+	const bool burnt = std::any_of(region.placed.begin(), region.placed.end(), [](const Terrain::Region::Placed &p) { return p.stamp.soot > 0.0 || p.stamp.kind == TerrainStamp::Kind::Volcano || p.stamp.kind == TerrainStamp::Kind::Village || p.stamp.kind == TerrainStamp::Kind::Track; });
 	for (size_t i = 0; i < positions.size(); ++i) {
 		const Vec3 &p = positions[i], &n = normals[i];
 		out.positions.insert(out.positions.end(), { static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z) });
@@ -249,6 +249,11 @@ TerrainMesh build_terrain_mesh(const Terrain &terrain, const Vec3 &center, doubl
 		if (burnt) {
 			out.soot.push_back(static_cast<float>(terrain.soot(region, (center + p).normalized())));
 			out.lava.push_back(static_cast<float>(terrain.lava(region, (center + p).normalized())));
+			const Terrain::Used used = terrain.used(region, (center + p).normalized());
+			out.path.push_back(static_cast<float>(used.path));
+			out.field.push_back(static_cast<float>(used.field));
+			out.tone.push_back(static_cast<float>(used.tone));
+			out.garden.push_back(static_cast<float>(used.garden));
 		}
 		if (i < out.surface_points) {
 			out.lowest = i == 0 ? height : std::min(out.lowest, height);

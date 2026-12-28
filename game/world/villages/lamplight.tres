@@ -1,0 +1,10 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://addons/ignition/shaders/village_lights.gdshader" id="1"]
+
+[resource]
+render_priority = 1
+shader = ExtResource("1")
+shader_parameter/begins = Vector2(40, 260)
+shader_parameter/night = 0.0
+shader_parameter/is_lamp = true

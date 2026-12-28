@@ -16,6 +16,9 @@ const BOWL := 0.36 ## The same for a crash.
 var world: IgnWorldView
 var fleet: Fleet
 
+## Another who knows how far it is to what cannot be dug away, or an empty one. Gets body and place, returns m.
+var get_shield := Callable()
+
 var _jets: Array[Dictionary] = [] ## Of this picture: "at", "up", "thrust" (what arrives at the ground, N).
 var _shields: Array[Dictionary] = [] ## "body", "place" (latitude, longitude), "radius": nothing is dug here.
 ## By instance id of the vessel: N s that its engines have blown against the ground, not dug yet.
@@ -152,7 +155,7 @@ func _get_free_radius(body: StringName, place: Vector2) -> float:
 			var way := place - (shield["place"] as Vector2)
 			var far := Vector2(way.x, wrapf(way.y, -180.0, 180.0) * cos(deg_to_rad(place.x))).length() * PI / 180.0 * radius
 			out = minf(out, far - float(shield["radius"]))
-	return out
+	return minf(out, get_shield.call(body, place)) if get_shield.is_valid() else out
 
 
 # --- The storm
