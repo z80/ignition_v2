@@ -1,0 +1,111 @@
+# Building the game
+
+For everybody who wants to compile, change or export it. What it is about: [Ignition](../README.md). How to play: [playing.md](playing.md). How everything works inside, and what is planned: [design.md](../design.md).
+
+## Getting started
+
+Needed: Godot 4.8 (official build), [uv](https://docs.astral.sh/uv/), Git, and on Windows Visual Studio 2026 with
+*Desktop development with C++*.
+
+```
+git submodule update --init
+```
+
+Write the path of the Godot console program into a file named `godot.local`, then build and test everything:
+
+```
+uv run tools/check.py
+```
+
+Open the folder `game` in Godot. F5 starts the game with its main menu, F6 the open scene:
+
+| Scene | Content |
+|---|---|
+| `ignition.tscn` | The game, beginning with the main menu |
+| `world/first_flight.tscn` | The same without the menu: at once on foot beside the rocket |
+| `vessels/sparrow.tscn`, `heron`, `swift`, `albatross`, `wren`, `stork`, `robin` | The ready-made rockets, to look at and to change. Their parts are in `parts` |
+| `hangar/hangar.tscn` | The hall in which rockets are built |
+| `world/first_planet.tscn` | The home planet in real scale, from the beach to far away |
+| `world/system_map.tscn` | Map of the small Solar System |
+
+| Command | Effect |
+|---|---|
+| `uv run tools/check.py` | Builds everything, runs all tests, and starts an exported game |
+| `uv run tools/check.py --core` | Only the simulation core, a few seconds |
+| `uv run scons` | Builds the extension; an open editor takes it over |
+| `uv run scons target=template_release` | Extension for exported games |
+
+## Exporting
+
+*Project, Export, Windows Desktop, Export Project*, without *Export With Debug*. The extension for exported games is
+built first by itself. The three files in `.export` belong together: the program, the `.pck` with all pictures and
+sounds, and the `.dll`.
+
+## Pictures
+
+These programs draw the icon and the loading picture, and record the film in the README. Words and colours can be changed in them.
+
+| Command | Makes |
+|---|---|
+| `uv run --with pillow tools/icon/make_icon.py game` | `game/icon.png` and `game/icon.ico` |
+| `uv run --with pillow tools/splash/make_splash.py game/splash.png` | The loading picture with the warning label |
+| `uv run --with pillow --with numpy tools/film/make_film.py` | `docs/images/ignition.gif`. It plays every scene in the game, which takes some minutes; `--only launch` records one scene again |
+
+## What the residents say
+
+Open `world/first_flight.tscn` in the editor and select **LaunchSite/People**:
+
+| Property | Meaning |
+|---|---|
+| Shared Phrases | What everybody can say: a resource with lists for waving, a launch, a crash, somebody who glows, and after being blown away |
+| Own Phrases | Name of a character and a resource of his own. Lists that are empty there use his lines for waving |
+| Speech Chance Player | Of each wave at the player: 0 never, 1 always |
+| Speech Chance Rocket | Of each wave or cheer for a rocket |
+| Balloon Seconds, Balloon Reach | How long a balloon stays, and from how far away it is shown |
+| Wave Pause | At least and at most so many seconds until the same person waves at you again |
+
+While the game runs from the editor, the same values can be changed in the *Remote* scene tree and take effect at once.
+
+## On the first planet
+
+![From the beach to far away](images/nature.jpg)
+
+
+| Keys | Effect |
+|---|---|
+| 1 to 9 | Beach, sunset, above the coast, mountains, orbit, far away, above the Moon, canyon on Mars, forest |
+| F5, F9 | Save, load |
+| W A S D, Shift, Ctrl | Move, up, down. The speed grows with the height |
+| Alt | Five times faster |
+| Right mouse button | Look around |
+| Comma and period | Slower and faster time |
+
+In the editor, select `World` and change latitude, longitude, altitude or time to look at any other place.
+
+Press Enter near the ground to walk, and Enter again to fly.
+
+## Editing a planet
+
+Select `World` in `world/first_planet.tscn`. In the toolbar above the 3D view:
+
+- Choose *Place: Crater* (or another object) and click on the ground. Change size and height in the inspector.
+- Drag the round handle to move an object. Delete removes it, Ctrl+Z undoes.
+- *Go here* moves you to the middle of the view; *Ground*, *1 km* and *Orbit* change the height.
+
+Ctrl+S saves the planet too. Rocks and plants are the `things` of the terrain; their rules are in
+`game/world/nature/rules`. Continents, mountains and dunes are the `layers` of its terrain, in
+`game/bodies/home_system.tres`.
+
+## The map of the Solar System
+
+In `world/system_map.tscn`, right mouse button and wheel: turn and zoom. Tab: next body. Comma and period: slower and faster time.
+
+## Folders
+
+| Folder | Content |
+|---|---|
+| `core` | Simulation in plain C++: frames, orbits, flight, rigid bodies. Knows nothing about Godot |
+| `extension` | Connects the core with Godot |
+| `game` | The Godot project |
+| `tools` | Checks and generators |
+| `docs` | Manual, this page, and pictures |

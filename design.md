@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 30**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 31**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -299,7 +299,7 @@ As long as the active origin stays within about 2 km of the player, precision is
 D:\projects\ignition\ignition\
 ├─ design.md
 ├─ pyproject.toml, uv.lock   build tools (SCons), installed by uv into .venv
-├─ docs\          pictures for this document
+├─ docs\          manual, building, pictures
 ├─ SConstruct, README.md
 ├─ core\           pure C++ library and tests
 ├─ extension\      GDExtension bindings
@@ -312,7 +312,7 @@ D:\projects\ignition\ignition\
 │  ├─ vessels\           ready-made rockets
 │  ├─ ui\  world\  missions\
 │  └─ tests\
-└─ tools\          build and test scripts, generator for residents
+└─ tools\          build and test scripts, generators for residents, icon, loading picture and film
 ```
 
 This should be a **new Git repository**. The old one is 528 MiB of history, mostly engine source and old binaries. It stays as a read-only archive.
@@ -956,8 +956,10 @@ Pause menu
 *Missing:* encyclopaedia, game modes and difficulty, other languages, colours for colour-blind players, gamepad in the hangar and on the map, curves for the axes of a gamepad, hints with the drawn buttons of a gamepad.
 
 **Loading picture and icon.** Godot shows `splash.png` while it loads: a launch from the game with a warning label on it. It fills screens of every shape; the label is far enough from the edges.
-In exported games it stays for a while longer (`boot_splash/minimum_display_time.template`), about 3 s altogether. `icon.ico` has two drawings: the Sparrow, short and chubby, and up to 32 pixels only its capsule.
+In exported games it stays for a while longer (`boot_splash/minimum_display_time.template`), about 3 s altogether. The icon is the sign from that label: a yellow rocket in a black triangle, with a yellow rim for dark backgrounds, and thicker in small sizes.
 The words of the label are part of the picture: with other languages, it needs one for each.
+
+**Texts.** `README.md` only says what the game is, with a film (`docs/images/ignition.gif`, recorded by `tools/film`). `docs/playing.md` is the manual, `docs/building.md` is for those who compile it. The README does not describe the residents, since they may change.
 
 ### 6.14 Prepared for technology and economy
 
