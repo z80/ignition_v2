@@ -29,6 +29,9 @@ func read(new_design: VesselDesign, nodes: Array[RocketPart]) -> void:
 		about["parent"] = part.parent
 		about["stage"] = part.stage
 		list.append(about)
+		if nodes[k] is WingPart:
+			faces.append_array(part.at * (nodes[k] as WingPart).wind_faces)
+			continue
 		for model: MeshInstance3D in nodes[k].get_own("MeshInstance3D"):
 			faces.append_array(part.at * nodes[k]._relative(model) * model.mesh.get_faces())
 	core.set_parts(list)

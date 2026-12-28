@@ -83,6 +83,7 @@ var most_warp := INF ## Other vessels need the time to run no faster than this.
 var air_show := AirShow.new()
 var lowest := Vector3.ZERO ## Lower end, in the axes of the vessel.
 
+var has_control_surfaces := false
 var _parts: Dictionary[StringName, RocketPart] = {}
 var _seat_of: Dictionary[String, StringName] = {} ## In which part everybody sits.
 var _shape_outdated := false
@@ -181,6 +182,7 @@ func _update_shape() -> void:
 			remove_child(child)
 			child.queue_free()
 	var faces := PackedVector3Array()
+	has_control_surfaces = false
 	for part_name in _parts:
 		var part := _parts[part_name]
 		var place := _place_of(part)
@@ -191,8 +193,12 @@ func _update_shape() -> void:
 			copy.disabled = not _is_solid()
 			add_child(copy)
 			shape.disabled = true
+		if part is WingPart:
+			faces.append_array(place * part.wind_faces)
+			has_control_surfaces = has_control_surfaces or part.flap != null
 		for model: MeshInstance3D in part.get_own("MeshInstance3D"):
-			faces.append_array(place * part._relative(model) * model.mesh.get_faces())
+			if not part is WingPart:
+				faces.append_array(place * part._relative(model) * model.mesh.get_faces())
 			model.material_overlay = null
 	core.set_shape(faces, _parts.values().any(func(part: RocketPart) -> bool: return part is WingPart))
 	air_show.set_shape(faces)
@@ -425,6 +431,8 @@ func _process(delta: float) -> void:
 		return
 	for part_name in _parts:
 		var about: Dictionary = core.get_part_state(part_name)
+		if about.has("deflection") and _parts[part_name] is WingPart:
+			(_parts[part_name] as WingPart).set_deflection(about.deflection)
 		for module in _parts[part_name].get_modules():
 			module.show_state(about, self)
 	if _shape_outdated:

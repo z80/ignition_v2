@@ -59,6 +59,7 @@ func test_hangar_camera_help() -> void:
 		check(hint.text.contains(gesture), "camera hint explains " + gesture)
 	check(settings._hangar_help.text == hint.tooltip_text, "Controls page and hangar give the same detailed help")
 	check(hint.tooltip_text.contains("without dragging copies"), "middle click differs from middle drag")
+	check(hint.tooltip_text.contains("open Controls") and hint.tooltip_text.contains("wind tunnel"), "aircraft controls help")
 	var old := Actions.get_binding(&"focus_part", 0)
 	Actions.bind(&"focus_part", 0, "key:J")
 	settings._refresh_keys()
@@ -725,6 +726,114 @@ func _airframe() -> VesselDesign:
 	design.attach(&"engine_large", &"Top", 1, &"Bottom")
 	design.order_stages()
 	return design
+
+
+func test_wing_controls_and_wind_tunnel() -> void:
+	var hall := Hangar.new()
+	tree.root.add_child(hall)
+	hall.open(_airframe())
+	var desk := hall.desk
+	var screen := hall.screen
+	desk.toggle_layout()
+	desk.take_new(&"wing_tapered")
+	screen._wing_tab(true)
+	screen._wing_role.item_selected.emit(1)
+	screen._wing_fields.depth.value = 30
+	screen._wing_fields.start.value = 40
+	screen._wing_fields.travel.value = 12
+	desk.put_on_wall(1, PI / 12, 2.9, 0.9)
+	check(desk.place(), "mirrored hinged pair")
+	var saved := JSON.stringify(desk.design.to_dictionary())
+	var copy := VesselDesign.from_dictionary(JSON.parse_string(saved))
+	check_equal(JSON.stringify(copy.to_dictionary()), saved, "control dimensions and handedness saved")
+	for k in [3, 4]:
+		var wing := desk.nodes[k] as WingPart
+		var data := wing.describe(desk.design.parts[k].at)
+		check_equal(data.fins.size(), 2, "fixed and moving panels")
+		check_near(data.fins[0].area + data.fins[1].area, wing.area, 0.00001, "no extra area")
+		var center: Vector3 = (data.fins[0].at * data.fins[0].area + data.fins[1].at * data.fins[1].area) / wing.area
+		check(center.is_equal_approx(data.center), "centroid preserved")
+		check(wing.flap != null and wing.settings.role == 1, "both have ailerons")
+		check_near(wing.settings.depth, 30.0, 0.001, "custom depth")
+	check(screen._tunnel.visible, "horizontal view has a tunnel")
+	# Wait for the real table, not a fabricated stability value.
+	screen.facts.core.is_shape_ready()
+	screen._test_stick(1)
+	var roll: Dictionary = screen.aircraft
+	check(roll.response.y > 100, "roll authority from wings alone")
+	check(is_finite(roll.neutral), "pitch neutral point")
+	var a := desk.nodes[3] as WingPart
+	var b := desk.nodes[4] as WingPart
+	check_near(absf(roll.angles[a.name]), deg_to_rad(12), 0.00001, "custom travel")
+	check_near(roll.angles[a.name], -roll.angles[b.name], 0.00001, "opposite ailerons")
+	check(not a.flap.transform.is_equal_approx(Transform3D.IDENTITY), "moving skin")
+	check((a.flap.transform * a.hinge).is_equal_approx(a.hinge), "rotation fixes hinge")
+	screen._test_stick(0)
+	check(screen.aircraft.response.length() < 0.001, "rocket wheel excluded, ailerons ignore pitch")
+	screen._test_stick(-1)
+	check(a.flap.transform.is_equal_approx(Transform3D.IDENTITY), "release to rest")
+	screen._fuel.value = 0
+	check(absf(screen.aircraft.center.y - roll.center.y) > 0.01, "empty tanks move balance")
+	check(screen.facts.core.get_center_of_mass().is_equal_approx(roll.center), "real fuel unchanged")
+	desk.pick(4)
+	check(not screen._tunnel.visible, "no readings for a partial assembly while editing")
+	screen._select_role(4)
+	screen._wing_fields.trim.value = 16
+	desk.apply_wing()
+	check_near(desk.design.parts[3].get_info().wing.trim, 12, 0.001, "trim limited to travel")
+	check_equal(desk.design.parts[4].get_info().wing.role, 4, "switch both to elevons")
+	desk.undo()
+	check_equal(JSON.stringify(desk.design.to_dictionary()), saved, "undo restores whole control group")
+	desk.toggle_layout()
+	check(not screen._tunnel.visible, "upright uses rocket balance")
+	hall.close()
+	hall.free()
+	Actions.activate(Actions.Set.MAP)
+
+
+func test_wing_pitch_authority_with_fuel_burn() -> void:
+	var design := VesselDesign.new()
+	design.add(&"capsule", -1, Transform3D.IDENTITY)
+	design.attach(&"chute", &"Bottom", 0, &"Top")
+	var shield := design.attach(&"heat_shield", &"Top", 0, &"Bottom")
+	var ring := design.attach(&"decoupler", &"Top", shield, &"Bottom")
+	var tank := design.attach(&"tank_large", &"Top", ring, &"Bottom")
+	design.attach(&"engine_large", &"Top", tank, &"Bottom")
+	design.order_stages()
+	var hall := Hangar.new()
+	tree.root.add_child(hall)
+	hall.open(design)
+	var desk := hall.desk
+	var screen := hall.screen
+	desk.toggle_layout()
+	desk.take_new(&"wing_tapered")
+	desk.resize_wing({"chord": 2, "sweep": 18, "dihedral": 5, "incidence": 2, "role": 1, "start": 50, "depth": 32})
+	desk.put_on_wall(tank, PI / 12, 3.1, 0.9)
+	check(desk.place(), "main wings")
+	desk.take_new(&"wing_rectangular")
+	desk.resize_wing({"span": 1.55, "chord": 0.85, "role": 2, "start": 8, "depth": 32})
+	desk.put_on_wall(tank, 0, 0.5, 0.9)
+	check(desk.place(), "horizontal tail")
+	desk.take_new(&"wing_delta")
+	desk.resize_wing({"span": 1.55, "chord": 1.65, "clip": 25, "role": 3, "start": 8, "depth": 32})
+	desk.put_on_wall(tank, PI / 2, 0.85, 0.9)
+	check(desk.place(), "vertical tail")
+	screen.facts.core.is_shape_ready()
+	screen._test_stick(0)
+	var full := screen.aircraft
+	check_equal(full.angles.size(), 5, "two pairs and a single rudder")
+	check(full.response.x > 100 and full.can_balance, "elevators can balance at full fuel")
+	check(full.center.y > full.neutral, "stable pitch")
+	check(full.sideslip.y < 0 and full.sideslip.z < 0, "restoring roll and yaw")
+	screen._test_stick(2)
+	check(screen.aircraft.response.z > 100, "rudder yaw authority")
+	screen._test_stick(-1)
+	screen._fuel.value = 10
+	var low := screen.aircraft
+	check(low.center.y > low.neutral and not low.can_balance, "still stable but out of elevator authority at low fuel")
+	hall.close()
+	hall.free()
+	Actions.activate(Actions.Set.MAP)
 
 
 func test_horizontal_hangar_and_handles() -> void:

@@ -176,6 +176,7 @@ static func hangar_camera_help() -> String:
 	text += "Press %s to fit the whole rocket and resume automatic framing." % label(&"frame_rocket")
 	text += "\n%s changes between upright and horizontal building. In horizontal view the pivot moves along the fuselage. " % label(&"build_horizontal")
 	text += "%s toggles left/right mirroring; %s selects radial copies." % [label(&"build_mirror"), label(&"symmetry")]
+	text += "\nPick a wing and open Controls to hinge its trailing edge. In horizontal view, hold Pitch, Roll or Yaw in the wind tunnel to test the mounted surfaces. Hold Shift for the opposite direction."
 	return text
 
 

@@ -141,6 +141,19 @@ Vec3 Vessel::wanted_torque(const Controls &controls, const MassProperties &m, co
 	return { out[0], out[1], out[2] };
 }
 
+// Assign only the requested axes. Determine the sign from the actual moment
+// arm, including on a canard, inverted mounting or a reflected half-wing.
+Vec3 Fin::mix(const Vec3 &center) const {
+	const Vec3 arm = (at - center).cross(normal);
+	const auto sign = [](double v) { return std::abs(v) < 1e-6 ? 0.0 : std::copysign(1.0, v); };
+	return { role == Elevator || role == Elevon ? sign(arm.x) : 0.0,
+		role == Aileron || role == Elevon ? sign(arm.y) : 0.0, role == Rudder ? sign(arm.z) : 0.0 };
+}
+
+double Fin::command(const Vec3 &center, const Vec3 &turn) const {
+	return std::clamp(steer * mix(center).dot(turn) + trim, -steer, steer);
+}
+
 Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, const MassProperties &m, double dt) {
 	Forces out;
 	const Quat to_vessel = q.conjugate();
@@ -184,7 +197,13 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 		for (const Fin &fin : p.fins) {
 			const Vec3 lever = (fin.at - m.center).cross(fin.normal);
 			const double push = out.pressure * fin.area * lift_slope * fin.steer;
-			strength += Vec3(std::abs(lever.x), std::abs(lever.y), std::abs(lever.z)) * push;
+			if (fin.role == Fin::Automatic) {
+				strength += Vec3(std::abs(lever.x), std::abs(lever.y), std::abs(lever.z)) * push;
+			} else {
+				const Vec3 mix = fin.mix(m.center);
+				const double effective = std::abs(fin.axis.cross(fin.normal).y);
+				strength += Vec3(lever.x * mix.x, lever.y * mix.y, lever.z * mix.z) * (push * effective);
+			}
 		}
 	}
 	// The gas only helps where the rest is too weak.
@@ -201,6 +220,15 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 	const Vec3 torque = wanted_torque(controls, m, w, strength + by_gas);
 	const auto share = [](double wanted, double strong) { return strong > 0.0 ? std::clamp(wanted / strong, -1.0, 1.0) : 0.0; };
 	const Vec3 part_of(share(torque.x, strength.x), share(torque.y, strength.y), share(torque.z, strength.z));
+
+	// Report the actual servo position to the renderer, including at zero airspeed.
+	for (VesselPart &p : parts) {
+		for (Fin &fin : p.fins) {
+			if (fin.role != Fin::Automatic) {
+				fin.deflection = fin.command(m.center, out.pressure > 1e-6 ? part_of : controls.turn);
+			}
+		}
+	}
 
 	const auto add = [&](const Vec3 &force, const Vec3 &at) {
 		out.force += force;
@@ -258,19 +286,25 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 		}
 		for (const VesselPart &p : parts) {
 			for (const Fin &fin : p.fins) {
-				const Vec3 lever = fin.at - m.center;
+				Vec3 at = fin.at, normal = fin.normal;
+				if (fin.role != Fin::Automatic && fin.deflection != 0.0) {
+					const Quat rotation = Quat::from_axis_angle(fin.axis, fin.deflection);
+					normal = rotation * normal;
+					at = fin.hinge + rotation * (at - fin.hinge);
+				}
+				const Vec3 lever = at - m.center;
 				const Vec3 v = speed + spin.cross(lever);
 				const double fin_speed = v.length();
 				if (fin_speed < 0.1) {
 					continue;
 				}
 				const Vec3 turns = lever.cross(fin.normal); // Around which axes this fin can turn the vessel.
-				const double steer = fin.steer * std::clamp(part_of.dot(turns.normalized()) * 1.3, -1.0, 1.0);
-				const double angle = std::asin(std::clamp(v.dot(fin.normal) / fin_speed, -1.0, 1.0)) - steer;
+				const double steer = fin.role == Fin::Automatic ? fin.steer * std::clamp(part_of.dot(turns.normalized()) * 1.3, -1.0, 1.0) : 0.0;
+				const double angle = std::asin(std::clamp(v.dot(normal) / fin_speed, -1.0, 1.0)) - steer;
 				// Lift grows with the angle until the flow breaks away.
 				const double most = 0.35;
 				const double lift = std::abs(angle) < most ? lift_slope * angle : (angle < 0.0 ? -1.0 : 1.0) * std::max(lift_slope * most * (1.0 - 0.8 * (std::abs(angle) - most)), 0.6);
-				add(fin.normal * (-0.5 * air.density * fin_speed * fin_speed * fin.area * lift), fin.at);
+				add(normal * (-0.5 * air.density * fin_speed * fin_speed * fin.area * lift), at);
 			}
 		}
 		for (const VesselPart &p : parts) {
@@ -787,6 +821,8 @@ void Vessel::move_axes(const Quat &turn, const Vec3 &at) {
 		for (Fin &fin : p.fins) {
 			place(fin.at);
 			way(fin.normal);
+			place(fin.hinge);
+			way(fin.axis);
 		}
 		for (Jet &jet : p.jets) {
 			place(jet.at);

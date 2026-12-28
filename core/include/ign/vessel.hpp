@@ -20,6 +20,13 @@ struct Fin {
 	Vec3 normal;
 	double area = 0.0; // m^2
 	double steer = 0.0; // Largest deflection, radians.
+	// Automatic preserves the original rocket fin. A hinged surface owns only
+	// its cut-out area, not a second copy of the whole wing.
+	enum Role { Automatic, Aileron, Elevator, Rudder, Elevon } role = Automatic;
+	Vec3 hinge{}, axis{};
+	double trim = 0.0, deflection = 0.0; // Radians. Positive moves the trailing edge down.
+	Vec3 mix(const Vec3 &center) const;
+	double command(const Vec3 &center, const Vec3 &turn) const;
 };
 
 // Nozzle for cold gas.

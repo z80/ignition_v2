@@ -184,6 +184,11 @@ func _process(delta: float) -> void:
 		Input.get_axis(&"pitch_up", &"pitch_down"),
 		Input.get_axis(&"roll_right", &"roll_left"),
 		Input.get_axis(&"yaw_right", &"yaw_left"))
+	# Aircraft use +Z as up: nose-up is +X, right wing down is +Y.
+	# Keep the original rocket camera convention for other craft.
+	if vessel.has_control_surfaces:
+		turn.x = -turn.x
+		turn.y = -turn.y
 	if turn != Vector3.ZERO:
 		if vessel.warp_index > 0:
 			vessel.stop_warp()

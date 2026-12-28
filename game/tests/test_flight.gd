@@ -577,6 +577,9 @@ func test_horizontal_build_launches_on_upright_pad() -> void:
 	desk.take_new(&"wing_tapered")
 	hall.screen._wing_fields.span.value = 2.2
 	hall.screen._wing_fields.dihedral.value = 4.0
+	hall.screen._wing_tab(true)
+	hall.screen._select_role(1)
+	hall.screen._wing_fields.travel.value = 13
 	desk.put_on_wall(tank, PI / 12.0, 2.7, 0.9)
 	check(desk.place(), "fit mirrored high wings")
 	var expected := hall.screen.facts.mass
@@ -585,5 +588,18 @@ func test_horizontal_build_launches_on_upright_pad() -> void:
 	check(vessel.global_basis.y.dot(world.get_vertical(vessel.global_position)) > 0.9999, "display never rolls the launch vehicle")
 	check_near(vessel.core.get_mass(), expected, 0.01, "both wing masses count once")
 	check(vessel.has_part(name), "custom wing on pad")
+	var saved: Dictionary = bytes_to_var(var_to_bytes(scene._write()))
+	scene._read(saved)
+	var wing := vessel.get_part(name) as WingPart
+	check(vessel.has_control_surfaces and wing.settings.role == 1, "flight save restores aileron")
 	await _launch()
 	check(vessel.has_part(name), "mirrored wing still attached after liftoff")
+	scene.pilot.holds = false
+	Input.action_press(&"roll_right")
+	scene.pilot._process(0.05)
+	Input.action_release(&"roll_right")
+	check_near(vessel.core.turn.y, 1.0, 0.0001, "right roll in aircraft axes")
+	vessel._process(0.05)
+	var state := vessel.core.get_part_state(name)
+	check_near(absf(state.deflection), deg_to_rad(13), 0.0001, "pilot drives aileron in flight")
+	check(wing.flap.basis.is_equal_approx(Basis(wing.axis, state.deflection)), "rendered angle follows actual hinge")

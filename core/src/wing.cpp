@@ -89,4 +89,115 @@ WingMesh build_wing(const std::vector<WingSection> &sections, double dihedral, b
 	return mesh;
 }
 
+WingCut cut_wing(const WingMesh &wing, double start, double end, double depth, bool port) {
+	WingCut out;
+	if (wing.panels.size() != 1 || (wing.points.size() != 4 * steps && wing.points.size() != 2 * steps + 1) ||
+			!(start > 0 && start < end && end < 1 && depth > 0 && depth < 1)) {
+		return out;
+	}
+	// Reuse the generator's actual section vertices. Insert the hinge into the
+	// upper and lower polylines; a delta's outer ring collapses to a single tip.
+	const auto section = [&](double span, int k) {
+		const int tip = wing.points.size() == 2 * steps + 1 ? 2 * steps : 2 * steps + k;
+		return wing.points[k] * (1 - span) + wing.points[tip] * span;
+	};
+	const auto chord = [&](double span) { return section(span, 0) - section(span, steps); };
+	const auto hinge = [&](double span) { return section(span, steps) + chord(span) * depth; };
+	out.hinge = hinge(start);
+	out.axis = (hinge(end) - out.hinge).normalized();
+	if (out.axis.cross(chord(start)).dot(wing.panels[0].normal) < 0) {
+		out.axis = -out.axis;
+	}
+	const double a = chord(start).length(), b = chord(end).length();
+	const double mid = start + (end - start) * (a + 2 * b) / (3 * (a + b));
+	out.center = section(mid, steps) + chord(mid) * (depth * 0.5);
+	out.area = wing.area * (end - start) * depth * (a + b) / (chord(0).length() + chord(1).length());
+
+	// Chord stations run nose to tail. The same hinge station belongs to both skins.
+	std::vector<double> stations;
+	const auto fraction = [](int k) { return 0.5 * (1 + std::cos(pi * k / steps)); };
+	int seam = 0;
+	for (int k = 0; k <= steps; ++k) {
+		if (!seam && fraction(k) <= depth + 1e-9 && k > 0) {
+			seam = static_cast<int>(stations.size());
+			// Linear interpolation along the sampled skin, not the analytic profile.
+			if (fraction(k) < depth - 1e-9) {
+				stations.push_back(k - (depth - fraction(k)) / (fraction(k - 1) - fraction(k)));
+			}
+		}
+		stations.push_back(k);
+	}
+	const int last = static_cast<int>(stations.size()) - 1;
+	struct Pair { int top, bottom; };
+	using Row = std::vector<Pair>;
+	const auto row = [&](WingMesh &mesh, double span, int first = 0) {
+		const auto add = [&](Vec3 point) {
+			mesh.points.push_back(point);
+			return static_cast<int>(mesh.points.size()) - 1;
+		};
+		const auto point = [&](double station, int side) {
+			const int k = std::min(steps - 1, static_cast<int>(station));
+			const int i = (2 * steps + side * k) % (2 * steps), j = (2 * steps + side * (k + 1)) % (2 * steps);
+			return section(span, i) * (k + 1 - station) + section(span, j) * (station - k);
+		};
+		Row result(first);
+		for (int k = first; k <= last; ++k) {
+			const double station = stations[k];
+			if (k > first && chord(span).length_squared() < 1e-16) {
+				result.push_back(result.front());
+				continue;
+			}
+			const int top = add(point(station, 1));
+			result.push_back({ top, station == 0 || station == steps ? top : add(point(station, -1)) });
+		}
+		return result;
+	};
+	const auto quad = [&](WingMesh &mesh, int i, int j, int k, int l) {
+		const auto face = [&](int x, int y, int z) {
+			if (x != y && y != z && x != z) {
+				mesh.triangles.push_back({ x, port ? z : y, port ? y : z });
+			}
+		};
+		face(i, j, k);
+		face(i, k, l);
+	};
+	const auto strip = [&](WingMesh &mesh, const Row &in, const Row &outer, int first, int stop) {
+		for (int k = first; k < stop; ++k) {
+			quad(mesh, in[k].top, in[k + 1].top, outer[k + 1].top, outer[k].top);
+			quad(mesh, in[k].bottom, outer[k].bottom, outer[k + 1].bottom, in[k + 1].bottom);
+		}
+	};
+	const auto cap = [&](WingMesh &mesh, const Row &r, int first, bool root) {
+		for (int k = first; k < last; ++k) {
+			const Pair p = r[k], q = r[k + 1];
+			if (root) {
+				quad(mesh, p.top, p.bottom, q.bottom, q.top);
+			} else {
+				quad(mesh, p.top, q.top, q.bottom, p.bottom);
+			}
+		}
+	};
+	WingMesh &fixed = out.fixed, &moving = out.moving;
+	const Row root = row(fixed, 0), inner = row(fixed, start), outer = row(fixed, end), tip = row(fixed, 1);
+	strip(fixed, root, inner, 0, last);
+	strip(fixed, inner, outer, 0, seam);
+	strip(fixed, outer, tip, 0, last);
+	cap(fixed, root, 0, true);
+	cap(fixed, inner, seam, false);
+	cap(fixed, outer, seam, true);
+	cap(fixed, tip, 0, false);
+	quad(fixed, inner[seam].top, inner[seam].bottom, outer[seam].bottom, outer[seam].top);
+
+	// Narrow spanwise clearance so the end caps do not share a depth buffer.
+	const double gap = (end - start) * 0.002;
+	const Row left = row(moving, start + gap, seam), right = row(moving, end - gap, seam);
+	strip(moving, left, right, seam, last);
+	cap(moving, left, seam, true);
+	cap(moving, right, seam, false);
+	quad(moving, left[seam].top, right[seam].top, right[seam].bottom, left[seam].bottom);
+	fixed.area = wing.area - out.area;
+	moving.area = out.area;
+	return out;
+}
+
 } // namespace ign

@@ -26,6 +26,7 @@ var fins := false
 var wing := {} ## Immutable dimensions of this variant, empty for non-wings.
 var pattern := -1
 var wing_points := PackedVector3Array()
+var control_points := PackedVector3Array()
 var wing_axes := PackedVector3Array()
 var area := 0.0
 var _opposite: PartInfo
@@ -50,6 +51,8 @@ func read(new_id: StringName, new_scene: PackedScene, dimensions := {}) -> bool:
 		wing = part.settings
 		pattern = part.pattern
 		wing_points = part.points
+		if part.flap != null:
+			control_points = part.flap.mesh.get_faces()
 		wing_axes = part.axes
 		area = part.area
 	id = new_id

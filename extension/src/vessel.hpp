@@ -30,7 +30,7 @@ public:
 	// Triangles of all visible parts, in the axes of the vessel. The air forces follow from them; the
 	// calculation takes a moment and happens in the background.
 	void set_shape(const godot::PackedVector3Array &faces, bool paired = false);
-	static godot::Dictionary build_wing(const godot::Array &sections, double dihedral, bool port);
+	static godot::Dictionary build_wing(const godot::Array &sections, double dihedral, bool port, const godot::Vector3 &cut);
 	bool is_shape_ready(); // Until then the air presses on the shape before.
 
 	void set_throttle(double value) { controls.throttle = value; }
@@ -192,6 +192,7 @@ public:
 
 	// Height of the point where the air pushes from the side, axes of the vessel. NaN without a shape.
 	double get_air_center();
+	godot::Dictionary test_aircraft(const godot::Vector3 &turn, double fuel);
 	// Nothing burns any more and the next stage has an engine, or all that it drops has burnt out.
 	bool next_stage_is_due() const { return vessel.next_stage_is_due(); }
 	bool has_engines() const { return vessel.has_engines(); }

@@ -53,7 +53,7 @@ positive incidence raises the leading edge. A delta with a tip of 0% ends in a p
 
 Press **H** for horizontal building. **Mirror** turns on automatically. Click the side of a tank to fit a pair. Click a mounted wing to edit it again.
 **Apply in place** keeps both mounts; clicking another wall moves them. Right click or **Cancel** restores the old pair.
-These are fixed lifting surfaces. Keep steering fins or other controls for turning.
+Wings start fixed. Open **Controls** to give the trailing edge a steering role.
 
 ![Editing both wings in the hangar](images/wing_editor.jpg)
 
@@ -68,6 +68,25 @@ drag. Releasing the handle commits one edit for the whole pair; **Ctrl+Z** undoe
 away from the handles. Use **F** to move closer and **Home** to frame the whole vehicle.
 
 ![Horizontal construction with the span handle highlighted](images/horizontal_hangar.jpg)
+
+**Control surfaces.** Pick a wing under *Air* or click an installed one. In **Controls**, choose one role per half-wing:
+
+- **Aileron:** put a mirrored pair towards the tips. One goes up while the other goes down to roll.
+- **Elevator:** use a horizontal tail pair. Both edges move together to pitch the nose.
+- **Rudder:** use a vertical tail on the centreline to turn the nose left or right.
+- **Elevon:** combine pitch and roll on one mirrored pair, for example on a delta.
+
+**Span start** and **Span end** run from root to tip. **Chord depth** measures forward from the trailing edge as a percentage of the local chord. **Travel** limits movement in either direction. **Trim** offsets the resting angle; positive trim lowers the trailing edge of a normally mounted horizontal wing. Trim and mixed commands share the same travel limit. Apply the edit to see both sides in teal.
+
+![Assigning an aileron to the tapered wing pair](images/aircraft_controls.jpg)
+
+**Wind tunnel.** In horizontal view, put down the part in your hand. Hold **Pitch**, **Roll** or **Yaw** on the right to test nose up, right wing down or nose left. Hold **Shift** as you press to reverse. Release to return to trim. A positive response means the surfaces turn the vehicle the way you asked. A value near zero means very little steering effect. In flight use the usual pitch, roll and yaw keys. The surfaces need airflow to steer.
+
+With **Balance** on, yellow marks the centre of mass and blue the pitch neutral point. Yellow ahead of blue means a small nose-up disturbance tends to bring the nose down. Check the pitch moment separately: **can balance** means the elevators or elevons have enough range to cancel it, not that the vehicle is already trimmed. Check yaw and roll for a restoring response to sideslip. Drag **Fuel** towards empty to see how balance changes without changing your design.
+
+![Roll response with full tanks](images/aircraft_tunnel.jpg)
+
+This is one test at 40 m/s in sea-level air and 5° angle of attack, without engine thrust or steering assistance. It does not guarantee takeoff, level flight or recovery from a stall. The launch checklist is still for the upright rocket pad.
 
 **Dock a ship** takes a whole ship from the list into the hand and puts it onto a free docking port, on top or at a side.
 Only ships that have a free port themselves are in the list, your own too. Each docked ship keeps its own name, crew,

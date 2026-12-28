@@ -1,5 +1,6 @@
 #include "vessel.hpp"
 
+#include <algorithm>
 #include <map>
 
 #include "ign/state.hpp"
@@ -58,6 +59,15 @@ ign::VesselPart to_part(const Dictionary &d) {
 	for (int i = 0; i < fins.size(); ++i) {
 		const Dictionary f = fins[i];
 		p.fins.push_back({ to_core(f.get("at", Vector3())), to_core(f.get("normal", Vector3(1, 0, 0))), static_cast<double>(f.get("area", 0.5)), static_cast<double>(f.get("steer", 0.0)) });
+		ign::Fin &fin = p.fins.back();
+		const int role = f.get("role", 0);
+		if (role >= ign::Fin::Aileron && role <= ign::Fin::Elevon) {
+			fin.role = static_cast<ign::Fin::Role>(role);
+			fin.hinge = to_core(f.get("hinge", Vector3()));
+			fin.axis = to_core(f.get("axis", Vector3())).normalized();
+			fin.trim = f.get("trim", 0.0);
+			fin.deflection = fin.trim;
+		}
 	}
 	p.chute = number("chute", 0.0);
 	p.chute_at = vector("chute_at");
@@ -125,7 +135,7 @@ void IgnVessel::set_parts(const Array &parts) {
 	vessel.forget_held_attitude();
 }
 
-Dictionary IgnVessel::build_wing(const Array &sections, double dihedral, bool port) {
+Dictionary IgnVessel::build_wing(const Array &sections, double dihedral, bool port, const Vector3 &cut) {
 	std::vector<ign::WingSection> shape;
 	for (int i = 0; i < sections.size(); ++i) {
 		const Dictionary s = sections[i];
@@ -143,18 +153,36 @@ Dictionary IgnVessel::build_wing(const Array &sections, double dihedral, bool po
 	if (wing.points.empty()) {
 		return result;
 	}
-	PackedVector3Array points;
-	PackedInt32Array indices;
+	const auto skin = [](const ign::WingMesh &mesh) {
+		Dictionary data;
+		PackedVector3Array points;
+		PackedInt32Array indices;
+		for (const ign::Vec3 &point : mesh.points) {
+			points.push_back(to_godot(point));
+		}
+		for (const auto &triangle : mesh.triangles) {
+			// Godot sees clockwise triangles from outside.
+			indices.push_back(triangle[0]);
+			indices.push_back(triangle[2]);
+			indices.push_back(triangle[1]);
+		}
+		data["points"] = points;
+		data["indices"] = indices;
+		return data;
+	};
+	result = skin(wing);
+	if (cut.z > 0) {
+		const auto split = ign::cut_wing(wing, cut.x, cut.y, cut.z, port);
+		if (split.area > 0) {
+			result["fixed"] = skin(split.fixed);
+			result["moving"] = skin(split.moving);
+			result["hinge"] = to_godot(split.hinge);
+			result["axis"] = to_godot(split.axis);
+			result["control_center"] = to_godot(split.center);
+			result["control_area"] = split.area;
+		}
+	}
 	Array panels;
-	for (const ign::Vec3 &point : wing.points) {
-		points.push_back(to_godot(point));
-	}
-	for (const auto &triangle : wing.triangles) {
-		// Godot sees clockwise triangles from outside.
-		indices.push_back(triangle[0]);
-		indices.push_back(triangle[2]);
-		indices.push_back(triangle[1]);
-	}
 	for (const ign::WingPanel &panel : wing.panels) {
 		Dictionary fin;
 		fin["at"] = to_godot(panel.center);
@@ -162,8 +190,6 @@ Dictionary IgnVessel::build_wing(const Array &sections, double dihedral, bool po
 		fin["area"] = panel.area;
 		panels.push_back(fin);
 	}
-	result["points"] = points;
-	result["indices"] = indices;
 	result["panels"] = panels;
 	result["area"] = wing.area;
 	return result;
@@ -832,6 +858,11 @@ Dictionary IgnVessel::get_part_state(const StringName &name) const {
 	for (const ign::VesselPart &p : vessel.parts) {
 		if (p.name == wanted) {
 			Dictionary d = from_part(p);
+			for (const ign::Fin &fin : p.fins) {
+				if (fin.role != ign::Fin::Automatic) {
+					d["deflection"] = fin.deflection;
+				}
+			}
 			d["burns"] = p.running && p.thrust > 0.0 && last.flow > 0.0;
 			if (!p.jets.empty()) {
 				PackedFloat32Array open;
@@ -965,6 +996,64 @@ Dictionary describe_landing(IgnWorldView *world, const ign::Vessel::Landing &lan
 double IgnVessel::get_air_center() {
 	take_shape();
 	return vessel.air_center();
+}
+
+// Hangar wind tunnel. Never burn fuel, actuate reaction wheels, or leave
+// a simulated stick position on the actual vessel. Wait for its real wind table.
+Dictionary IgnVessel::test_aircraft(const Vector3 &turn, double fuel) {
+	Dictionary result;
+	if (vessel.parts.empty() || (new_wind.valid() && new_wind.wait_for(std::chrono::seconds(0)) != std::future_status::ready)) {
+		return result;
+	}
+	take_shape();
+	ign::Vessel plane = vessel;
+	plane.q = {};
+	plane.momentum = {};
+	for (auto &part : plane.parts) {
+		part.fuel *= std::clamp(fuel, 0.0, 1.0);
+		part.running = false;
+		part.wheel_torque = part.chute_open = 0.0;
+		for (auto &fin : part.fins) {
+			if (fin.role == ign::Fin::Automatic) {
+				fin.steer = 0.0;
+			}
+		}
+	}
+	const auto mass = plane.mass();
+	const auto sample = [&](double alpha, double beta, ign::Vec3 stick = {}) {
+		alpha *= ign::pi / 180;
+		beta *= ign::pi / 180;
+		plane.flight.motion.v = ign::Vec3(std::sin(beta), std::cos(beta) * std::cos(alpha), -std::cos(beta) * std::sin(alpha)) * 40;
+		ign::Controls input;
+		input.hold = ign::Controls::Hold::Off;
+		input.turn = stick;
+		return plane.forces({ 1.225, 1.0 }, input, mass, 0);
+	};
+	const auto lo = sample(3, 0), hi = sample(7, 0);
+	const auto left = sample(5, -3), right = sample(5, 3);
+	const auto base = sample(5, 0);
+	const double lift = hi.force.z - lo.force.z;
+	result["center"] = to_godot(mass.center);
+	if (lift > 1e-3) {
+		result["neutral"] = mass.center.y + (hi.torque.x - lo.torque.x) / lift;
+	}
+	result["sideslip"] = to_godot((right.torque - left.torque) * 0.5);
+	result["pitch"] = base.torque.x;
+	const double down = sample(5, 0, { -1, 0, 0 }).torque.x;
+	const double up = sample(5, 0, { 1, 0, 0 }).torque.x;
+	result["can_balance"] = down <= 0 && up >= 0 && up - down > 1e-3;
+	const auto command = sample(5, 0, to_core(turn));
+	result["response"] = to_godot(command.torque - base.torque);
+	Dictionary angles;
+	for (const auto &part : plane.parts) {
+		for (const auto &fin : part.fins) {
+			if (fin.role != ign::Fin::Automatic) {
+				angles[StringName(part.name.c_str())] = fin.deflection;
+			}
+		}
+	}
+	result["angles"] = angles;
+	return result;
 }
 
 bool IgnVessel::is_shape_ready() {
@@ -1424,7 +1513,7 @@ void IgnVessel::read(const Dictionary &d) {
 void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_parts", "parts"), &IgnVessel::set_parts);
 	ClassDB::bind_method(D_METHOD("set_shape", "faces", "paired"), &IgnVessel::set_shape, DEFVAL(false));
-	ClassDB::bind_static_method("IgnVessel", D_METHOD("build_wing", "sections", "dihedral", "port"), &IgnVessel::build_wing, DEFVAL(false));
+	ClassDB::bind_static_method("IgnVessel", D_METHOD("build_wing", "sections", "dihedral", "port", "cut"), &IgnVessel::build_wing, DEFVAL(false), DEFVAL(Vector3()));
 	ClassDB::bind_method(D_METHOD("is_shape_ready"), &IgnVessel::is_shape_ready);
 	ClassDB::bind_method(D_METHOD("set_throttle", "value"), &IgnVessel::set_throttle);
 	ClassDB::bind_method(D_METHOD("get_throttle"), &IgnVessel::get_throttle);
@@ -1478,6 +1567,7 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_place", "world"), &IgnVessel::get_place);
 	ClassDB::bind_method(D_METHOD("get_last_burn", "world", "reserve", "horizon"), &IgnVessel::get_last_burn);
 	ClassDB::bind_method(D_METHOD("get_way_to_daylight", "world", "brake_to"), &IgnVessel::get_way_to_daylight);
+	ClassDB::bind_method(D_METHOD("test_aircraft", "turn", "fuel"), &IgnVessel::test_aircraft);
 	ClassDB::bind_method(D_METHOD("get_air_center"), &IgnVessel::get_air_center);
 	ClassDB::bind_method(D_METHOD("next_stage_is_due"), &IgnVessel::next_stage_is_due);
 	ClassDB::bind_method(D_METHOD("has_engines"), &IgnVessel::has_engines);

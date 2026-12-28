@@ -85,4 +85,24 @@ TEST_CASE("aircraft: section dimensions and invalid edits") {
 	CHECK(build_wing({ { 0, 0, 1 }, { 1, NAN, 1 } }).points.empty());
 }
 
+TEST_CASE("aircraft: closed hinged skins, including mirrored delta tips") {
+	for (double tip : { 2., 1., 0. }) {
+		for (bool port : { false, true }) {
+			const auto wing = build_wing({ { 0, 0, 2 }, { 4, -1, tip } }, 0.12, port);
+			for (double depth : { 0.10, 0.25, 0.37, 0.45 }) {
+				CAPTURE(tip);
+				CAPTURE(port);
+				CAPTURE(depth);
+				const auto cut = cut_wing(wing, 0.2, 0.8, depth, port);
+				check_closed(cut.fixed);
+				check_closed(cut.moving);
+				CHECK(cut.area == doctest::Approx(wing.area * 0.6 * depth));
+				CHECK(cut.axis.length() == doctest::Approx(1));
+				CHECK(cut.axis.cross(cut.center - cut.hinge).dot(wing.panels[0].normal) < 0);
+			}
+			CHECK(cut_wing(wing, 0.9, 0.7, 0.2, port).area == 0);
+		}
+	}
+}
+
 } // namespace

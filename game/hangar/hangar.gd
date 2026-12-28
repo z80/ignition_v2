@@ -185,9 +185,9 @@ func _process(_delta: float) -> void:
 	_mass_mark.visible = shows
 	_air_mark.visible = false
 	if shows:
-		var middle := screen.facts.get_center_of_mass()
+		var middle: Vector3 = screen.aircraft.get("center", screen.facts.get_center_of_mass())
 		_mass_mark.position = desk._shown.transform * middle
-		var air := screen.facts.get_air_center()
+		var air: float = screen.aircraft.get("neutral", NAN) if screen._tunnel.visible else screen.facts.get_air_center()
 		if is_finite(air):
 			_air_mark.visible = true
 			_air_mark.position = desk._shown.transform * Vector3(middle.x, air, middle.z)

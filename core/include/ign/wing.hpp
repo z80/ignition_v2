@@ -33,4 +33,15 @@ struct WingMesh {
 // Empty for invalid sections. Mirroring preserves outward winding and positive incidence.
 WingMesh build_wing(const std::vector<WingSection> &sections, double dihedral = 0.0, bool port = false);
 
+struct WingCut {
+	WingMesh fixed, moving;
+	Vec3 hinge, axis; // Positive rotation moves the trailing edge away from the panel normal.
+	Vec3 center;
+	double area = 0.0;
+};
+
+// One straight hinged surface on a two-station wing. Start/end are span
+// fractions; depth is measured from the trailing edge as a chord fraction.
+WingCut cut_wing(const WingMesh &wing, double start, double end, double depth, bool port);
+
 } // namespace ign

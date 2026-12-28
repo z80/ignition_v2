@@ -27,6 +27,10 @@ var _cards: Dictionary[StringName, TextureRect] = {}
 var _about: RichTextLabel
 var _wing: VBoxContainer
 var _wing_fields: Dictionary[String, SpinBox] = {}
+var _wing_role: OptionButton
+var _shape_tab: Button
+var _surface_tab: Button
+var _wing_hint: Label
 var _wing_stats: Label
 var _wing_preview: Control
 var _name: LineEdit
@@ -34,6 +38,13 @@ var _goal: OptionButton
 var _goals: VBoxContainer
 var _plan: Button
 var _stages: VBoxContainer
+var _tunnel: VBoxContainer
+var _fuel: HSlider
+var _fuel_label: Label
+var _stability: Label
+var _authority: Label
+var _stick := Vector3.ZERO
+var aircraft := {}
 var _totals: Label
 var _view_hint: Label
 var _advice: Label
@@ -59,6 +70,7 @@ func _ready() -> void:
 	_make_bar()
 	_make_files()
 	desk.changed.connect(refresh)
+	desk.design_opened.connect(func() -> void: _fuel.value = 100.0)
 	desk.hand_changed.connect(_refresh_bar)
 	desk.hand_changed.connect(_show_wing)
 	desk.crew_changed.connect(_refresh_crew)
@@ -234,7 +246,8 @@ func _describe(info: PartInfo) -> void:
 	lines.append("Mass: " + mass)
 	if not info.wing.is_empty():
 		lines.append("Half-span: %.2f m    Area: %.2f m²" % [info.wing.span, info.area])
-		lines.append("Fixed surface · no steering")
+		var role: int = info.wing.get("role", 0)
+		lines.append("Fixed surface · no steering" if not role else "%s · ±%.0f° · trim %.1f°" % [WingPart.ROLES[role], info.wing.travel, info.wing.trim])
 	if info.seats > 0:
 		lines.append("Places: %d%s" % [info.seats, ", behind thick walls" if info.is_sheltered else ""])
 	if info.thrust > 0.0:
@@ -261,11 +274,25 @@ func _show_wing() -> void:
 		child.queue_free()
 	_wing_fields.clear()
 	_label(_wing, info.title, 17, ORANGE)
+	var tabs := HBoxContainer.new()
+	_wing.add_child(tabs)
+	_shape_tab = _button(tabs, "Shape", _wing_tab.bind(false))
+	_surface_tab = _button(tabs, "Controls", _wing_tab.bind(true))
+	for tab: Button in [_shape_tab, _surface_tab]:
+		tab.toggle_mode = true
+		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab.add_theme_color_override("font_pressed_color", ORANGE)
 	_wing_preview = Control.new()
 	_wing_preview.custom_minimum_size.y = 92.0
 	_wing_preview.draw.connect(_draw_wing)
 	_wing.add_child(_wing_preview)
-	for field: Array in WingPart.controls(info.pattern):
+	_wing_role = OptionButton.new()
+	_wing_role.focus_mode = Control.FOCUS_NONE
+	_wing.add_child(_wing_role)
+	for role in WingPart.ROLES.size():
+		_wing_role.add_item(WingPart.ROLES[role] + [" · no steering", " · roll", " · pitch", " · yaw", " · pitch + roll"][role])
+	_wing_role.item_selected.connect(_select_role)
+	for field: Array in WingPart.controls(info.pattern) + WingPart.SURFACE:
 		var key: String = field[0]
 		var row := HBoxContainer.new()
 		_wing.add_child(row)
@@ -281,9 +308,11 @@ func _show_wing() -> void:
 		value.max_value = field[4]
 		value.step = field[5]
 		value.suffix = field[2]
-		value.value = info.wing[key]
+		value.value = info.wing.get(key, field[6])
 		row.add_child(value)
 		value.share(slider)
+		if field in WingPart.SURFACE:
+			value.set_meta(&"control", true)
 		_wing_fields[key] = value
 		value.value_changed.connect(_adjust_wing.bind(key))
 	_wing_stats = _label(_wing, "", 14, PALE)
@@ -295,8 +324,24 @@ func _show_wing() -> void:
 	if desk.picked_wing >= 0:
 		_button(buttons, "Apply in place", desk.apply_wing).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_button(buttons, "Cancel", desk.put_back)
-	var hint := _label(_wing, "Use Mirror for a left/right pair.\nPick up a wing to edit it again.", 13, DIM)
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_wing_hint = _label(_wing, "", 13, DIM)
+	_wing_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_wing_tab(info.wing.has("role"))
+
+
+func _wing_tab(surface: bool) -> void:
+	_shape_tab.set_pressed_no_signal(not surface)
+	_surface_tab.set_pressed_no_signal(surface)
+	_wing_role.visible = surface
+	_sync_wing()
+
+
+func _select_role(role: int) -> void:
+	var dimensions := desk.held.parts[0].get_info().wing.duplicate()
+	if not dimensions.has("role") and role > 0:
+		dimensions.start = [0.0, 50.0, 8.0, 8.0, 20.0][role]
+	dimensions.role = role
+	desk.resize_wing(dimensions)
 	_sync_wing()
 
 
@@ -311,8 +356,20 @@ func _adjust_wing(value: float, key: String) -> void:
 
 func _sync_wing() -> void:
 	var info := desk.held.parts[0].get_info()
+	var role: int = info.wing.get("role", 0)
+	_wing_role.select(role)
 	for key in _wing_fields:
-		_wing_fields[key].set_value_no_signal(info.wing[key])
+		var control := _wing_fields[key].has_meta(&"control")
+		_wing_fields[key].get_parent().visible = (_wing_role.visible and role != 0) if control else not _wing_role.visible
+		if info.wing.has(key):
+			_wing_fields[key].set_value_no_signal(info.wing[key])
+	_wing_hint.text = "Use Mirror for a left/right pair. Pick up a wing to edit it again."
+	if _wing_role.visible:
+		_wing_hint.text = ["Choose a role above to hinge the trailing edge. Fixed wings still generate lift.",
+			"Fit a mirrored pair near the tips. They move in opposite directions.",
+			"Fit on a horizontal tail. Positive trim lowers both trailing edges.",
+			"Fit on a vertical tail, away from the mass centre. Check yaw in the wind tunnel.",
+			"Mirror for pitch and roll. Combined commands stop at the travel limit."][role]
 	_wing_stats.text = "Each: %.2f m²   ·   %.1f kg   ·   %d credits" % [info.area, info.dry_mass, roundi(info.price)]
 	_wing_preview.queue_redraw()
 
@@ -326,11 +383,14 @@ func _draw_wing() -> void:
 	for p in info.wing_points:
 		plan.append(Vector2(p.x, -p.y))
 		front.append(Vector2(p.x, p.z if info.wing.port else -p.z))
-	_draw_profile(plan, Rect2(0, 0, 156, 90), "TOP")
+	var moving := PackedVector2Array()
+	for p in info.control_points:
+		moving.append(Vector2(p.x, -p.y))
+	_draw_profile(plan, Rect2(0, 0, 156, 90), "TOP", moving)
 	_draw_profile(front, Rect2(160, 0, 116, 90), "FRONT")
 
 
-func _draw_profile(points: PackedVector2Array, rect: Rect2, caption: String) -> void:
+func _draw_profile(points: PackedVector2Array, rect: Rect2, caption: String, moving := PackedVector2Array()) -> void:
 	var hull := Geometry2D.convex_hull(points)
 	var bounds := Rect2(hull[0], Vector2.ZERO)
 	for p in hull:
@@ -341,6 +401,11 @@ func _draw_profile(points: PackedVector2Array, rect: Rect2, caption: String) -> 
 	_wing_preview.draw_style_box(_box(Color(0.065, 0.095, 0.14)), rect)
 	_wing_preview.draw_string(get_theme_default_font(), rect.position + Vector2(7, 15), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, DIM)
 	_wing_preview.draw_colored_polygon(hull.slice(0, -1), Color(0.28, 0.55, 0.72))
+	if not moving.is_empty():
+		var flap := Geometry2D.convex_hull(moving)
+		for k in flap.size():
+			flap[k] = rect.get_center() + Vector2(0, 7) + (flap[k] - bounds.get_center()) * fit
+		_wing_preview.draw_colored_polygon(flap.slice(0, -1), ORANGE)
 	_wing_preview.draw_polyline(hull, PALE, 1.5, true)
 
 
@@ -394,6 +459,7 @@ func _make_rocket_panel() -> void:
 	_stages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_stages.add_theme_constant_override("separation", 8)
 	scroll.add_child(_stages)
+	_make_tunnel(box)
 	_totals = _label(box, "", 15, DIM)
 	box.add_child(HSeparator.new())
 	_view_hint = _label(box, "", 14, DIM)
@@ -401,9 +467,107 @@ func _make_rocket_panel() -> void:
 	_view_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
+func _make_tunnel(box: VBoxContainer) -> void:
+	_tunnel = VBoxContainer.new()
+	box.add_child(_tunnel)
+	_tunnel.hide()
+	_tunnel.add_child(HSeparator.new())
+	var title := _label(_tunnel, "Wind tunnel   ·   40 m/s   ·   5°", 16, ORANGE)
+	title.mouse_filter = Control.MOUSE_FILTER_PASS
+	title.tooltip_text = "Sea-level air, 5° angle of attack. No engine, reaction wheels, jets or rocket steering.\nFuel scales all tanks together for this check only. Not a takeoff test."
+	var load_row := HBoxContainer.new()
+	_tunnel.add_child(load_row)
+	_fuel_label = _label(load_row, "Fuel 100%", 14)
+	_fuel_label.custom_minimum_size.x = 85
+	_fuel = HSlider.new()
+	_fuel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_fuel.focus_mode = Control.FOCUS_NONE
+	_fuel.max_value = 100
+	_fuel.step = 5
+	_fuel.value = 100
+	_fuel.tooltip_text = "Preview remaining fuel. Does not change the saved design or launch mass."
+	load_row.add_child(_fuel)
+	_fuel.value_changed.connect(func(_value: float) -> void: _run_tunnel())
+	_stability = _label(_tunnel, "", 14)
+	_stability.mouse_filter = Control.MOUSE_FILTER_PASS
+	_stability.tooltip_text = "Pitch: yellow mass centre ahead of blue neutral point is restoring.\nYaw and roll: restoring response to ±3° sideslip.\nPitch balance checks whether full up/down straddle zero moment at 5°."
+	var buttons := HBoxContainer.new()
+	_tunnel.add_child(buttons)
+	for k in 3:
+		var button := Button.new()
+		button.text = ["Pitch", "Roll", "Yaw"][k]
+		button.tooltip_text = "Hold to test " + ["nose up", "right wing down", "nose left"][k] + ". Shift reverses."
+		button.focus_mode = Control.FOCUS_NONE
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.button_down.connect(_test_stick.bind(k))
+		button.button_up.connect(_test_stick.bind(-1))
+		buttons.add_child(button)
+	_authority = _label(_tunnel, "", 14, DIM)
+	_tunnel.add_child(HSeparator.new())
+
+
+func _show_tunnel() -> bool:
+	return desk.held == null and desk.design.horizontal and desk.nodes.any(func(part: RocketPart) -> bool: return part is WingPart)
+
+
+func _reset_tunnel() -> void:
+	_stick = Vector3.ZERO
+	aircraft = {}
+	_tunnel.visible = _show_tunnel()
+	_buttons[&"balance"].tooltip_text = "Yellow: mass centre. Blue: pitch neutral point (wind tunnel)." if _tunnel.visible else "Yellow: centre of mass. Blue: rocket air-force estimate. For rockets, blue belongs aft of yellow."
+	if _tunnel.visible:
+		_run_tunnel()
+	else:
+		for node in desk.nodes:
+			if node is WingPart and node.flap != null:
+				node.set_deflection(deg_to_rad(node.settings.trim))
+
+
+func _test_stick(index: int) -> void:
+	_stick = Vector3.ZERO
+	if index >= 0:
+		_stick[index] = -1.0 if Input.is_key_pressed(KEY_SHIFT) else 1.0
+	_run_tunnel()
+
+
+static func _response(moment: float) -> String:
+	if absf(moment) < 0.1:
+		return "neutral"
+	return "restoring" if moment < 0.0 else "adverse"
+
+
+func _run_tunnel() -> void:
+	if not _tunnel.visible:
+		return
+	_fuel_label.text = "Fuel %d%%" % roundi(_fuel.value)
+	aircraft = facts.core.test_aircraft(_stick, _fuel.value * 0.01)
+	if aircraft.is_empty():
+		_stability.text = "Calculating airflow…"
+		_authority.text = ""
+		return
+	for node in desk.nodes:
+		if node is WingPart and aircraft.angles.has(node.name):
+			node.set_deflection(aircraft.angles[node.name])
+	var pitch := "Pitch  ·  no neutral point"
+	if aircraft.has("neutral"):
+		var margin: float = aircraft.center.y - aircraft.neutral
+		var status := "neutral" if absf(margin) < 0.005 else ("stable" if margin > 0.0 else "unstable")
+		pitch = "Pitch  ·  %s  (%+.2f m)" % [status, margin]
+	_stability.text = pitch + "\nYaw %s   ·   Roll %s" % [_response(aircraft.sideslip.z), _response(aircraft.sideslip.y)]
+	var balance := "can balance" if aircraft.can_balance else "out of range"
+	_stability.text += "\nPitch %+.0f N·m   ·   %s" % [aircraft.pitch, "balanced" if absf(aircraft.pitch) < 0.5 else balance]
+	if _stick == Vector3.ZERO:
+		_authority.text = "Hold to test  ·  Shift to reverse"
+	else:
+		var moment: float = _stick.dot(aircraft.response)
+		var axis: String = ["Pitch", "Roll", "Yaw"][_stick.abs().max_axis_index()]
+		_authority.text = "%s  %+.0f N·m  ·  %s" % [axis, moment, "no effect" if absf(moment) < 0.1 else ("correct" if moment > 0 else "reversed")]
+
+
 ## After every change of the design.
 func refresh() -> void:
 	facts.read(desk.design, desk.nodes)
+	_reset_tunnel()
 	if not _name.has_focus():
 		_name.text = desk.design.title
 	_goal.select(maxi(VesselDesign.DESTINATIONS.keys().find(desk.design.destination), 0))
@@ -571,6 +735,8 @@ func _refresh_camera_help() -> void:
 
 
 func _refresh_bar() -> void:
+	if _tunnel.visible != _show_tunnel():
+		_reset_tunnel()
 	_buttons[&"undo"].disabled = not desk.can_undo()
 	_buttons[&"redo"].disabled = not desk.can_redo()
 	_refresh_camera_help()
@@ -612,6 +778,8 @@ func _process(delta: float) -> void:
 			_advice.text = _building_advice()
 	if not visible:
 		return
+	if _tunnel.visible and aircraft.is_empty():
+		_run_tunnel()
 	if desk.held and desk.get_problem() != "":
 		_advice.text = desk.get_problem()
 		_said = 0.3

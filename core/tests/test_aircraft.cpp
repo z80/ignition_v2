@@ -300,4 +300,41 @@ TEST_CASE("aircraft: fixed trim, rate damping and free glide after a pitch distu
 	}
 }
 
+TEST_CASE("aircraft: hinges mix mirrored controls, limit travel and require air") {
+	Vessel v;
+	v.parts.resize(1);
+	v.parts[0].dry_mass = 1000;
+	auto &fins = v.parts[0].fins;
+	for (double side : { -1., 1. }) {
+		fins.push_back({ { 3 * side, -2, 0 }, { 0, 0, 1 }, 0.5, 15 * deg, Fin::Aileron, { 3 * side, -1.8, 0 }, { 1, 0, 0 } });
+	}
+	v.flight.motion.v = direction(0) * speed;
+	const auto control = [&](Vec3 input) {
+		Controls c = stick();
+		c.turn = input;
+		return v.forces(air, c, v.mass(), 0).torque;
+	};
+	CHECK(control({ 1, 0, 1 }).length() < 1e-8);
+	const Vec3 roll = control({ 0, 1, 0 });
+	CHECK(roll.y > 100);
+	CHECK(std::abs(roll.x) < 1e-8);
+	CHECK(fins[0].deflection == -fins[1].deflection);
+	fins[0].role = fins[1].role = Fin::Elevator;
+	CHECK(control({ 0, 1, 1 }).length() < 1e-8);
+	CHECK(control({ 1, 0, 0 }).x > 100);
+	CHECK(fins[0].deflection == fins[1].deflection);
+	fins[0].role = fins[1].role = Fin::Elevon;
+	control({ 1, 1, 0 });
+	CHECK(fins[0].deflection == 0);
+	CHECK(fins[1].deflection == -15 * deg);
+	fins[0].trim = fins[1].trim = 3 * deg;
+	CHECK(control({}).x < 0);
+	fins = { { { 0, -3, 1 }, { 1, 0, 0 }, 0.6, 18 * deg, Fin::Rudder, { 0, -2.8, 1 }, { 0, 0, -1 } } };
+	CHECK(control({ 1, 1, 0 }).length() < 1e-8);
+	CHECK(control({ 0, 0, 1 }).z > 100);
+	v.flight.motion.v = {};
+	CHECK(control({ 0, 0, 1 }).length() == 0);
+	CHECK(fins[0].deflection == 18 * deg);
+}
+
 } // namespace
