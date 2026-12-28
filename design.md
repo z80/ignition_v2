@@ -846,9 +846,15 @@ The hangar regression with a tapered main pair, rectangular tail pair and single
 
 - Direct aerodynamic heating uses the A7.3a front area and **air-relative** speed. At ambient temperature the input scales as \(A_{front}\sqrt{\rho}\,v^3\), limited by the intercepted kinetic power in thin air. It falls to zero at a speed-dependent recovery temperature. A shield protects whichever parts it actually covers; it is not a special immunity flag.
 - The whole skin exchanges heat with air at \(293.15\,\mathrm{K}\), more strongly in dense or fast air. Net radiation uses \(\epsilon\sigma A_{skin}(T^4-T_{bg}^4)\), with a simplified effective background from \(230\,\mathrm{K}\) in space to room temperature in dense air. Skin area is estimated from the part cylinder or both faces of a wing. No heat flows between parts. Cooling continues when parked, off camera and during time warp.
-- `get_part_state` reports `temperature`, `heat_capacity`, `failure_temperature`, `emissivity` and `overheated`. The threshold is diagnostic only. There is no new HUD or change to plasma effects, impact destruction or the existing cleanup of discarded debris.
+- `get_part_state` reports `temperature`, `heat_capacity`, `failure_temperature`, `emissivity`, `heat_load` and `overheated`. Plasma effects, impact destruction and the existing cleanup of discarded debris remain separate.
 
-**Later:** Thermal failure should remove the overheated part and split the vessel where necessary. Structural failure (A7.2) remains deferred. Wing fuel storage, engine groups and spaceplanes remain future work.
+**A7.3c — thermal breakup.** Stop live atmospheric flight at the first integration step at which a part reaches its limit. Remove all failed parts together. The surviving connected groups each become a rigid body with their own wind, contact and mass properties. Each centre inherits the original velocity at that point, including rotation. There is no decoupler kick. Predictions and isolated thermal probes do not destroy scene nodes.
+
+- The most endangered part appears at 70% of the interval from initial to failure temperature, turns orange at 85%, and flashes and stops acceleration of time at 95%. Failure is immediate at 100%, with no structural solver, grace period or accumulated damage.
+- A dry part sheds sparks. Remaining fuel contributes the same energy per kg as a crash, without adding the kinetic energy of orbital flight. A small game-tuned fraction drives a radial impulse on surviving pieces and nearby vessels. Projected area, distance and effective mass govern the kick. Its application point is approximated by the weighted centres of exposed parts. The blast can make a ship spin but cannot itself break an attachment.
+- Keep the controlled vessel with the pilot's seat if possible. If that seat fails, follow another surviving crew member, including in a separated piece. Remember earlier crewed separations across saves so they can also take over. Occupants of failed seats return to base hurt under the existing crew rules. With nobody left to fly, return to base.
+
+**Later:** Structural failure (A7.2) remains deferred. Wing fuel storage, engine groups and spaceplanes remain future work.
 
 ### 6.10 Map, manoeuvres and transfers
 

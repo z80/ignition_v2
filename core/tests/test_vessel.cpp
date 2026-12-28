@@ -308,6 +308,53 @@ TEST_CASE("thermal: separation retains independent temperatures on both stages")
 	CHECK(fallen.front().parts.front().temperature == 550.0);
 }
 
+TEST_CASE("thermal breakup: remove a branch point and a second part simultaneously without staging") {
+	Vessel v;
+	v.parts = { part("pilot", -1, 4, 1, 1, 100), part("tank", 0, 2, 2, 1, 100),
+			part("engine", 1, 0, 1, 1, 50), part("other", 1, 1, 1, 1, 40), part("tip", 3, 1, 1, 1, 10) };
+	v.parts[0].seats = v.parts[3].seats = 1;
+	v.parts[1].fuel = 30;
+	v.parts[2].running = true;
+	v.parts[3].temperature = 411;
+	v.flight.motion = { Vec3(10, 5, 20), Vec3(1, 2, 3) };
+	v.q = Quat::from_axis_angle(Vec3(1, 0, 0), 0.3);
+	v.set_spin(Vec3(0, 0, 2));
+	const auto pieces = v.survivors({ 1, 4 }, 3);
+	REQUIRE(pieces.size() == 3);
+	CHECK(pieces.front().parts.front().name == "other");
+	CHECK(pieces.front().parts.front().temperature == 411);
+	double remaining = 0.0;
+	for (const Vessel &one : pieces) {
+		REQUIRE(one.parts.size() == 1);
+		CHECK(one.parts.front().parent == -1);
+		CHECK_FALSE(one.parts.front().running);
+		remaining += one.mass().mass;
+		const Vec3 offset = v.q * (one.mass().center - v.mass().center);
+		CHECK((one.flight.motion.r - v.flight.motion.r - offset).length() < 1e-9);
+		CHECK((one.flight.motion.v - v.flight.motion.v - v.spin().cross(offset)).length() < 1e-9);
+		CHECK((one.spin() - v.spin()).length() < 1e-9);
+	}
+	CHECK(remaining == doctest::Approx(v.mass().mass - 130 - 10)); // Tank including fuel, and tip.
+	const auto root_lost = v.survivors({ 0 }, 3);
+	REQUIRE(root_lost.size() == 1);
+	CHECK(root_lost.front().parts[2].parent == 0);
+	CHECK(root_lost.front().parts[3].parent == 2);
+	CHECK(v.survivors({ 0, 1, 2, 3, 4 }, -1).empty());
+}
+
+TEST_CASE("thermal breakup: a live step stops at the first threshold, not the end of a warp") {
+	Place place;
+	Vessel v = rocket();
+	place.put(v);
+	v.parts[0].temperature = 260;
+	v.parts[0].failure_temperature = 260.00001;
+	const auto air = [&](const Flight &f) { return place.air(f); };
+	v.advance(place.system, air, {}, 0.25, true);
+	CHECK(v.overheated());
+	CHECK(v.flight.time > 0);
+	CHECK(v.flight.time <= 0.02);
+}
+
 TEST_CASE("fuel, thrust and the change of speed agree with the rocket equation") {
 	Vessel v = rocket();
 	const auto stages = v.stages();

@@ -33,7 +33,7 @@ enum Category { COMMAND, TANKS, ENGINES, CONNECT, AIR, LANDING }
 @export_range(0.0, 1000000.0, 1.0, "or_greater", "suffix:J/K") var heat_capacity := 0.0
 ## Temperature of a newly built part. Flight saves keep the actual temperature.
 @export_range(1.0, 4000.0, 0.01, "or_greater", "suffix:K") var initial_temperature := 293.15
-## Crossing this threshold flags the part as overheated; it does not break it yet.
+## At this temperature the part fails immediately in flight.
 @export_range(1.0, 4000.0, 1.0, "or_greater", "suffix:K") var failure_temperature := 700.0
 ## Fraction of ideal thermal radiation emitted by the skin.
 @export_range(0.0, 1.0, 0.01) var emissivity := 0.8

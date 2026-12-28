@@ -50,6 +50,7 @@ struct VesselPart {
 	// One temperature for the part's skin, independent of fuel and neighbouring parts.
 	double heat_capacity = 0.0; // J/K. Zero uses the standard skin per kg of dry mass.
 	double temperature = 293.15, failure_temperature = 700.0; // K
+	double initial_temperature = 293.15; // K, fixed reference for warnings
 	double emissivity = 0.8;
 	double skin_area = 0.0; // m², or use the cylinder when unspecified.
 	double thermal_capacity() const { return heat_capacity > 0.0 ? heat_capacity : 80.0 * std::max(dry_mass, 1.0); }
@@ -151,10 +152,13 @@ public:
 	void consume(const AirState &air, const Controls &controls, double dt);
 	// Also used on the ground and during long unpowered coasts, without consuming fuel.
 	void update_temperatures(const AirState &air, double dt);
+	bool overheated() const;
+	// Surviving connected components, preferred seat first. No separation springs.
+	std::vector<Vessel> survivors(const std::vector<int> &lost, int preferred) const;
 
 	// Flies through space or air for a short time. The caller takes care of the ground.
 	using Air = std::function<AirState(const Flight &)>;
-	void advance(const System &system, const Air &air, const Controls &controls, double dt);
+	void advance(const System &system, const Air &air, const Controls &controls, double dt, bool stop_on_failure = false);
 
 	// --- Cold gas
 	bool has_jets() const;

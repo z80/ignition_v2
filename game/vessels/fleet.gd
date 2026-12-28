@@ -63,10 +63,12 @@ func add(vessel: Vessel) -> void:
 	vessel.fleet = self
 	vessel.undocked.connect(func(rest: Vessel, away: Vector3) -> void:
 		add(rest)
+		vessel.remember_companion(rest)
 		contacts.separated(vessel, rest, away)
 		docking.released(vessel, rest))
 	vessel.dropped.connect(func(rest: Vessel, away: Vector3) -> void:
 		add(rest)
+		vessel.remember_companion(rest)
 		contacts.separated(vessel, rest, away))
 	vessel.crashed.connect(_on_crashed.bind(vessel))
 	vessel.landed.connect(_on_landed.bind(vessel))

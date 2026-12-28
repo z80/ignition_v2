@@ -114,6 +114,17 @@ func _draw() -> void:
 	if only_words:
 		return
 
+	var warning := pilot.vessel.heat_warning
+	if not warning.is_empty():
+		var load_fraction := pilot.vessel.heat_load
+		var color := Color(1.0, 0.87, 0.36) if load_fraction < 0.85 else ORANGE
+		if load_fraction >= 0.95:
+			color = Color(1.0, 0.28, 0.19).lerp(PALE, 0.35 + 0.35 * sin(Time.get_ticks_msec() * 0.012))
+		var label := "HEAT   ·   " + warning
+		var width := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(int(17 * s), 1)).x + 36 * s
+		_panel(Rect2(middle - width * 0.5, 142 * s, width, 38 * s))
+		_text(Vector2(middle - width * 0.5, 167 * s), label, 17 * s, color, HORIZONTAL_ALIGNMENT_CENTER, width)
+
 	var right := size.x - 270 * s
 	if pilot.vessel.aircraft:
 		_draw_aircraft(s, right, i)

@@ -212,6 +212,14 @@ changes the view at any time. *Settings, Game* can begin with the rocket instead
 
 ![After a crash](images/hurt.jpg)
 
+### Heat and breakup
+
+For reentry, put a heat shield below the capsule and fly with the shield facing the oncoming air. If you turn sideways, the capsule can heat up even with the shield attached. In a fast aircraft, slow down or climb into thinner air if a part gets too hot.
+
+**HEAT** shows the part closest to failure and its current and maximum temperatures in degrees Celsius. Yellow starts at 70% of the way to the limit, orange at 85%. At 95% the warning flashes and time returns to normal. At 100% the part is lost immediately.
+
+Pieces that are no longer attached fly separately. A tank with fuel can blast them apart. If your seat is destroyed, you continue as another surviving crew member if one is available, even in a separated piece. Otherwise you return to base.
+
 ### Landing by hand
 
 ![Countdown and crater](images/landing.jpg)

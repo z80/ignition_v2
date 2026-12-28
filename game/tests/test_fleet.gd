@@ -67,6 +67,142 @@ func _throw(which: Vessel, low: float, high: float, at_low := false) -> Vessel:
 	return which
 
 
+## Set saved skin temperatures, not editor ratings. The live process decides what fails.
+func _heat(ship: Vessel, values: Dictionary, empty_tanks := false) -> void:
+	var data := ship.write()
+	for part: Dictionary in data.parts:
+		if values.has(StringName(part.name)):
+			part.temperature = values[StringName(part.name)]
+			if empty_tanks:
+				part.fuel = 0.0
+	ship.read(data)
+	ship._process(0.0)
+
+
+func _tandem() -> Vessel:
+	var design := VesselDesign.new()
+	design.add(&"capsule", -1, Transform3D.IDENTITY)
+	design.attach(&"tank_small", &"Top", 0, &"Bottom")
+	design.attach(&"capsule", &"Top", 1, &"Bottom")
+	design.parts[0].people.append("Lin")
+	design.parts[2].people.append("Ada")
+	scene.design = design
+	scene.start_again()
+	return _throw(vessel, 60000, 60000)
+
+
+func test_a73c_breakup_blast_and_crew_transfer() -> void:
+	var ship := _tandem()
+	var tank := ship.design.parts[1].name
+	var first := ship.design.parts[0].name
+	var second := ship.design.parts[2].name
+	check_equal(ship.crew.size(), 2, "two occupied capsules")
+	var mass_before := ship.core.get_mass()
+	var tank_mass: float = ship.get_part(tank).dry_mass + ship.core.get_part_state(tank).fuel
+	var axis := ship.global_basis.y
+	var velocity := ship.core.get_ground_velocity(world)
+	_heat(ship, {tank: 700.0})
+	check_equal(fleet.get_ships().size(), 2, "split at threshold")
+	var other := fleet.find_crew("Ada")
+	check(other != null and other != ship, "survivor in her own piece")
+	if not other or other == ship:
+		return
+	check(ship.has_part(first) and other.has_part(second) and not ship.has_part(tank), "correct parts")
+	check_near(ship.core.get_mass() + other.core.get_mass(), mass_before - tank_mass, 0.01, "lost fuel counted once")
+	var ahead := (ship.core.get_ground_velocity(world) - velocity).dot(axis)
+	var behind := (other.core.get_ground_velocity(world) - velocity).dot(axis)
+	check(ahead > 1 and behind < -1, "opposing fuel impulses: %.2f and %.2f m/s" % [ahead, behind])
+	check_equal(scene._person, "Lin", "original pilot survives")
+	check_equal(other.design.parts.size(), 1, "separated design intact")
+	var save: Dictionary = bytes_to_var(var_to_bytes(scene._write()))
+	scene._read(save)
+	ship = fleet.find_crew("Lin")
+	other = fleet.find_crew("Ada")
+	check(ship and other and ship != other, "both pieces reload")
+	_heat(ship, {first: 450.0})
+	check(vessel == other and scene._person == "Ada" and scene.pilot.active, "switch to previously separated survivor")
+	check(scene.agency.is_hurt("Lin") and not scene.agency.is_hurt("Ada"), "only destroyed seat affected")
+
+
+func test_a73c_empty_tank_and_simultaneous_loss() -> void:
+	var ship := _tandem()
+	var tank := ship.design.parts[1].name
+	var first := ship.design.parts[0].name
+	var second := ship.design.parts[2].name
+	var velocity := ship.core.get_ground_velocity(world)
+	_heat(ship, {tank: 700.0, first: 450.0}, true)
+	check_equal(ship.core.get_part_names(), PackedStringArray([second]), "only surviving seat left")
+	check(scene._person == "Ada" and vessel == ship, "control transfers across a failed joint")
+	check((ship.core.get_ground_velocity(world) - velocity).length() < 0.02, "empty tank gives no blast or spring impulse")
+	check_equal(ship.get_places()[0].people, ["Ada"] as Array[String], "seat retained")
+	_heat(ship, {second: 450.0})
+	check(not scene.pilot.active and player.is_active(), "last seat lost: back on foot")
+	check(fleet.get_ships().is_empty(), "no empty vessel left")
+
+
+func test_a73c_warning_and_wing_failure() -> void:
+	var plane := _in_orbit(&"Raven Mk II", 60000, 60000)
+	var wings := plane.design.parts.filter(func(p: VesselDesign.Part) -> bool: return p.id == &"wing_cranked")
+	var left: StringName = wings[0].name
+	var right: StringName = wings[1].name
+	var mass_before := plane.core.get_mass()
+	plane.warp_index = 3
+	_heat(plane, {left: 690.0})
+	check(plane.has_part(left) and not plane.heat_warning.is_empty(), "warning before failure")
+	check(plane.heat_load > 0.95 and plane.warp_index == 0, "critical heat interrupts warp")
+	_heat(plane, {left: 700.0})
+	check(not plane.has_part(left) and plane.has_part(right), "only one wing lost")
+	check(plane.core.get_mass() < mass_before, "recomputed mass")
+	var exposed := plane.core.get_exposed_areas(Vector3.BACK)
+	check(not exposed.has(left) and exposed[right] > 1.0, "no ghost wing in wind")
+	check(plane.heat_warning.is_empty() and plane.state == Vessel.State.FLYING, "still flying")
+
+
+func test_a73c_docked_port_failure() -> void:
+	var ship := _in_orbit(&"Albatross", 60000, 60000)
+	var mother := ship.id
+	var lander := ship.get_lander()
+	check(ship.take_in("Ada") and ship.move_person("Ada", lander), "one crew member on each side")
+	var link := ship.get_port_of(lander)
+	var before := ship.core.get_part_names().size()
+	_heat(ship, {link: 700.0})
+	var other := fleet.find_crew("Ada")
+	check(other != null and other != ship, "docking joint severed")
+	if not other or other == ship:
+		return
+	check(ship.id == mother and other.id == lander, "identities preserved")
+	check(ship.ships.is_empty() and other.ships.is_empty(), "independent command")
+	check_equal(ship.core.get_part_names().size() + other.core.get_part_names().size(), before - 1, "only the port lost")
+	check(other.core.get_stage() >= 0, "detached member's stages wake up")
+	check(ship.core.get_docked_ports().is_empty() and other.core.get_docked_ports().is_empty(), "no ghost port joint")
+
+
+func test_a73c_entry_cascade() -> void:
+	var design := VesselDesign.new()
+	design.add(&"capsule", -1, Transform3D.IDENTITY)
+	design.attach(&"heat_shield", &"Top", 0, &"Bottom")
+	scene.design = design
+	scene.start_again()
+	var ship := vessel
+	var start := ship.write()
+	start.state = "flying"
+	start.reference = 1
+	start.place = [0.0, 212000.0, 0.0]
+	start.velocity = [0.0, -5000.0, 0.0]
+	start.turn = [1.0, 0.0, 0.0, 0.0]
+	start.parts[1].temperature = 2399.0 # Just below the limit: actual heating must cross it.
+	ship.read(start)
+	ship.core.is_shape_ready()
+	ship._process(0.05)
+	check(not ship.has_part(&"HeatShield") and ship.has_part(&"Capsule"), "hot shield fails first")
+	check(ship.core.get_exposed_areas(Vector3.UP).Capsule > 2.4, "newly exposed capsule")
+	for i in 30:
+		if ship.state == Vessel.State.DESTROYED:
+			break
+		ship._process(0.025)
+	check(ship.state == Vessel.State.DESTROYED and not scene.pilot.active, "further heating destroys capsule")
+
+
 func test_a_mission_goes_on_while_building() -> void:
 	var ship := _in_orbit(&"Sparrow", 60000.0, 80000.0)
 	check_equal(ship.crew, ["Lin"] as Array[String], "Lin is on board")
@@ -334,6 +470,19 @@ func _fly_both(two: Array[Vessel], steps: int, delta := 1.0 / 60.0) -> void:
 
 func _get_speed(two: Array[Vessel]) -> Vector3:
 	return two[1].core.get_ground_velocity(world) - two[0].core.get_ground_velocity(world)
+
+
+func test_a73c_nearby_blast() -> void:
+	var two := _two_in_orbit(5.0, 0.0, 8.0)
+	var neighbor := two[1]
+	var initial := neighbor.core.get_ground_velocity(world)
+	var spin := neighbor.core.get_ground_spin(world)
+	var mass := neighbor.core.get_mass()
+	_heat(two[0], {&"LowerTank": 700.0})
+	check((neighbor.core.get_ground_velocity(world) - initial).length() > 0.01, "blast pushes a nearby ship")
+	check((neighbor.core.get_ground_spin(world) - spin).length() > 0.0001, "off-centre impulse turns it")
+	check_equal(neighbor.core.get_mass(), mass, "no invented structural damage")
+	check(fleet.get_stages().size() > 0, "remaining lower assembly flies as debris")
 
 
 func test_ships_in_orbit_do_not_go_through_each_other() -> void:

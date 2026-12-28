@@ -9,6 +9,7 @@ signal state_changed
 signal stage_activated(stage: int)
 signal separated ## Something has fallen off.
 signal crashed(speed: float)
+signal thermal_failure(parts: PackedStringArray, injured: Array[String])
 signal dropped(rest: Vessel, away: Vector3) ## The same, as a vessel of its own. `away`: where to, axes of the vessel.
 signal undocked(rest: Vessel, away: Vector3) ## `away`: where to, axes of this vessel.
 signal wakes ## Is about to start its engines after a rest.
@@ -50,6 +51,8 @@ var warp := 1.0 ## What really happens; less than chosen when something is near.
 var instruments := {}
 var ground_velocity := Vector3.ZERO
 var air_density := 0.0
+var heat_warning := ""
+var heat_load := 0.0
 ## For the report at the end: "began" (s of the world), "highest" (m above Earth), "landed" and "visited" (names of bodies).
 var story := {"began": -1.0, "highest": 0.0, "landed": [], "visited": []}
 var home := Vector2(7.215, -177.36) ## Latitude and longitude of the place it returns to.
@@ -74,6 +77,7 @@ var fleet: Fleet
 var own_port := &"" ## The docking port that shall be used. Empty: the best one.
 var target_port := &"" ## The same of the target.
 var captain := "" ## The person of the player, if he is on board: he goes along with the ship that he steers.
+var companions := PackedInt32Array() ## Previously separated crewed pieces, for emergency handover.
 var target_id := 0 ## Number of another ship to meet, or 0.
 var is_captured := false ## The magnets of a docking port hold it. Nothing else should steer now.
 var has_ports := false
@@ -332,6 +336,9 @@ func is_pushing() -> bool:
 func _physics_process(delta: float) -> void:
 	if world == null:
 		return
+	if state == State.TOUCHING and core.overheated():
+		_break_hot_parts()
+		return
 	if state == State.RESTING:
 		_rested += 1
 		if is_followed and _wants_to_move():
@@ -357,6 +364,9 @@ func _physics_process(delta: float) -> void:
 	if _touches_water():
 		return
 	var push := core.get_push(world, delta)
+	if core.overheated():
+		_break_hot_parts()
+		return # Never apply the old assembly's forces to a fragment.
 	_update_mass()
 	apply_central_force(push[0])
 	apply_torque(push[1])
@@ -440,15 +450,24 @@ func _height() -> float:
 func _process(delta: float) -> void:
 	if world == null or state == State.DESTROYED:
 		return
+	if core.overheated():
+		_break_hot_parts()
+		return
 	if state == State.RESTING:
 		_stay_on_ground()
+		if core.overheated():
+			_break_hot_parts()
+			return
 	elif state == State.FLYING and is_followed:
 		warp = _possible_warp(delta)
 		var time := delta * warp
-		var alive := time <= 0.0 or (core.coast(world, time) if warp > FASTEST_WITH_FORCES else core.fly(world, time))
+		var alive := time <= 0.0 or (core.coast(world, time) if warp > FASTEST_WITH_FORCES else core.fly(world, time, true))
 		world.follow(core)
 		global_transform = core.get_transform(world)
 		ground_velocity = core.get_ground_velocity(world)
+		if core.overheated():
+			_break_hot_parts()
+			return
 		if not alive:
 			if is_finite(core.get_sea_clearance(world)) and _survives_water(ground_velocity):
 				_change_state(State.TOUCHING) # Swims, for example after loading.
@@ -473,14 +492,22 @@ func _process(delta: float) -> void:
 		return
 	running_propellers.clear()
 	running_jets.clear()
+	heat_warning = ""
+	heat_load = 0.0
 	for part_name in _parts:
 		var about: Dictionary = core.get_part_state(part_name)
+		if about.heat_load >= 0.7 and about.heat_load > heat_load:
+			heat_load = about.heat_load
+			heat_warning = "%s   %d%%   ·   %.0f / %.0f °C" % [String(part_name).capitalize(),
+				roundi(100 * heat_load), about.temperature - 273.15, about.failure_temperature - 273.15]
 		if _parts[part_name].has_meta(&"inlet_drag"):
 			_parts[part_name].call(&"set_intake_mach", instruments.get("mach", 0.0))
 		if about.has("deflection") and _parts[part_name] is WingPart:
 			(_parts[part_name] as WingPart).set_deflection(about.deflection)
 		for module in _parts[part_name].get_modules():
 			module.show_state(about, self)
+	if heat_load >= 0.95:
+		stop_warp()
 	if _shape_outdated:
 		_shape_outdated = false
 		_update_shape()
@@ -547,11 +574,18 @@ func _fly_unwatched() -> void:
 
 ## Flies for some seconds. `quiet`: without engines, then any length of time is possible.
 func go_on(time: float, quiet: bool) -> void:
+	if core.overheated():
+		_break_hot_parts()
+		return
 	var fate := IgnVessel.FLIES
 	if quiet:
-		fate = core.drift(world, core.get_time() + time, not is_ship()) as IgnVessel.Fate
-	elif not core.fly(world, time) or core.get_clearance(world) < 0.0:
+		fate = core.drift(world, core.get_time() + time, not is_ship(), true) as IgnVessel.Fate
+	elif not core.fly(world, time, true) or core.get_clearance(world) < 0.0:
 		fate = IgnVessel.HITS
+	if core.overheated():
+		global_transform = core.get_transform(world)
+		_break_hot_parts()
+		return
 	ground_velocity = core.get_ground_velocity(world)
 	var is_sea := fate == IgnVessel.HITS and is_finite(core.get_sea_clearance(world))
 	if fate == IgnVessel.HITS and (_survives_water(ground_velocity) if is_sea else ground_velocity.length() < BREAKS_AT):
@@ -1307,6 +1341,9 @@ func stop_warp() -> void:
 
 ## Slower when forces act, and before something happens.
 func _possible_warp(delta: float) -> float:
+	if heat_load >= 0.95:
+		stop_warp()
+		return 1.0
 	var wanted := WARPS[warp_index]
 	if wanted <= 1.0 or instruments.is_empty():
 		return 1.0
@@ -1349,6 +1386,175 @@ func get_up_vector() -> Vector3:
 	return instruments.get("up", Vector3.UP)
 
 
+# --- Thermal breakup
+
+## Keep the player's vessel node around the surviving seat, even if the old root is gone.
+func _break_hot_parts() -> void:
+	_seat_everybody()
+	var lost := PackedStringArray()
+	var bursts: Array[Dictionary] = []
+	for key in _parts:
+		var info := core.get_part_state(key)
+		if info.overheated:
+			var part := _parts[key]
+			var at: Vector3 = part.describe(_place_of(part)).center
+			lost.append(String(key))
+			bursts.append({"at": at, "fuel": info.fuel, "radius": part.radius})
+	if lost.is_empty():
+		return
+	var people := crew.duplicate()
+	var seats := _seat_of.duplicate()
+	var injured: Array[String] = []
+	var preferred := &""
+	for who in people:
+		var seat: StringName = seats.get(who, &"")
+		if String(seat) in lost:
+			injured.append(who)
+		elif preferred == &"" or who == captain:
+			preferred = seat
+	var original_design := design
+	var original_ships := ships.duplicate(true)
+	var original_name := vessel_name
+	var pose := global_transform
+	var old_state := state
+	var pieces := core.fracture(lost, preferred)
+	stop_warp()
+	warp = 1.0
+	heat_load = 0.0
+	heat_warning = ""
+	running_jets.clear()
+	running_propellers.clear()
+	if own_pilot:
+		own_pilot.autopilot = false
+	_flatten() # Removing a parent node must never delete its surviving children.
+	for key in lost:
+		var dead := _parts[StringName(key)]
+		_parts.erase(StringName(key))
+		remove_child(dead)
+		dead.queue_free()
+	var fragments: Array[Vessel] = []
+	if pieces.is_empty():
+		crew.clear()
+		ships.clear()
+		_seat_of.clear()
+		_change_state(State.DESTROYED)
+		hide()
+	else:
+		# Split all nodes before filtering the design, so siblings keep their own parts.
+		design = null
+		fragments.append(self)
+		for i in range(1, pieces.size()):
+			var lower: IgnVessel = pieces[i]
+			var rest := _split_off(lower, lower.get_moved())
+			rest.story = story.duplicate(true)
+			rest.legs_out = legs_out
+			rest.gear_up = gear_up
+			rest.vessel_name = "Fragment %d of %s" % [i, original_name]
+			fragments.append(rest)
+		var moved := core.get_moved()
+		for part in _parts.values():
+			part.transform = moved * part.transform
+		var used := {}
+		for one in fragments:
+			var change := one.core.get_moved()
+			one.global_transform = pose * change.affine_inverse()
+			if original_design:
+				one.design = original_design.only(one.core.get_part_names())
+				one.design.move(change)
+			one._restore_fragment_crew(people, seats, original_ships, used)
+			one._rebuild_fragment(old_state)
+			if one != self and fleet:
+				fleet.add(one)
+			if not one.is_ship():
+				one.add_to_group(&"debris")
+		for i in fragments.size():
+			for j in range(i):
+				var a := fragments[i]
+				var b := fragments[j]
+				a.add_collision_exception_with(b)
+				if fleet:
+					fleet.contacts.separated(a, b, Vector3.ZERO) # No decoupler rails.
+					fleet.docking.released(a, b)
+					a.remember_companion(b)
+		separated.emit()
+	# Impulse is applied only after all masses, transforms and wind tables have changed.
+	for burst in bursts:
+		if fleet and fleet.blast:
+			var local: Vector3 = core.get_moved() * Vector3(burst.at) if not pieces.is_empty() else burst.at
+			var offset := global_basis * (local - core.get_center_of_mass())
+			fleet.blast.part_failed(self, offset, burst.fuel, burst.radius)
+	thermal_failure.emit(lost, injured)
+	if pieces.is_empty() and not is_followed:
+		if fleet:
+			fleet.remove(self)
+		else:
+			queue_free()
+
+
+func _restore_fragment_crew(people: Array[String], seats: Dictionary, original: Dictionary, used: Dictionary) -> void:
+	crew = []
+	_seat_of.clear()
+	ships.clear()
+	for who in people:
+		var seat: StringName = seats.get(who, &"")
+		if _parts.has(seat):
+			crew.append(who)
+			_seat_of[who] = seat
+	if captain not in crew:
+		captain = crew[0] if not crew.is_empty() else ""
+	for old in core.get_members():
+		var number := old
+		if used.has(number) and fleet:
+			number = fleet.get_next_id()
+			core.renumber(old, number)
+		used[number] = true
+		var data: Dictionary = original.get(old, {"name": vessel_name, "destination": "", "pilot": {}}).duplicate(true)
+		data.crew = crew.filter(func(who: String) -> bool: return core.get_member_of(_seat_of[who]) == number)
+		data.pilot = {}
+		ships[number] = data
+	if not ships.is_empty():
+		id = core.get_active()
+		vessel_name = ships[id].name
+		destination = StringName(ships[id].destination)
+		if ships.size() == 1:
+			ships.clear()
+
+
+func _rebuild_fragment(old_state: State) -> void:
+	forget_ports()
+	is_captured = false
+	pump_into = &""
+	target_id = 0
+	plan.clear()
+	path.clear()
+	_path_age = INF
+	_shape_outdated = false
+	_update_shape()
+	if not is_ship() or crew.is_empty():
+		core.throttle = 0.0
+		core.turn = Vector3.ZERO
+		core.hold = IgnVessel.HOLD_OFF
+	if old_state == State.RESTING:
+		core.begin_rest(world)
+	else:
+		_change_state(old_state)
+	ground_velocity = core.get_ground_velocity(world)
+	if old_state == State.TOUCHING:
+		linear_velocity = ground_velocity
+		angular_velocity = core.get_ground_spin(world)
+		_last_velocity = linear_velocity
+	_update_instruments()
+	reset_physics_interpolation()
+
+
+func remember_companion(other: Vessel) -> void:
+	if not crew.is_empty() and not other.crew.is_empty():
+		if other.id not in companions:
+			companions.append(other.id)
+		if id not in other.companions:
+			other.companions.append(id)
+
+
 func destroy(speed: float) -> void:
 	if state == State.DESTROYED:
 		return
@@ -1371,6 +1577,8 @@ func destroy(speed: float) -> void:
 
 func write() -> Dictionary:
 	var out := core.write()
+	if not companions.is_empty():
+		out["companions"] = Array(companions)
 	if gear_up:
 		out["gear_up"] = true
 	if aircraft:
@@ -1402,6 +1610,7 @@ func write() -> Dictionary:
 ## For a fresh vessel of the same kind.
 func read(data: Dictionary) -> void:
 	core.read(data)
+	companions = PackedInt32Array(data.get("companions", []))
 	if data.has("airfield"):
 		home = Vector2(data.airfield[0], data.airfield[1])
 	var names := core.get_part_names()

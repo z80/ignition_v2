@@ -35,6 +35,7 @@ ign::VesselPart to_part(const Dictionary &d) {
 	p.dry_mass = number("dry_mass", 0.0);
 	p.heat_capacity = number("heat_capacity", p.heat_capacity);
 	p.temperature = std::max(1.0, number("temperature", p.temperature));
+	p.initial_temperature = p.temperature;
 	p.failure_temperature = std::max(1.0, number("failure_temperature", p.failure_temperature));
 	p.emissivity = std::clamp(number("emissivity", p.emissivity), 0.0, 1.0);
 	p.skin_area = number("skin_area", 0.0);
@@ -547,7 +548,7 @@ Dictionary IgnVessel::get_launch_window(IgnWorldView *world, const Ref<IgnVessel
 	return d;
 }
 
-bool IgnVessel::fly(IgnWorldView *world, double delta) {
+bool IgnVessel::fly(IgnWorldView *world, double delta, bool stop_on_failure) {
 	ERR_FAIL_NULL_V(world, false);
 	take_shape();
 	const auto air = [&](const ign::Flight &f) { return engine_air(world, f); };
@@ -556,7 +557,10 @@ bool IgnVessel::fly(IgnWorldView *world, double delta) {
 	double left = delta;
 	while (left > 1e-9) {
 		const double step = std::min(left, 0.25);
-		vessel.advance(system, air, controls, step);
+		vessel.advance(system, air, controls, step, stop_on_failure);
+		if (stop_on_failure && vessel.overheated()) {
+			return true; // The scene must rebuild wind and collision shapes before continuing.
+		}
 		left -= step;
 		if (world->height_over_ground(vessel.flight) < 0.0) {
 			return false;
@@ -592,7 +596,7 @@ double soonest_arrival(const ign::System &system, const ign::Flight &flight, int
 
 } // namespace
 
-int IgnVessel::drift(IgnWorldView *world, double until, bool burns_up) {
+int IgnVessel::drift(IgnWorldView *world, double until, bool burns_up, bool stop_on_failure) {
 	ERR_FAIL_NULL_V(world, FLIES);
 	take_shape();
 	const ign::System &system = world->system_core();
@@ -631,7 +635,10 @@ int IgnVessel::drift(IgnWorldView *world, double until, bool burns_up) {
 			}
 		}
 		const double step = std::min(left, 0.25);
-		vessel.advance(system, air, nobody, step);
+		vessel.advance(system, air, nobody, step, stop_on_failure);
+		if (stop_on_failure && vessel.overheated()) {
+			return FLIES;
+		}
 		const ign::AirState now = world->air_at(vessel.flight);
 		// The same measure as for the glow around a returning capsule: 1 is a return from an orbit.
 		const double speed = (vessel.flight.motion.v - now.velocity).length() * 0.001;
@@ -927,6 +934,32 @@ PackedVector3Array IgnVessel::get_push(IgnWorldView *world, double delta) {
 	return out;
 }
 
+Array IgnVessel::fracture(const PackedStringArray &lost, const StringName &preferred) {
+	std::vector<int> indices;
+	for (int i = 0; i < lost.size(); ++i) {
+		const int index = find_part(vessel, StringName(lost[i]));
+		ERR_FAIL_COND_V(index < 0, Array());
+		indices.push_back(index);
+	}
+	Array out;
+	for (auto &piece : vessel.survivors(indices, find_part(vessel, preferred))) {
+		Ref<IgnVessel> next;
+		if (out.is_empty()) {
+			next = Ref<IgnVessel>(this);
+			new_wind = {};
+			last = {};
+			burning = false;
+			hot = 0.0;
+		} else {
+			next.instantiate();
+			next->controls.hold = ign::Controls::Hold::Off;
+		}
+		next->vessel = std::move(piece);
+		out.push_back(next);
+	}
+	return out;
+}
+
 Array IgnVessel::activate_stage() {
 	Array out;
 	for (ign::Vessel &fallen : vessel.activate_stage()) {
@@ -975,6 +1008,7 @@ Dictionary IgnVessel::get_part_state(const StringName &name) const {
 			d["failure_temperature"] = p.failure_temperature;
 			d["emissivity"] = p.emissivity;
 			d["overheated"] = p.temperature >= p.failure_temperature;
+			d["heat_load"] = (p.temperature - p.initial_temperature) / std::max(1e-6, p.failure_temperature - p.initial_temperature);
 			write_deflections(d, "deflection", p);
 			const bool installed = vessel.has_reheat(i);
 			d["has_reheat"] = installed;
@@ -1679,7 +1713,7 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_hold"), &IgnVessel::get_hold);
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "hold", PROPERTY_HINT_ENUM, "Off,Attitude,Direction"), "set_hold", "get_hold");
 	ClassDB::bind_method(D_METHOD("aim", "world", "direction", "pointer"), &IgnVessel::aim, DEFVAL(Vector3(0, 1, 0)));
-	ClassDB::bind_method(D_METHOD("fly", "world", "delta"), &IgnVessel::fly);
+	ClassDB::bind_method(D_METHOD("fly", "world", "delta", "stop_on_failure"), &IgnVessel::fly, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("coast", "world", "delta"), &IgnVessel::coast);
 	ClassDB::bind_method(D_METHOD("get_transform", "world"), &IgnVessel::get_transform);
 	ClassDB::bind_method(D_METHOD("get_center_of_mass"), &IgnVessel::get_center_of_mass);
@@ -1691,6 +1725,8 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_push", "world", "delta"), &IgnVessel::get_push);
 	ClassDB::bind_method(D_METHOD("get_stage"), &IgnVessel::get_stage);
 	ClassDB::bind_method(D_METHOD("activate_stage"), &IgnVessel::activate_stage);
+	ClassDB::bind_method(D_METHOD("overheated"), &IgnVessel::overheated);
+	ClassDB::bind_method(D_METHOD("fracture", "lost", "preferred"), &IgnVessel::fracture);
 	ClassDB::bind_method(D_METHOD("get_part_names"), &IgnVessel::get_part_names);
 	ClassDB::bind_method(D_METHOD("get_part_state", "name"), &IgnVessel::get_part_state);
 	ClassDB::bind_method(D_METHOD("get_stages", "mach", "height"), &IgnVessel::get_stages, DEFVAL(-1.0), DEFVAL(0.0));
@@ -1729,7 +1765,7 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_time"), &IgnVessel::get_time);
 	ClassDB::bind_method(D_METHOD("write"), &IgnVessel::write);
 	ClassDB::bind_method(D_METHOD("read", "data"), &IgnVessel::read);
-	ClassDB::bind_method(D_METHOD("drift", "world", "until", "burns_up"), &IgnVessel::drift);
+	ClassDB::bind_method(D_METHOD("drift", "world", "until", "burns_up", "stop_on_failure"), &IgnVessel::drift, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("get_clearance", "world"), &IgnVessel::get_clearance);
 	ClassDB::bind_method(D_METHOD("get_sea_clearance", "world"), &IgnVessel::get_sea_clearance);
 	ClassDB::bind_method(D_METHOD("begin_rest", "world"), &IgnVessel::begin_rest);

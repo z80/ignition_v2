@@ -561,7 +561,11 @@ void Vessel::consume(const AirState &air, const Controls &controls, double dt) {
 	}
 }
 
-void Vessel::advance(const System &system, const Air &air, const Controls &controls, double dt) {
+bool Vessel::overheated() const {
+	return std::any_of(parts.begin(), parts.end(), [](const VesselPart &p) { return p.temperature >= p.failure_temperature; });
+}
+
+void Vessel::advance(const System &system, const Air &air, const Controls &controls, double dt, bool stop_on_failure) {
 	const int steps = std::max(1, static_cast<int>(std::ceil(dt / 0.02)));
 	const double h = dt / steps;
 	for (int i = 0; i < steps; ++i) {
@@ -579,6 +583,9 @@ void Vessel::advance(const System &system, const Air &air, const Controls &contr
 		flight = fly_step(system, flight, h, [&](const Flight &) { return push; });
 		q = (tumble.q * principal.conjugate()).normalized();
 		momentum = tumble.momentum;
+		if (stop_on_failure && overheated()) {
+			break;
+		}
 	}
 }
 
@@ -1298,6 +1305,95 @@ Vessel Vessel::undock(int port, Member &moved_) {
 	flight.motion.v -= out * (side * spring / mass().mass);
 	lower.flight.motion.v += out * (side * spring / lower.mass().mass);
 	return lower;
+}
+
+std::vector<Vessel> Vessel::survivors(const std::vector<int> &lost, int preferred) const {
+	const int count = static_cast<int>(parts.size());
+	std::vector<bool> removed(count, false);
+	for (int i : lost) {
+		if (i >= 0 && i < count) {
+			removed[i] = true;
+		}
+	}
+	// The attachment tree can be rerooted by docking. A parent need not precede its children.
+	std::map<int, int> groups;
+	std::vector<int> group(count, -1), index(count, -1);
+	std::vector<Vessel> result;
+	int first = -1;
+	for (int i = 0; i < count; ++i) {
+		if (removed[i]) {
+			continue;
+		}
+		int root = i;
+		while (parts[root].parent >= 0 && !removed[parts[root].parent]) {
+			root = parts[root].parent;
+		}
+		const auto entry = groups.emplace(root, static_cast<int>(result.size()));
+		if (entry.second) {
+			result.emplace_back();
+		}
+		group[i] = entry.first->second;
+		auto &kept = result[group[i]].parts;
+		index[i] = static_cast<int>(kept.size());
+		kept.push_back(parts[i]);
+		if (i == preferred || (first < 0 && parts[i].seats > 0)) {
+			first = i;
+		}
+	}
+	if (result.empty()) {
+		return result;
+	}
+	const MassProperties before = mass();
+	const Vec3 w = spin();
+	for (size_t k = 0; k < result.size(); ++k) {
+		Vessel &piece = result[k];
+		bool command = false;
+		for (VesselPart &p : piece.parts) {
+			command = command || p.seats > 0;
+			if (p.parent >= 0 && removed[p.parent]) {
+				p.parent = -1;
+				if (p.splits && !p.thrust && !p.chute) {
+					p.stage = -1;
+				}
+				p.splits = false;
+			} else if (p.parent >= 0) {
+				p.parent = index[p.parent];
+			}
+			p.burns = p.reheat = false;
+		}
+		// Compute all offsets from the original body, never from a partly stripped one.
+		const Vec3 offset = q * (piece.mass().center - before.center);
+		piece.flight = flight;
+		piece.flight.motion.r += offset;
+		piece.flight.motion.v += w.cross(offset);
+		piece.q = q;
+		piece.set_spin(w);
+		piece.pushed = pushed;
+		piece.sort_members(members);
+		piece.active = active;
+		if (!piece.members.empty()) {
+			int next = piece.members.front().id;
+			for (const Member &m : piece.members) {
+				if (m.id == active) {
+					next = active;
+				}
+			}
+			if (first >= 0 && group[first] == static_cast<int>(k) && parts[first].seats > 0) {
+				next = parts[first].member;
+			}
+			piece.moved = piece.control(next);
+		} else if (!command) {
+			piece.active = 0;
+			for (VesselPart &p : piece.parts) {
+				p.running = p.kept_running = false;
+				p.stage = p.kept_stage = -1;
+			}
+		}
+	}
+	if (first >= 0 && group[first] != 0) {
+		std::swap(result.front(), result[group[first]]);
+	}
+	return result;
 }
 
 Vessel Vessel::split_at(int root) {

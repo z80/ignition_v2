@@ -1094,6 +1094,7 @@ func _watch(made: Vessel) -> void:
 		return
 	made.set_meta(&"watched", true)
 	made.crashed.connect(_on_crashed.bind(made))
+	made.thermal_failure.connect(_on_thermal_failure.bind(made))
 	made.state_changed.connect(_on_state_changed.bind(made))
 	made.wakes.connect(_on_wakes.bind(made))
 	made.separated.connect(func() -> void:
@@ -1187,6 +1188,39 @@ func _protect_launch_site() -> void:
 
 
 ## Nobody dies. But whoever was on board has had enough for a while.
+func _on_thermal_failure(parts: PackedStringArray, injured: Array[String], which: Vessel) -> void:
+	for who in injured:
+		agency.hurt(who)
+	var words := "Thermal failure: %s destroyed." % parts[0].capitalize()
+	if parts.size() > 1:
+		words = "Thermal failure: %s and %d more destroyed." % [parts[0].capitalize(), parts.size() - 1]
+	if which != vessel or not pilot.active:
+		if not injured.is_empty() or not which.crew.is_empty():
+			_say("%s: %s" % [which.vessel_name, words], 5.0)
+		return
+	_stop_warp()
+	pilot.autopilot = false
+	pilot.guide.set_goal(FlightGuide.Goal.STAY)
+	pilot.message = ""
+	if _person in which.crew:
+		_say(words, 5.0)
+		return
+	# The primary fragment was chosen by surviving seat, not by mass or old root.
+	if not which.crew.is_empty():
+		_become(which.captain)
+		_say("%s Now flying as %s." % [words, _person], 6.0)
+		return
+	for number in which.companions:
+		var other := fleet.find(number)
+		if other and other != which and other.state != Vessel.State.DESTROYED and not other.crew.is_empty():
+			take_over(other, other.crew[0])
+			_say("%s Now flying as %s on %s." % [words, _person, other.vessel_name], 6.0)
+			return
+	agency.end_mission()
+	_go_to_base(_person)
+	_say("%s No surviving crew. Back at base." % words, 7.0)
+
+
 func _on_crashed(speed: float, which: Vessel) -> void:
 	if not which.crew.is_empty():
 		agency.end_mission()

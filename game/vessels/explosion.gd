@@ -3,11 +3,20 @@ extends Node3D
 ## A flash, a ball of fire and smoke.
 
 var size := 2.0
+var fragments_only := false
 
-var _sound := AudioStreamPlayer3D.new()
+var _sound: AudioStreamPlayer3D
 
 
 func _ready() -> void:
+	if fragments_only:
+		var sparks := _cloud(48, 0.55, Color(1.0, 0.52, 0.12), 22.0, true)
+		var material := sparks.process_material as ParticleProcessMaterial
+		material.scale_min = 0.03 * size
+		material.scale_max = 0.16 * size
+		sparks.emitting = true
+		get_tree().create_timer(0.8).timeout.connect(queue_free)
+		return
 	var fire := _cloud(90, 0.9, Color(1.0, 0.42, 0.08, 0.6), 7.0 * size, true)
 	var smoke := _cloud(90, 4.5, Color(0.16, 0.15, 0.14, 0.75), 3.5 * size, false)
 	var light := OmniLight3D.new()
@@ -16,6 +25,7 @@ func _ready() -> void:
 	light.light_energy = 8.0
 	add_child(light)
 	create_tween().tween_property(light, "light_energy", 0.0, 0.5)
+	_sound = AudioStreamPlayer3D.new()
 	_sound.stream = preload("res://vessels/sounds/boom.wav")
 	_sound.bus = Sound.EFFECTS
 	_sound.unit_size = 60.0
@@ -28,7 +38,8 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	_sound.stop()
+	if _sound:
+		_sound.stop()
 
 
 func _cloud(amount: int, lifetime: float, color: Color, speed: float, glows: bool) -> GPUParticles3D:

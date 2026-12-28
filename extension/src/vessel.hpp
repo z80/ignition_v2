@@ -98,14 +98,14 @@ public:
 
 	// Flies for `delta` seconds of the game, in one go or in many small steps. False if it has hit
 	// the ground of a body.
-	bool fly(IgnWorldView *world, double delta);
+	bool fly(IgnWorldView *world, double delta, bool stop_on_failure = false);
 	// Long times without engines and air: exact and quick. Spin is stopped.
 	bool coast(IgnWorldView *world, double delta);
 
 	// Without the eyes of a player: until this time (s), through space in long steps and through the air
 	// in short ones, without engines. `burns_up`: nothing protects it from the heat of the air.
 	enum Fate { FLIES, HITS, BURNT };
-	int drift(IgnWorldView *world, double until, bool burns_up);
+	int drift(IgnWorldView *world, double until, bool burns_up, bool stop_on_failure = false);
 	// Height of the lowest corner of its shape above the ground, m. The shape is taken as a box.
 	double get_clearance(IgnWorldView *world) const;
 	double get_sea_clearance(IgnWorldView *world) const; // The same above water only. Over land: infinite.
@@ -141,6 +141,8 @@ public:
 	int get_stage() const { return vessel.current_stage(); }
 	// Returns what falls off, as vessels of their own.
 	godot::Array activate_stage();
+	bool overheated() const { return vessel.overheated(); }
+	godot::Array fracture(const godot::PackedStringArray &lost, const godot::StringName &preferred);
 	godot::PackedStringArray get_part_names() const;
 	// For flames, nozzles and parachutes: a Dictionary for each part.
 	godot::Dictionary get_part_state(const godot::StringName &name) const;

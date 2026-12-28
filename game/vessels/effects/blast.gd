@@ -115,6 +115,68 @@ static func get_crater_size(energy: float) -> float:
 	return 0.5 * pow(energy / 1.0e6, 1.0 / 3.0)
 
 
+## A failed part has no impact energy. Only the fuel in that part can drive a blast.
+## Offset is measured from the surviving reference body's centre, in world axes.
+func part_failed(source: Vessel, offset: Vector3, fuel: float, radius: float) -> void:
+	var energy := get_energy(0.0, 0.0, fuel)
+	var at := source.to_global(source.core.get_center_of_mass()) + offset
+	if source._is_near:
+		var flash := Explosion.new()
+		flash.fragments_only = energy <= 0.0
+		flash.size = clampf(get_crater_size(energy) * 0.5, 0.6, 5.0) if energy > 0.0 else clampf(radius, 0.25, 1.6)
+		add_child(flash)
+		flash.global_position = at
+		if energy > 0.0:
+			exploded.emit(at, energy)
+	if energy <= 0.0:
+		return
+	# Distribute a small, bounded gameplay share of the fuel energy. Nearby surfaces
+	# intercept more of it. Use relative positions even when the camera is on another planet.
+	var reach := 12.0 * pow(energy / 1.0e8, 1.0 / 3.0)
+	var hits: Array[Dictionary] = []
+	var total := 0.0
+	for target in fleet.vessels:
+		if target.state == Vessel.State.DESTROYED or target.is_queued_for_deletion():
+			continue
+		var seen := source.core.get_relative(world, target.core)
+		var way := Vector3(seen.place) - offset
+		if not seen.same_body or way.length() > reach + target.radius:
+			continue
+		var axes := target.core.get_transform(world).basis
+		var areas := target.core.get_exposed_areas(axes.inverse() * way)
+		var lever := Vector3.ZERO
+		var weight := 0.0
+		for key: StringName in areas:
+			if areas[key] <= 0.0:
+				continue
+			var part := target.get_part(key)
+			var center: Vector3 = part.describe(target._place_of(part)).center
+			var arm := axes * (center - target.center_of_mass)
+			var distance := maxf((way + arm).length(), maxf(radius, 0.5))
+			var share: float = areas[key] * maxf(1.0 - distance / reach, 0.0) / (4.0 * PI * distance * distance)
+			lever += arm * share
+			weight += share
+		if weight > 0.0:
+			lever /= weight
+			hits.append({"body": target, "lever": lever, "out": (way + lever).normalized(), "weight": weight})
+			total += weight
+	for hit in hits:
+		var body: Vessel = hit.body
+		var share: float = energy * 0.0004 * hit.weight / maxf(total, 1.0)
+		var direction: Vector3 = hit.out
+		var point := body.to_global(body.center_of_mass) + Vector3(hit.lever)
+		if body.is_resting:
+			body.wake()
+		var response := maxf(body.get_yield(point, direction), 1.0 / body.mass)
+		var impulse := direction * minf(sqrt(2.0 * share / response), 45.0 / response)
+		if body.state == Vessel.State.FLYING:
+			body.core.kick(world, impulse, hit.lever)
+			body.ground_velocity = body.core.get_ground_velocity(world)
+			body._path_age = INF
+		else:
+			body.push_at(point, impulse)
+
+
 func _on_crashed(speed: float, vessel: Vessel) -> void:
 	var place := vessel.core.get_place(world)
 	if place["height"] > 150.0:
