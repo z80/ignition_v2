@@ -800,9 +800,14 @@ Keep the vessel axes (+Y nose, +X right, +Z up), rigid body, visible shape, atmo
 
 One stored set of dimensions supplies the visible triangles, convex contact hull, fixed lifting panel, area centroid, mass and price. Provisional game balance: 18 kg/m² at 10% thickness, with a linear thickness adjustment. The core still approximates inertia by a cylinder, now aligned with the span. The wind view includes wing meshes. The balance markers and launch checklist are still the rocket ones. The launch test fits a wing pair to the Sparrow, checks tower clearance, reloads the flight and lifts off. This is not yet a piloted horizontal takeoff test.
 
+**A3 — horizontal building and mirror symmetry.** Horizontal is a saved editor view, not a different vessel or launch mode. Only the displayed assembly rotates: the nose faces the door and +Z is up. Seat markers, attachment hints, balance markers, focus, ghosts and picking follow the display transform. Pan along the fuselage in this view. Upright remains the default for earlier designs.
+
+Mirror reflects across the vessel YZ plane, distinct from radial 2x. A centreline mount stays single. Opposite copies link corresponding descendants for further placement, stage moves and edits. Each reflected part keeps a right-handed basis: reverse local Z in its geometry as well as reflecting global X. Ordinary meshes reverse triangle winding and tangent handedness; wings use the generator's port variant. Reflect module placements, nozzles and collision shapes, not the scale of a physics body. Save the links and handedness with the design.
+
+In horizontal view the wing handles snap to the numeric editor's steps. Preview the pair during a drag, then check fit and commit one undo step. The launch regression builds a mirrored high wing horizontally, checks the mass on the upright pad and flies the vehicle clear. No runway or aircraft flight controls yet.
+
 **Next, in order:**
 
-- **A3** — horizontal construction, mirrored subtrees, direct handles, numeric edits, snapping and undo. Mirror the geometry and winding, not a negative scale on a physics body.
 - **A4** — trailing-edge controls, mixed inputs, trim and aircraft stability readouts. Check control authority and changing fuel loads as well as static stability.
 - **A5** — cockpit, propeller, rolling gear, runway and a ready-made aircraft. Demonstrate takeoff, circuit and landing without hidden stabilisation.
 - **A6** — dedicated swept patterns, air-breathing jets, afterburners and refined profiles.

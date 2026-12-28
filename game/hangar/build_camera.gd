@@ -10,6 +10,7 @@ const FOV := 62.0 ## Degrees, as long as there is room behind the camera.
 
 var center := Vector3.ZERO ## Horizontal position of the pivot in the hall.
 var automatic := true
+var horizontal := false
 var is_active := false
 var yaw := 0.35 ## 0: from the back wall, looking out of the door.
 var pitch := -0.06
@@ -38,14 +39,17 @@ func frame(middle: float, high: float) -> void:
 
 ## Keep the same section in view as the rocket lifts to make room for another stage.
 func follow(change: float) -> void:
-	if not automatic:
+	if not automatic and not horizontal:
 		_wanted_height = clampf(_wanted_height + change, 0.5, HIGH)
 		height = clampf(height + change, 0.5, HIGH)
 
 
 func pan(change: float) -> void:
 	automatic = false
-	_wanted_height = clampf(_wanted_height + change, 0.5, HIGH)
+	if horizontal:
+		_wanted_center.z = clampf(_wanted_center.z - change, -HALF + 0.5, HALF - 0.5)
+	else:
+		_wanted_height = clampf(_wanted_height + change, 0.5, HIGH)
 
 
 func focus_part(point: Vector3, size: float) -> void:

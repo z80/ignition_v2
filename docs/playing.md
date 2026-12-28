@@ -35,11 +35,13 @@ sentence says what is still missing. Rockets are saved as files in the folder `r
 | Click a part of the rocket | Takes it off, with everything below it |
 | Middle click | Takes a copy |
 | Right click, Delete | Puts it back; throws it away |
-| X | How many go around a tank at once: 1, 2, 3, 4 or 6 |
+| H | Switch between upright and horizontal building. The pad stays upright |
+| B | Mirror across the centre plane, or return to single placement |
+| X | Radial placement: 1, 2, 3, 4 or 6 around a tank |
 | Q, E | Turn the part. Shift: put wings, fins, legs and side decouplers at any angle |
 | Ctrl+Z, Ctrl+Y | Undo, redo |
 | Right drag, wheel | Orbit, zoom |
-| W / S, Shift + wheel, middle drag | Move the pivot up and down |
+| W / S, Shift + wheel, middle drag | Move the pivot up/down, or towards the nose/tail in horizontal view |
 | F | Focus on the part under the pointer |
 | Home | Fit the whole rocket and resume automatic framing |
 
@@ -49,11 +51,23 @@ Panning, zooming or focusing keeps your view on that section while you build. Or
 Half-span is the length of one side from the tank wall. Chord is the front-to-back width. Positive dihedral raises the tips;
 positive incidence raises the leading edge. A delta with a tip of 0% ends in a point. The area, mass and price shown are for one wing.
 
-Press **X** until the button shows **2x** and click the side of a tank to fit a pair. Click a mounted wing to edit it again.
+Press **H** for horizontal building. **Mirror** turns on automatically. Click the side of a tank to fit a pair. Click a mounted wing to edit it again.
 **Apply in place** keeps both mounts; clicking another wall moves them. Right click or **Cancel** restores the old pair.
 These are fixed lifting surfaces. Keep steering fins or other controls for turning.
 
 ![Editing both wings in the hangar](images/wing_editor.jpg)
+
+**Horizontal construction.** The nose points towards the door. Mirror puts a copy on the opposite side **at the same height**;
+radial 2x puts it half a turn round the tank instead. A centreline mount, for example a vertical tail, stays single in Mirror.
+Branches are reflected with their children. Attach a tank to one of two mirrored side decouplers to fit both tanks at once.
+The view is remembered in the saved design. The launch pad still launches vertically.
+
+Hover over a mounted wing in horizontal view. Drag the centre tip handle to change span, or hold **Shift** before dragging it
+to change dihedral. The other handles adjust root chord, tip size and sweep where the pattern allows. Right click to cancel a
+drag. Releasing the handle commits one edit for the whole pair; **Ctrl+Z** undoes it. For numeric dimensions, click the skin
+away from the handles. Use **F** to move closer and **Home** to frame the whole vehicle.
+
+![Horizontal construction with the span handle highlighted](images/horizontal_hangar.jpg)
 
 **Dock a ship** takes a whole ship from the list into the hand and puts it onto a free docking port, on top or at a side.
 Only ships that have a free port themselves are in the list, your own too. Each docked ship keeps its own name, crew,

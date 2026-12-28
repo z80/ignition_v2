@@ -566,3 +566,24 @@ func test_wing_clearance_and_launch() -> void:
 	check_near(wing.settings.span, 4.5, 0.001, "flight save restores the custom wing")
 	await _launch()
 	check(vessel.has_part(name), "wings leave the pad with the rocket")
+
+
+func test_horizontal_build_launches_on_upright_pad() -> void:
+	scene.enter_hangar()
+	var hall: Hangar = scene.hangar
+	var desk := hall.desk
+	desk.toggle_layout()
+	var tank := _find(desk, &"tank_large")
+	desk.take_new(&"wing_tapered")
+	hall.screen._wing_fields.span.value = 2.2
+	hall.screen._wing_fields.dihedral.value = 4.0
+	desk.put_on_wall(tank, PI / 12.0, 2.7, 0.9)
+	check(desk.place(), "fit mirrored high wings")
+	var expected := hall.screen.facts.mass
+	var name := desk.design.parts[_find(desk, &"wing_tapered")].name
+	hall._on_launch()
+	check(vessel.global_basis.y.dot(world.get_vertical(vessel.global_position)) > 0.9999, "display never rolls the launch vehicle")
+	check_near(vessel.core.get_mass(), expected, 0.01, "both wing masses count once")
+	check(vessel.has_part(name), "custom wing on pad")
+	await _launch()
+	check(vessel.has_part(name), "mirrored wing still attached after liftoff")

@@ -295,7 +295,7 @@ func _show_wing() -> void:
 	if desk.picked_wing >= 0:
 		_button(buttons, "Apply in place", desk.apply_wing).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_button(buttons, "Cancel", desk.put_back)
-	var hint := _label(_wing, "Place on a tank wall. Use 2× for a pair.\nPick up a wing to edit it again.", 13, DIM)
+	var hint := _label(_wing, "Use Mirror for a left/right pair.\nPick up a wing to edit it again.", 13, DIM)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_sync_wing()
 
@@ -349,6 +349,16 @@ func _draw_profile(points: PackedVector2Array, rect: Rect2, caption: String) -> 
 func _make_rocket_panel() -> void:
 	var box := _panel(Control.PRESET_RIGHT_WIDE, 310.0)
 	box.get_parent().grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	var modes := HBoxContainer.new()
+	box.add_child(modes)
+	_buttons[&"horizontal"] = _button(modes, "Horizontal", desk.toggle_layout, "Turn the build view only. Launch still uses the upright pad.")
+	_buttons[&"mirror"] = _button(modes, "Mirror", desk.toggle_mirror, "Reflect wall parts across the centre plane. Centreline parts stay single.")
+	for mode: StringName in [&"horizontal", &"mirror"]:
+		var button := _buttons[mode]
+		button.toggle_mode = true
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.add_theme_color_override("font_pressed_color", ORANGE)
+		button.add_theme_stylebox_override("pressed", _box(Color(0.24, 0.30, 0.38), 6.0))
 	_name = LineEdit.new()
 	_name.placeholder_text = "Name of the rocket"
 	_name.max_length = 40
@@ -533,7 +543,7 @@ func _make_bar() -> void:
 	_buttons[&"redo"] = _button(bar, "Redo", desk.redo, "Ctrl+Y or Ctrl+Shift+Z")
 	_buttons[&"symmetry"] = _button(bar, "1x", desk.change_symmetry, "")
 	_buttons[&"balance"] = _button(bar, "Balance", func() -> void: _shows_balance = not _shows_balance,
-		"Yellow: centre of mass. Blue: where the air pushes. The blue one belongs below the yellow one.")
+		"Yellow: centre of mass. Blue: rocket air-force estimate. For rockets, blue belongs aft of yellow.")
 	_buttons[&"balance"].toggle_mode = true
 	_buttons[&"balance"].button_pressed = true
 	bar.add_child(VSeparator.new())
@@ -547,20 +557,28 @@ func _make_bar() -> void:
 
 func _on_setting_changed(section: String, _key: String) -> void:
 	if section == Actions.SECTION:
-		_refresh_camera_help()
+		_refresh_bar()
 
 
 func _refresh_camera_help() -> void:
 	_view_hint.text = "Camera: right-drag to orbit, wheel to zoom\n"
-	_view_hint.text += "Up / down: %s / %s, Shift + wheel\nor drag the middle mouse button\n" % [Actions.label(&"view_up"), Actions.label(&"view_down")]
+	var direction := "Nose / tail" if desk.design.horizontal else "Up / down"
+	_view_hint.text += "%s: %s / %s, Shift + wheel\nor drag the middle mouse button\n" % [direction, Actions.label(&"view_up"), Actions.label(&"view_down")]
 	_view_hint.text += "%s: focus part under pointer\n%s: fit rocket and resume auto framing" % [Actions.label(&"focus_part"), Actions.label(&"frame_rocket")]
+	if desk.design.horizontal:
+		_view_hint.text += "\nDrag wing handles · Shift at tip: dihedral"
 	_view_hint.tooltip_text = Actions.hangar_camera_help()
 
 
 func _refresh_bar() -> void:
 	_buttons[&"undo"].disabled = not desk.can_undo()
 	_buttons[&"redo"].disabled = not desk.can_redo()
-	_buttons[&"symmetry"].text = "%dx  (%s)" % [desk.symmetry, Actions.label(&"symmetry")]
+	_refresh_camera_help()
+	_buttons[&"horizontal"].text = "Horizontal (%s)" % Actions.label(&"build_horizontal")
+	_buttons[&"mirror"].text = "Mirror (%s)" % Actions.label(&"build_mirror")
+	_buttons[&"horizontal"].set_pressed_no_signal(desk.design.horizontal)
+	_buttons[&"mirror"].set_pressed_no_signal(desk.mirror)
+	_buttons[&"symmetry"].text = ("Radial" if desk.mirror else "%dx" % desk.symmetry) + "  (%s)" % Actions.label(&"symmetry")
 	_buttons[&"symmetry"].tooltip_text = "How many parts go around a wall at once"
 	_buttons[&"usual"].visible = desk.design.own_stages
 	_buttons[&"launch"].disabled = desk.design.is_empty() or not desk.design.has(&"is_command") or desk.held != null
@@ -581,7 +599,9 @@ func _building_advice() -> String:
 	if desk.held and not desk.held.parts[0].get_info().wing.is_empty():
 		if desk.picked_wing >= 0:
 			return "Apply in place to keep the mount, or click a wall to move the wing."
-		return "Adjust the wing on the left. Press %s for symmetry, then click a tank wall." % Actions.label(&"symmetry")
+		if desk.mirror:
+			return "Click the side of a tank to place a mirrored pair. Centreline mounts stay single."
+		return "Adjust the wing on the left. Press %s for Mirror, then click a tank wall." % Actions.label(&"build_mirror")
 	return facts.get_advice()
 
 

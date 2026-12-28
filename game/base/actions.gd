@@ -87,7 +87,9 @@ const LIST := {
 	&"delete_part": [Set.HANGAR, "Remove part", "key:Delete", "joy:1"],
 	&"rotate_part_left": [Set.HANGAR, "Rotate part left", "key:Q", "joy:9"],
 	&"rotate_part_right": [Set.HANGAR, "Rotate part right", "key:E", "joy:10"],
-	&"symmetry": [Set.HANGAR, "Symmetry", "key:X", "joy:2"],
+	&"symmetry": [Set.HANGAR, "Radial symmetry", "key:X", "joy:2"],
+	&"build_horizontal": [Set.HANGAR, "Horizontal / upright", "key:H", ""],
+	&"build_mirror": [Set.HANGAR, "Mirror left and right", "key:B", ""],
 	&"view_up": [Set.HANGAR, "Move camera pivot up", "key:W", ""],
 	&"view_down": [Set.HANGAR, "Move camera pivot down", "key:S", ""],
 	&"focus_part": [Set.HANGAR, "Focus on part", "key:F", ""],
@@ -172,6 +174,8 @@ static func hangar_camera_help() -> String:
 	text += "\nPoint at a part and press %s to orbit around it. " % label(&"focus_part")
 	text += "Panning, zooming or focusing keeps that section in view as you build. "
 	text += "Press %s to fit the whole rocket and resume automatic framing." % label(&"frame_rocket")
+	text += "\n%s changes between upright and horizontal building. In horizontal view the pivot moves along the fuselage. " % label(&"build_horizontal")
+	text += "%s toggles left/right mirroring; %s selects radial copies." % [label(&"build_mirror"), label(&"symmetry")]
 	return text
 
 

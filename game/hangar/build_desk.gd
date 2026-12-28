@@ -7,6 +7,7 @@ extends Node3D
 signal changed ## The design is different now.
 signal hand_changed
 signal design_opened
+signal layout_changed
 signal lifted(change: float)
 signal panned(change: float)
 signal said(text: String)
@@ -22,6 +23,11 @@ var design := VesselDesign.new()
 var held: VesselDesign ## What hangs on the mouse; null: nothing.
 var camera: Camera3D
 var symmetry := 1
+var mirror := false
+const LEVEL := Basis(Vector3.RIGHT, Vector3.FORWARD, Vector3.UP) ## Nose towards the door, dorsal side up.
+var _level_height := 4.5
+var _handle_part := -1
+var _drag := {}
 var hovered := -1 ## Part under the mouse.
 var is_active := false
 var person := "" ## Who hangs on the mouse. Empty: nobody.
@@ -33,6 +39,7 @@ var nodes: Array[RocketPart] = []
 var get_mouse := func() -> Vector2: return get_viewport().get_mouse_position()
 
 var _shown := Node3D.new()
+var _reflected: VesselDesign
 var _ghosts: Array[Node3D] = []
 var _targets: Array[Dictionary] = [] ## Where the held part would go: "parent", "at", "point", "parent_point", "stretch".
 var _problem := "" ## Why it cannot go there.
@@ -73,6 +80,7 @@ static func _tint(color: Color) -> StandardMaterial3D:
 func set_design(new_design: VesselDesign) -> void:
 	drop()
 	design = new_design
+	mirror = design.horizontal
 	person = ""
 	_player_is_out = false
 	_undo.clear()
@@ -83,7 +91,56 @@ func set_design(new_design: VesselDesign) -> void:
 	design_opened.emit()
 
 
+func toggle_layout() -> void:
+	finish_drag(false)
+	var horizontal := not design.horizontal
+	design.horizontal = horizontal
+	mirror = horizontal
+	if held:
+		if horizontal:
+			_before_pick["horizontal"] = true
+		else:
+			_before_pick.erase("horizontal")
+	_targets.clear()
+	_problem = ""
+	_layout()
+	layout_changed.emit()
+	hand_changed.emit()
+
+
+func toggle_mirror() -> void:
+	mirror = not mirror
+	if not mirror:
+		symmetry = 1
+	_targets.clear()
+	_problem = ""
+	hand_changed.emit()
+
+
+func _layout() -> void:
+	if design.horizontal:
+		var reach := design.get_reach()
+		var low := 0.0
+		for part in design.parts:
+			var info := part.get_info()
+			if info.wing.is_empty():
+				var end := part.at * (Vector3.UP * info.height * part.stretch)
+				low = minf(low, minf(part.at.origin.z, end.z) - info.radius)
+			else:
+				for point in info.wing_points:
+					low = minf(low, (part.at * point).z)
+		_level_height = maxf(4.5, 1.0 - low)
+		_offset = _level_height
+		_shown.transform = Transform3D(LEVEL, Vector3(0, _offset, (reach.x + reach.y) * 0.5))
+	elif _shown.basis != Basis.IDENTITY:
+		_offset = _get_offset()
+		_shown.transform = Transform3D(Basis.IDENTITY, Vector3.UP * _offset)
+
+
 func _show() -> void:
+	_handle_part = -1
+	_drag = {}
+	_layout()
 	hovered = -1
 	_middle_part = -1
 	for child in _shown.get_children():
@@ -114,6 +171,8 @@ func _show() -> void:
 
 ## Hangs high enough for everything below it.
 func _get_offset() -> float:
+	if design.horizontal:
+		return _level_height
 	if design.is_empty():
 		return 7.0
 	var out := maxf(7.0 - design.parts[0].at.origin.y, 1.1 - _get_lowest())
@@ -150,7 +209,7 @@ func _get_fitting_points() -> Array[Dictionary]:
 ## Middle and height of what is there, for the camera.
 func get_extent() -> Vector2:
 	if design.is_empty():
-		return Vector2(7.5, 2.0)
+		return Vector2(_level_height if design.horizontal else 7.5, 2.0)
 	var reach := design.get_reach()
 	reach.x = minf(reach.x, _get_lowest())
 	var extent := reach.y - reach.x
@@ -158,6 +217,8 @@ func get_extent() -> Vector2:
 		for point in part.get_info().wing_points:
 			var at := part.at * point
 			extent = maxf(extent, 2.0 * Vector2(at.x, at.z).length())
+	if design.horizontal:
+		return Vector2(_level_height, extent)
 	return Vector2((reach.x + reach.y) * 0.5 + _get_offset(), extent)
 
 
@@ -184,14 +245,18 @@ func undo() -> void:
 		put_back()
 	elif not _undo.is_empty():
 		_redo.append(design.to_dictionary())
+		var view := design.horizontal
 		design = VesselDesign.from_dictionary(_undo.pop_back())
+		design.horizontal = view
 		_show()
 
 
 func redo() -> void:
 	if not held and not _redo.is_empty():
 		_undo.append(design.to_dictionary())
+		var view := design.horizontal
 		design = VesselDesign.from_dictionary(_redo.pop_back())
+		design.horizontal = view
 		_show()
 
 
@@ -200,7 +265,9 @@ func remember_all_and_clear() -> void:
 	drop()
 	if not design.is_empty():
 		remember()
+	var view := design.horizontal
 	design = VesselDesign.new()
+	design.horizontal = view
 	_show()
 	design_opened.emit()
 
@@ -248,6 +315,7 @@ func pick(index: int) -> void:
 		for twin in twins:
 			_wing_mounts.append({"at": design.parts[twin].at, "stretch": 1.0})
 	if twins.size() > 1:
+		mirror = branch.parts[0].mirror_pair
 		symmetry = twins.size()
 	design.remove(twins)
 	design.update_stages()
@@ -272,6 +340,7 @@ func _hold(branch: VesselDesign, wing_index := -1) -> void:
 		part.stage = -1 if not design.own_stages else part.stage
 	_hangs = _offset
 	held = branch
+	_reflected = null
 	did.emit(&"take")
 	_turn = 0.0
 	hand_changed.emit()
@@ -283,6 +352,7 @@ func resize_wing(dimensions: Dictionary) -> void:
 		return
 	var part := held.parts[0]
 	part.variant = part.get_info().resized(dimensions)
+	_reflected = null
 	_problem = _find_problem()
 
 
@@ -343,9 +413,15 @@ func place(keep := false) -> bool:
 		return false
 	_remember(_before_pick)
 	var twins := design.new_twins() if _targets.size() > 1 else 0
+	var first := design.parts.size()
 	for target in _targets:
-		design.put_in(held, target["parent"], target["at"], target["point"], target["parent_point"], twins, target["stretch"])
-		held.clear_people() # Nobody sits in two places.
+		var branch := _branch_for(target)
+		if target != _targets[0]:
+			branch.clear_people() # Nobody sits in two places.
+		var index := design.put_in(branch, target["parent"], target["at"], target["point"], target["parent_point"], twins, target["stretch"])
+		if target.get("reflected", false):
+			design.link_mirror(first, index, held.parts.size())
+	held.clear_people()
 	design.update_stages()
 	did.emit(&"put")
 	var again := held
@@ -462,7 +538,10 @@ func remove_part(index: int) -> void:
 
 func change_symmetry() -> void:
 	const COUNTS := [1, 2, 3, 4, 6]
-	symmetry = COUNTS[(COUNTS.find(symmetry) + 1) % COUNTS.size()]
+	symmetry = 1 if mirror else COUNTS[(COUNTS.find(symmetry) + 1) % COUNTS.size()]
+	mirror = false
+	_targets.clear()
+	_problem = ""
 	hand_changed.emit()
 
 
@@ -506,7 +585,30 @@ func put_on_wall(index: int, angle: float, y: float, radius: float, free := fals
 		angle = snappedf(angle, PI / 12.0)
 		y = snappedf(y, 0.05)
 	y = clampf(y, 0.0, design.parts[index].get_info().height * design.parts[index].stretch)
-	for parent in design.get_twins(index):
+	_problem = ""
+	var parents := design.get_twins(index)
+	if mirror or design.parts[index].mirror_pair:
+		var at := VesselDesign.on_wall(design.parts[index].at, angle, y, radius + info.wall_distance)
+		var other := VesselDesign.mirror_at(at)
+		var opposite := index
+		var root := design.parts[index].at
+		if absf(root.origin.x) > 0.001 or absf(root.basis.y.x) > 0.001:
+			opposite = -1
+			for candidate in parents:
+				var peer := design.parts[candidate].at
+				if peer.origin.distance_to(Basis.FLIP_X * root.origin) < 0.001 and peer.basis.y.is_equal_approx(Basis.FLIP_X * root.basis.y):
+					opposite = candidate
+					break
+			if opposite < 0:
+				_problem = "No matching wall across the centre. Turn Mirror off to place a single part."
+				return
+		_targets.append({"parent": index, "at": at, "point": &"", "parent_point": &"", "stretch": 1.0})
+		# A dorsal or ventral centreline mount is a single part, not two overlapping copies.
+		if absf(at.origin.x) > 0.0001:
+			_targets.append({"parent": opposite, "at": other, "point": &"", "parent_point": &"", "stretch": 1.0, "reflected": true})
+		_problem = _find_problem()
+		return
+	for parent in parents:
 		for k in symmetry:
 			_targets.append({
 				"parent": parent, "at": VesselDesign.on_wall(design.parts[parent].at, angle + TAU * k / symmetry, y, radius + info.wall_distance),
@@ -536,10 +638,28 @@ func _find_point(mouse: Vector2) -> void:
 	if _targets.is_empty():
 		return
 	var best := _targets[0]
+	_complete_point(best)
+
+
+func _complete_point(best: Dictionary) -> void:
+	var info := held.parts[0].get_info()
+	var paired := design.parts[best.parent].mirror_pair
 	for twin in design.get_twins(best["parent"]):
 		# The others too, if nothing is there yet.
 		var is_free := design.get_free_points(twin).any(func(point: Dictionary) -> bool: return point["name"] == best["parent_point"])
-		if twin != best["parent"] and is_free:
+		if twin == best.parent:
+			continue
+		if paired:
+			if not is_free:
+				_targets.clear()
+				_problem = "The opposite attachment is occupied."
+				return
+			var opposite := best.duplicate()
+			opposite.parent = twin
+			opposite.at = VesselDesign.mirror_at(best.at)
+			opposite.reflected = true
+			_targets.append(opposite)
+		elif is_free:
 			_targets.append(_make_target(twin, design.parts[twin].get_info().get_point(best["parent_point"]), info, info.get_point(best["point"])))
 
 
@@ -566,24 +686,35 @@ func _make_target(parent: int, theirs: Dictionary, info: PartInfo, mine: Diction
 	}
 
 
+func _branch_for(target: Dictionary) -> VesselDesign:
+	if not target.get("reflected", false):
+		return held
+	if not _reflected:
+		_reflected = held.reflected_branch()
+	return _reflected
+
+
 ## Would it run into something?
 func _find_problem() -> String:
 	for target in _targets:
-		for part in held.parts:
+		var branch := _branch_for(target)
+		for part in branch.parts:
 			var at: Transform3D = target["at"] * part.at
-			var info := part.get_info().on_mount(at) if part == held.parts[0] else part.get_info()
+			var info := part.get_info().on_mount(at) if part == branch.parts[0] else part.get_info()
 			for k in design.parts.size():
 				var other := design.parts[k]
 				if k != target["parent"] and VesselDesign.overlap(info, at, 1.0, other.get_info(), other.at, other.stretch):
 					return "No room: the %s is in the way." % other.get_info().title.to_lower()
 	for a in _targets.size():
 		for b in a:
-			for part in held.parts:
-				for other in held.parts:
+			var first := _branch_for(_targets[a])
+			var second := _branch_for(_targets[b])
+			for part in first.parts:
+				for other in second.parts:
 					var left: Transform3D = _targets[a]["at"] * part.at
 					var right: Transform3D = _targets[b]["at"] * other.at
-					var one := part.get_info().on_mount(left) if part == held.parts[0] else part.get_info()
-					var two := other.get_info().on_mount(right) if other == held.parts[0] else other.get_info()
+					var one := part.get_info().on_mount(left) if part == first.parts[0] else part.get_info()
+					var two := other.get_info().on_mount(right) if other == second.parts[0] else other.get_info()
 					if VesselDesign.overlap(one, left, 1.0, two, right, 1.0):
 						return "No room for %d of them. Press %s for fewer." % [_targets.size(), Actions.label(&"symmetry")]
 	return ""
@@ -619,6 +750,10 @@ func _process(delta: float) -> void:
 		return
 	var mouse: Vector2 = get_mouse.call()
 	var over_panel := get_viewport().gui_get_hovered_control() != null
+	if not _drag.is_empty():
+		if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			finish_drag(false) # Released outside the viewport.
+		return
 	if held:
 		if not over_panel:
 			find_targets(mouse)
@@ -629,7 +764,15 @@ func _process(delta: float) -> void:
 	else:
 		var over_face: bool = person != "" or find_seat(mouse, 0.55).get("who", "") != ""
 		var hit := {} if over_panel or over_face else ray(mouse)
-		_hover(hit["collider"].get_meta(&"part") if not hit.is_empty() else -1)
+		var index: int = hit["collider"].get_meta(&"part") if not hit.is_empty() else -1
+		if design.horizontal and not over_panel and not over_face:
+			if index >= 0 and nodes[index] is WingPart:
+				_handle_part = index
+			elif not _handle_at(mouse).is_empty():
+				index = _handle_part
+			elif index >= 0:
+				_handle_part = -1
+		_hover(index)
 
 
 func _hover(index: int) -> void:
@@ -652,6 +795,7 @@ func _paint_over(bright: Dictionary) -> void:
 
 
 func _clear_ghosts() -> void:
+	_reflected = null
 	_targets.clear()
 	_problem = ""
 	for ghost in _ghosts:
@@ -665,11 +809,20 @@ func _show_ghosts(mouse: Vector2, editing := false) -> void:
 	var count := places.size() if editing else maxi(places.size(), 1)
 	while _ghosts.size() > count:
 		_ghosts.pop_back().queue_free()
-	while _ghosts.size() < count:
+	for k in count:
+		var target: Dictionary = {} if places.is_empty() else places[k]
+		var reflected: bool = target.get("reflected", false)
+		if k < _ghosts.size() and _ghosts[k].get_meta(&"reflected") == reflected:
+			continue
 		var ghost := Node3D.new()
+		ghost.set_meta(&"reflected", reflected)
 		_shown.get_parent().add_child(ghost)
-		held.duplicate().build_parts(ghost)
-		_ghosts.append(ghost)
+		_branch_for(target).duplicate().build_parts(ghost)
+		if k < _ghosts.size():
+			_ghosts[k].queue_free()
+			_ghosts[k] = ghost
+		else:
+			_ghosts.append(ghost)
 	var look := _loose if editing or places.is_empty() else (_good if _problem == "" else _bad)
 	for k in count:
 		if places.is_empty():
@@ -680,7 +833,7 @@ func _show_ghosts(mouse: Vector2, editing := false) -> void:
 				there = _shown.global_position
 			var first_info := held.parts[0].get_info()
 			var offset := Vector3.UP * first_info.height * 0.5 if first_info.wing.is_empty() else Vector3.ZERO
-			_ghosts[k].global_transform = Transform3D(Basis(), there - offset)
+			_ghosts[k].global_transform = Transform3D(_shown.global_basis, there - _shown.global_basis * offset)
 		else:
 			_ghosts[k].global_transform = _shown.global_transform * (places[k]["at"] as Transform3D)
 		var first := true
@@ -707,6 +860,121 @@ func get_marks() -> PackedVector2Array:
 		if not camera.is_position_behind(place_):
 			out.append(camera.unproject_position(place_))
 	return out
+
+
+# --- Direct wing editing. During a drag only the two display meshes change.
+# Accept once on release; then rebuild collisions, mass and the shared wind table.
+
+func wing_handles() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if not design.horizontal or held or person != "" or camera == null or _handle_part < 0 or _handle_part >= nodes.size():
+		return out
+	var wing := nodes[_handle_part] as WingPart
+	if not wing:
+		return out
+	var settings := wing.settings
+	var span: float = settings.span
+	var axis := wing.span_axis
+	var up: Vector3 = wing.panel.normal
+	var along := up.cross(axis).normalized() * (-1.0 if settings.port else 1.0)
+	var tip := (wing.panel.at as Vector3) * (span / axis.dot(wing.panel.at))
+	var width: float = settings.get("tip", settings.chord * settings.get("clip", 100.0) * 0.01)
+	var sweep := deg_to_rad(settings.get("sweep", 0.0))
+	var sideways := axis - Vector3.UP * tan(sweep)
+	var lift := Vector3(-axis.z, 0, axis.x) * (-1.0 if settings.port else 1.0)
+	var tilt: bool = _drag.get("key", "") == "dihedral" if not _drag.is_empty() else Input.is_key_pressed(KEY_SHIFT)
+	if tilt:
+		_handle(out, wing, "dihedral", "Dihedral", tip, lift * span * deg_to_rad(1.0))
+	else:
+		_handle(out, wing, "span", "Span", tip, sideways)
+	_handle(out, wing, "chord", "Chord", along * settings.chord * 0.5, along * 0.5)
+	if wing.pattern != WingPart.Pattern.RECTANGULAR:
+		var forward := tip + along * width * 0.5
+		var rear := tip - along * width * 0.5
+		if wing.pattern == WingPart.Pattern.TAPERED:
+			_handle(out, wing, "tip", "Tip", forward, along * 0.5)
+		else:
+			_handle(out, wing, "clip", "Clip", forward, (Vector3.UP + along) * settings.chord * 0.005)
+		_handle(out, wing, "sweep", "Sweep", rear, Vector3.DOWN * span * deg_to_rad(1.0) / pow(cos(sweep), 2))
+	return out
+
+
+func _handle(out: Array[Dictionary], wing: WingPart, key: String, label: String, point: Vector3, per_unit: Vector3) -> void:
+	var world := wing.global_transform * point
+	var pixel := _on_screen(world)
+	var delta := _on_screen(world + wing.global_basis * per_unit * 0.1)
+	if not pixel.is_finite() or not delta.is_finite() or pixel.distance_to(delta) < 0.02:
+		return
+	var vector := (delta - pixel) * 10.0
+	var pos := pixel
+	# At a pointed tip all three handles would sit on the same pixel.
+	for previous in out:
+		if pos.distance_to(previous.pos) < 25.0:
+			pos = previous.pos + vector.normalized() * 30.0
+	out.append({"key": key, "label": label, "pos": pos, "pixel": pixel, "vector": vector, "value": wing.settings[key]})
+
+
+func _handle_at(mouse: Vector2) -> Dictionary:
+	for item in wing_handles():
+		if mouse.distance_to(item.pos) <= 12.0:
+			return item
+	return {}
+
+
+func _start_drag(handle: Dictionary, mouse: Vector2) -> void:
+	_drag = handle.duplicate()
+	_drag.start = mouse
+	_drag.info = design.parts[_handle_part].get_info()
+	_drag.twins = design.get_twins(_handle_part)
+	_drag.current = _drag.value
+
+
+func _drag_to(mouse: Vector2) -> void:
+	var dimensions: Dictionary = _drag.info.wing.duplicate()
+	var step: Vector2 = _drag.vector
+	dimensions[_drag.key] = _drag.value + (mouse - _drag.start).dot(step) / step.length_squared()
+	for k: int in _drag.twins:
+		var wing := nodes[k] as WingPart
+		dimensions.port = design.parts[k].get_info().wing.port
+		wing.configure(dimensions)
+	_drag.current = (nodes[_handle_part] as WingPart).settings[_drag.key]
+
+
+func finish_drag(accept: bool) -> void:
+	if _drag.is_empty():
+		return
+	var drag := _drag
+	_drag = {}
+	if accept and not is_equal_approx(drag.current, drag.value):
+		var next := design.duplicate()
+		for k: int in drag.twins:
+			next.parts[k].variant = drag.info.resized((nodes[k] as WingPart).settings)
+		for pair in next.find_conflicts():
+			if pair.x in drag.twins or pair.y in drag.twins:
+				accept = false
+				said.emit("No room for that wing. The old dimensions are restored.")
+				break
+		if accept:
+			remember()
+			design = next
+			_show()
+			return
+	for k: int in drag.twins:
+		(nodes[k] as WingPart).configure(design.parts[k].get_info().wing)
+
+
+## Keep the release even when the pointer moves over the catalogue during the drag.
+func _input(event: InputEvent) -> void:
+	if not is_active or _drag.is_empty():
+		return
+	if event is InputEventMouseMotion:
+		_drag_to(event.position)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		_drag_to(event.position)
+		finish_drag(true)
+	elif event.is_action_pressed(&"ui_cancel") or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT):
+		finish_drag(false)
+	get_viewport().set_input_as_handled()
 
 
 # --- Mouse and keys
@@ -736,14 +1004,17 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed(&"place_part"):
 		var at: Vector2 = get_mouse.call()
 		var seat := find_seat(at, 0.55)
-		if person != "":
+		var handle := _handle_at(at) if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT else {}
+		if not handle.is_empty():
+			_start_drag(handle, at)
+		elif person != "":
 			put_person(at)
 		elif held == null and not seat.is_empty() and seat["who"] != "":
 			press_at(at)
 			take_person(seat["who"])
 		elif held:
 			find_targets(at)
-			if not place(Input.is_key_pressed(KEY_CTRL)) and _targets.is_empty():
+			if not place(Input.is_key_pressed(KEY_CTRL)) and _targets.is_empty() and _problem.is_empty():
 				said.emit("Move it to a green ball: a free docking port." if held.parts.size() > 1 and held.parts[0].get_info().is_port else "Move it to a green ball." if not held.parts[0].get_info().goes_on_walls else "Move it onto the wall of a tank.")
 		elif hovered >= 0:
 			press_at(at)
@@ -763,6 +1034,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_turn += PI / 12.0
 	elif event.is_action_pressed(&"rotate_part_right"):
 		_turn -= PI / 12.0
+	elif event.is_action_pressed(&"build_horizontal"):
+		toggle_layout()
+	elif event.is_action_pressed(&"build_mirror"):
+		toggle_mirror()
 	elif event.is_action_pressed(&"symmetry"):
 		change_symmetry()
 	elif event.is_action_pressed(&"ui_undo", true):

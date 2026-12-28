@@ -22,6 +22,18 @@ func _draw() -> void:
 		return
 	var s := size.y / 900.0
 	_draw_people(s)
+	for handle in desk.wing_handles():
+		var point: Vector2 = handle.pos
+		var direction: Vector2 = handle.vector.normalized()
+		var active: bool = desk._drag.get("key", "") == handle.key or point.distance_to(desk.get_mouse.call()) < 12.0
+		var color := FlightHud.ORANGE if active else Color(0.38, 0.89, 1.0)
+		draw_line(handle.pixel, point, color, 1.5, true)
+		draw_circle(point, 10, Color(0.03, 0.09, 0.15, 0.95), true, -1, true)
+		draw_circle(point, 9, color, false, 1.7, true)
+		draw_line(point - direction * 5.0, point + direction * 5.0, color, 2.0, true)
+		if active:
+			var unit := " m" if handle.key in ["span", "chord", "tip"] else ("%" if handle.key == "clip" else "°")
+			_draw_name(point - Vector2(0, 22), "%s  %.2f%s" % [handle.label, handle.value, unit], s)
 	if desk.held == null:
 		return
 	var time := Time.get_ticks_msec() * 0.001

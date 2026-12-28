@@ -47,6 +47,7 @@ func _ready() -> void:
 	add_child(_layer)
 	desk.changed.connect(_on_changed)
 	desk.design_opened.connect(_frame_rocket)
+	desk.layout_changed.connect(_frame_rocket)
 	desk.lifted.connect(camera.follow)
 	desk.panned.connect(camera.pan)
 	desk.hand_changed.connect(_on_changed)
@@ -131,12 +132,13 @@ func open(design: VesselDesign, who := "", world: IgnWorldView = null) -> void:
 	desk.is_active = true
 	camera.is_active = true
 	camera.make_current()
-	_cable.show()
+	_cable.visible = not desk.design.horizontal
 	set_process(true)
 	set_process_unhandled_input(true)
 
 
 func close() -> void:
+	desk.finish_drag(false)
 	desk.drop()
 	desk.is_active = false
 	desk.hide()
@@ -156,6 +158,11 @@ func _on_launch() -> void:
 
 
 func _frame_rocket() -> void:
+	if camera.horizontal != desk.design.horizontal:
+		camera.horizontal = desk.design.horizontal
+		camera.yaw = 1.04 if camera.horizontal else 0.35
+		camera.pitch = -0.52 if camera.horizontal else -0.06
+	_cable.visible = is_open() and not camera.horizontal
 	_reach = desk.get_extent()
 	camera.frame(_reach.x + desk.position.y, _reach.y)
 
@@ -179,11 +186,11 @@ func _process(_delta: float) -> void:
 	_air_mark.visible = false
 	if shows:
 		var middle := screen.facts.get_center_of_mass()
-		_mass_mark.position = desk._shown.position + middle
+		_mass_mark.position = desk._shown.transform * middle
 		var air := screen.facts.get_air_center()
 		if is_finite(air):
 			_air_mark.visible = true
-			_air_mark.position = desk._shown.position + Vector3(middle.x, air, middle.z)
+			_air_mark.position = desk._shown.transform * Vector3(middle.x, air, middle.z)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -199,7 +206,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				var bounds := (desk.nodes[desk.hovered].get_node("Model") as MeshInstance3D).get_aabb()
 				middle = part.at * bounds.get_center()
 				length = bounds.get_longest_axis_size()
-			camera.focus_part(desk.position + desk._shown.position + middle, maxf(length, 2.0 * info.radius))
+			camera.focus_part(desk.position + desk._shown.transform * middle, maxf(length, 2.0 * info.radius))
 	# A click with the right button puts the part back; turning the view does not.
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and not event.pressed and camera.was_click():
 		desk.put_back()

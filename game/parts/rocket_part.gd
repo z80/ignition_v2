@@ -56,6 +56,68 @@ var stretch := 1.0: ## Along the axis. Only for parts that can.
 				child.shape.height *= change
 
 
+# The local Z reflection complements the vessel's X reflection. No node or
+# physics shape ever inherits a negative scale. Share the immutable reflected mesh.
+const FLIP := Basis(Vector3.RIGHT, Vector3.UP, Vector3.FORWARD)
+static var _reflections: Dictionary[Mesh, ArrayMesh] = {}
+var reflected := false
+
+
+static func _reflect_mesh(source: Mesh) -> ArrayMesh:
+	if _reflections.has(source):
+		return _reflections[source]
+	var result := ArrayMesh.new()
+	for surface in source.get_surface_count():
+		var arrays := source.surface_get_arrays(surface)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var change := Transform3D(FLIP, Vector3.ZERO)
+		arrays[Mesh.ARRAY_VERTEX] = change * vertices
+		if arrays[Mesh.ARRAY_NORMAL] != null:
+			arrays[Mesh.ARRAY_NORMAL] = change * (arrays[Mesh.ARRAY_NORMAL] as PackedVector3Array)
+		if arrays[Mesh.ARRAY_TANGENT] != null:
+			var tangents: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT]
+			for i in range(0, tangents.size(), 4):
+				tangents[i + 2] *= -1
+				tangents[i + 3] *= -1
+			arrays[Mesh.ARRAY_TANGENT] = tangents
+		var indices := PackedInt32Array()
+		if arrays[Mesh.ARRAY_INDEX] != null:
+			indices = arrays[Mesh.ARRAY_INDEX]
+		else:
+			indices = PackedInt32Array(range(vertices.size()))
+		for i in range(0, indices.size(), 3):
+			var swap := indices[i + 1]
+			indices[i + 1] = indices[i + 2]
+			indices[i + 2] = swap
+		arrays[Mesh.ARRAY_INDEX] = indices
+		result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		result.surface_set_material(surface, source.surface_get_material(surface))
+	_reflections[source] = result
+	return result
+
+
+func reflect_part() -> void:
+	if reflected:
+		return
+	reflected = true
+	_reflect_children(self)
+
+
+func _reflect_children(parent: Node) -> void:
+	for child in parent.get_children():
+		if child is RocketPart:
+			continue
+		if child is Node3D:
+			child.transform = Transform3D(FLIP * child.basis * FLIP, FLIP * child.position)
+		if child is MeshInstance3D and child.mesh:
+			child.mesh = _reflect_mesh(child.mesh)
+		if child is CollisionShape3D and child.shape is ConvexPolygonShape3D:
+			var hull := ConvexPolygonShape3D.new()
+			hull.points = Transform3D(FLIP, Vector3.ZERO) * (child.shape as ConvexPolygonShape3D).points
+			child.shape = hull
+		_reflect_children(child)
+
+
 func get_points() -> Array[AttachPoint]:
 	var out: Array[AttachPoint] = []
 	for child in get_children():

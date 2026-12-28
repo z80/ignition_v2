@@ -716,3 +716,142 @@ func test_wing_hangar_to_flight() -> void:
 	hall.close()
 	hall.free()
 	Actions.activate(Actions.Set.MAP)
+
+
+func _airframe() -> VesselDesign:
+	var design := VesselDesign.new()
+	design.add(&"capsule", -1, Transform3D.IDENTITY)
+	design.attach(&"tank_large", &"Top", 0, &"Bottom")
+	design.attach(&"engine_large", &"Top", 1, &"Bottom")
+	design.order_stages()
+	return design
+
+
+func test_horizontal_hangar_and_handles() -> void:
+	var hall := Hangar.new()
+	tree.root.add_child(hall)
+	hall.open(_airframe())
+	var desk := hall.desk
+	var old := desk.design.to_dictionary()
+	var key := Actions.text_to_event("key:H") as InputEventKey
+	key.pressed = true
+	desk._unhandled_input(key)
+	check(desk.design.horizontal and desk.mirror and hall.camera.horizontal, "horizontal defaults to mirror")
+	check_equal(desk.design.to_dictionary().parts, old.parts, "vehicle axes untouched")
+	check(not hall._cable.visible and desk._shown.basis.y == Vector3.FORWARD, "nose towards door")
+	check(hall.screen._view_hint.text.contains("Nose / tail"), "help changes with layout")
+	hall.camera.pan(1.5)
+	check_near(hall.camera._wanted_center.z, -1.5, 0.001, "pan along fuselage")
+	hall._frame_rocket()
+	desk.take_new(&"wing_tapered")
+	hall.screen._wing_fields.dihedral.value = 8.0
+	hall.screen._wing_fields.incidence.value = 3.0
+	desk.put_on_wall(1, PI / 12.0, 2.4, 0.9)
+	check_equal(desk.get_problem(), "", "space for high mounts")
+	check(desk.place(), "place reflected pair")
+	var right := desk.design.parts[3]
+	var left := desk.design.parts[4]
+	check(right.mirror_pair and left.mirror_pair and right.twins == left.twins, "linked")
+	check(right.at.origin.z > 0.1 and left.at.origin.z > 0.1, "same height instead of rotating by 180 degrees")
+	check(left.at.is_equal_approx(VesselDesign.mirror_at(right.at)), "mirror transforms")
+	var a := right.get_info().wing_points
+	var b := left.get_info().wing_points
+	for i in a.size():
+		check((Basis.FLIP_X * (right.at * a[i])).distance_to(left.at * b[i]) < 0.00001, "same height across the span")
+	var before := JSON.stringify(desk.design.to_dictionary())
+	hall.camera._process(1.0)
+	hall._process(0.0)
+	check(hall._mass_mark.position.is_equal_approx(desk._shown.transform * hall.screen.facts.get_center_of_mass()), "mass marker uses the view")
+	desk._handle_part = 3
+	var handles := desk.wing_handles()
+	check_equal(handles.size(), 4, "span, root, tip and sweep")
+	var span := handles[0]
+	desk._start_drag(span, span.pos)
+	desk._drag_to(span.pos + span.vector)
+	check_near((desk.nodes[4] as WingPart).settings.span, 5, 0.01, "paired preview")
+	desk.finish_drag(false)
+	check_equal(JSON.stringify(desk.design.to_dictionary()), before, "cancel without change")
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.position = span.pos
+	press.pressed = true
+	desk.get_mouse = func() -> Vector2: return press.position
+	desk._unhandled_input(press)
+	check(not desk._drag.is_empty(), "handle takes priority over picking up the wing")
+	var release := press.duplicate() as InputEventMouseButton
+	release.position = span.pos + span.vector
+	release.pressed = false
+	desk._input(release)
+	check_near(desk.design.parts[4].get_info().wing.span, 5, 0.01, "drag committed to both")
+	desk.undo()
+	check_equal(JSON.stringify(desk.design.to_dictionary()), before, "undo drag in one step")
+	desk.redo()
+	desk.pick(4)
+	check(desk.mirror, "taking a pair keeps mirror")
+	desk.put_back()
+	desk.take_new(&"fin")
+	desk.put_on_wall(1, PI / 2, 0.12, 0.9)
+	check_equal(desk.get_targets().size(), 1, "one centreline fin")
+	desk.put_back()
+	var restored := VesselDesign.from_dictionary(JSON.parse_string(before))
+	desk.set_design(restored)
+	check(desk.design.horizontal and desk.design.parts[3].mirror_pair, "restored view and group")
+	var placed: Array = restored.to_dictionary().parts
+	desk.toggle_layout()
+	check(not desk.design.horizontal and desk._shown.basis == Basis.IDENTITY, "upright again")
+	check_equal(desk.design.to_dictionary().parts, placed, "no axis change")
+	hall.close()
+	hall.free()
+	Actions.activate(Actions.Set.MAP)
+
+
+func test_horizontal_mirror_branches() -> void:
+	var desk := BuildDesk.new()
+	tree.root.add_child(desk)
+	desk.set_design(_airframe())
+	desk.toggle_layout()
+	desk.take_new(&"side_decoupler")
+	desk.put_on_wall(1, PI / 6, 1.6, 0.9)
+	check(desk.place(), "two reflected decouplers")
+	desk.take_new(&"tank_small")
+	var point := desk._make_target(3, desk.design.parts[3].get_info().get_point(&"Side"), desk.held.parts[0].get_info(), PartCatalogue.get_info(&"tank_small").get_point(&"Side"))
+	desk._targets = [point]
+	desk._complete_point(point)
+	check_equal(desk.get_targets().size(), 2, "one tank per mirrored parent")
+	check_equal(desk._find_problem(), "", "clearance")
+	check(desk.place(), "paired attachment")
+	check(desk.design.find_loose().is_empty(), "both tank attachment points touch")
+	desk.take_new(&"thruster")
+	desk.put_on_wall(5, 0.43, 0.8, desk.design.parts[5].get_info().radius, true)
+	check_equal(desk.get_targets().size(), 2, "do not mirror twice")
+	check(desk.place(), "asymmetric descendants")
+	desk.pick(3)
+	check_equal(desk.held.parts.size(), 3, "whole subtree in hand")
+	desk.put_on_wall(1, 0.0, 1.8, 0.9)
+	desk._show_ghosts(Vector2.ZERO)
+	check(desk.place(), "reposition both subtrees")
+	for i in range(3, 6):
+		var first := desk.design.parts[i]
+		var second := desk.design.parts[i + 3]
+		check(second.at.is_equal_approx(VesselDesign.mirror_at(first.at)), "reflected descendant")
+		check_near(second.at.basis.determinant(), 1, 0.0001, "right-handed frame")
+		check(first.twins == second.twins and first.mirror_pair, "paired descendant")
+		check(second.reflected != first.reflected, "opposite skins")
+	var source := (desk.nodes[5].get_node("Model") as MeshInstance3D).mesh.get_faces()
+	var flipped := (desk.nodes[8].get_node("Model") as MeshInstance3D).mesh.get_faces()
+	check_equal(source.size(), flipped.size(), "same triangle count")
+	for corner in 3:
+		var original := desk.design.parts[5].at * source[corner]
+		var opposite := desk.design.parts[8].at * flipped[(3 - corner) % 3]
+		check(opposite.distance_to(Basis.FLIP_X * original) < 0.0001, "reflected mesh reverses winding")
+	var left := desk.nodes[8].describe(desk.design.parts[8].at)
+	var right := desk.nodes[5].describe(desk.design.parts[5].at)
+	for k in right.jets.size():
+		check((Basis.FLIP_X * (right.jets[k].push as Vector3)).is_equal_approx(left.jets[k].push), "reflected jet push")
+		check((Basis.FLIP_X * (right.jets[k].at as Vector3)).is_equal_approx(left.jets[k].at), "reflected jet location")
+	var data := JSON.stringify(desk.design.to_dictionary())
+	desk.remove_part(4)
+	check_equal(desk.design.parts.size(), 5, "remove both tanks and thrusters")
+	desk.undo()
+	check_equal(JSON.stringify(desk.design.to_dictionary()), data, "restore branch links and handedness")
+	desk.free()

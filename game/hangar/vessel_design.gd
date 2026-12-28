@@ -12,6 +12,8 @@ class Part:
 	var at := Transform3D.IDENTITY
 	var stage := -1
 	var twins := 0 ## Parts with the same number were put on together, for symmetry. 0: alone.
+	var mirror_pair := false ## Linked by reflection instead of rotation.
+	var reflected := false ## Local Z-reflection of an ordinary part, independent of its group.
 	var point := &"" ## Own point with which it is attached; empty: on a wall.
 	var parent_point := &""
 	var stretch := 1.0
@@ -24,7 +26,7 @@ class Part:
 
 	func copy() -> Part:
 		var out := Part.new()
-		for key: String in ["id", "name", "parent", "at", "stage", "twins", "point", "parent_point", "stretch", "ship", "variant"]:
+		for key: String in ["id", "name", "parent", "at", "stage", "twins", "point", "parent_point", "stretch", "ship", "variant", "mirror_pair", "reflected"]:
 			out.set(key, get(key))
 		out.people = people.duplicate()
 		return out
@@ -41,6 +43,7 @@ const DESTINATIONS: Dictionary[StringName, String] = {&"": "To orbit and back", 
 const FACE_TO_FACE := Transform3D(Basis(Vector3(-1, 0, 0), Vector3(0, -1, 0), Vector3(0, 0, 1)), Vector3.ZERO)
 
 var title := "My rocket"
+var horizontal := false ## Editor view only. Flight axes never change.
 var destination := &""
 var parts: Array[Part] = []
 var own_stages := false ## The player has changed the order of the stages.
@@ -52,6 +55,7 @@ var wish := PackedFloat64Array() ## Date of the flight to another planet: depart
 func duplicate() -> VesselDesign:
 	var out := VesselDesign.new()
 	out.title = title
+	out.horizontal = horizontal
 	out.destination = destination
 	out.own_stages = own_stages
 	out.wish = wish.duplicate()
@@ -114,6 +118,39 @@ func put_around(id: StringName, parent: int, count: int, angle: float, y: float,
 	for k in count:
 		out.append(add(id, parent, on_wall(parts[parent].at, angle + TAU * k / count, y, wall), &"", &"", twins))
 	return out
+
+
+## Mirror across the vessel centre plane. Part-local Z changes handedness,
+## leaving X pointing away from the wall and Y pointing towards the nose.
+static func mirror_at(at: Transform3D) -> Transform3D:
+	return Transform3D(Basis.FLIP_X * at.basis * RocketPart.FLIP, Basis.FLIP_X * at.origin)
+
+
+## Reflected copy in the frame of the part held by the player. Wings supply their
+## own handed mesh and contact hull; ordinary parts reflect their own children.
+func reflected_branch() -> VesselDesign:
+	var out := duplicate()
+	var flip := RocketPart.FLIP
+	for part in out.parts:
+		part.at = Transform3D(flip * part.at.basis * flip, flip * part.at.origin)
+		var info := part.get_info()
+		if info.wing.is_empty():
+			part.reflected = not part.reflected
+		else:
+			var settings := info.wing.duplicate()
+			settings.port = not settings.port
+			part.variant = info.resized(settings)
+	return out
+
+
+## Descendants also need a partner: attaching another part to either side,
+## re-editing a wing, removing a branch and moving stages all use get_twins().
+func link_mirror(first: int, other: int, count: int) -> void:
+	var group := new_twins()
+	for k in count:
+		for index in [first + k, other + k]:
+			parts[index].twins = group + k
+			parts[index].mirror_pair = true
 
 
 func new_twins() -> int:
@@ -253,6 +290,7 @@ func join(other: VesselDesign, lies: Transform3D, port: String) -> void:
 		copy.at = lies * part.at
 		copy.parent = on if part.parent < 0 else part.parent + first
 		copy.twins = 0
+		copy.mirror_pair = false
 		parts.append(copy)
 
 
@@ -270,6 +308,7 @@ func put_in(branch: VesselDesign, parent: int, at: Transform3D, point: StringNam
 			part.point = point
 			part.parent_point = parent_point
 			part.twins = twins
+			part.mirror_pair = false
 			part.stretch = stretch
 			if not part.get_info().wing.is_empty():
 				part.variant = part.get_info().on_mount(part.at)
@@ -343,6 +382,8 @@ func build_parts(root: Node3D) -> Array[RocketPart]:
 		var node := PartCatalogue.make(part.id)
 		if node is WingPart:
 			node.configure(part.get_info().wing)
+		elif part.reflected:
+			node.reflect_part()
 		node.name = part.name
 		node.stage = part.stage
 		node.stretch = part.stretch
@@ -365,6 +406,7 @@ static func from_vessel(vessel: Vessel) -> VesselDesign:
 		part.id = StringName(node.scene_file_path.get_file().get_basename())
 		if PartCatalogue.get_info(part.id) == null:
 			continue
+		part.reflected = node.reflected
 		part.name = node.name
 		part.stage = node.stage
 		part.parent = numbers.get(node.get_parent(), -1)
@@ -796,9 +838,16 @@ func to_dictionary() -> Dictionary:
 			"point": String(part.point), "parent_point": String(part.parent_point), "stretch": part.stretch, "ship": part.ship, "people": part.people.duplicate(),
 			"at": numbers.map(func(x: float) -> float: return snappedf(x, 1.0e-6)),
 		})
+		if part.mirror_pair:
+			list[-1]["mirror_pair"] = true
+		if part.reflected:
+			list[-1]["reflected"] = true
 		if not part.get_info().wing.is_empty():
 			list[-1]["wing"] = part.get_info().wing.duplicate()
-	return {"format": FORMAT, "title": title, "destination": String(destination), "own_stages": own_stages, "wish": Array(wish), "parts": list}
+	var data := {"format": FORMAT, "title": title, "destination": String(destination), "own_stages": own_stages, "wish": Array(wish), "parts": list}
+	if horizontal:
+		data["horizontal"] = true
+	return data
 
 
 ## Null if a part does not exist here, or if the text is not a rocket.
@@ -807,6 +856,7 @@ static func from_dictionary(data: Dictionary) -> VesselDesign:
 		return null
 	var out := VesselDesign.new()
 	out.title = data.get("title", "Rocket")
+	out.horizontal = data.get("horizontal", false)
 	out.destination = StringName(data.get("destination", ""))
 	out.own_stages = data.get("own_stages", false)
 	out.wish = PackedFloat64Array(data.get("wish", []))
@@ -823,6 +873,8 @@ static func from_dictionary(data: Dictionary) -> VesselDesign:
 		part.parent = int(about["parent"])
 		part.stage = int(about["stage"])
 		part.twins = int(about["twins"])
+		part.mirror_pair = about.get("mirror_pair", false)
+		part.reflected = about.get("reflected", false)
 		part.point = StringName(about["point"])
 		part.parent_point = StringName(about["parent_point"])
 		part.stretch = about["stretch"]
