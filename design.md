@@ -752,7 +752,7 @@ Tests with the old part models, in Python:
 - **A coarse grid is enough.** Grids of 24 to 96 cells across agree within 3 % with one of 200 cells.
 - **It is calculated rarely.** Results are stored for a set of directions, and only updated when the vessel changes. With 200 directions the average error was 4 %, the worst 18 %; more directions or a direct calculation several times per second improve this. The choice is made by measurement in M2.
 
-**Fins and wings need one extra rule.** The pressure method hardly lifts thin surfaces at small angles: at 5° it gives 0.015, wing theory 0.27, which is 18 times more. So a part can contain a `FinModule`. Area and shape are read from the model; the designer only sets the direction and whether it can turn. It uses a simple curve: lift grows with the angle until it stalls.
+**Fins and wings need one extra rule.** The pressure method hardly lifts thin surfaces at small angles: at 5° it gives 0.015, wing theory 0.27, which is 18 times more. So a part can contain a `FinModule`. For rocket fins the module supplies the area and steering limit; its placement sets the centre and normal. It uses a simple curve: lift grows with the angle until it stalls.
 
 More rules:
 
@@ -775,7 +775,33 @@ What the air shows follows from the same visible shape, without preparation of p
 | Trail | Clouds that stay in the air behind a running engine, up to about 18 km |
 | Plasma | Bow shock and wake, from about \(\sqrt{\rho}\,v^4\). Surfaces that face the flow glow and cool down slowly; the heat shield sheds sparks |
 
-These are pictures only. Heat does not damage anything yet, and the display of the centre of air force is still missing.
+These are pictures only. Heat does not damage anything yet. The rocket hangar now marks the centre of air force.
+
+#### Aircraft: one vessel, several wing patterns
+
+Keep the vessel axes (+Y nose, +X right, +Z up), rigid body, visible shape, atmosphere and flight integrator. Build horizontally by turning the hangar view, not by giving aircraft a second set of physics. Wings should work on a rocket too.
+
+**A0 — wind tunnel and free glide (core).** Run the core tests with `--test-case=aircraft:* --duration` to print the measurements. The test aircraft has a 7.5 m body, two 5 m by 1.7 m exposed rectangular wings with 5° dihedral, a 3.4 m² horizontal tail and a 1.6 m² vertical tail. Symmetric 10% sections, 1,200 kg including both wings; tail mass lumped into the body. These numbers describe a test fixture, not a finished aircraft.
+
+![Measured lift, dihedral response and pitch stability](docs/images/aircraft_a0.png)
+
+- At 40 m/s, density 1.225 kg/m³ and 5° angle of attack, with controls centred, the **whole aircraft** gives \(C_L = 0.048\) with the normal wind table, 0.041 and 0.054 with direct views at 40 and 400 cells across, and **0.380** with the table and existing fins together. All coefficients refer to the same 17 m². Mesh pressure and suction alone are not enough. The fins add to the mesh force; this is not a calibrated airfoil model.
+- In a 3° sideslip towards +X, the **main fin pair alone** contributes −719 N m of roll at +5° dihedral, zero with flat wings and +719 N m at −5°. The sign reverses with sideslip. The whole aircraft can still roll with flat wings because the vertical tail acts above the centre of mass. Do not add a magic return-to-level torque.
+- At 5° the pitch neutral point is 0.654 m aft of the wing mid-chord, compared with 0.797 m for the rocket's combined pitch/yaw marker. Estimate the former from changes at fixed controls, \(y_N = y_{CM} + \Delta M_x / \Delta F_z\), using ±2° around the chosen angle. Moving mass from 0.25 m ahead to 0.25 m behind this point reverses the pitch response. A future hangar must suppress the marker for a near-zero denominator and check yaw, sideslip response and available trim separately.
+- Solve for a fixed elevator input at 5°, then balance lift and drag against weight. Release at 1,000 m on a nonrotating Earth-sized game body, uniform air, 60 steps/s, no thrust, wheels, hold or feedback. Test undisturbed and with ±2° pitch offsets. The paired table with fins trims at 59.0 m/s, 9.58° down, **5.93:1** glide. It loses 294 m in 30 s. After 5 s, angle of attack stays within 0.01° of trim in all three trials. This checks short-term pitch recovery, not every lateral mode or stall recovery.
+- A symmetric craft slowly banks with the normal 220-direction table (2.66° in 30 s). `WindTable::paired` also samples the reflected grid and directions, transforming the measured forces and moments back. Bank was below 0.001° in this trial. A one-wing airframe still rolls. This costs twice the samples; opt in for aircraft only, and include the sampling mode in the cache key when connecting it to the game. Rockets still use the original table.
+- Diagnostic only: removing the wings and tail from the wind view but keeping their fins gives 8.97:1 at its own trim speed, not a prescription to omit visible parts. Before balancing engine power, examine drag: the fin force is normal to the surface, so it already opposes forward travel at incidence. Do not simply add a second full drag or lift model. Compare any change against both the glide and the existing rocket tests.
+
+**A1 — geometry (core).** `build_wing` joins ordered sections into one closed mesh per side, including a true pointed tip. Each section has a span station, mid-chord offset, chord, relative thickness, incidence and camber. Moving the mid-chord back gives sweep; varying incidence gives twist. Dihedral and port/starboard reflection apply to the whole wing. The same sections give panel areas, centroids and normals for the A0 fins. Camber currently changes the shape, not the fin lift curve. The centroid is not a claim about the actual centre of pressure.
+
+**Next, in order:**
+
+- **A2** — expose the generator to Godot. Separate rectangular, tapered and delta catalogue parts, each with its own constrained parameters. Derive mass, collision and wind inputs from the same saved dimensions.
+- **A3** — horizontal construction, mirrored subtrees, direct handles, numeric edits, snapping and undo. Mirror the geometry and winding, not a negative scale on a physics body.
+- **A4** — trailing-edge controls, mixed inputs, trim and aircraft stability readouts. Check control authority and changing fuel loads as well as static stability.
+- **A5** — cockpit, propeller, rolling gear, runway and a ready-made aircraft. Demonstrate takeoff, circuit and landing without hidden stabilisation.
+- **A6** — dedicated swept patterns, air-breathing jets, afterburners and refined profiles.
+- **A7** — cranked patterns, structural limits and spaceplanes.
 
 ### 6.10 Map, manoeuvres and transfers
 

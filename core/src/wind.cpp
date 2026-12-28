@@ -103,13 +103,35 @@ WindTable::WindTable(const std::vector<Vec3> &corners, int directions, int cells
 		flows.push_back({ r * std::cos(a), h, r * std::sin(a) });
 		forces.push_back(look_with_the_wind(corners, flows.back(), cells));
 	}
+	// Sharp enough that only the nearest few directions count.
+	sharp = 0.35 * static_cast<double>(flows.size());
+}
+
+WindTable WindTable::paired(const std::vector<Vec3> &corners, int directions, int cells) {
+	WindTable table(corners, directions, cells);
+	// Reflect the raster grid as well as the direction: look at a reflected copy
+	// with the original grid, then express that measurement in the original axes.
+	std::vector<Vec3> reflected = corners;
+	for (Vec3 &p : reflected) {
+		p.x = -p.x;
+	}
+	for (int i = 0; i < directions; ++i) {
+		Vec3 flow = table.flows[i];
+		WindForce f = look_with_the_wind(reflected, flow, cells);
+		flow.x = -flow.x;
+		f.force.x = -f.force.x;
+		// Torque is an axial vector.
+		f.torque.y = -f.torque.y;
+		f.torque.z = -f.torque.z;
+		table.flows.push_back(flow);
+		table.forces.push_back(f);
+	}
+	return table; // Keep the same angular smoothing for both sets.
 }
 
 WindForce WindTable::at(const Vec3 &flow) const {
 	WindForce out;
 	double sum = 0.0;
-	// Sharp enough that only the nearest few directions count.
-	const double sharp = 0.35 * static_cast<double>(flows.size());
 	for (size_t i = 0; i < flows.size(); ++i) {
 		const double w = std::exp(sharp * 2.0 * (flows[i].dot(flow) - 1.0));
 		if (w > 1e-7) {

@@ -1,0 +1,303 @@
+// A0: small, unpowered aeroplane in a wind tunnel and in free flight.
+// +X right, +Y nose, +Z up. No reaction wheels, attitude hold or pilot.
+#include "doctest.h"
+
+#include <algorithm>
+#include <cstdio>
+
+#include "ign/vessel.hpp"
+#include "ign/wing.hpp"
+
+using namespace ign;
+
+namespace {
+
+constexpr double deg = pi / 180.0;
+constexpr double chord = 1.7, area = 10.0 * chord, speed = 40.0;
+constexpr double radius = 200000.0, altitude = 1000.0;
+const AirState air{ 1.225, 1.0 };
+
+bool report() { return doctest::getContextOptions()->duration; }
+
+Controls stick(double elevator = 0.0) {
+	Controls c;
+	c.hold = Controls::Hold::Off;
+	c.turn.x = elevator;
+	return c;
+}
+
+using Triangles = std::vector<Vec3>;
+
+// Join two closed outlines. The wind view does not depend on winding.
+void skin(Triangles &mesh, const std::vector<Vec3> &a, const std::vector<Vec3> &b) {
+	for (size_t i = 0; i < a.size(); ++i) {
+		const size_t j = (i + 1) % a.size();
+		mesh.insert(mesh.end(), { a[i], b[i], b[j], a[i], b[j], a[j] });
+	}
+}
+
+Triangles body() {
+	Triangles mesh;
+	std::vector<Vec3> prev;
+	for (const auto &section : { Vec3(-4.5, 0, 0), Vec3(-3.9, 0.12, 0), Vec3(-0.7, 0.45, 0),
+			Vec3(1.6, 0.45, 0), Vec3(2.6, 0.30, 0), Vec3(3, 0, 0) }) {
+		std::vector<Vec3> ring;
+		for (int i = 0; i < 16; ++i) {
+			const double a = tau * i / 16;
+			ring.emplace_back(section.y * std::cos(a), section.x, section.y * std::sin(a));
+		}
+		if (!prev.empty()) {
+			skin(mesh, prev, ring);
+		}
+		prev = ring;
+	}
+	return mesh;
+}
+
+enum class Model { Mesh, MeshAndFins, BodyAndFins, Paired };
+
+struct Glider {
+	Triangles mesh = body();
+	Vessel v;
+
+	void panel(Vec3 root, double length, double width, double tilt, bool port, double steer = 0.0) {
+		const WingMesh wing = build_wing({ { 0, 0, width }, { length, 0, width } }, tilt, port);
+		for (const WingPanel &p : wing.panels) {
+			v.parts[0].fins.push_back({ root + p.center, p.normal, p.area, steer });
+		}
+		for (const auto &triangle : wing.triangles) {
+			for (int index : triangle) {
+				mesh.push_back(root + wing.points[index]);
+			}
+		}
+	}
+
+	explicit Glider(double dihedral = 5.0, Model model = Model::MeshAndFins) {
+		VesselPart cabin;
+		cabin.dry_mass = 900;
+		cabin.height = 7.5;
+		cabin.radius = 0.45;
+		v.parts.push_back(cabin);
+		const double c = std::cos(dihedral * deg), s = std::sin(dihedral * deg);
+		for (double side : { -1.0, 1.0 }) {
+			const Vec3 span(side * c, 0, s);
+			panel({ 0.45 * side, 0, 0 }, 5, chord, dihedral * deg, side < 0);
+			VesselPart wing;
+			wing.parent = 0;
+			wing.dry_mass = 150;
+			wing.center = { side * (0.45 + 2.5 * c), 0, 2.5 * s };
+			wing.height = 5;
+			wing.radius = chord / std::sqrt(6.0);
+			wing.turn = Quat::from_axis_angle(Vec3(0, 1, 0).cross(span), pi / 2);
+			v.parts.push_back(wing);
+		}
+		panel({ -2, -3.6, 0 }, 4, 0.85, 0, false, 14 * deg);
+		panel({ 0, -3.6, 0 }, 1.6, 1.0, pi / 2, true);
+		if (model == Model::Mesh) {
+			v.parts[0].fins.clear();
+		}
+		v.wind = model == Model::Paired ? WindTable::paired(mesh) : WindTable(model == Model::BodyAndFins ? body() : mesh);
+	}
+};
+
+Vec3 direction(double alpha, double beta = 0) {
+	return { std::sin(beta), std::cos(beta) * std::cos(alpha), -std::cos(beta) * std::sin(alpha) };
+}
+
+Vessel::Forces sample(Vessel &v, double alpha, double beta = 0, double elevator = 0, Vec3 rates = {}) {
+	v.flight.motion.v = direction(alpha, beta) * speed;
+	v.set_spin(rates);
+	return v.forces(air, stick(elevator), v.mass(), 0.0);
+}
+
+struct Polar {
+	double lift, drag;
+};
+
+Polar coefficients(Vec3 per_pressure, double alpha) {
+	return { per_pressure.dot({ 0, std::sin(alpha), std::cos(alpha) }) / area, -per_pressure.dot(direction(alpha)) / area };
+}
+
+TEST_CASE("aircraft: visible airframe, wind table and fin lift") {
+	Glider plane(5, Model::Mesh);
+	Vessel combined = Glider().v;
+	for (double angle : { -5., 0., 2., 5., 8., 12., 16., 20., 25. }) {
+		CAPTURE(angle);
+		const double a = angle * deg;
+		const auto at_grid = [&](int cells) {
+			return coefficients(look_with_the_wind(plane.mesh, -direction(a), cells).force, a);
+		};
+		const Polar coarse = at_grid(40), fine = at_grid(400);
+		const auto mesh = sample(plane.v, a), both = sample(combined, a);
+		const Polar table = coefficients(mesh.force / mesh.pressure, a), fins = coefficients(both.force / both.pressure, a);
+		if (report()) {
+			std::printf("%3.0f deg: CL direct40/400 %7.4f %7.4f; table CL/CD %7.4f %7.4f; +fins %7.4f %7.4f; L/D %5.2f; roll %7.2f Nm\n",
+					angle, coarse.lift, fine.lift, table.lift, table.drag, fins.lift, fins.drag, fins.lift / fins.drag, mesh.torque.y);
+		}
+		CHECK(fins.drag > 0);
+		if (angle == 5) {
+			CHECK(fine.lift > 0);
+			CHECK(fins.lift > 0.25);
+			CHECK(fins.lift > 2 * table.lift);
+		}
+	}
+}
+
+TEST_CASE("aircraft: dihedral responds to sideslip, anhedral reverses it") {
+	for (double angle : { -10., -5., 0., 5., 10., 15. }) {
+		CAPTURE(angle);
+		Vessel v = Glider(angle).v;
+		Vessel without = v;
+		without.parts[0].fins.erase(without.parts[0].fins.begin(), without.parts[0].fins.begin() + 2);
+		const auto torque = [](Vessel &plane, double beta) { return sample(plane, 5 * deg, beta * deg).torque; };
+		const Vec3 left = torque(v, -3), right = torque(v, 3);
+		const double wing_left = left.y - torque(without, -3).y, wing_right = right.y - torque(without, 3).y;
+		if (report()) {
+			std::printf("%3.0f deg: roll (-3,0,+3) %8.2f %8.2f %8.2f; wing fins %8.2f %8.2f; yaw half-delta %8.2f Nm\n",
+					angle, left.y, torque(v, 0).y, right.y, wing_left, wing_right, (right.z - left.z) / 2);
+		}
+		CHECK(std::abs(wing_left + wing_right) < 1e-7);
+		if (angle == 0) {
+			CHECK(std::abs(wing_right) < 1e-7);
+		} else {
+			CHECK(wing_right * angle < 0);
+		}
+		CHECK(right.z < left.z);
+	}
+}
+
+TEST_CASE("aircraft: paired wind removes sampling bias but not a real imbalance") {
+	Glider plane(5, Model::Paired);
+	for (double angle : { -5., 0., 5., 12. }) {
+		const Vec3 flow = -direction(angle * deg);
+		const WindForce f = plane.v.wind.at(flow);
+		CAPTURE(angle);
+		CHECK(std::abs(f.force.x) < 1e-6);
+		CHECK(std::abs(f.torque.y) < 1e-6);
+		CHECK(std::abs(f.torque.z) < 1e-6);
+	}
+	// Standalone starboard wing, then the same shape reflected to port.
+	const size_t first = plane.mesh.size();
+	plane.panel({ 0.45, 0, 0 }, 5, chord, 0, false);
+	Triangles wing(plane.mesh.begin() + first, plane.mesh.end());
+	const Vec3 flow = -direction(8 * deg);
+	const WindForce right = WindTable::paired(wing).at(flow);
+	for (Vec3 &p : wing) {
+		p.x = -p.x;
+	}
+	const WindForce left = WindTable::paired(wing).at(flow);
+	CHECK(right.torque.y < -0.1);
+	CHECK(left.torque.y == doctest::Approx(-right.torque.y));
+	CHECK(left.force.z == doctest::Approx(right.force.z));
+}
+
+// Shift only ballast, not the aircraft shape. Positive Y is forward.
+double neutral_point(Vessel &v, double alpha, double elevator) {
+	const auto lo = sample(v, alpha - 2 * deg, 0, elevator), hi = sample(v, alpha + 2 * deg, 0, elevator);
+	return v.mass().center.y + (hi.torque.x - lo.torque.x) / (hi.force.z - lo.force.z);
+}
+
+TEST_CASE("aircraft: pitch neutral point predicts the change of stability as mass moves aft") {
+	Vessel v = Glider().v;
+	const double alpha = 5 * deg;
+	const double neutral = neutral_point(v, alpha, 0);
+	if (report()) {
+		std::printf("neutral Y %.4f m; rocket air center %.4f m\n", neutral, v.air_center());
+	}
+	for (double offset : { 0.25, 0.0, -0.25 }) {
+		v.parts[0].center.y = (neutral + offset) * v.mass().mass / v.parts[0].dry_mass;
+		const auto down = sample(v, alpha - 2 * deg), up = sample(v, alpha + 2 * deg);
+		const double moment = (up.torque.x - down.torque.x) / 2;
+		if (report()) {
+			std::printf("CoM Y %.4f m: pitch half-delta %.2f Nm\n", v.mass().center.y, moment);
+		}
+		CHECK(neutral_point(v, alpha, 0) == doctest::Approx(neutral));
+		if (offset == 0) {
+			CHECK(std::abs(moment) < 1e-6);
+		} else {
+			CHECK(offset * moment < 0);
+		}
+	}
+}
+
+// At a chosen angle of attack, find a fixed elevator setting to balance pitch.
+// Below Mach 0.75 the forces scale with speed squared. Balance their resultant
+// against weight to get the glide speed, and tilt the path down by atan(D/L).
+struct Trim {
+	double elevator, velocity, descent;
+};
+
+Trim trim(Vessel &v, double alpha, double gravity) {
+	double lo = -1, hi = 1;
+	REQUIRE(sample(v, alpha, 0, lo).torque.x < 0);
+	REQUIRE(sample(v, alpha, 0, hi).torque.x > 0);
+	for (int i = 0; i < 45; ++i) {
+		const double mid = (lo + hi) / 2;
+		if (sample(v, alpha, 0, mid).torque.x < 0) {
+			lo = mid;
+		} else {
+			hi = mid;
+		}
+	}
+	const auto f = sample(v, alpha, 0, hi);
+	REQUIRE(std::abs(f.torque.x) < 1e-6);
+	const Polar p = coefficients(f.force / f.pressure, alpha);
+	REQUIRE(p.lift > 0);
+	REQUIRE(p.drag > 0);
+	const double velocity = speed * std::sqrt(v.mass().mass * gravity / std::hypot(f.force.y, f.force.z));
+	return { hi, velocity, std::atan2(p.drag, p.lift) };
+}
+
+TEST_CASE("aircraft: fixed trim, rate damping and free glide after a pitch disturbance") {
+	Body earth;
+	earth.id = "earth";
+	earth.radius = radius;
+	earth.mu = 9.81 * radius * radius;
+	System system;
+	REQUIRE(system.add(earth) == 0);
+	const double height = radius + altitude, gravity = earth.mu / (height * height);
+	const double alpha = 5 * deg;
+	for (Model model : { Model::MeshAndFins, Model::BodyAndFins, Model::Paired }) {
+		Vessel plane = Glider(5, model).v;
+		const Trim t = trim(plane, alpha, gravity);
+		if (report()) {
+			std::printf("%s and fins: stick %.4f, speed %.2f m/s, glide %.2f deg, L/D %.2f\n",
+					model == Model::Paired ? "Paired" : (model == Model::MeshAndFins ? "Full mesh" : "Body"), t.elevator, t.velocity, t.descent / deg, 1 / std::tan(t.descent));
+		}
+		for (Vec3 rate : { Vec3(0.1, 0, 0), Vec3(0, 0.1, 0), Vec3(0, 0, 0.1) }) {
+			const Vec3 pos = sample(plane, alpha, 0, t.elevator, rate).torque;
+			const Vec3 neg = sample(plane, alpha, 0, t.elevator, -rate).torque;
+			CHECK((pos - neg).dot(rate) < 0);
+		}
+		for (double disturbance : { 0., 2., -2. }) {
+			CAPTURE(disturbance);
+			Vessel v = plane;
+			v.momentum = {};
+			v.flight.motion = { { 0, 0, height }, direction(t.descent) * t.velocity };
+			v.q = Quat::from_axis_angle({ 1, 0, 0 }, alpha - t.descent + disturbance * deg);
+			double peak_bank = 0, late_error = 0;
+			for (int i = 1; i <= 60 * 30; ++i) {
+				v.advance(system, [](const Flight &) { return air; }, stick(t.elevator), 1.0 / 60);
+				const Vec3 local = v.q.conjugate() * v.flight.motion.v;
+				const Vec3 up = v.q.conjugate() * v.flight.motion.r.normalized();
+				const double angle = std::atan2(-local.z, local.y);
+				peak_bank = std::max(peak_bank, std::abs(std::atan2(-up.x, up.z)) / deg);
+				if (i >= 60 * 5) {
+					late_error = std::max(late_error, std::abs(angle - alpha) / deg);
+				}
+			}
+			const double loss = height - v.flight.motion.r.length();
+			if (report()) {
+				std::printf("%+.0f deg: loss %.2f m, final speed %.2f m/s, peak bank %.3f deg, late AoA error %.3f deg\n",
+						disturbance, loss, v.flight.motion.v.length(), peak_bank, late_error);
+			}
+			CHECK(loss > 0);
+			CHECK(loss < altitude);
+			CHECK(late_error < 0.5);
+			CHECK(peak_bank < (model == Model::Paired ? 0.1 : 10));
+			CHECK(std::abs(v.flight.motion.v.length() - t.velocity) < 1);
+		}
+	}
+}
+
+} // namespace

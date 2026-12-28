@@ -21,6 +21,9 @@ class WindTable {
 public:
 	WindTable() = default;
 	explicit WindTable(const std::vector<Vec3> &corners, int directions = 220, int cells = 40);
+	// Samples the same shape from both sides of the YZ plane. Cancels sampling bias
+	// on long, mirrored wings without assuming that the vessel itself is symmetric.
+	static WindTable paired(const std::vector<Vec3> &corners, int directions = 220, int cells = 40);
 
 	WindForce at(const Vec3 &flow) const; // `flow` must have the length 1.
 	bool empty() const { return flows.empty(); }
@@ -28,6 +31,7 @@ public:
 private:
 	std::vector<Vec3> flows;
 	std::vector<WindForce> forces;
+	double sharp = 0.0;
 };
 
 // Drag grows near the speed of sound. Factor for the values above.
