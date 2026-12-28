@@ -30,6 +30,8 @@ enum State {
 		process_priority = 0 if value else 45
 		_path_age = INF
 @export var crash_speed := 11.0 ## m/s
+@export var water_speed_down := 15.0 ## m/s straight into the sea. More, and it breaks.
+@export var water_speed_along := 50.0 ## m/s over the waves.
 @export var destination := &"" ## Another body, or nothing: only to orbit and back.
 
 const LEAVE_GROUND := 90.0 ## m. Higher than this, only the core flies.
@@ -89,6 +91,7 @@ var _path_body := &""
 var _still := 0.0
 var _waits := false ## Until the ground below is solid.
 var _rested := 0 ## Physics steps since it stands here.
+var _is_wet := false ## The lowest point is in the sea.
 var _last_velocity := Vector3.ZERO
 var _just_changed := 0
 var world_moves := false ## The world goes along with a flying vessel: then Godot's physics cannot be used.
@@ -263,6 +266,7 @@ func _change_state(new_state: State) -> void:
 		linear_velocity = core.get_ground_velocity(world)
 		angular_velocity = core.get_ground_spin(world)
 		_last_velocity = linear_velocity
+		_is_wet = core.get_sea_clearance(world) <= 0.0
 		_update_mass()
 	reset_physics_interpolation()
 	state_changed.emit()
@@ -309,6 +313,8 @@ func _physics_process(delta: float) -> void:
 		angular_velocity = core.get_ground_spin(world)
 		_last_velocity = linear_velocity
 	core.from_body(world, global_transform, linear_velocity, angular_velocity)
+	if _touches_water():
+		return
 	var push := core.get_push(world, delta)
 	_update_mass()
 	apply_central_force(push[0])
@@ -333,6 +339,38 @@ func _physics_process(delta: float) -> void:
 		_change_state(State.FLYING)
 	elif is_followed and global_position.length() > 1000.0:
 		world.move_origin(global_position)
+
+
+## Water is hard for whoever is fast. True: nothing is left of the vessel.
+func _touches_water() -> bool:
+	var above := core.get_sea_clearance(world)
+	if above > 0.2:
+		_is_wet = false
+	if above > 0.0 or _is_wet:
+		return false
+	_is_wet = true
+	if not _survives_water(linear_velocity):
+		destroy(linear_velocity.length())
+		return true
+	var speed := linear_velocity.length()
+	if speed > 1.5 and _is_near:
+		_splash(speed)
+	return false
+
+
+func _survives_water(velocity: Vector3) -> bool:
+	var up := world.get_vertical(global_position)
+	var down := -velocity.dot(up)
+	return down < water_speed_down and (velocity + up * down).length() < water_speed_along
+
+
+## A column of water, as high as mass and speed make it.
+func _splash(speed: float) -> void:
+	var splash := Splash.new()
+	splash.size = clampf(pow(mass * speed * speed / 40000.0, 1.0 / 3.0), 0.5, 7.0)
+	var at := Transform3D(Basis(Quaternion(Vector3.UP, world.get_vertical(global_position))), world.get_ground(to_global(center_of_mass)))
+	splash.transform = (get_parent() as Node3D).global_transform.affine_inverse() * at
+	get_parent().add_child(splash)
 
 
 ## Near the ground, but not standing on anything.
@@ -364,6 +402,9 @@ func _process(delta: float) -> void:
 		global_transform = core.get_transform(world)
 		ground_velocity = core.get_ground_velocity(world)
 		if not alive:
+			if is_finite(core.get_sea_clearance(world)) and _survives_water(ground_velocity):
+				_change_state(State.TOUCHING) # Swims, for example after loading.
+				return
 			destroy(ground_velocity.length())
 			return
 	elif state == State.FLYING:
@@ -458,7 +499,8 @@ func go_on(time: float, quiet: bool) -> void:
 	elif not core.fly(world, time) or core.get_clearance(world) < 0.0:
 		fate = IgnVessel.HITS
 	ground_velocity = core.get_ground_velocity(world)
-	if fate == IgnVessel.HITS and ground_velocity.length() < BREAKS_AT:
+	var is_sea := fate == IgnVessel.HITS and is_finite(core.get_sea_clearance(world))
+	if fate == IgnVessel.HITS and (_survives_water(ground_velocity) if is_sea else ground_velocity.length() < BREAKS_AT):
 		core.throttle = 0.0
 		core.settle(world)
 		_change_state(State.RESTING)
@@ -1258,9 +1300,12 @@ func destroy(speed: float) -> void:
 		return
 	_change_state(State.DESTROYED)
 	hide()
-	if _is_near:
+	var in_water := core.get_sea_clearance(world) < 5.0
+	if _is_near and in_water:
+		_splash(speed)
+	if _is_near and (not in_water or get_fuel() > 1.0):
 		var boom := Explosion.new()
-		boom.size = clampf(Blast.get_crater_size(Blast.get_energy(mass, speed, get_fuel())) * 0.75, 1.2, 8.0)
+		boom.size = clampf(Blast.get_crater_size(Blast.get_energy(mass, speed, get_fuel())) * (0.22 if in_water else 0.75), 1.2, 8.0)
 		get_parent().add_child(boom)
 		boom.global_position = to_global(center_of_mass)
 	crashed.emit(speed)

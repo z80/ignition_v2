@@ -8,6 +8,30 @@ uniform sampler2D depth_buffer : hint_depth_texture, repeat_disable, filter_near
 uniform vec3 origin_pattern; // Origin of the world in the axes of the planet, repeats every 4096 m.
 uniform float moment = 0.0; // For the waves, s.
 
+// From below: blue water everywhere, darker with every metre, and above the bright window through which the sky is seen.
+void look_from_below(float under, vec3 up, vec3 direction, vec3 eye, float t, float ground, out vec3 color, out float cover) {
+	vec3 arriving, from_sky;
+	arriving_light(dot(up, to_sun), 0.0, arriving, from_sky);
+	float up_ray = dot(up, direction);
+	vec3 light = (arriving * max(dot(up, to_sun), 0.0) + from_sky) * strength;
+	vec3 water = (sea_color * 1.5 + vec3(0.0, 0.035, 0.045)) * light * exp(-under / 45.0) * (0.75 + 0.5 * up_ray);
+	float end = min(ground, t);
+	float fog = 1.0 - exp(-end / 26.0);
+	color = water;
+	cover = fog;
+	if (t < ground) {
+		// Total reflection beyond 48.6 degrees; the waves blur the edge.
+		vec3 where = origin_pattern + to_body * (eye + direction * t);
+		vec3 slope = noise_slope((where + vec3(0.7, 0.4, 0.6) * moment * 1.4) / 4.0, 1023).yzw * to_body * 0.22;
+		slope += noise_slope((where - vec3(0.5, 0.8, 0.3) * moment) / 1.0, 4095).yzw * to_body * 0.16;
+		float window = smoothstep(0.60, 0.72, dot(normalize(up + slope), direction));
+		float sun = pow(max(dot(normalize(direction + slope * 0.5), to_sun), 0.0), 160.0) * 6.0;
+		vec3 above = from_sky * strength * 1.1 + arriving * strength * sun;
+		color = mix(mix(water * 1.25, above, window), water, fog);
+		cover = 1.0;
+	}
+}
+
 void vertex() {
 	POSITION = no_far_limit(PROJECTION_MATRIX * (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)), PROJECTION_MATRIX);
 }
@@ -25,6 +49,26 @@ void fragment() {
 	float height = change / (r + radius);
 	float b = r * dot(up, direction);
 	float d = b * b - height * (2.0 * radius + height);
+	if (height < 0.0) {
+		float c = -height * (2.0 * radius + height);
+		float t = b > 0.0 ? c / (b + sqrt(d)) : sqrt(d) - b;
+		float depth = textureLod(depth_buffer, SCREEN_UV, 0.0).r;
+		float a = PROJECTION_MATRIX[2][2], e = PROJECTION_MATRIX[3][2];
+		float ground = depth <= 0.0 ? 1e30 : (depth > a ? e / (depth + a) : 0.5 * e / depth) * ray_length;
+		vec3 color;
+		float cover;
+		look_from_below(-height, up, direction, eye, t, ground, color, cover);
+		// Not farther than one can see, so that the air behind it adds nothing.
+		float at = min(min(t, ground * 0.998), 160.0);
+		DEPTH = no_far_limit_depth(at / ray_length, PROJECTION_MATRIX);
+		LIGHT_VERTEX = ray / ray_length * at;
+		NORMAL = mat3(VIEW_MATRIX) * -direction;
+		sunlit = vec3(0.0);
+		under_lamps = vec3(0.0);
+		ALBEDO = vec3(1.0);
+		ALPHA = max(cover, 0.001);
+		EMISSION = color;
+	} else {
 	if (b >= 0.0 || d < 0.0) {
 		discard;
 	}
@@ -74,4 +118,5 @@ void fragment() {
 	ALBEDO = vec3(1.0);
 	ALPHA = max(cover, 0.001);
 	EMISSION = other;
+	}
 }

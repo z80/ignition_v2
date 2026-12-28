@@ -129,6 +129,7 @@ public:
 	ign::AirState air_at(const ign::Flight &flight) const;
 	double height_over_ground(const ign::Flight &flight) const; // Or over the sea.
 	double height_over_sea(const ign::Flight &flight) const; // Very high if there is none.
+	bool is_over_sea(const ign::Flight &flight) const;
 	double top_of_air(int index) const; // Or of the highest mountain, if there is no air. Height, m.
 	bool has_air(int index) const { return bodies[index].has_air; }
 	double ground_height(int index, const ign::Vec3 &direction) const; // Or the sea.

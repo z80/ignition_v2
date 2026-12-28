@@ -102,6 +102,7 @@ public:
 	int drift(IgnWorldView *world, double until, bool burns_up);
 	// Height of the lowest corner of its shape above the ground, m. The shape is taken as a box.
 	double get_clearance(IgnWorldView *world) const;
+	double get_sea_clearance(IgnWorldView *world) const; // The same above water only. Over land: infinite.
 	// Lies or stands on the ground from now on: where it is, or put down exactly onto the ground.
 	void begin_rest(IgnWorldView *world);
 	void settle(IgnWorldView *world);

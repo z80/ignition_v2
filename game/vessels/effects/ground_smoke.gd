@@ -62,7 +62,7 @@ func _process(_delta: float) -> void:
 	var blows := false
 	if is_instance_valid(vessel) and vessel.state == Vessel.State.TOUCHING and not vessel.instruments.is_empty():
 		var height: float = vessel.instruments["ground_height"]
-		blows = vessel.instruments["thrust"] > 0.0 and height < 45.0
+		blows = vessel.instruments["thrust"] > 0.0 and height < 45.0 and height > -5.0 # Deeper in the sea nobody sees it.
 		if blows:
 			var ground := world.get_ground(vessel.global_position)
 			if not _smoke.emitting or ground.distance_to(_place.global_position) > 8.0:

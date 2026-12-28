@@ -101,7 +101,7 @@ func _draw() -> void:
 	var over_ground: bool = i["ground_height"] < 20000.0 and not pilot.vessel.world.has_sea()
 	_text(Vector2(middle - 150 * s, 46 * s), length(i["ground_height"] if over_ground else i["height"]), 32 * s, PALE, HORIZONTAL_ALIGNMENT_CENTER, 300 * s)
 	var rises: float = i["vertical_speed"]
-	var low := "   above ground" if over_ground else ("   ground %s" % length(i["ground_height"]) if i["ground_height"] < 5000.0 else "")
+	var low := "   under water" if i["height"] < -3.0 and pilot.vessel.world.has_sea() else "   above ground" if over_ground else ("   ground %s" % length(i["ground_height"]) if i["ground_height"] < 5000.0 else "")
 	_text(Vector2(middle - 150 * s, 72 * s), "%s %s%s" % ["▲" if rises >= 0.0 else "▼", speed(absf(rises)), low], 17 * s, DIM, HORIZONTAL_ALIGNMENT_CENTER, 300 * s)
 
 	# The guide.

@@ -48,6 +48,22 @@ def boom() -> np.ndarray:
     return (out / np.abs(out).max() * np.exp(-2.1 * t) + 0.8 * thump) * np.minimum(t * 700.0, 1.0) * np.minimum((2.6 - t) * 4.0, 1.0)
 
 
+def splash() -> np.ndarray:
+    """Something heavy falls into water: a dull blow, then spray that rains down again."""
+    length = 2.8
+    t = np.arange(int(RATE * length)) / RATE
+    noise = np.random.default_rng(21)
+    white = np.fft.rfft(noise.normal(size=t.size))
+    frequency = np.fft.rfftfreq(t.size, 1.0 / RATE)
+    band = lambda middle, wide: np.fft.irfft(white * np.exp(-(np.log((frequency + 1.0) / middle) / wide) ** 2), t.size)
+    body, spray = band(320.0, 0.9), band(2600.0, 0.8)
+    body, spray = body / np.abs(body).max(), spray / np.abs(spray).max()
+    thump = np.sin(2 * np.pi * (55.0 * t + 5.0 * (1.0 - np.exp(-14.0 * t)))) * np.exp(-9.0 * t)
+    rain = np.exp(-((t - 0.55) / 0.55) ** 2) * 0.5 + np.exp(-5.0 * t) * 0.6
+    out = 0.9 * thump + body * np.exp(-3.2 * t) + spray * rain * 0.7
+    return out * np.minimum(t * 400.0, 1.0) * np.minimum((length - t) * 3.0, 1.0)
+
+
 def hiss() -> np.ndarray:
     """Cold gas: high noise, two seconds that can be repeated without a seam."""
     count = RATE * 2
@@ -75,6 +91,7 @@ def main() -> None:
     store("menu/back.wav", hit([(440, 0.6, 60), (880, 0.2, 90)], 0.15, 0.08, 5) * 0.5)
     store("vessels/separate.wav", hit([(95, 1.0, 16), (240, 0.5, 24), (610, 0.3, 30)], 3.0, 0.45, 6))
     store("vessels/boom.wav", boom())
+    store("vessels/splash.wav", splash())
     store("vessels/gas.wav", hiss())
     store("vessels/beep.wav", beep(740.0, 0.11))
     store("vessels/beep_now.wav", beep(1175.0, 0.42))

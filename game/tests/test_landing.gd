@@ -123,6 +123,128 @@ func _wait(condition: Callable, frames: int) -> void:
 		await tree.physics_frame
 
 
+## In water 2.4 km deep. `down`, `along`: m/s.
+func _over_the_sea(kind: StringName, height: float, down: float, along: float, nose_up := false) -> Vessel:
+	scene.design = ReadyMade.get_design(kind)
+	scene.start_again()
+	for i in 2:
+		await tree.physics_frame
+	var ship := vessel
+	world.place(&"home", -9.8, -105.9, height)
+	var up := world.get_vertical(Vector3.ZERO)
+	var side := up.cross(Vector3.RIGHT if absf(up.x) < 0.8 else Vector3.FORWARD).normalized()
+	var speed := up * -down + side * along
+	ship.core.from_body(world, Transform3D(Basis(Quaternion(Vector3.UP, up if nose_up else speed.normalized())), Vector3.ZERO), speed, Vector3.ZERO)
+	ship._change_state(Vessel.State.FLYING)
+	ship._process(0.0)
+	ship.core.throttle = 0.0
+	return ship
+
+
+func test_water_is_hard_for_the_fast() -> void:
+	for way: Array in [[200.0, 60.0, "steep"], [12.0, 300.0, "flat"], [20.0, 0.0, "a little too fast"]]:
+		var ship := await _over_the_sea(&"Sparrow", 45.0, way[0], way[1])
+		var deepest := 0.0
+		for i in 900:
+			await tree.physics_frame
+			if ship.state == Vessel.State.DESTROYED:
+				break
+			deepest = minf(deepest, ship.core.get_instruments(world)["height"])
+		check_equal(ship.state, Vessel.State.DESTROYED, way[2])
+		check(deepest > -5.0, "%s: at the surface, not %.0f m below it" % [way[2], -deepest])
+		check(scene._is_wrecked and scene.agency.is_hurt("Lin") or way[2] != "steep", "the usual end")
+		check_equal(world.get_craters(&"home").size(), 0, "no crater in the sea")
+
+
+func test_a_capsule_floats() -> void:
+	var ship := await _over_the_sea(&"Sparrow", 14.0, 5.0, 0.0, true)
+	for k in 3:
+		ship.activate_stage()
+	ship.core.throttle = 0.0
+	for stage in fleet.get_stages():
+		fleet.remove(stage)
+	var up := world.get_vertical(Vector3.ZERO)
+	var upside_down := Basis(Quaternion(Vector3.UP, (up * -1.0 + up.cross(Vector3.RIGHT) * 0.2).normalized()))
+	ship._change_state(Vessel.State.FLYING)
+	ship.core.from_body(world, Transform3D(upside_down, up * -10.0 - upside_down * ship.center_of_mass), up * -6.0, Vector3.ZERO) # The worst way.
+	Engine.time_scale = 2.0
+	await _wait(func() -> bool: return ship.state in [Vessel.State.RESTING, Vessel.State.DESTROYED], 8000)
+	check_equal(ship.state, Vessel.State.RESTING, "it survives")
+	var i := ship.core.get_instruments(world)
+	check(absf(i["height"]) < 2.0, "at the surface: %.1f m" % i["height"])
+	check(Vector3(i["nose"]).dot(i["up"]) > 0.8, "with its nose up: %.2f" % Vector3(i["nose"]).dot(i["up"]))
+	check(scene.can_finish(), "and home")
+
+
+## It has its own oxygen. But the water presses against it, so it does not become a submarine.
+func test_an_engine_goes_on_under_water() -> void:
+	var ship := await _over_the_sea(&"Sparrow", 9.0, 5.0, 0.0)
+	await _wait(func() -> bool: return ship.core.get_instruments(world)["height"] < -1.0, 600)
+	check_equal(ship.state, Vessel.State.TOUCHING, "slowly into the water")
+	ship.activate_stage()
+	ship.core.throttle = 1.0
+	Engine.time_scale = 3.0
+	await tree.physics_frame
+	await tree.physics_frame
+	ship._update_instruments()
+	var at_first: float = ship.instruments["thrust"]
+	check(at_first > 90000.0, "it burns: %.0f N" % at_first)
+	var deepest := 0.0
+	for k in 1800:
+		await tree.physics_frame
+		deepest = minf(deepest, ship.core.get_instruments(world)["height"])
+	ship._update_instruments()
+	check(ship.instruments["thrust"] > 1000.0 and ship.instruments["thrust"] < at_first * 0.75, "weaker down there: %.0f N" % ship.instruments["thrust"])
+	check(deepest < -10.0 and deepest > -90.0, "%.0f m deep at most" % -deepest)
+	scene._camera.make_current()
+	for k in 3:
+		await tree.process_frame
+	check(world.get_height_of(scene._camera.global_position) < 0.0, "the camera goes along")
+	# Without thrust the water lifts it again.
+	ship.core.throttle = 0.0
+	await _wait(func() -> bool: return ship.core.get_instruments(world)["height"] > -3.0, 9000)
+	check(ship.core.get_instruments(world)["height"] > -3.0, "up again")
+
+
+## Saved in the water and loaded again: nothing has crashed.
+func test_loading_under_water() -> void:
+	var ship := await _over_the_sea(&"Sparrow", 9.0, 5.0, 0.0)
+	await _wait(func() -> bool: return ship.core.get_instruments(world)["height"] < -1.0, 600)
+	ship.activate_stage()
+	ship.core.throttle = 1.0
+	Engine.time_scale = 3.0
+	await _wait(func() -> bool: return ship.core.get_instruments(world)["height"] < -12.0, 3000)
+	Engine.time_scale = 1.0
+	var deep: float = ship.core.get_instruments(world)["height"]
+	check_equal(scene._saves.save("sea", null), OK, "saved %.0f m deep" % -deep)
+	scene.load_game("sea")
+	for i in 60:
+		await tree.physics_frame
+	check_equal(vessel.state, Vessel.State.TOUCHING, "still swims")
+	check(absf(vessel.core.get_instruments(world)["height"] - deep) < 5.0, "where it was: %.0f m" % vessel.core.get_instruments(world)["height"])
+	scene.go_to_base()
+	check(is_instance_valid(vessel) == false or vessel == null or vessel.state != Vessel.State.DESTROYED, "and may be left there")
+	check(fleet.get_ships().size() == 1, "it is still known")
+	Saves.delete("sea")
+
+
+## Nobody looks: the same limits.
+func test_far_away_ships_and_the_sea() -> void:
+	for way: Array in [[8.0, Vessel.State.RESTING], [30.0, Vessel.State.DESTROYED]]:
+		var ship := await _over_the_sea(&"Sparrow", 5.0, way[0], 0.0, true)
+		ship.is_followed = false
+		ship.set_process(false)
+		ship.hand_over()
+		for k in 400:
+			if ship.state != Vessel.State.FLYING:
+				break
+			ship.go_on(0.02, false)
+		check_equal(ship.state, way[1], "with %.0f m/s: %.1f at the water" % [way[0], ship.ground_velocity.length()])
+		if ship.state == Vessel.State.RESTING:
+			fleet.remove(ship)
+		await tree.process_frame
+
+
 func test_engines_dig_and_the_lander_stands_in_it() -> void:
 	await _above(2, Vector3(1.0, 0.2, 0.3), 1500.0, 20.0, 0.0)
 	var guide: FlightGuide = scene.pilot.guide

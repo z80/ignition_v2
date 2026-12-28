@@ -133,6 +133,15 @@ the fuel is not enough or the engine is too weak.
 **Craters.** Engines dig into the ground at landings and launches; each one makes the same crater larger. Crashes leave bigger ones, by
 speed and by the fuel that was left. They stay forever and are saved. The launch pad, the road and the hall stay whole.
 
+### Into the sea
+
+![A dive, an engine under water, a splashdown](images/sea.jpg)
+
+- **Water is hard for whoever is fast.** More than 15 m/s straight down, or 50 m/s along the surface, and nothing is left of the ship. A parachute
+  brings a capsule down with about 7 m/s: it floats, nose up, and Enter ends the mission. Long stages lie down on their side.
+- **An engine goes on under water**, since a rocket brings its own oxygen. But the water presses against it: the deeper, the less thrust. So nobody
+  gets much deeper than about 50 m, and without thrust the ship comes up again.
+
 ### To the Moon
 
 ![To the Moon and back](images/moon_flight.jpg)

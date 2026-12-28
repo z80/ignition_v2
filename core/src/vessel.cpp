@@ -170,7 +170,7 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 			}
 			if (fuel > 0.0) {
 				const double full = p.thrust / p.exhaust_space; // kg/s
-				const double exhaust = p.exhaust_space + (p.exhaust_ground - p.exhaust_space) * std::min(air.pressure, 1.5);
+				const double exhaust = p.exhaust_space + (p.exhaust_ground - p.exhaust_space) * air.pressure; // Deep in water nothing is left.
 				const double thrust = std::max(full * exhaust, 0.0) * throttle;
 				burning.push_back({ i, thrust });
 				out.flow += full * throttle;

@@ -863,6 +863,15 @@ double IgnWorldView::height_over_sea(const ign::Flight &flight) const {
 	return bodies[flight.reference].sea ? flight.motion.r.length() - star_system->core().body(flight.reference).radius : 1e30;
 }
 
+bool IgnWorldView::is_over_sea(const ign::Flight &flight) const {
+	const Drawn &d = bodies[flight.reference];
+	if (!d.sea || !d.terrain) {
+		return false;
+	}
+	const ign::Quat to_body = star_system->core().orientation(flight.reference, flight.time).conjugate();
+	return d.terrain->get_terrain().ground(to_body * flight.motion.r.normalized()) < 0.0;
+}
+
 void IgnWorldView::set_things_reach(double value) {
 	value = CLAMP(value, 0.1, 4.0);
 	if (value != things_reach) {

@@ -10,6 +10,7 @@ var vessel: Vessel
 
 var _up := Vector3.UP
 var _shake := 0.0
+var _dives := false ## Below the surface of the sea, together with the vessel.
 var _glow: OmniLight3D ## In the dark the vessel stays visible.
 
 
@@ -59,9 +60,16 @@ func _process(delta: float) -> void:
 	var close := 1.0 + 2.5 * exp(-maxf(vessel.instruments["ground_height"], 0.0) / 80.0)
 	var rattle := Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * _shake * close * (0.06 + distance * 0.004) * float(Settings.get_value("access", "camera_shake"))
 	global_transform = Transform3D(Basis.looking_at(look, _up), middle - look * distance + rattle)
-	# Not below the ground.
+	# Not below the ground, and either above or below the surface of the sea, but not in it.
 	var world := vessel.world
-	if vessel.instruments["ground_height"] < distance * 2.0 + 50.0:
+	var deep: float = -vessel.instruments["height"] if world.has_sea() else 0.0
+	_dives = deep > (4.0 if _dives else 8.0)
+	if _dives:
+		var under := (world.get_ground(global_position) - global_position).dot(_up)
+		if under < 1.0:
+			global_position -= _up * (1.0 - under)
+			look_at(middle, _up)
+	elif vessel.instruments["ground_height"] < distance * 2.0 + 50.0:
 		var ground := world.get_ground(global_position)
 		var above := (global_position - ground).dot(_up)
 		if above < 0.6:

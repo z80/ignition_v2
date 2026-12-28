@@ -504,6 +504,11 @@ double IgnVessel::get_clearance(IgnWorldView *world) const {
 	return world->height_over_ground(vessel.flight) - reach_down(vessel.flight.motion.r.normalized());
 }
 
+double IgnVessel::get_sea_clearance(IgnWorldView *world) const {
+	ERR_FAIL_NULL_V(world, HUGE_VAL);
+	return world->is_over_sea(vessel.flight) ? world->height_over_sea(vessel.flight) - reach_down(vessel.flight.motion.r.normalized()) : HUGE_VAL;
+}
+
 void IgnVessel::begin_rest(IgnWorldView *world) {
 	ERR_FAIL_NULL(world);
 	const ign::Quat body = world->system_core().orientation(vessel.flight.reference, vessel.flight.time).conjugate();
@@ -711,9 +716,16 @@ PackedVector3Array IgnVessel::get_push(IgnWorldView *world, double delta) {
 	PackedVector3Array out;
 	ERR_FAIL_NULL_V(world, out);
 	take_shape();
-	const ign::AirState air = world->air_at(vessel.flight);
+	ign::AirState air = world->air_at(vessel.flight);
+	// An engine has its own oxygen and goes on under water, but every 10 m weigh as much as all the air.
+	air.pressure += std::max(-world->height_over_sea(vessel.flight), 0.0) / 10.1;
 	const ign::MassProperties m = vessel.mass();
-	last = vessel.forces(air, controls, m, delta);
+	// Whoever only floats does not hold an attitude against the sea.
+	ign::Controls wanted = controls;
+	if (world->height_over_sea(vessel.flight) < 0.5 && controls.throttle == 0.0) {
+		wanted.hold = ign::Controls::Hold::Off;
+	}
+	last = vessel.forces(air, wanted, m, delta);
 	vessel.pushed += vessel.q * last.push * (delta / m.mass);
 	vessel.consume(air, controls, delta);
 	const ign::Quat to_world = world->to_fixed().conjugate();
@@ -729,6 +741,18 @@ PackedVector3Array IgnVessel::get_push(IgnWorldView *world, double delta) {
 		const double under = std::min(depth / 1.6, 1.0);
 		a += r.normalized() * (9.81 * 2.0 * under) - v * (1.6 * under);
 		torque -= to_world * (vessel.spin() - planet) * (m.inertia.row[0].x * 1.5 * under);
+		// A capsule is heavy at the bottom: it turns its nose up, like Apollo did with balloons. Whatever is long lies down.
+		if (controls.throttle == 0.0) {
+			const ign::Vec3 nose = vessel.q * ign::Vec3(0, 1, 0), above = r.normalized(), side = vessel.q * ign::Vec3(1, 0, 0);
+			const double steep = nose.dot(above);
+			ign::Vec3 way;
+			if (high.y - low.y < 1.6 * std::max(high.x - low.x, high.z - low.z)) {
+				way = steep > -0.98 ? nose.cross(above) : side;
+			} else {
+				way = std::abs(steep) < 0.98 ? above.cross(nose) * steep : side * 0.2;
+			}
+			torque += to_world * way * (m.inertia.row[0].x * 1.8 * under);
+		}
 	}
 	out.push_back(to_godot(to_world * (vessel.q * last.force + a * m.mass)));
 	out.push_back(to_godot(torque));
@@ -1415,6 +1439,7 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("read", "data"), &IgnVessel::read);
 	ClassDB::bind_method(D_METHOD("drift", "world", "until", "burns_up"), &IgnVessel::drift);
 	ClassDB::bind_method(D_METHOD("get_clearance", "world"), &IgnVessel::get_clearance);
+	ClassDB::bind_method(D_METHOD("get_sea_clearance", "world"), &IgnVessel::get_sea_clearance);
 	ClassDB::bind_method(D_METHOD("begin_rest", "world"), &IgnVessel::begin_rest);
 	ClassDB::bind_method(D_METHOD("settle", "world"), &IgnVessel::settle);
 	ClassDB::bind_method(D_METHOD("keep", "world"), &IgnVessel::keep);
