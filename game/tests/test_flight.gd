@@ -897,6 +897,23 @@ func test_raven_takeoff() -> void:
 	await _takeoff_raven(ReadyMade.get_design(&"Raven"))
 
 
+func test_raven_mk_ii_takeoff() -> void:
+	check(&"Raven Mk II" in ReadyMade.get_titles(), "listed under Ready-made")
+	var original := ReadyMade.get_design(&"Raven Mk II")
+	var design := VesselDesign.from_dictionary(JSON.parse_string(JSON.stringify(original.to_dictionary())))
+	var mains := design.parts.filter(func(p: VesselDesign.Part) -> bool: return p.id == &"wing_cranked")
+	check_equal(mains.size(), 2, "two cranked main wings after reload")
+	for part: VesselDesign.Part in mains:
+		var info := part.get_info()
+		check(part.mirror_pair and info.wing.sweep > info.wing.outer, "mirrored arrow with reduced outer sweep")
+		var wing := PartCatalogue.make(part.id) as WingPart
+		wing.configure(info.wing)
+		var tip := part.at * wing.span_point(1.0)
+		wing.free()
+		check_near(tip.z - part.at.origin.z, 4.15 * sin(deg_to_rad(8.0)), 0.001, "tip rises above its mount")
+	await _takeoff_raven(design)
+
+
 func test_a71_cranked_takeoff() -> void:
 	var design := ReadyMade.get_design(&"Raven")
 	for part in design.parts:
