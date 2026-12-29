@@ -924,6 +924,27 @@ Closest approach is marked with distance, speed and time in all views.
 
 **Transfer planner.** Choose a target; a chart shows the cost for each departure date and flight time (Lambert's problem). A click on it creates the manoeuvre nodes, followed by suggested small corrections on the way. In the prototype the best flight costs 5.9 km/s in total and takes 220 days, close to real missions.
 
+#### Surface destinations (decided, not yet implemented)
+
+**Two independent selections.** A vessel target is for rendezvous and docking. A destination is a fixed point on a celestial body. A pilot can follow both at once. Selecting or clearing a destination must not change the vessel target, docking ports, manoeuvres or autopilot. Surface guidance is visual; it does not steer the vehicle.
+
+**Getting home.** On foot or in flight, **H** selects the centre of the home base in one press. There is one point for everyone, including aircraft, not separate points for the launch pad and runway. **K** opens the destinations window. Both are remappable actions (section 6.12). **Y** still cycles vessel targets and **N** still plans the next autopilot step. The hangar keeps its own controls.
+
+**Destinations window.** Start on the current celestial body. Let the player choose another body and list names under *Bases*, *Discovered* and *My locations*. No distance or bearing columns. Select or clear a destination, mark the current location, and rename or delete personal waypoints only. The Inspector parameter `pause_on_navigation` defaults to `true`, so a jet does not fly on while the player types a name. When disabled, opening the window leaves simulation running. Closing it restores the previous pause state; it must not resume a game that was already paused.
+
+**Guidance.** Keep pink for vessels. Use a small cyan outline square on a vertical stick for a surface destination, consistently in the view, on the navigation ball and on the planetary map. Show only the selected destination’s name, surface distance and bearing on the HUD. Use an edge arrow when it is off screen. Follow the shortest route over the sphere, with bearing clockwise from local geographical north. Beyond the horizon, indicate the horizontal direction of travel, not a line through the planet.
+
+**Discovery and saving.** The agency shares discoveries and personal waypoints across crew and vehicles in one saved game. Each vehicle remembers its own selection. Store a stable identifier, name, kind, celestial body identifier, latitude and longitude, not scene coordinates. A mark in flight records the ground directly below. Keep a destination selected across interplanetary travel; show local surface guidance only on its own body. A new game starts with known bases only. Older saves without navigation data must still load.
+
+**Proposed discovery thresholds, to test:** within 170 m on foot, or within 1 km horizontally and below 1 km above local terrain in flight. Record a village once and announce its name on first discovery. No discovery by browsing the map or passing in orbit. Fox villages have ordinary names and markers; navigation never reveals who lives there.
+
+| Stage | Scope |
+|---|---|
+| N1 | Surface position and selection, home shortcut, HUD and navigation ball guidance |
+| N2 | Destinations window, pause option, named personal waypoints and saving |
+| N3 | Automatic village discovery and persistence |
+| N4 | Planetary map and interplanetary destination selection |
+
 ### 6.11 Astronaut and residents
 
 The old astronaut was a simulated body, held upright by a feedback torque. That is hard to tune and not much fun: he leans, wobbles and slides. **Decided: kinematic on the ground, simulated in space.**
@@ -1101,6 +1122,7 @@ Each situation has its own set of controls, so the same key can do different thi
 | Hangar | Place, rotate, copy, symmetry, undo |
 | Map | Select, add manoeuvre, focus |
 
+- **Planned, on foot and in flight:** H selects the centre of the home base; K opens Destinations (section 6.10).
 - **Every action can be reassigned** for keyboard, mouse, gamepad and joystick, with two entries each. The menu shows conflicts within a set, and offers presets and "reset".
 - Axes have dead zone, curve and inversion.
 - Holding or switching can be chosen, for example for sprinting.
@@ -1841,6 +1863,7 @@ Practices that make this reliable:
 | 31 | Launch pad | **Empty**, until the player brings a rocket. Only the main menu shows one |
 | 32 | Radiation | **A dose for everybody; at the limit home, glowing blue.** No storms for now; glow and ticks only at the base |
 | 33 | Who sits where | **The player decides, always.** Nothing moves people by itself, not even the autopilot |
+| 34 | Surface navigation | **Independent of vessel targeting.** One home base point, a cyan square on a stick, and distance and bearing only for the selected destination. The window can pause simulation (section 6.10). |
 
 Still open, none of them blocks M0:
 
