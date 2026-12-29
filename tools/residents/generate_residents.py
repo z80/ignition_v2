@@ -236,13 +236,26 @@ def lumps(p, fine=1.0):
 def fur_colour(colour):
     return lambda p, n: np.clip(colour*(.96 + .10*lumps(p)[:, None]), 0, 1)
 
-FOX_EAR_SCALE = np.array([.77, .74, .80])/1.5
-FOX_EAR_TILT = np.radians(18)  # Outwards from the previous ear axis.
-FOX_EAR_BASE = V(.153, 1.362, .018)
+# Ear proportions and outward lean, pile lengths, tail section radii and sway at each joint.
+ANIMAL_SHAPES = {
+    'fox': dict(scale=np.array([.77, .74, .80])/1.5, tilt=18, ear_fur=.056,
+                radii=[.038, .062, .095, .110, .084, .014], tail_fur=.078, swing=(14, 9, 7, 5, 4)),
+    'cat': dict(scale=(.56, .46, .49), tilt=-11, ear_fur=.016,
+                radii=[.031, .033, .032, .030, .028, .024], tail_fur=.012, swing=(10, 8, 10, 15, 18)),
+    'wolf': dict(scale=(.65, .56, .66), tilt=6, ear_fur=.038,
+                 radii=[.045, .076, .086, .077, .059, .018], tail_fur=.062, swing=(12, 9, 6, 4, 3)),
+}
+EAR_BASE = V(.153, 1.362, .018)
 
 
-def fox_tail_path():
-    """Keep the five segment lengths but let the brush hang below the hips."""
+def animal_tail_path(species):
+    """Five segments: an upright hook, a low plume or the white-tipped fox brush."""
+    if species == 'cat':
+        return np.array([(0, .555, -.085), (0, .51, -.29), (0, .58, -.48),
+                         (0, .825, -.535), (0, 1.01, -.49), (0, 1.045, -.365)])
+    if species == 'wolf':
+        return np.array([(0, .555, -.085), (0, .495, -.255), (0, .38, -.39),
+                         (0, .287, -.525), (0, .240, -.675), (0, .213, -.818)])
     lengths = np.hypot([.055, .045, .015, .090, .155], [.155, .155, .155, .130, .090])
     pitch = np.radians([31, 30, 24, 16, 2])
     offsets = np.column_stack([np.zeros(5), -lengths*np.sin(pitch), -lengths*np.cos(pitch)])
@@ -262,18 +275,20 @@ class Person:
         self.hair_bones = [f"hair{i}" for i in range(len(path) - 1)]
         for i, bone in enumerate(self.hair_bones):
             self.bones[bone] = ("head" if i == 0 else f"hair{i - 1}", path[i], path[i + 1])
-        if o.get('fox'):
-            sx, sy, sz = FOX_EAR_SCALE
-            cs, sn = np.cos(FOX_EAR_TILT), np.sin(FOX_EAR_TILT)
+        if o.get('animal'):
+            self.animal = ANIMAL_SHAPES[o['animal']]
+            sx, sy, sz = self.animal['scale']
+            tilt = np.radians(self.animal['tilt'])
+            cs, sn = np.cos(tilt), np.sin(tilt)
             # The ears emerge above the rolled rim of the full-sized knit cap.
-            self.ear_base = V(.293, 1.452, .032) if o.get('cover') == 'pompom' else FOX_EAR_BASE
+            self.ear_base = V(.293, 1.452, .032) if o.get('cover') == 'pompom' else EAR_BASE
             tip = self.ear_base + .308*V(.285*sx*cs + sy*sn, sy*cs - .285*sx*sn, .065*sz)
             for side in (-1, 1):
                 name = 'earL' if side > 0 else 'earR'
                 mirror = V(side, 1, 1)
                 self.bones[name] = ('head', self.ear_base*mirror, tip*mirror)
             # Centred in the rest pose. The animation, not the mesh, chooses the side.
-            self.tail = fox_tail_path()
+            self.tail = animal_tail_path(o['animal'])
             for i, (a, b) in enumerate(zip(self.tail, self.tail[1:])):
                 self.bones[f'tail{i}'] = ('hips' if i == 0 else f'tail{i-1}', a, b)
         self.names = list(self.bones)
@@ -346,7 +361,7 @@ class Person:
             d = smin(d, chin, k=.035)
             n = o.get("nose", 1.0)
             d = smin(d, ell(p, (0, hc - .035, .205), (.022*n, .026*n, .034*n)), k=.022)
-            if not o.get('fox'):
+            if not o.get('animal'):
                 for s in (1, -1):
                     d = smin(d, ell(p, (s*.208, hc - .02, -.015), (.024, .045, .034)), k=.015)
             return smin(d, cap(p, (0, .93, -.01), (0, 1.06, -.005), .056 if fem else .064), k=.03)
@@ -710,18 +725,22 @@ class Person:
             self.winter(o, fem, wide, skin)
         else:
             self.clothes(o, fem, wide, skin)
-        if o.get('fox'):
-            self.fox_features(o)
+        if o.get('animal'):
+            self.animal_features(o)
 
-    def fox_features(self, o):
+    def animal_features(self, o):
         """Preview residents only. The ears replace human ears; the tail grows from the pelvis."""
         coat = srgb(o['hair'])
         cream = srgb('#fff1d5')
-        dark = srgb('#42232a')
+        species = o['animal']
+        dark = srgb('#42232a') if species == 'fox' else coat*.36
+        if species == 'wolf':
+            cream = srgb('#ebe8df')
 
         def ear_coordinates(p):
-            sx, sy, sz = FOX_EAR_SCALE
-            cs, sn = np.cos(FOX_EAR_TILT), np.sin(FOX_EAR_TILT)
+            sx, sy, sz = self.animal['scale']
+            tilt = np.radians(self.animal['tilt'])
+            cs, sn = np.cos(tilt), np.sin(tilt)
             dx = np.abs(p[..., 0]) - self.ear_base[0]
             dy = p[..., 1] - self.ear_base[1]
             y = (sn*dx + cs*dy)/sy
@@ -732,9 +751,11 @@ class Person:
         def ear(p):
             x, y, z = ear_coordinates(p)
             taper = .125 - .37*y
+            if species == 'wolf':
+                taper += .014*np.clip(y/.24, 0, 1)
             outer = smax(np.hypot(x, z*1.44) - taper, np.maximum(-y, y - .308), k=.024)
             hollow = np.hypot(x, (z - .073 + .18*y)*1.2) - (.091 - .34*y)
-            return smax(outer, -hollow, k=.012)*min(FOX_EAR_SCALE)
+            return smax(outer, -hollow, k=.012)*min(self.animal['scale'])
 
         def ear_colour(v, normals):
             x, y, z = ear_coordinates(v)
@@ -748,24 +769,44 @@ class Person:
             # Plush edges, shorter pile inside so the pink centre stays visible.
             x, y, z = ear_coordinates(v)
             inside = (z > 0) & (np.abs(x) < .082 - .31*y)
-            return np.where(inside, .022, .056)
+            return np.where(inside, min(.022, self.animal['ear_fur']*.45), self.animal['ear_fur'])
 
         for side, bone in [(1, 'earL'), (-1, 'earR')]:
-            offset = (self.ear_base - FOX_EAR_BASE)*V(side, 1, 1)
+            offset = (self.ear_base - EAR_BASE)*V(side, 1, 1)
             lo, hi = sorted((side*.002, side*.31))
             self.add(ear, V(lo, 1.29, -.10) + offset, V(hi, 1.57, .15) + offset, .004,
                      ear_colour, [bone], .86, fur=ear_fur)
 
-        radii = [.038, .062, .095, .110, .084, .014]
+        radii = self.animal['radii']
+        path = self.tail
+        if species == 'cat':
+            # Round the hook without adding joints to the animation rig.
+            profile = np.column_stack([path, radii])
+            for _ in range(2):
+                a, b = profile[:-1], profile[1:]
+                corners = np.stack([.75*a + .25*b, .25*a + .75*b], axis=1)
+                profile = np.vstack([profile[0], corners.reshape(-1, 4), profile[-1]])
+            path, radii = profile[:, :3], profile[:, 3]
 
         def brush(p):
             segments = [cap(p, a, b, r, end) for a, b, r, end in
-                        zip(self.tail, self.tail[1:], radii, radii[1:])]
-            return smin(*segments, k=.052)
+                        zip(path, path[1:], radii, radii[1:])]
+            return smin(*segments, k=.005 if species == 'cat' else .052)
+
+        tail = srgb(o.get('tail_colour', o['hair']))
+        tip = srgb(o.get('tail_tip', '#fff1d5'))
 
         def tail_colour(v, normals):
+            if species == 'cat':
+                # Tabby rings around the upright part and a dark hook at the tip.
+                stripe = (v[:, 1] > .62) & (np.cos(43*v[:, 1]) > .10)
+                return np.where((stripe | (v[:, 1] > .97))[:, None], dark, coat)
+            if species == 'wolf':
+                under = np.clip(-normals[:, 1:2], 0, 1)**2
+                grey = coat*(.65 + .35*np.clip((v[:, 2:3]+.7)/.4, 0, 1))
+                return grey*(1 - under) + cream*under
             border = self.tail[4, 2] + .013*np.cos(60*v[:, 0])
-            return np.where((v[:, 2] < border)[:, None], cream, coat)
+            return np.where((v[:, 2] < border)[:, None], tip, tail)
 
         def tail_weights(v):
             # Nearest point along the centre line, interpolating between neighbouring joints.
@@ -779,7 +820,7 @@ class Person:
             return np.maximum(1 - np.abs(np.minimum(at, 4)[:, None] - np.arange(5)), 0)
 
         self.add(brush, self.tail.min(axis=0) - .155, self.tail.max(axis=0) + .155, .007,
-                 tail_colour, [f'tail{i}' for i in range(5)], .94, tail_weights, fur=.078)
+                 tail_colour, [f'tail{i}' for i in range(5)], .94, tail_weights, fur=self.animal['tail_fur'])
 
     def limbs(self, p, arm, leg, wide=1.0):
         out_a, out_l = [], []
@@ -964,8 +1005,8 @@ class Person:
         self.add(lambda p: smax(union(*[ell(p, (s*.093, .034, .045), (.069, .050, .113)) for s in (1, -1)]), np.abs(p[..., 1] - .014) - .014, k=.004), (-.20, -.01, -.09), (.20, .05, .19), .0085, V(.10, .09, .085), ["footL", "footR"], .8)
         if kind in ("thick", "warmers"):
             low_, high_ = (.195, .235) if kind == "thick" else (.110, .262)
-            fox_fit = kind == "warmers" and o.get("fox")
-            if fox_fit:
+            animal_fit = kind == "warmers" and o.get("animal")
+            if animal_fit:
                 low_, high_ = .155, .258
 
             def warmers(p):
@@ -974,13 +1015,13 @@ class Person:
                 rings = []
                 for side in (1, -1):
                     for y in np.arange(low_, high_, .034):
-                        r = .076 + .11*(y - low_) if fox_fit else radius
+                        r = .076 + .11*(y - low_) if animal_fit else radius
                         rings.append(cap(p, (side*x, y, -.004), (side*x, y + .012, -.004), r))
                 return smin(*rings, k=.02) - .004*lumps(p, 1.5)
 
             def warmer_fur(v):
                 length = .075*np.clip(.30 + (np.abs(v[:, 0]) - .045)/.07, .22, 1)
-                if fox_fit:
+                if animal_fit:
                     # Leave the boots visible and keep the tips above the soles.
                     length *= np.clip((v[:, 1] - .070)/.095, .10, 1)
                 return length
@@ -1109,6 +1150,8 @@ class Person:
             else:
                 self.paint(coat, lambda p: np.maximum.reduce([np.abs(p[..., 0] - .030) - .005, .14 - p[..., 1], -p[..., 2]]), main*.62, (-.02, .12, .0), (.08, .90, .34), .0070, body, .8, .003)
                 for y in (.735, .665, .595, .525, .455, .385, .315):  # Buttons.
+                    if jacket and y < hem_y + .030:
+                        continue
                     self.add(lambda p, y=y: ell(p, (-.012, y, surface_z(coat, -.012, y) + .004), (.017, .017, .009)), (-.05, y - .04, .05), (.03, y + .04, .30), .0055, srgb(o["trim"]), ["hips", "spine"], .35)
 
             def hem_of_fur(p):
@@ -2121,32 +2164,82 @@ def animation_clips(look, style, vertices):
 
 
 # Not part of CAST, CROWD or VILLAGERS. Only the private preview requests these names.
-FOX_PREVIEW = [
-    dict(name='Pippa', sex='f', fox=True, skin='#f2bf98', hair='#c55b25',
+ANIMAL_PREVIEW = [
+    dict(name='Pippa', sex='f', animal='fox', skin='#f2bf98', hair='#c55b25',
          style='waves', hair_length=.16,  # Waist-length waves, clear of the tail root.
          shape='slim', iris='#307969', shirt='#fff1d5', pattern='stripes', accent='#288b82',
          bottom='#245967', belt='#803e2b', smile=1.1,
          boot='warmers', boots='#286665', warmers='#cdeae2'),
-    dict(name='Rowan', sex='m', fox=True, skin='#c98963', hair='#a04620', style='tousled',
+    dict(name='Rowan', sex='m', animal='fox', skin='#c98963', hair='#a04620', style='tousled',
          iris='#735022', glasses='round', frame='#462724', shirt='#f8e8c9', accent='#356096',
          pattern='vest', bottom='#3d465b', nose=1.05, smile=1.3, seed=14,
          boot='warmers', boots='#49342d', warmers='#f2dfbc'),
+    dict(name='Shiori', sex='f', animal='fox', skin='#eaba98', hair='#e1e6f1',
+         tail_colour='#fffdf8', tail_tip='#ccd6ee', style='waist', hair_length=.33,
+         shape='slim', iris='#49519b', eyeliner='#372b42', shirt='#b6364e',
+         pattern='checks', accent='#f7bab6', bottom='#35324e', belt='#512941',
+         boot='warmers', boots='#822d45', warmers='#fff5ec', smile=1.15),
+    dict(name='Aoi', sex='f', animal='fox', skin='#b77a52', hair='#6db6e5',
+         tail_colour='#85cffa', tail_tip='#effaff', style='ponytail', hair_length=.24,
+         shape='hourglass', iris='#24486d', glasses='round', frame='#203b64',
+         shirt='#ffdb70', dungarees=True, accent='#f6b83b', bottom='#285481', belt='#243858',
+         boot='warmers', boots='#20456c', warmers='#bcddff', smile=1.3),
+    dict(name='Sakura', sex='f', animal='fox', skin='#f5d0b6', hair='#e685a9',
+         tail_colour='#f795be', tail_tip='#fff0f6', style='braid', hair_length=.47,
+         shape='curvy', iris='#744367', eyeliner='#56253c', shirt='#ffecdc',
+         pattern='vest', accent='#903d6e', bottom='#573858', belt='#502941',
+         boot='warmers', boots='#6a3251', warmers='#ffcadb', smile=1.2),
+    dict(name='Haru', sex='m', animal='fox', skin='#db9c6a', hair='#a8bbc9',
+         tail_colour='#f5faff', tail_tip='#afcfeb', style='swept', iris='#2e7483',
+         shirt='#367875', pattern='stripes', accent='#fcdf9b', bottom='#313955',
+         boot='warmers', boots='#28364b', warmers='#dbe8ec', smile=1.15),
+    dict(name='Mina', sex='f', animal='cat', skin='#edb68e', hair='#392c3e', style='waist',
+         shape='slim', hair_length=.32, iris='#6e9b48', eyeliner='#211628',
+         shirt='#e96374', bottom='#403650', accent='#ffe0b2', belt='#793e54',
+         boot='warmers', boots='#613749', warmers='#ffe5cb', smile=1.2),
+    dict(name='Kit', sex='m', animal='cat', skin='#ae7453', hair='#ab7545', style='sidepart',
+         iris='#4b927a', shirt='#f5b84b', accent='#803b38', pattern='checks', bottom='#324963',
+         boot='warmers', boots='#643b2e', warmers='#ffdf9f', smile=1.3, seed=13),
+    dict(name='Yara', sex='f', animal='wolf', skin='#8e583c', hair='#464857', style='waves',
+         shape='hourglass', hair_length=.17, glasses='round', frame='#bd8847', iris='#be8437',
+         shirt='#88539b', accent='#eed7fb', pattern='stripes', bottom='#363854', belt='#492851',
+         boot='warmers', boots='#422c4c', warmers='#eadcf9', smile=1.25, seed=3),
+    dict(name='Bram', sex='m', animal='wolf', skin='#efc6a2', hair='#353842', style='swept',
+         iris='#4e7fa6', brow=1.1, nose=1.1, wide=1.04, shirt='#e7ebdf', pattern='vest',
+         accent='#2a7468', bottom='#343c49', tie='bow', boot='warmers', boots='#233d42',
+         warmers='#c4d3d2', smile=.85, smirk=.4),
 ]
-FOX_WINTER = {
+ANIMAL_WINTER = {
     'Pippa': dict(coat_colour='#72b9b4', hat_colour='#47948e', trim='#cdeae2', collar='#cdeae2',
                   cover='pompom', fitted_jacket=True, hem_of_coat=.546, front_fur=True, mittens='#388681'),
     'Rowan': dict(coat_colour='#324c78', hat_colour='#324c78', trim='#f2dfbc',
                   scarf='#cf512b', mittens='#b74928'),
+    'Shiori': dict(coat_colour='#b53751', hat_colour='#a92647', trim='#fff0e7', collar='#fff0e7',
+                   cover='pompom', fitted_jacket=True, hem_of_coat=.52, mittens='#942a47'),
+    'Aoi': dict(coat_colour='#3065a4', hat_colour='#264772', trim='#bbdeff',
+                fur=False, hem_of_coat=.475, flare=.035, scarf='#ffc450', mittens='#214673'),
+    'Sakura': dict(coat_colour='#ce608a', hat_colour='#a64777', trim='#ffcadb', collar='#ffcadb',
+                   cover='pompom', fitted_jacket=True, hem_of_coat=.55, front_fur=True, mittens='#a64777'),
+    'Haru': dict(coat_colour='#387672', hat_colour='#193e51', trim='#dbe8ec',
+                 scarf='#f7b548', mittens='#205459'),
+    'Mina': dict(coat_colour='#c84962', hat_colour='#aa344d', trim='#ffe5cb', collar='#ffe5cb',
+                 cover='pompom', fitted_jacket=True, hem_of_coat=.546, front_fur=True, mittens='#ac3b4b'),
+    'Kit': dict(coat_colour='#d58c2d', hat_colour='#964326', trim='#ffdf9f',
+                scarf='#9b3a34', mittens='#753c29'),
+    'Yara': dict(coat_colour='#825e9f', hat_colour='#725494', trim='#eadcf9', collar='#eadcf9',
+                 cover='pompom', fitted_jacket=True, hem_of_coat=.546, front_fur=True, mittens='#684479'),
+    'Bram': dict(coat_colour='#22645b', hat_colour='#25494c', trim='#c4d3d2',
+                 scarf='#d68837', mittens='#334455'),
 }
 
 
-def animate_fox(clips):
+def animate_animal(clips, species):
     """A travelling sway down the brush, with a smaller ear flick in the same loop."""
     for title, (_, keys) in clips.items():
         for i, (pose, _) in enumerate(keys):
             phase = 2*np.pi*i/(len(keys) - 1)
             moving = title in ('walk', 'run')
-            for j, swing in enumerate((14, 9, 7, 5, 4)):
+            for j, swing in enumerate(ANIMAL_SHAPES[species]['swing']):
                 t = phase - j*.40
                 pose[f'tail{j}'] = [(Y_, swing*(1 if moving else .55)*np.sin(t)),
                                     (X, 1.6*np.cos(2*t))]
@@ -2159,8 +2252,8 @@ def make(task):
     person = Person(**look, coarse=triangles < 10000, **({"suit": True} if suffix else {}))
     mesh = person.mesh(triangles)
     clips = animation_clips(look, style, mesh["v"])
-    if look.get('fox'):
-        animate_fox(clips)
+    if look.get('animal'):
+        animate_animal(clips, look['animal'])
     write_glb(file, person, mesh, clips)
     return f"{file} {len(mesh['f'])} triangles"
 
@@ -2205,12 +2298,13 @@ def main():
         tasks.append((winter, style, "", triangles, folder / "village" / f"{stem}.glb"))
         if look['name'] == 'Imani':
             tasks.append(({**winter, 'front_fur': True}, style, "", triangles, folder / 'village' / f'{stem}_fur.glb'))
-    (folder / 'fox').mkdir(exist_ok=True)
-    for look in FOX_PREVIEW:
+    for look in ANIMAL_PREVIEW:
+        animal_folder = folder / look['animal']
+        animal_folder.mkdir(exist_ok=True)
         style = STYLES[1 if look['sex'] == 'f' else 0]
-        winter = {**look, 'winter': True, 'cover': 'earband', **FOX_WINTER[look['name']]}
+        winter = {**look, 'winter': True, 'cover': 'earband', **ANIMAL_WINTER[look['name']]}
         for outfit, suffix in [(look, ''), (winter, '_winter')]:
-            file = folder / 'fox' / f"{look['name'].lower()}{suffix}.glb"
+            file = animal_folder / f"{look['name'].lower()}{suffix}.glb"
             tasks.append((outfit, style, '', 16000, file))
     # Include special guests, and keep everyone's eyes even when rebuilding just one model.
     residents = {}

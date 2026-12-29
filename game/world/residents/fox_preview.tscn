@@ -2,5 +2,5 @@
 
 [ext_resource type="PackedScene" path="res://world/residents/parade.tscn" id="1"]
 
-[node name="FoxPreview" instance=ExtResource("1")]
-fox_preview = true
+[node name="AnimalPreview" instance=ExtResource("1")]
+animal_preview = true

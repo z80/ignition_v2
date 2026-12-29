@@ -2,7 +2,7 @@ extends Crowd
 ## A standalone fitting plaza. F6 runs the same Spectator brains and figures without a planet.
 
 const LIMIT := Vector3(12.3, 0, 8.3)
-@export var fox_preview := false
+@export var animal_preview := false
 
 @onready var _camera: Camera3D = $Camera3D
 @onready var _roster: OptionButton = $HUD/Bar/Roster
@@ -16,11 +16,35 @@ var _height := 0.8
 
 
 func _ready() -> void:
+	if animal_preview:
+		var foxes := CheckButton.new()
+		foxes.name = "FoxesOnly"
+		foxes.text = "Foxes only"
+		foxes.focus_mode = Control.FOCUS_NONE
+		foxes.button_pressed = true
+		foxes.toggled.connect(_populate)
+		$HUD/Bar.add_child(foxes)
+	_roster.item_selected.connect(func(index: int): _select(index - 1))
+	$HUD/Bar/Previous.pressed.connect(_cycle.bind(-1))
+	$HUD/Bar/Next.pressed.connect(_cycle.bind(1))
+	$HUD/Bar/Outfit.pressed.connect(_other_outfit)
+	$HUD/Bar/Pause.pressed.connect(_pause)
+	$HUD/Bar/Overview.pressed.connect(_select.bind(-1))
+	_populate(animal_preview)
+
+
+func _populate(foxes_only: bool) -> void:
+	for person in people:
+		person.free()
+	people.clear()
+	_roster.clear()
 	_roster.add_item("Overview")
-	var cast: Array = Figure.FOX_PREVIEW if fox_preview else Agency.PEOPLE + Figure.CROWD + [Spectators.GUEST] + Figure.VILLAGERS
+	var cast: Array = Figure.ANIMAL_PREVIEW.keys() if animal_preview else Agency.PEOPLE + Figure.CROWD + [Spectators.GUEST] + Figure.VILLAGERS
 	for who: String in cast:
+		if foxes_only and Figure.ANIMAL_PREVIEW[who] != "fox":
+			continue
 		_add_variant(who)
-		if fox_preview:
+		if animal_preview:
 			_add_variant(who, false, true)
 		elif who in Agency.PEOPLE or who in Figure.CROWD.slice(0, Figure.VOLUNTEERS):
 			_add_variant(who, true)
@@ -29,12 +53,6 @@ func _ready() -> void:
 			if who in Figure.FRONT_FUR:
 				_add_variant(who, false, true, true)
 	_roster.set_item_text(0, "All %d variants" % people.size())
-	_roster.item_selected.connect(func(index: int): _select(index - 1))
-	$HUD/Bar/Previous.pressed.connect(_cycle.bind(-1))
-	$HUD/Bar/Next.pressed.connect(_cycle.bind(1))
-	$HUD/Bar/Outfit.pressed.connect(_other_outfit)
-	$HUD/Bar/Pause.pressed.connect(_pause)
-	$HUD/Bar/Overview.pressed.connect(_select.bind(-1))
 	# Give the first walkers a head start instead of waiting for every initial idle.
 	for tick in 30:
 		_step(0.1)
@@ -52,13 +70,16 @@ func _add_variant(who: String, suited := false, winter := false, front_fur := fa
 	if winter and who in Figure.FRONT_FUR:
 		outfit = "Winter · Fur front" if front_fur else "Winter · Buttons"
 	var title := Spectators.GUEST_NAME if who == Spectators.GUEST else who
+	if animal_preview:
+		title = "%s · %s" % [String(Figure.ANIMAL_PREVIEW[who]).capitalize(), Figure.PREVIEW_NAMES.get(who, who)]
+		outfit = "Winter" if winter else "Summer"
 	_roster.add_item("%s  /  %s" % [title, outfit])
 	people.append(person)
 
 
 func find_free_place(rng: RandomNumberGenerator, _now: Vector3) -> Vector3:
-	if fox_preview:
-		return Vector3(rng.randf_range(-3.4, 3.4), 0, rng.randf_range(-2.1, 2.1))
+	if animal_preview:
+		return Vector3(rng.randf_range(-4.0, 4.0), 0, rng.randf_range(-2.6, 2.6))
 	return Vector3(rng.randf_range(-LIMIT.x, LIMIT.x), 0, rng.randf_range(-LIMIT.z, LIMIT.z))
 
 
@@ -89,9 +110,9 @@ func _pause() -> void:
 func _select(index: int) -> void:
 	if index < 0:
 		_target = Vector3(0, 0.7, 0)
-		_pitch = deg_to_rad(18 if fox_preview else 41)
+		_pitch = deg_to_rad(22 if animal_preview else 41)
 		_yaw = 0.0
-		_distance = 9.0 if fox_preview else 28.0
+		_distance = 10.5 if animal_preview else 28.0
 	elif _selected < 0:
 		_pitch = deg_to_rad(8)
 		_yaw = 0.0

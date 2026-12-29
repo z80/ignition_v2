@@ -235,12 +235,17 @@ func test_works_are_solid_and_stay() -> void:
 		check(not scene.blast.dig(&"home", world.get_place(to), 15.0, 5.0, 0.9), "no crater under it")
 
 
-func test_fox_preview_is_separate() -> void:
+func test_animal_preview_is_separate() -> void:
 	var preview := preload("res://world/residents/fox_preview.tscn").instantiate()
 	tree.root.add_child(preview)
+	check_equal(preview.people.size(), 12, "six fox residents in both seasons by default")
+	for person: Spectator in preview.people:
+		check_equal(Figure.ANIMAL_PREVIEW[person.who], "fox", "only foxes at first")
+	var toggle := preview.get_node("HUD/Bar/FoxesOnly") as CheckButton
+	toggle.button_pressed = false
 	var paths := {}
 	for person: Spectator in preview.people:
-		check(person.who in Figure.FOX_PREVIEW, "only preview residents")
+		check(person.who in Figure.ANIMAL_PREVIEW, "only preview residents")
 		check(person.who not in Figure.VILLAGERS + Figure.CROWD + Agency.PEOPLE, "not in ordinary populations")
 		paths[person._figure.scene_file_path] = true
 		var skeleton: Skeleton3D = person._figure.find_child("Skeleton3D")
@@ -252,7 +257,9 @@ func test_fox_preview_is_separate() -> void:
 				if walk.track_get_path(track).get_concatenated_subnames() == bone:
 					animated = true
 			check(animated, "walk animates " + bone)
-	check_equal(paths.size(), 4, "two fox residents in both seasons")
+	check_equal(paths.size(), 20, "all fox, cat and wolf residents in both seasons")
+	toggle.button_pressed = true
+	check_equal(preview.people.size(), 12, "return to foxes alone")
 	preview.free()
 
 
