@@ -34,15 +34,15 @@ func test_figures() -> void:
 		var count := mesh.surface_get_array_index_len(0) / 3
 		check(count < (6000 if who in Figure.CROWD else 28000), "%s: %d triangles" % [who, count])
 		figure.free()
-	# Nobody's hair comes through the helmet.
-	for who in Agency.PEOPLE:
+	# The volunteers need the same helmet clearance as the agency crew.
+	for who: String in Agency.PEOPLE + Figure.CROWD.slice(0, Figure.VOLUNTEERS):
 		var figure := Figure.make(who, true)
 		var mesh: ArrayMesh = (figure.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
 		var farthest := 0.0
 		for point: Vector3 in mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
 			if point.y > 1.02:
 				farthest = maxf(farthest, point.distance_to(Vector3(0.0, 1.24, 0.01)))
-		check(farthest < 0.33, "%s fits into the helmet: %.3f m" % [who, farthest])
+		check(farthest <= 0.33 - 0.003, "%s leaves 3 mm inside the helmet: %.3f m" % [who, farthest])
 		check(figure.find_child("Hair", true, false) == null, "%s has no long hair in it" % who)
 		figure.free()
 

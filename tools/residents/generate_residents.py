@@ -177,12 +177,22 @@ SHAPES = {
 # Long hair hangs down the back on a chain of bones. Height of its end above the ground, m: the waist is at 0.61, the
 # knee at 0.28. The shortest ends just below the waist, the longest in the middle of the lower leg.
 HAIR_ENDS = {"mane": .55, "waves": .50, "ponytail": .40, "waist": .33, "braid": .18}
+HELMET_STYLES = {"waves": "two_buns", "waist": "bob", "braid": "bun", "ponytail": "bun", "mane": "curls"}
 # Its distance from the middle of the body at each height: over the back and the hips, or over a wide skirt.
 HAIR_BACK = [(1.10, -.190), (.96, -.170), (.82, -.156), (.69, -.152), (.58, -.172), (.50, -.182), (.40, -.170), (.28, -.150), (.16, -.140)]
 HAIR_SKIRT = [(1.10, -.190), (.96, -.170), (.82, -.156), (.69, -.155), (.58, -.182), (.50, -.232), (.40, -.270), (.30, -.308), (.16, -.308)]
 HAIR_COAT = [(1.10, -.285), (1.05, -.362), (.96, -.380), (.86, -.362), (.76, -.336), (.69, -.324), (.58, -.332), (.50, -.348), (.40, -.362), (.28, -.366), (.16, -.366)]
 HAIR_LONG_COAT = [(1.10, -.270), (1.05, -.338), (.96, -.340), (.86, -.300), (.76, -.248), (.69, -.222), (.58, -.228), (.50, -.240), (.40, -.300), (.28, -.420), (.16, -.420)]
-HAIR_TAIL = [(1.34, -.300), (1.22, -.338), (1.08, -.318), (.95, -.280), (.82, -.240), (.69, -.212), (.40, -.190)]
+HAIR_TAIL = [(1.34, -.300), (1.22, -.355), (1.08, -.346), (.95, -.318), (.82, -.275), (.69, -.242), (.40, -.200)]
+
+
+def loose_width(style, t):
+    """Half-span of the outer locks, from nape to hem. Straight hair fans out all the way."""
+    if style == "waist":
+        return .154 + .065*t
+    if style == "waves":
+        return .165 + .052*np.sin(np.pi*t) + .011*t
+    return .180 + .036*np.sin(np.pi*t) + .010*t
 
 
 def hair_path(o):
@@ -199,9 +209,13 @@ def hair_path(o):
         return np.interp(y, heights, depths)
     out = []
     for y in np.linspace(top, end, count + 1):
-        z = depth(HAIR_SKIRT if o.get("skirt") and not o.get("winter") else HAIR_BACK, y) - (.024 if style == "braid" else 0)
+        z = depth(HAIR_SKIRT if o.get("skirt") and not o.get("winter") else HAIR_BACK, y)
         if o.get("winter"):
             z = min(z, depth(HAIR_LONG_COAT if o.get("long") else HAIR_COAT, y))  # Outside of the fur.
+        if style == "braid":
+            z -= .024 + .012*np.clip((1.09 - y)/.2, 0, 1)
+        elif style == "ponytail":
+            z -= .035*np.clip((y - .4)/.3, 0, 1)
         out.append((0, float(y), float(min(z, depth(HAIR_TAIL, y)) if style == "ponytail" else z)))
     return out
 
@@ -216,8 +230,8 @@ def along(path, t):
 class Person:
     def __init__(self, **o):
         self.o = o
-        if o.get("suit") and "helmet_style" in o:
-            o["style"] = o["helmet_style"]
+        if o.get("suit"):
+            o["style"] = o.get("helmet_style", HELMET_STYLES.get(o["style"], o["style"]))
         elif o["sex"] == "f" and o["style"] == "curls":
             o["style"] = "mane"
         self.shape = SHAPES[o.get("shape", "hourglass")]
@@ -270,24 +284,34 @@ class Person:
         o = self.o
         fem = o["sex"] == "f"
         skin, hair = srgb(o["skin"]), srgb(o["hair"])
-        jaw = 0.0 if fem else 1.0
+        strong_jaw = o.get("jaw", False)
+        jaw_width = .148 if fem else .184 if strong_jaw else .171
         wide = o.get("wide", 1.0)
         hc = 1.205
 
         def head(p):
             skull = ell(p, (0, hc + .025, -.005), (.208, .205, .200))
-            chin = ell(p, (0, hc - .095, .022), (.150 + .025*jaw, .120 + .012*jaw, .150 + .012*jaw))
-            d = smin(skull, chin, k=.09)
-            if o.get("jaw"):
-                for s in (1, -1):
-                    d = smin(d, ell(p, (s*.098, hc - .135, .030), (.070, .062, .095)), k=.05)
-                d = smin(d, ell(p, (0, hc - .180, .118), (.052, .034, .040)), k=.035)
+            # Round cranium, flatter lower face. The sloping cuts run from the
+            # angle below each ear to a narrower chin, not through the eye sockets.
+            x = np.abs(p[..., 0])
+            down = hc - p[..., 1]
+            front = p[..., 2]
+            height = .218 if fem else .230
+            power = 2.45 if fem else 3.2 if strong_jaw else 2.85
+            section = (x/jaw_width)**power + (np.abs(down - .100)/(height - .100))**power
+            lower = ((section**(2/power) + ((front - .025)/.155)**2)**.5 - 1)*.13
+            d = smin(skull, lower, k=.065)
+            bevel = .64 if fem else .54 if strong_jaw else .61
+            d = smax(d, down - height + bevel*(x - (.046 if fem else .064)), k=.038)
+            # Ease the cheek plane away from the eyes rather than ending it at a ledge.
+            cheek = .56*x + .83*front - (.187 if fem else .194)
+            d = smax(d, cheek - 6.5*np.maximum(.085 - down, 0)**2, k=.037)
+            chin = ell(p, (0, hc - .175, .108), (.068 if fem else .082, .040, .048 if strong_jaw else .039))
+            d = smin(d, chin, k=.035)
             n = o.get("nose", 1.0)
             d = smin(d, ell(p, (0, hc - .035, .205), (.022*n, .026*n, .034*n)), k=.022)
             for s in (1, -1):
                 d = smin(d, ell(p, (s*.208, hc - .02, -.015), (.024, .045, .034)), k=.015)
-                if fem:
-                    d = smin(d, ell(p, (s*.095, hc - .075, .125), (.055, .045, .055)), k=.05)
             return smin(d, cap(p, (0, .93, -.01), (0, 1.06, -.005), .056 if fem else .064), k=.03)
 
         self.head_fn = head
@@ -355,17 +379,7 @@ class Person:
             return union(*out)
         self.add(brows, (-.17, hc + .04, .05), (.17, hc + .18, .26), .005, hair*.75, ["head"], .8)
 
-        # Mouth
-        smile = o.get("smile", 1.0)
-        mw = .046 if fem else .056
-        my = hc - .125
-        def mouth(p):
-            pts = [(x, my + smile*.018*(x/mw)**2 + o.get("smirk", 0)*.012*(x/mw), face_z(x, my) + .001) for x in np.linspace(-mw, mw, 9)]
-            d = tube(p, pts, .0062)
-            if fem:
-                d = smin(d, ell(p, (0, my - .005, face_z(0, my) + .001), (.026, .010, .009)), k=.012)
-            return d
-        self.add(mouth, (-.09, hc - .18, .08), (.09, hc - .06, .26), .0042, srgb("#b5404a") if fem else srgb("#7c3a34"), ["head"], .35)
+        self.mouth_y = hc - .125
 
         # Glasses
         kind = o.get("glasses")
@@ -397,7 +411,24 @@ class Person:
         # Hair
         style = o["style"]
         rnd = np.random.default_rng(o.get("seed", 1))
-        ahead = .130 if o.get("winter") and o.get("fur", fem) else 0.0  # In front of a thick coat.
+        bun_y = hc + .264  # Leave room between the bun and the curved glass.
+        def front_locks(p):
+            # Mirror a lock from the temple down over the shoulder. The lower part follows the chest.
+            q = p.copy()
+            q[..., 0] = np.abs(q[..., 0])
+            tied = style in ("braid", "ponytail")
+            wave = .016 if style in ("waves", "mane") else 0
+            points = [(.182, 1.310, .088), (.205, 1.215, .077), (.195, 1.105, .089),
+                      (.167 + wave, 1.003, .093), (.140, .924, .097), (.116 - wave, .854, .119),
+                      (.098 + wave, .775, .130), (.099, .703, .116), (.080 - wave, .632, .091)]
+            radii = [.025, .032, .035, .038, .031, .034, .028, .019, .006]
+            if tied:
+                radii = [r*.65 for r in radii]
+                points[7] = (.078, .720, .120) if style == "braid" else (.116, .755, .135)
+                radii[7] = .006
+            # End inside a high fur collar, never in front of it.
+            last = 3 if o.get("collar") else 7 if tied else 8
+            return smin(*[cap(q, points[i], points[i+1], radii[i], radii[i+1]) for i in range(last)], k=.018)
         def shell(p, grow=.020, line=.075, dip=.0):
             outer = ell(p, (0, hc + .035, -.018), (.208 + grow, .208 + grow, .205 + grow))
             front = (p[..., 2] - .055)*.80 - (p[..., 1] - hc - line - dip*np.abs(p[..., 0])/.2)*.60
@@ -456,7 +487,7 @@ class Person:
                 return d
             if style == "bun":
                 d = shell(p, .018, .100, -.05)
-                d = smin(d, np.linalg.norm(p - V(0, hc + .270, -.075), axis=-1) - .080, k=.025)
+                d = smin(d, np.linalg.norm(p - V(0, bun_y, -.075), axis=-1) - .080, k=.025)
                 for s in (1, -1):
                     d = smin(d, cap(p, (s*.03, hc + .205, .110), (s*.170, hc + .085, .105), .035, .022), k=.02)
                     d = smin(d, tube(p, [(s*.195, hc + .05, .075), (s*.212, hc - .02, .070), (s*.200, hc - .085, .080)], .011), k=.012)
@@ -464,7 +495,7 @@ class Person:
             if style == "ponytail":
                 d = shell(p, .020, .100, -.03)
                 pts = [V(0, hc + .16, -.20)] + [along(self.hair, t) for t in np.linspace(0, 1, 11)]
-                thick = np.interp(np.linspace(0, 1, 12), [0, .12, .35, .7, .92, 1], [.048, .062, .070, .060, .040, .010])
+                thick = [.047, .069, .087, .102, .109, .106, .099, .089, .076, .061, .040, .012]
                 for i in range(11):
                     d = smin(d, cap(p, pts[i], pts[i + 1], thick[i], thick[i + 1]), k=.02)
                 for i, x in enumerate(np.linspace(-.12, .10, 5)):
@@ -494,14 +525,12 @@ class Person:
                     end = .97 - .05*abs(x) + .03*(i % 2)
                     pts = [V(x*.165, hc + .04, -.115 - .055*(1 - x*x))]
                     for t in np.linspace(0, end, 9):
-                        pts.append(along(back, t) + V(x*(.150 - .055*t), 0, .040*x*x))
-                    thick = np.interp(np.linspace(0, 1, 10), [0, .1, .5, .88, 1], [.050, .036, .034, .028, .011])
+                        pts.append(along(back, t) + V(x*loose_width(style, t), 0, .040*x*x))
+                    thick = np.interp(np.linspace(0, 1, 10), [0, .1, .5, .90, 1], [.050, .036, .038, .039, .013])
                     for j in range(9):
                         d = smin(d, cap(p, pts[j], pts[j + 1], thick[j], thick[j + 1]), k=.016)
                 for s in (1, -1):
-                    pts = [(s*.205, hc + .06, -.02), (s*.206, hc - .06, .015), (s*.180, hc - .20, .055 + .5*ahead), (s*.128, .890, .112 + ahead), (s*.112, .800, .128 + ahead)]
-                    for j in range(2 if o.get("collar") else 4):  # The ends are below the collar.
-                        d = smin(d, cap(p, pts[j], pts[j + 1], (.040, .036, .029, .024)[j], (.036, .029, .024, .008)[j]), k=.02)
+                    d = smin(d, cap(p, (s*.205, 1.265, -.02), (s*.206, 1.145, .041), .040, .036), k=.02)
                 return d
             if style == "waves":
                 # A big mane that gets wider downwards.
@@ -509,42 +538,36 @@ class Person:
                 for s in (1, -1):
                     d = smin(d, cap(p, (s*.01, hc + .225, .085), (s*.155, hc + .095, .125), .038, .026), k=.02)
                     d = smin(d, *[np.linalg.norm(p - V(s*(.208 + .024*np.sin(i*2.1 + s)), hc + .07 - i*.060, -.025 + .020*np.cos(i*1.7)), axis=-1) - (.058 - .002*i) for i in range(5)], k=.03)
-                    # Forwards over the shoulder.
-                    front = [(s*.200, 1.00, .020 + .6*ahead), (s*.165, .94, .078 + ahead), (s*.145, .885, .108 + ahead), (s*.128, .835, .122 + ahead), (s*.122, .79, .118 + ahead)]
-                    if o.get("collar"):
-                        front = [(s*.196, 1.03, .010), (s*.186, .99, .030)]
-                    d = smin(d, *[np.linalg.norm(p - V(c[0] + .010*(-1)**i, c[1], c[2]), axis=-1) - (.046, .040, .036, .031, .020)[i] for i, c in enumerate(front)], k=.028)
                 back = self.hair
-                for i, x in enumerate(np.linspace(-1, 1, 6)):
+                for i, x in enumerate(np.linspace(-1, 1, 7)):
                     for j in range(15):
                         t = j/14
-                        c = along(back, t) + V(x*(.165 - .025*t + .010*np.sin(j*1.9 + i*2.4)), .020*(i % 2) + .030*(1 - x*x)*(-1), .030*x*x + .012*np.cos(j*1.9 + i*2.4))
-                        d = smin(d, np.linalg.norm(p - c, axis=-1) - (.056 - .020*t*t), k=.028)
+                        c = along(back, t) + V(x*(loose_width(style, t) + .010*np.sin(j*1.9 + i*2.4)), .020*(i % 2) - .030*(1 - x*x), .030*x*x + .012*np.cos(j*1.9 + i*2.4))
+                        d = smin(d, np.linalg.norm(p - c, axis=-1) - (.056 - .012*t*t), k=.028)
                 d = smin(d, ell(p, (0, hc - .06, -.130), (.185, .150, .085)), k=.05)
                 return d
             if style == "braid":
                 d = shell(p, .022, .100, -.05)
                 for s in (1, -1):
                     d = smin(d, cap(p, (s*.03, hc + .205, .110), (s*.170, hc + .085, .105), .036, .022), k=.02)
-                    d = smin(d, tube(p, [(s*.195, hc + .05, .075), (s*.214, hc - .03, .070), (s*.196, hc - .110, .085)], .012), k=.012)
                     d = smin(d, cap(p, (s*.16, hc + .02, -.10), (0, hc - .10, -.205), .055, .046), k=.04)
                 back = self.hair
-                count = 23
+                count = 17
                 for i in range(count):
-                    t = i/(count - 1)*.94
+                    t = i/(count - 1)*.88
                     side = (-1)**i
-                    a_, b_ = along(back, t), along(back, min(t + .056, 1))
-                    r = .044 - .016*t
+                    a_, b_ = along(back, t), along(back, t + .075)
+                    r = .061 - .018*t
                     d = smin(d, cap(p, a_ + V(side*r*.95, .012, 0), b_ + V(-side*r*.35, 0, -.006), r*.88, r*.62), k=.008)
-                end = along(back, .985)
-                return smin(d, cap(p, end, end + V(0, -.055, .002), .025, .006), k=.01)
+                end = along(back, .95)
+                return smin(d, cap(p, end, end + V(0, -.085, .002), .035, .008), k=.01)
             if style == "mane":
                 # Curls all the way down, wide at the shoulders.
                 d = shell(p, .014, .085)
                 for x in np.linspace(-1, 1, 6): # So that nothing shines through between the curls.
-                    pts = [V(x*.17, hc - .02, -.120)] + [along(self.hair, t) + V(x*(.165 - .045*t), 0, .038*x*x) for t in np.linspace(0, .93, 6)]
+                    pts = [V(x*.17, hc - .02, -.120)] + [along(self.hair, t) + V(x*loose_width(style, t), 0, .038*x*x) for t in np.linspace(0, .93, 6)]
                     for j in range(6):
-                        d = smin(d, cap(p, pts[j], pts[j + 1], .034, .034 - .003*j), k=.02)
+                        d = smin(d, cap(p, pts[j], pts[j + 1], .043), k=.02)
                 return smin(d, *[np.linalg.norm(p - c, axis=-1) - r for c, r in curls], k=.012)
             return shell(p)
         curls = []
@@ -568,19 +591,21 @@ class Person:
             for i, x in enumerate(np.linspace(-1, 1, 7)):
                 for j in range(13):
                     t = j/12
-                    c = along(self.hair, t) + V(x*(.185 - .045*t), .022*(i % 2), .038*x*x) + rnd.normal(size=3)*V(.012, .010, .012)
-                    curls.append((c, rnd.uniform(.036, .050) - .010*t))
+                    c = along(self.hair, t) + V(x*loose_width(style, t), .022*(i % 2), .038*x*x) + rnd.normal(size=3)*V(.012, .010, .012)
+                    curls.append((c, rnd.uniform(.039, .053) - .005*t))
             for s in (1, -1):
                 for j in range(7):
                     curls.append((V(s*(.205 - .012*j), hc + .02 - .050*j, -.03 + .012*j) + rnd.normal(size=3)*.008, rnd.uniform(.036, .046)))
         if self.hair_bones:
             lowest = self.hair[-1][1] - .10
-            self.add(hair_fn, (-.33, lowest, -.50), (.33, hc + .37, .30), .0095, hair, ["head"] + self.hair_bones + ["chest"], .6, self.weigh_hair)
+            def long_hair(p):
+                return smin(hair_fn(p), front_locks(p), k=.018)
+            self.add(long_hair, (-.33, lowest, -.56), (.33, hc + .37, .30), .0095, hair, ["head"] + self.hair_bones + ["chest"], .6, self.weigh_hair)
         else:
             self.add(hair_fn, (-.33, hc - .36, -.44), (.33, hc + .37, .30), .0095, hair, ["head"], .75)
         if style == "braid":
             knot = along(self.hair, .955)
-            self.add(lambda p: ell(p, knot, (.034, .020, .034)), knot - .06, knot + .06, .0055, srgb(o["accent"]), [self.hair_bones[-1]], .4)
+            self.add(lambda p: ell(p, knot, (.050, .020, .042)), knot - .06, knot + .06, .0055, srgb(o["accent"]), [self.hair_bones[-1]], .4)
         if style == "two_buns":
             def bands(p):
                 out = []
@@ -592,7 +617,7 @@ class Person:
                 return union(*out)
             self.add(bands, (-.24, hc + .06, -.14), (.24, hc + .28, .08), .0055, srgb(o.get("band", "#e0527c")), ["head"], .4)
         if style == "bun":
-            self.add(lambda p: cap(p, (-.13, hc + .235, -.060), (.115, hc + .315, -.090), .0075), (-.16, hc + .2, -.12), (.15, hc + .35, -.03), .0045,
+            self.add(lambda p: cap(p, (-.13, bun_y - .035, -.060), (.115, bun_y + .045, -.090), .0075), (-.16, hc + .2, -.12), (.15, hc + .35, -.03), .0045,
                      lambda p, n: np.where((p[:, :1] > .092), srgb("#e58a8a"), np.where(p[:, :1] < -.115, srgb("#e8cfa0"), srgb("#f0b323"))), ["head"], .15)
         if style == "ponytail":
             self.add(lambda p: np.hypot(np.hypot(p[..., 0], p[..., 1] - hc - .165) - .046, p[..., 2] + .222) - .014, (-.08, hc + .08, -.26), (.08, hc + .25, -.18), .0055, srgb(o.get("accent", "#d04a6a")), ["head"])
@@ -1150,6 +1175,47 @@ def simplify(piece, v, f_, share):
     return v, f_.astype(int)
 
 
+def lip_mesh(person):
+    """A strip along the smile. Keep its crease even on the simplest crowd models."""
+    look = person.o
+    fem = look['sex'] == 'f'
+    t = np.linspace(-1, 1, 9 if look.get('coarse') else 17)
+    x = (.049 if fem else .056)*t
+    smile = person.mouth_y + look.get('smile', 1.0)*.016*t*t + look.get('smirk', 0)*.012*t
+    taper = 1 - .88*t*t
+    bow = np.exp(-((np.abs(t) - .30)/.20)**2)
+    top = (.009 + .004*bow)*taper
+    bottom = .014*taper
+    fullness = 1.0 if fem else .78
+    offsets = np.stack([-bottom, -.56*bottom, -.16*bottom, 0*t, .18*top, .58*top, top])
+    y = smile + fullness*offsets
+    x = np.broadcast_to(x, y.shape)
+
+    # Fit every row to the actual cheek, including the raised corner of a smirk.
+    low = np.full_like(y, .09)
+    high = np.full_like(y, .22)
+    for _ in range(12):
+        middle = (low + high)/2
+        inside = person.head_fn(np.stack([x, y, middle], -1)) < 0
+        low = np.where(inside, middle, low)
+        high = np.where(inside, high, middle)
+    depth = np.array([-.003, .006, .005, .003, .005, .0065, -.003])
+    z = high + depth[:, None]*(.45 + .55*taper)
+    grid = np.stack([x, y, z], -1)
+    normals = np.cross(np.gradient(grid, axis=1), np.gradient(grid, axis=0))
+    normals /= np.linalg.norm(normals, axis=-1, keepdims=True)
+
+    skin = srgb(look['skin'])
+    tint = srgb('#bc4958') if fem else skin*V(.73, .47, .48)
+    seam = srgb('#4c2025')
+    palette = np.array([tint, tint, tint*.6, seam, tint*.50, tint*.82, tint*.82])
+    colours = np.broadcast_to(palette[:, None, :], grid.shape)
+    index = np.arange(y.size).reshape(y.shape)
+    a, b = index[:-1, :-1], index[1:, :-1]
+    faces = np.stack([a, a+1, b, b, a+1, b+1], -1).reshape(-1, 3)
+    return grid.reshape(-1, 3), normals.reshape(-1, 3), colours.reshape(-1, 3), faces
+
+
 def mesh_with_weights(self, triangles=20000):
     """Built from small cells first, then reduced to about this many triangles."""
     seg = {n: (V(*b[1]), V(*b[2])) for n, b in self.bones.items()}
@@ -1162,7 +1228,8 @@ def mesh_with_weights(self, triangles=20000):
     raw = [surface_nets(piece["fn"], piece["low"], piece["high"], piece["cell"]) for piece in self.pieces]
     # Faces and glasses keep more of their triangles than coats: they are small and looked at.
     care = [min(.0095/piece["cell"], 2.0)**.5 for piece in self.pieces]
-    share = triangles/sum(len(f_)*c for (_, f_), c in zip(raw, care))
+    lips, normals, colours, faces = lip_mesh(self)
+    share = (triangles - len(faces))/sum(len(f_)*c for (_, f_), c in zip(raw, care))
     for number, piece in enumerate(self.pieces):
         cell = piece["cell"]
         v, f_ = simplify(piece, *raw[number], share*care[number])
@@ -1190,6 +1257,18 @@ def mesh_with_weights(self, triangles=20000):
                          ("furry", np.full(len(f_), callable(piece["fur"]) or piece["fur"] > 0))):
             rows[k].append(value)
         base += len(v)
+    # No independent jaw bone: both lips stay attached to the head during every clip.
+    count = len(lips)
+    rows['v'].append(lips)
+    rows['n'].append(normals)
+    rows['c'].append(colours)
+    rows['f'].append(faces + base)
+    rows['j'].append(np.tile([self.names.index('head'), 0, 0, 0], (count, 1)))
+    rows['w'].append(np.tile([1., 0., 0., 0.], (count, 1)))
+    rows['rough'].append(np.full(count, .35))
+    rows['piece'].append(np.full(len(faces), len(self.pieces)))
+    rows['fur'].append(np.zeros(count))
+    rows['furry'].append(np.zeros(len(faces), bool))
     m = {k: np.concatenate(x) for k, x in rows.items()}
     ao = np.ones(len(m["v"]))
     for h, strength in ((.02, .30), (.05, .24), (.10, .20)):
@@ -1812,10 +1891,8 @@ def main():
         for suffix in ("", "_suit"):
             tasks.append((look, style, suffix, 21000 if look["sex"] == "f" and not suffix else 18000, folder / f"{look['name'].lower()}{suffix}.glb"))
     tasks.append((GUEST, {"sway": 1.6, "swing": 15, "lean": 1, "nod": -2}, "", 20000, folder / "braun.glb"))
-    helmets = {"waves": "two_buns", "waist": "bob", "braid": "bun", "ponytail": "bun"}
     for number, look in enumerate(CROWD + more_people(22)):
         style = STYLES[number*2 % 6 + (1 if look["sex"] == "f" else 0)]
-        look = {**look, "helmet_style": helmets.get(look["style"], look["style"])}
         # The first ones can be asked to fly.
         for suffix in ("", "_suit") if number < len(CROWD) else ("",):
             tasks.append((look, style, suffix, 4300 if look["sex"] == "f" and not suffix else 3600, folder / "crowd" / f"{look['name'].lower()}{suffix}.glb"))

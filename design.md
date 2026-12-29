@@ -995,18 +995,22 @@ These are observations from looking at the generated residents. Unless marked **
 | What stands out | What to try |
 |---|---|
 | **Eyes.** The eyes stayed open, giving everyone a fixed stare. | **Implemented:** residents blink independently of one another and of their body animations. |
-| **Women’s hair, seen from the front.** The back looks good, but the front could frame the face better. | Let long side locks fall over the shoulders and down the front of the body. |
-| **Loose long hair.** It gets thinner all the way down. | Compare two shapes: one that widens before tapering towards the ends, and one that widens gradually all the way to the bottom. Both could be variants. |
-| **Braids.** They look thin next to the large head. | Make the braids thicker in proportion to the head. |
-| **Ponytails.** They need more volume along their length. | Make the whole ponytail thicker. Let it widen below the tie, then taper gradually towards the tip. |
-| **Heads and faces.** Both are very round, with little definition around the cheeks, jaw and mouth. | Give the jaw a clearer outline, flatten the cheeks a little and try a more clearly shaped mouth with distinct lips. |
+| **Women’s hair, seen from the front.** The face needed more framing. | **Implemented:** long side locks fall over the shoulders and follow the chest. They are slimmer with tied hair and tucked into high winter collars. |
+| **Loose long hair.** It got thinner all the way down. | **Implemented:** straight hair fans out to the ends. Waves and curls widen first, then taper. |
+| **Braids.** They looked thin next to the large head. | **Implemented:** a thicker braid with fewer, larger crossings and a wider tie. |
+| **Ponytails.** They needed more volume along their length. | **Implemented:** the ponytail widens below the tie, then tapers gradually towards the tip. |
+| **Heads and faces.** The cheeks, jaw and mouth lacked definition. | **Implemented:** flatter cheeks, a clearer jawline, a shaped chin and separate upper and lower lip contours. The large round crown stays. |
 | **Upper thighs and pelvis.** The fuller thighs look right, but they bulge both forwards and backwards, making the trousers look stuffed. | Keep the fullness of the thighs but flatten the front of the crotch where the legs meet the pelvis. |
 | **Women’s silhouette.** Men and women can be hard to tell apart by body shape. | In side view, try a gentle bow in the torso: tilt the pelvis forwards and gradually straighten the torso towards the shoulders. Separately, try slightly exaggerating the breasts and buttocks and compare the silhouettes. |
 | **Eye makeup.** An optional detail for women. | Try short eyeliner strokes at the outer corners of the eyes. |
 
 **Helmet fit is required for every new or revised hairstyle.** Check the same resident with the helmet off and on. With the helmet on, tuck away side locks, loose hair, braids and ponytails using the short style or one or two buns. No hair may pass through the helmet or visor, even during animation.
 
+**Helmet variants.** Straight hair becomes a bob, waves become two buns, curls stay short, and braids and ponytails become one bun. The hair and glass follow the same head bone. The test checks for at least 3 mm of clearance and no swinging hair on all 18 suited models.
+
 **The monument guest is a generated resident.** Wernher von Braun uses the same `Person` generator as the other men, with a `GUEST` preset rather than a separate model generator. Apply shared male improvements to him too. Preserve his distinct jaw and nose, combed hair, dark buttoned suit, tie and badge. Check him separately alongside an ordinary male resident after each change. His special role stays the same: he belongs to the monument, not the crew, and needs no space suit.
+
+**Facial geometry.** The cheeks blend into the eye sockets and taper towards the chin. Women have a softer jaw, men a broader one, and the monument guest keeps his stronger jaw. Both lips follow the face surface and the resident’s own smile or smirk. The crease between them is modelled even on the simpler crowd meshes. The mouth moves with the head; it does not speak yet.
 
 **Blinking.** The generator writes each resident’s eye position, size, open lid height and skin colour to `world/residents/eyes.gd`. `blink.gd` attaches two thin shells to the head. `blink.gdshader` draws the lids only during a blink, so the original eyes and crew portraits stay unchanged when open. Both eyes close together in 75 ms, stay shut for 45 ms and reopen in 130 ms. The next blink follows after 2 to 5.5 seconds. All 55 residents blink, including the monument guest. The generator takes their names from the full list of models, with one fit per person across all outfits, even when rebuilding a single model.
 
