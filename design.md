@@ -1000,7 +1000,7 @@ These are observations from looking at the generated residents. Unless marked **
 | **Braids.** They looked thin next to the large head. | **Implemented:** a thicker braid with fewer, larger crossings and a wider tie. |
 | **Ponytails.** They needed more volume along their length. | **Implemented:** the ponytail widens below the tie, then tapers gradually towards the tip. |
 | **Heads and faces.** The cheeks, jaw and mouth lacked definition. | **Implemented:** flatter cheeks, a clearer jawline, a shaped chin and separate upper and lower lip contours. The large round crown stays. |
-| **Upper thighs and pelvis.** The fuller thighs look right, but they bulge both forwards and backwards, making the trousers look stuffed. | Keep the fullness of the thighs but flatten the front of the crotch where the legs meet the pelvis. |
+| **Lower belly.** The torso bulged forwards just above where the legs start. The original thighs were right. | **Implemented:** flatten only the front of the lower torso between the hip joints and waist, together with the clothing and belt. Keep the original thighs, hip width and rear profile. Leave bulky winter coats alone. |
 | **Women’s silhouette.** Men and women can be hard to tell apart by body shape. | In side view, try a gentle bow in the torso: tilt the pelvis forwards and gradually straighten the torso towards the shoulders. Separately, try slightly exaggerating the breasts and buttocks and compare the silhouettes. |
 | **Eye makeup.** An optional detail for women. | Try short eyeliner strokes at the outer corners of the eyes. |
 

@@ -1216,10 +1216,36 @@ def lip_mesh(person):
     return grid.reshape(-1, 3), normals.reshape(-1, 3), colours.reshape(-1, 3), faces
 
 
+def shape_lower_belly(vertices, normals, female):
+    """Flatten the lower abdomen above the leg joints without narrowing the hips."""
+    hip = BONES["thighL"][1][1]
+    peak, waist = .559, .654
+    x, y, z = vertices.T
+    front = (y > hip) & (y < waist) & (z > 0) & (np.abs(x) < .215)
+    height, depth = y[front], z[front]
+    # Smoothly reduce the bulge between the hip and waist. Move the layers of
+    # clothing together, easing out at the sides and at both ends of the band.
+    span = np.where(height < peak, peak - hip, waist - peak)
+    t = (height - peak)/span
+    strength = .245 if female else .135
+    amount = strength*(1 - t*t)**2
+    blend = depth/(depth + .025)
+    z[front] -= amount*depth*blend
+
+    # Inverse transpose of the depth change for smooth shading.
+    slope_y = 4*strength*t*(1 - t*t)*depth*blend/span
+    slope_z = 1 - amount*blend*(2 - blend)
+    n = normals[front]
+    n[:, 2] /= slope_z
+    n[:, 1] -= slope_y*n[:, 2]
+    normals[front] = n/np.linalg.norm(n, axis=1, keepdims=True)
+
+
 def mesh_with_weights(self, triangles=20000):
     """Built from small cells first, then reduced to about this many triangles."""
     seg = {n: (V(*b[1]), V(*b[2])) for n, b in self.bones.items()}
     rows = {k: [] for k in ("v", "n", "c", "f", "j", "w", "rough", "piece", "fur", "furry")}
+    torso_layers = []
     base = 0
     if self.o.get("coarse"):
         for piece in self.pieces:
@@ -1256,6 +1282,8 @@ def mesh_with_weights(self, triangles=20000):
                          ("fur", piece["fur"](v) if callable(piece["fur"]) else np.full(len(v), float(piece["fur"]))),
                          ("furry", np.full(len(f_), callable(piece["fur"]) or piece["fur"] > 0))):
             rows[k].append(value)
+        if "hips" in bones and not self.o.get("winter"):
+            torso_layers.append(slice(base, base + len(v)))
         base += len(v)
     # No independent jaw bone: both lips stay attached to the head during every clip.
     count = len(lips)
@@ -1280,6 +1308,9 @@ def mesh_with_weights(self, triangles=20000):
                 d[near] = np.minimum(d[near], piece["fn"](q_[near]))
         ao -= np.clip((h - d)/h, 0, 1)*strength
     m["ao"] = np.clip(ao, .25, 1)
+    # Apply after skinning and shading so the original leg weights stay intact.
+    for span in torso_layers:
+        shape_lower_belly(m["v"][span], m["n"][span], self.o["sex"] == "f")
     return m
 
 
