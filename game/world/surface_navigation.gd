@@ -10,14 +10,19 @@ class Destination:
 	var title: String
 	var body: StringName
 	var place: Vector2 ## Latitude and longitude in degrees, not floating-origin coordinates.
+	var kind: StringName
 
-	func _init(key: StringName, label: String, planet: StringName, coordinates: Vector2) -> void:
+	func _init(key: StringName, label: String, planet: StringName, coordinates: Vector2, category := &"base") -> void:
 		id = key
 		title = label
 		body = planet
 		place = coordinates
+		kind = category
 
 
+## One catalogue for the agency. Vehicles refer to the same objects, so renaming is immediate.
+var places: Dictionary[StringName, Destination] = {}
+var _next_id := 1
 var destination: Destination
 var metres := 0.0
 var bearing := NAN ## Clockwise from north. Undefined at the destination and its antipode.
@@ -30,6 +35,61 @@ func _init() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
 	hide()
+
+
+func reset() -> void:
+	for key in places.keys():
+		if places[key].kind != &"base":
+			places.erase(key)
+	_next_id = 1
+	destination = null
+	direction = Vector3.ZERO
+	hide()
+
+
+func valid_name(title: String, body: StringName, except: Destination = null) -> bool:
+	var clean := title.strip_edges()
+	if clean.is_empty() or clean.length() > 48:
+		return false
+	for existing in places.values():
+		if existing != except and existing.body == body and existing.title.nocasecmp_to(clean) == 0:
+			return false
+	return true
+
+
+func mark(title: String, body: StringName, location: Vector2) -> Destination:
+	if not valid_name(title, body):
+		return null
+	var key := StringName("waypoint_%d" % _next_id)
+	_next_id += 1
+	var item := Destination.new(key, title.strip_edges(), body, location, &"personal")
+	places[key] = item
+	return item
+
+
+func write() -> Dictionary:
+	var saved := []
+	for item in places.values():
+		if item.kind == &"personal":
+			saved.append({"id": String(item.id), "title": item.title, "body": String(item.body),
+				"latitude": item.place.x, "longitude": item.place.y})
+	return {"next_id": _next_id, "places": saved}
+
+
+func read(data: Dictionary) -> void:
+	reset()
+	_next_id = maxi(1, int(data.get("next_id", 1)))
+	for saved: Dictionary in data.get("places", []):
+		var key := StringName(saved.get("id", ""))
+		var body := StringName(saved.get("body", ""))
+		var title := String(saved.get("title", "")).strip_edges()
+		var location := Vector2(saved.get("latitude", NAN), saved.get("longitude", NAN))
+		if not String(key).begins_with("waypoint_") or places.has(key) or body == &"" or not valid_name(title, body):
+			continue
+		if not location.is_finite() or absf(location.x) > 90.0 or absf(location.y) > 180.0:
+			continue
+		places[key] = Destination.new(key, title, body, location, &"personal")
+		_next_id = maxi(_next_id, String(key).trim_prefix("waypoint_").to_int() + 1)
 
 
 ## Great-circle distance and initial bearing. atan2 stays accurate at short distances
@@ -96,7 +156,11 @@ func _draw() -> void:
 		readout += "   ·   %03d°" % (roundi(bearing) % 360)
 	else:
 		readout += "   ·   —"
-	draw_string(font, rect.position + Vector2(46, 27) * s, destination.title, HORIZONTAL_ALIGNMENT_LEFT, 202 * s, roundi(19 * s), CYAN)
+	var caption := destination.title
+	var points := roundi(19 * s)
+	while caption.length() > 1 and font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x > 202 * s:
+		caption = caption.left(caption.length() - 2) + "…"
+	draw_string(font, rect.position + Vector2(46, 27) * s, caption, HORIZONTAL_ALIGNMENT_LEFT, 202 * s, points, CYAN)
 	draw_string(font, rect.position + Vector2(46, 54) * s, readout, HORIZONTAL_ALIGNMENT_LEFT, 202 * s, roundi(18 * s), Color.WHITE)
 
 

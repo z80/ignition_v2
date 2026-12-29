@@ -21,6 +21,7 @@ Everything about flying, building and living with the consequences. What the gam
 | Tab, held | The mouse pointer, for a click on a face |
 | V | Through the eyes, or from behind |
 | H | Select or clear the home base as a surface destination |
+| K | Open Destinations and manage named locations |
 | Mouse wheel | Camera closer or farther away |
 | Escape | Frees the mouse; click to take it back |
 
@@ -163,7 +164,12 @@ Stages are arranged automatically; the small arrows change the order. *Balance* 
 
 **Finding home.** Press **H** on foot or in flight to select the centre of the base, between the pad and the hangar. Press it again to clear the destination. The cyan square on a stem marks home; an arrow points to it when it is off screen. The lower-right readout gives surface distance and bearing clockwise from north. Beyond the horizon, follow the cyan course along the surface, not down through the planet. The same symbol appears on the flight attitude ball. At the destination the bearing is undefined and shown as a dash.
 
-Each vehicle and the on-foot view remember separate selections until you reload. Guidance is only shown on Earth. **H** does not steer, change your pink vessel target or affect docking. Rebind it under *Settings → Controls → Navigation*. In the hangar, **H** still switches the editor view.
+Each vehicle and the on-foot view remember separate selections, including across saves. Guidance appears only when you are at the selected planet or moon. **H** does not steer, change your pink vessel target or affect docking. Rebind it under *Settings → Controls → Navigation*. In the hangar, **H** still switches the editor view.
+
+**Destinations (K).** On foot or in flight, choose a planet and a place, then press **Select** or double-click the name. **Clear destination** stops guidance without deleting the place. **Mark current location** records the point on the surface beneath you at the moment you click. Give it a name and press **Save**. Select it whenever you want to return. Only your own locations can be renamed or deleted. Deleting one clears it from everyone’s guidance. A new game starts with just Home base.
+
+The window pauses the simulation by default. Escape cancels an edit or closes the window. With pausing disabled, the world continues moving while you type, but typing does not control the vehicle. Rebind **K** under *Settings → Controls → Navigation*.
+
 
 A new game begins on foot beside an empty launch pad. Walk into the hall and press F, build or load a rocket, and click *Launch*.
 The orange sentence at the top always says what comes next.

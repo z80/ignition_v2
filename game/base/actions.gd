@@ -23,6 +23,7 @@ const LIST := {
 	&"time_faster": [Set.ALWAYS, "Faster time", "key:Period", "joy:14"],
 	&"time_slower": [Set.ALWAYS, "Slower time", "key:Comma", "joy:13"],
 	&"home_base": [Set.NAVIGATION, "Select or clear home base", "key:H", ""],
+	&"destinations": [Set.NAVIGATION, "Destinations", "key:K", ""],
 
 	&"walk_forward": [Set.ON_FOOT, "Walk forward", "key:W", "axis:1-"],
 	&"walk_back": [Set.ON_FOOT, "Walk back", "key:S", "axis:1+"],

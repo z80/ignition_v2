@@ -24,6 +24,8 @@ const EARLY := Vector2(7.0, 11.0) ## Long shadows behind the main menu.
 @export var incandescence: Gradient
 ## Begins with the main menu. Otherwise at once on foot beside the rocket, for trying things out.
 @export var shows_menu := false
+## Freeze simulation while browsing and naming surface destinations.
+@export var pause_on_navigation := true
 
 ## The stone rocket. Not from the beginning: a mission of the story will bring it. Until then the man who will walk
 ## around it is one of the residents.
@@ -47,6 +49,7 @@ var _launch_view := LaunchCamera.new()
 var _strip := preload("res://world/runway.gd").new()
 var _hud := FlightHud.new()
 var _navigation := SurfaceNavigation.new()
+var _destinations := preload("res://menu/destinations.gd").new()
 var _home_base: SurfaceNavigation.Destination
 var _foot_destination: SurfaceNavigation.Destination
 var _map := FlightMap.new()
@@ -157,6 +160,13 @@ func _ready() -> void:
 	var front := CanvasLayer.new()
 	front.layer = 10 # In front of the hangar too.
 	add_child(front)
+	_destinations.world = world
+	_destinations.navigation = _navigation
+	_destinations.observer = _navigation_position
+	_destinations.chosen.connect(_select_destination)
+	_destinations.removed.connect(_remove_destination)
+	_destinations.changed.connect(func(): _saves.save_soon())
+	front.add_child(_destinations)
 	front.add_child(_menu)
 	front.add_child(_question)
 	_question.answered.connect(_catch_mouse)
@@ -376,6 +386,8 @@ func _quit() -> void:
 
 ## No vessels, nobody around, nothing going on.
 func _empty_world() -> void:
+	_destinations.close()
+	_navigation.reset()
 	_foot_destination = null
 	if hangar.is_open():
 		hangar.close()
@@ -1020,6 +1032,7 @@ func _go_to_pad() -> void:
 		# BASE is in the local frame of the pad, between the tower and the hall.
 		var centre := world.get_place_transform(PAD.x, PAD.y, 0.0, 0.0) * BASE
 		_home_base = SurfaceNavigation.Destination.new(&"base", "Home base", &"home", world.get_place(centre))
+		_navigation.places[_home_base.id] = _home_base
 
 
 ## Whatever stood there is rolled back into the hall.
@@ -1379,34 +1392,50 @@ func _greet_village() -> void:
 		_village = title
 
 
-func _toggle_home() -> void:
-	var selected: SurfaceNavigation.Destination
+func _navigation_position() -> Vector3:
+	return player.global_position if player.is_active() else vessel.to_global(vessel.center_of_mass)
+
+
+func _current_destination() -> SurfaceNavigation.Destination:
 	if player.is_active():
-		_foot_destination = null if _foot_destination == _home_base else _home_base
-		selected = _foot_destination
+		return _foot_destination
+	return vessel.surface_destination if pilot.active and is_instance_valid(vessel) and not _is_wrecked else null
+
+
+func _select_destination(selected: SurfaceNavigation.Destination) -> void:
+	if player.is_active():
+		_foot_destination = selected
 	elif pilot.active and is_instance_valid(vessel) and not _is_wrecked:
-		vessel.surface_destination = null if vessel.surface_destination == _home_base else _home_base
-		selected = vessel.surface_destination
+		vessel.surface_destination = selected
 	else:
 		return
 	if not selected:
 		_say("Destination cleared")
 	elif selected.body != world.get_reference():
-		_say("Home base selected. Surface guidance resumes at Earth.")
+		for body in world.system.bodies:
+			if body.id == selected.body:
+				_say("%s selected. Surface guidance resumes at %s." % [selected.title, body.display_name])
+				break
+	_update_navigation()
+	_saves.save_soon()
+
+
+func _remove_destination(item: SurfaceNavigation.Destination) -> void:
+	if _foot_destination == item:
+		_foot_destination = null
+	for ship in fleet.vessels:
+		if ship.surface_destination == item:
+			ship.surface_destination = null
 	_update_navigation()
 
 
 func _update_navigation() -> void:
 	var selected: SurfaceNavigation.Destination
-	var observer := Vector3.ZERO
 	if is_playing and not (_map.visible or _menu.visible or hangar.is_open() or _is_wrecked):
-		if player.is_active():
-			selected = _foot_destination
-			observer = player.global_position
-		elif pilot.active and is_instance_valid(vessel):
-			selected = vessel.surface_destination
-			observer = vessel.to_global(vessel.center_of_mass)
-	_navigation.guide(world, observer, selected)
+		selected = _current_destination()
+	if _destinations.visible and (_is_wrecked or _question.visible or _menu.visible or Actions.active_set != Actions.Set.NAVIGATION):
+		_destinations.close()
+	_navigation.guide(world, _navigation_position() if selected else Vector3.ZERO, selected)
 	_hud.surface_direction = _navigation.direction
 
 
@@ -1519,7 +1548,7 @@ func _door(ship: Vessel) -> Vector3:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not is_playing:
+	if not is_playing or _destinations.visible:
 		return
 	if event.is_action_pressed(&"menu"):
 		get_viewport().set_input_as_handled()
@@ -1539,8 +1568,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toggle_map()
 	elif hangar.is_open():
 		return
+	elif event.is_action_pressed(&"destinations") and not (_map.visible or _menu.visible or _question.visible or _is_wrecked):
+		if player.is_active() or (pilot.active and is_instance_valid(vessel)):
+			_destinations.open(_current_destination(), pause_on_navigation)
+			get_viewport().set_input_as_handled()
 	elif event.is_action_pressed(&"home_base") and not _map.visible and not _menu.visible:
-		_toggle_home()
+		_select_destination(null if _current_destination() == _home_base else _home_base)
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed(&"talk") and _can_talk():
 		_talk_requested = true
@@ -1617,6 +1650,8 @@ func _write() -> Dictionary:
 		"radiation": agency.write_doses(),
 		"hurt": agency.write_hurt(),
 		"vessels": fleet.write(),
+		"navigation": _navigation.write(),
+		"foot_destination": String(_foot_destination.id) if _foot_destination else "",
 		"changes": world.get_changes(),
 		"design": design.to_dictionary(),
 		"time_days": world.time_days,
@@ -1642,6 +1677,8 @@ func _read(data: Dictionary) -> void:
 		return
 	is_playing = true
 	_empty_world()
+	_navigation.read(data.get("navigation", {}))
+	_foot_destination = _navigation.places.get(StringName(data.get("foot_destination", "")))
 	played = data.get("played", 0.0)
 	world.time_warp = 1.0
 	world.time_days = data["time_days"]
@@ -1659,6 +1696,7 @@ func _read(data: Dictionary) -> void:
 		if blueprint:
 			var made := _spawn(blueprint)
 			made.read(saved)
+			made.surface_destination = _navigation.places.get(StringName(saved.get("surface_destination", "")))
 			fleet.add(made)
 	_before_launch = data.get("before_launch", {})
 	var current := fleet.find(int(data.get("current", -1)))

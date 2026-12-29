@@ -242,6 +242,139 @@ func _save_and_load() -> void:
 	scene.load_game("check")
 
 
+func test_destinations_on_foot() -> void:
+	_click("New game")
+	var panel = scene._destinations
+	var nav: SurfaceNavigation = scene._navigation
+	var mouse := Input.mouse_mode
+	_key(KEY_K)
+	check(panel.visible and tree.paused, "K opens the window and pauses by default")
+	check_equal(panel._planet.get_selected_metadata(), &"home", "starts on Earth")
+	check_equal(panel._planet.item_count, 3, "Earth, Moon and Mars")
+	panel._list.item_selected.emit(1)
+	check(panel._picked == scene._home_base and panel._rename.disabled and panel._delete.disabled, "base is protected")
+	panel._mark.pressed.emit()
+	panel._name_field.text = "  "
+	panel._confirm.pressed.emit()
+	check(nav.places.size() == 1 and panel._editor.visible, "blank names rejected")
+	_key(KEY_K)
+	check(panel.visible, "typing K in a name does not close navigation")
+	panel._name_field.text = "  Ridge  "
+	panel._name_field.text_submitted.emit(panel._name_field.text)
+	var item: SurfaceNavigation.Destination = panel._picked
+	check(item != null and item.title == "Ridge", "personal place added")
+	if not item:
+		return
+	check(item.place.distance_to(world.get_place(player.global_position)) < 0.0001, "records the player's position")
+	panel._select.pressed.emit()
+	check(not tree.paused and not panel.visible and nav.destination == item, "selected and back on foot")
+	check(Actions.active_set == Actions.Set.ON_FOOT and Input.mouse_mode == mouse, "input restored")
+	_key(KEY_K)
+	panel._rename.pressed.emit()
+	panel._name_field.text = "North ridge"
+	panel._confirm.pressed.emit()
+	check(nav.destination.title == "North ridge", "renaming updates active guidance")
+	panel._mark.pressed.emit()
+	panel._name_field.text = "NORTH RIDGE"
+	panel._confirm.pressed.emit()
+	check_equal(nav.places.size(), 2, "reject duplicate names on the same planet")
+	_key(KEY_ESCAPE)
+	check(panel.visible and not panel._editor.visible, "escape cancels the edit first")
+	_key(KEY_ESCAPE)
+	check(not panel.visible and not tree.paused and not menu.visible, "escape closes without opening another menu")
+	_save_and_load()
+	check(scene._foot_destination != null and scene._foot_destination.title == "North ridge", "saved walker selection")
+	_key(KEY_K)
+	panel._clear.pressed.emit()
+	check(scene._foot_destination == null and nav.places.size() == 2, "clear does not delete")
+	scene.new_game()
+	check(nav.places.size() == 1 and nav.places[&"base"] == scene._home_base, "new agency, only home known")
+
+
+func test_destinations_live_and_persistent() -> void:
+	_click("New game")
+	scene.pause_on_navigation = false
+	var nav: SurfaceNavigation = scene._navigation
+	var panel = scene._destinations
+	var lunar := nav.mark("Outpost", &"moon", Vector2(-3.5, 174.125))
+	scene._select_destination(lunar)
+	scene.design = ReadyMade.get_design(&"Peregrine")
+	scene.start_again()
+	_key(KEY_K)
+	check(panel.visible and not tree.paused, "live mode leaves the simulation running")
+	check(not InputMap.action_has_event(&"pitch_down", Actions.text_to_event("key:S")), "typing does not steer")
+	var start: float = scene.played
+	panel._mark.pressed.emit()
+	var here := world.get_place(vessel.to_global(vessel.center_of_mass))
+	await tree.process_frame
+	await tree.process_frame
+	check(scene.played > start, "simulation continues while entering a name")
+	panel._name_field.text = "Outpost"
+	panel._confirm.pressed.emit()
+	var runway: SurfaceNavigation.Destination = panel._picked
+	check(runway != null and runway.body == &"home" and runway.place == here, "same name on Earth and Moon; captured when marked")
+	panel._select.pressed.emit()
+	check(vessel.surface_destination == runway and scene._foot_destination == lunar, "independent selections")
+	check(Actions.active_set == Actions.Set.FLIGHT and not tree.paused, "back in flight")
+	_save_and_load()
+	check_equal(nav.places.size(), 3, "both places survived a file round trip")
+	check(vessel.surface_destination == nav.places.get(runway.id) and vessel.surface_destination != null, "ship reconnected by ID")
+	check(scene._foot_destination == nav.places.get(lunar.id) and scene._foot_destination != null, "foot selection kept separately")
+	_key(KEY_K)
+	panel._select_body(&"moon")
+	panel._planet.item_selected.emit(panel._planet.selected)
+	panel._list.item_selected.emit(panel._list.item_count - 1)
+	panel._select.pressed.emit()
+	check(vessel.surface_destination == scene._foot_destination and not nav.visible, "other body retained without false local guidance")
+	_key(KEY_K)
+	panel._select_body(&"moon")
+	panel._planet.item_selected.emit(panel._planet.selected)
+	panel._delete.pressed.emit()
+	check(nav.places.has(lunar.id), "delete needs confirmation")
+	panel._confirm.pressed.emit()
+	check(not nav.places.has(lunar.id) and vessel.surface_destination == null and scene._foot_destination == null, "delete clears every reference")
+	_key(KEY_K)
+	var old_save: Dictionary = scene._write()
+	old_save.erase("navigation")
+	old_save.erase("foot_destination")
+	for saved: Dictionary in old_save.vessels:
+		saved.erase("surface_destination")
+	scene._read(old_save)
+	check(nav.places.size() == 1 and vessel.surface_destination == null, "old saves need no navigation fields")
+	tree.paused = true
+	panel.open(null, false)
+	panel.close()
+	check(tree.paused, "closing never unpauses an already paused game")
+	tree.paused = false
+
+
+func test_destinations_shared_by_ships() -> void:
+	_click("New game")
+	var panel = scene._destinations
+	var nav: SurfaceNavigation = scene._navigation
+	scene.start_again()
+	var other: Vessel = scene._spawn(ReadyMade.get_design(&"Heron"))
+	scene.fleet.add(other)
+	other.put(world.get_place_transform(7.4, -177.2, 6.0, 0.0))
+	var other_id := other.id
+	scene.pilot.set_target(other)
+	var local := nav.mark("Landing site", &"home", Vector2(8.1, -172.6))
+	scene._select_destination(local)
+	other.surface_destination = scene._home_base
+	_save_and_load()
+	other = scene.fleet.find(other_id)
+	check(vessel.get_target() == other, "pink vessel target restored separately")
+	check(vessel.surface_destination == nav.places[local.id], "first vessel has its own waypoint")
+	check(other.surface_destination == scene._home_base, "second vessel has the base")
+	other.surface_destination = vessel.surface_destination
+	_key(KEY_K)
+	panel._delete.pressed.emit()
+	panel._confirm.pressed.emit()
+	check(vessel.surface_destination == null and other.surface_destination == null, "deletion clears both ships")
+	check(vessel.get_target() == other, "deleting a landmark does not clear the vessel target")
+	_key(KEY_ESCAPE)
+
+
 func test_saves_on_the_pad_and_while_lifting_off() -> void:
 	_click("New game")
 	scene.start_again()

@@ -1599,6 +1599,8 @@ func write() -> Dictionary:
 	out["seats"] = _seat_of.duplicate()
 	out["wish"] = wish
 	out["target"] = target_id
+	if surface_destination:
+		out["surface_destination"] = String(surface_destination.id)
 	out["ports"] = [String(own_port), String(target_port)]
 	out["mother"] = mother_id
 	out["story"] = story.duplicate(true)

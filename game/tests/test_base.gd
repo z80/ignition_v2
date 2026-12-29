@@ -72,10 +72,14 @@ func test_home_base_binding() -> void:
 	check(_press(KEY_H).is_action(&"build_horizontal") and not _press(KEY_H).is_action(&"home_base"), "H still rotates the editor view")
 	Actions.activate(Actions.Set.ON_FOOT)
 	check(_press(KEY_H).is_action(&"home_base"), "H on foot")
-	Actions.bind(&"home_base", 0, "key:K")
-	check(_press(KEY_K).is_action(&"home_base"), "remapped on foot")
+	check(_press(KEY_K).is_action(&"destinations"), "K opens destinations on foot")
+	Actions.bind(&"home_base", 0, "key:I")
+	check(_press(KEY_I).is_action(&"home_base"), "remapped on foot")
 	Actions.activate(Actions.Set.FLIGHT)
-	check(_press(KEY_K).is_action(&"home_base"), "one binding in both modes")
+	check(_press(KEY_I).is_action(&"home_base"), "one binding in both modes")
+	check(_press(KEY_K).is_action(&"destinations"), "K opens destinations in flight")
+	Actions.bind(&"destinations", 0, "key:U")
+	check(_press(KEY_U).is_action(&"destinations") and not _press(KEY_K).is_action(&"destinations"), "window key is remappable")
 	Actions.reset()
 
 
