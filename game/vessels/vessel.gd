@@ -79,6 +79,7 @@ var target_port := &"" ## The same of the target.
 var captain := "" ## The person of the player, if he is on board: he goes along with the ship that he steers.
 var companions := PackedInt32Array() ## Previously separated crewed pieces, for emergency handover.
 var target_id := 0 ## Number of another ship to meet, or 0.
+var surface_destination: SurfaceNavigation.Destination ## A landmark, independent of the flight plan and vessel target.
 var is_captured := false ## The magnets of a docking port hold it. Nothing else should steer now.
 var has_ports := false
 var own_pilot: Pilot ## Stays on board while the player is elsewhere.

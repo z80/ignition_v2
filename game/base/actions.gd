@@ -2,14 +2,14 @@ class_name Actions
 extends RefCounted
 ## All controls of the game. Actions are named after what they do, never after a key.
 ##
-## Each situation has its own set. Only the active set and [constant Set.ALWAYS] react, so the same
-## key may do different things on foot and in flight. Every action has two slots for keys.
+## Each situation has its own set. Navigation is shared by walking and flight.
+## Every action has two slots for keys.
 
-enum Set { ALWAYS, ON_FOOT, FLIGHT, SPACE_WALK, HANGAR, MAP }
+enum Set { ALWAYS, ON_FOOT, FLIGHT, SPACE_WALK, HANGAR, MAP, NAVIGATION }
 
 const SLOTS := 2
 const SECTION := "controls"
-const TITLES := ["Always", "On foot", "In flight", "In space", "In the hangar", "On the map"]
+const TITLES := ["Always", "On foot", "In flight", "In space", "In the hangar", "On the map", "Navigation (on foot and in flight)"]
 const NOT_YET: Array[Set] = [Set.SPACE_WALK] ## The menu does not show them.
 
 ## action: [set, text, first slot, second slot]
@@ -22,6 +22,7 @@ const LIST := {
 	&"screenshot": [Set.ALWAYS, "Screenshot", "key:F12", ""],
 	&"time_faster": [Set.ALWAYS, "Faster time", "key:Period", "joy:14"],
 	&"time_slower": [Set.ALWAYS, "Slower time", "key:Comma", "joy:13"],
+	&"home_base": [Set.NAVIGATION, "Select or clear home base", "key:H", ""],
 
 	&"walk_forward": [Set.ON_FOOT, "Walk forward", "key:W", "axis:1-"],
 	&"walk_back": [Set.ON_FOOT, "Walk back", "key:S", "axis:1+"],
@@ -111,12 +112,16 @@ static func install() -> void:
 	activate(active_set)
 
 
+static func _applies(group: Set, situation: Set) -> bool:
+	return group == Set.ALWAYS or group == situation or (group == Set.NAVIGATION and situation in [Set.ON_FOOT, Set.FLIGHT])
+
+
 ## Switches to the controls of another situation.
 static func activate(new_set: Set) -> void:
 	active_set = new_set
 	for action: StringName in LIST:
 		InputMap.action_erase_events(action)
-		if LIST[action][0] in [Set.ALWAYS, new_set]:
+		if _applies(LIST[action][0], new_set):
 			for slot in SLOTS:
 				var event := text_to_event(get_binding(action, slot))
 				if event:
@@ -150,7 +155,7 @@ static func conflicts(action: StringName, binding: String) -> Array[StringName]:
 	var own_set: Set = LIST[action][0]
 	for other: StringName in LIST:
 		var other_set: Set = LIST[other][0]
-		if other == action or not (own_set == other_set or own_set == Set.ALWAYS or other_set == Set.ALWAYS):
+		if other == action or not (_applies(own_set, other_set) or _applies(other_set, own_set)):
 			continue
 		for slot in SLOTS:
 			if binding != "" and get_binding(other, slot) == binding:

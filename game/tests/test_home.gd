@@ -64,6 +64,88 @@ func _is_at_base() -> bool:
 	return player.is_active() and world.get_reference() == &"home" and scene.people.to_local(player.global_position).distance_to(scene.BASE) < 12.0
 
 
+func test_surface_course() -> void:
+	var east := SurfaceNavigation.course(Vector2(0, 179), Vector2(0, -179), 200000.0)
+	check_near(east.x, deg_to_rad(2.0) * 200000.0, 0.01, "short arc across the date line")
+	check_near(east.y, 90.0, 0.001, "east")
+	var west := SurfaceNavigation.course(Vector2(0, -179), Vector2(0, 179), 200000.0)
+	check_near(west.y, 270.0, 0.001, "west")
+	var north := SurfaceNavigation.course(Vector2(40, 8), Vector2(51, 8), 150000.0)
+	check_near(north.y, 0.0, 0.001, "geographical north")
+	check_near(north.x, deg_to_rad(11.0) * 150000.0, 0.01, "uses the body's radius")
+	var opposite := SurfaceNavigation.course(Vector2.ZERO, Vector2(0, 180), 200000.0)
+	check_near(opposite.x, PI * 200000.0, 0.1, "half circumference")
+	check(is_nan(opposite.y), "no unique bearing at the antipode")
+	check(is_nan(SurfaceNavigation.course(Vector2.ZERO, Vector2.ZERO, 200000.0).y), "no bearing on arrival")
+
+
+func test_surface_navigation() -> void:
+	scene.new_game()
+	var nav: SurfaceNavigation = scene._navigation
+	_press(&"home_base")
+	check(nav.visible and nav.destination == scene._home_base, "on foot: selected home")
+	check(nav.metres < 1.0 and nav.direction == Vector3.ZERO, "home is between the hall and pad")
+	_press(&"home_base")
+	check(not nav.visible, "clear on foot")
+	for craft: StringName in [&"Skylark", &"Peregrine", &"Sparrow"]:
+		scene.design = ReadyMade.get_design(craft)
+		scene.start_again()
+		var target := vessel.target_id
+		var port := vessel.target_port
+		var autopilot: bool = scene.pilot.autopilot
+		var mission := vessel.destination
+		_press(&"home_base")
+		check(nav.visible and nav.destination == scene._home_base, "%s: same home" % craft)
+		check(nav.metres > 50.0 and nav.metres < 210.0, "%s: %.1f m across base" % [craft, nav.metres])
+		check_near(nav.direction.dot(world.get_vertical(vessel.global_position)), 0.0, 0.001, "horizontal guidance")
+		check_equal(scene._hud.surface_direction, nav.direction, "attitude ball gets the course")
+		check(vessel.target_id == target and vessel.target_port == port and vessel.destination == mission, "does not change targets or transfers")
+		check_equal(scene.pilot.autopilot, autopilot, "no steering change")
+		_press(&"home_base")
+		check(not nav.visible and scene._hud.surface_direction == Vector3.ZERO, "clears both markers")
+	var home: SurfaceNavigation.Destination = scene._home_base
+	world.place(&"home", 7.2, 120.0, 1500.0)
+	nav.guide(world, Vector3.ZERO, home)
+	check(nav.metres > 180000.0 and nav.direction.is_normalized(), "home beyond the horizon")
+	check_near(nav.direction.dot(world.get_vertical(Vector3.ZERO)), 0.0, 0.001, "not a line through the planet")
+	var distance := nav.metres
+	var offset := Vector3(350.0, 40.0, -200.0)
+	world.move_origin(offset)
+	nav.guide(world, -offset, home)
+	check_near(nav.metres, distance, 0.25, "independent of origin shifts")
+	world.place(&"moon", 0.0, 0.0, 0.0)
+	nav.guide(world, Vector3.ZERO, home)
+	check(not nav.visible and nav.destination == home and nav.direction == Vector3.ZERO, "keep destination but hide Earth guidance on the Moon")
+
+
+func test_surface_navigation_with_vessel_target() -> void:
+	scene.design = ReadyMade.get_design(&"Peregrine")
+	scene.start_again()
+	var jet := vessel
+	var rocket: Vessel = scene._spawn(ReadyMade.get_design(&"Sparrow"))
+	fleet.add(rocket)
+	rocket.put(world.get_place_transform(scene.PAD.x, scene.PAD.y, 8.0, 0.0))
+	scene.pilot.set_target(rocket)
+	check(jet.get_target() == rocket, "tracking a different vessel")
+	_press(&"home_base")
+	var nav: SurfaceNavigation = scene._navigation
+	check(jet.get_target() == rocket and nav.visible, "both targets together")
+	check_near(nav.bearing, 336.4, 1.0, "from runway to base centre")
+	_press(&"map")
+	scene._update_navigation()
+	check(not nav.visible, "no flight marker over the map")
+	_press(&"map")
+	scene._update_navigation()
+	check(nav.visible and jet.get_target() == rocket, "both return with the flight view")
+	scene.pilot.set_target(null)
+	scene.board(rocket)
+	scene._update_navigation()
+	check(not nav.visible, "different ship has its own selection")
+	scene.board(jet)
+	scene._update_navigation()
+	check(nav.visible and nav.destination == scene._home_base, "jet kept its selection")
+
+
 func test_a_new_game_begins_with_an_empty_pad() -> void:
 	scene.new_game()
 	check(fleet.get_ships().is_empty(), "no rocket")

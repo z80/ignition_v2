@@ -63,6 +63,22 @@ func test_same_key_in_different_situations() -> void:
 	check(_press(KEY_ESCAPE).is_action(&"menu"), "the menu always works")
 
 
+func test_home_base_binding() -> void:
+	check(_press(KEY_H).is_action(&"home_base"), "H in flight")
+	check(_press(KEY_N).is_action(&"next_step") and _press(KEY_Y).is_action(&"target"), "pilot controls unchanged")
+	check(&"talk" in Actions.conflicts(&"home_base", "key:T"), "checks walking controls")
+	check(&"stabilise" in Actions.conflicts(&"home_base", "key:T"), "checks pilot controls")
+	Actions.activate(Actions.Set.HANGAR)
+	check(_press(KEY_H).is_action(&"build_horizontal") and not _press(KEY_H).is_action(&"home_base"), "H still rotates the editor view")
+	Actions.activate(Actions.Set.ON_FOOT)
+	check(_press(KEY_H).is_action(&"home_base"), "H on foot")
+	Actions.bind(&"home_base", 0, "key:K")
+	check(_press(KEY_K).is_action(&"home_base"), "remapped on foot")
+	Actions.activate(Actions.Set.FLIGHT)
+	check(_press(KEY_K).is_action(&"home_base"), "one binding in both modes")
+	Actions.reset()
+
+
 func test_controls_can_be_changed_and_stay_changed() -> void:
 	Actions.bind(&"stage", 0, "key:G")
 	check(_press(KEY_G).is_action(&"stage"), "new key works at once")

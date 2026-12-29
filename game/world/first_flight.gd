@@ -46,6 +46,9 @@ var _camera := FlightCamera.new()
 var _launch_view := LaunchCamera.new()
 var _strip := preload("res://world/runway.gd").new()
 var _hud := FlightHud.new()
+var _navigation := SurfaceNavigation.new()
+var _home_base: SurfaceNavigation.Destination
+var _foot_destination: SurfaceNavigation.Destination
 var _map := FlightMap.new()
 var _screen := CanvasLayer.new() ## Everything of the flight that lies on the picture.
 var _sound := VesselSound.new()
@@ -142,6 +145,7 @@ func _ready() -> void:
 		screen.add_child(balloons) # Below everything else.
 	screen.add_child(_map)
 	screen.add_child(_hud)
+	screen.add_child(_navigation)
 	_people_panel.chosen.connect(_continue_as)
 	screen.add_child(_people_panel)
 	_hint = Label.new()
@@ -372,6 +376,7 @@ func _quit() -> void:
 
 ## No vessels, nobody around, nothing going on.
 func _empty_world() -> void:
+	_foot_destination = null
 	if hangar.is_open():
 		hangar.close()
 	if player.is_active():
@@ -1011,6 +1016,10 @@ func start_again(in_vessel := true) -> void:
 func _go_to_pad() -> void:
 	world.time_warp = 1.0
 	world.place(&"home", PAD.x, PAD.y, 0.0)
+	if not _home_base:
+		# BASE is in the local frame of the pad, between the tower and the hall.
+		var centre := world.get_place_transform(PAD.x, PAD.y, 0.0, 0.0) * BASE
+		_home_base = SurfaceNavigation.Destination.new(&"base", "Home base", &"home", world.get_place(centre))
 
 
 ## Whatever stood there is rolled back into the hall.
@@ -1345,6 +1354,7 @@ func _process(delta: float) -> void:
 	_update_music()
 	_hud.hides_target = _map.visible
 	_hud.is_covered = _map.is_planning()
+	_update_navigation()
 	var dark := Night.darkness(world) if world.get_reference() == &"home" else 0.0
 	world.lamplight = 0.35 if hangar.is_open() else 0.0
 	preload("res://world/residents/glow.gd").darkness = dark
@@ -1367,6 +1377,37 @@ func _greet_village() -> void:
 		_say(title, 4.0)
 	if title != "" or villages.find_near(player.global_position, 230.0) == null:
 		_village = title
+
+
+func _toggle_home() -> void:
+	var selected: SurfaceNavigation.Destination
+	if player.is_active():
+		_foot_destination = null if _foot_destination == _home_base else _home_base
+		selected = _foot_destination
+	elif pilot.active and is_instance_valid(vessel) and not _is_wrecked:
+		vessel.surface_destination = null if vessel.surface_destination == _home_base else _home_base
+		selected = vessel.surface_destination
+	else:
+		return
+	if not selected:
+		_say("Destination cleared")
+	elif selected.body != world.get_reference():
+		_say("Home base selected. Surface guidance resumes at Earth.")
+	_update_navigation()
+
+
+func _update_navigation() -> void:
+	var selected: SurfaceNavigation.Destination
+	var observer := Vector3.ZERO
+	if is_playing and not (_map.visible or _menu.visible or hangar.is_open() or _is_wrecked):
+		if player.is_active():
+			selected = _foot_destination
+			observer = player.global_position
+		elif pilot.active and is_instance_valid(vessel):
+			selected = vessel.surface_destination
+			observer = vessel.to_global(vessel.center_of_mass)
+	_navigation.guide(world, observer, selected)
+	_hud.surface_direction = _navigation.direction
 
 
 func _can_talk() -> bool:
@@ -1498,6 +1539,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toggle_map()
 	elif hangar.is_open():
 		return
+	elif event.is_action_pressed(&"home_base") and not _map.visible and not _menu.visible:
+		_toggle_home()
+		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed(&"talk") and _can_talk():
 		_talk_requested = true
 		get_viewport().set_input_as_handled()

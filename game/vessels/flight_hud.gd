@@ -21,6 +21,7 @@ var _stages_age := 1.0
 var _crew := ""
 var _falling := {} ## See Vessel.get_people_of_stages().
 var hides_target := false ## While the map lies on the picture.
+var surface_direction := Vector3.ZERO ## Tangent to the surface, never an AIM command.
 var is_covered := false ## By a window that needs the whole place.
 var only_words := false ## Height and guide, and nothing in front of the people below.
 const SOON := 5.0 * 86400.0 ## s. What a path does later than this, nobody knows exactly.
@@ -478,6 +479,13 @@ func _draw_ball(s: float, i: Dictionary) -> void:
 			2:
 				draw_arc(at, r * 1.7, 0.0, TAU, 32, Color(0, 0, 0, 0.5), 6.5 * s, true)
 				draw_arc(at, r * 1.7, 0.0, TAU, 32, mark[1], 4.0 * s, true)
+	if surface_direction != Vector3.ZERO:
+		var course := turn.inverse() * surface_direction
+		var offset := Vector2(course.x, course.z)
+		# An aft course stays at the rim rather than vanishing when flying away.
+		if course.y < 0.0:
+			offset = Vector2.DOWN if offset.is_zero_approx() else offset.normalized()
+		SurfaceNavigation.flag(self, center + offset * (radius - 10 * s), s * 0.84)
 	# Where the nose points.
 	for side: float in [-1.0, 1.0]:
 		draw_line(center + Vector2(side * 12 * s, 0), center + Vector2(side * 34 * s, 0), Color(1, 0.85, 0.2), 4 * s, true)

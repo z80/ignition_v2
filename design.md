@@ -924,11 +924,11 @@ Closest approach is marked with distance, speed and time in all views.
 
 **Transfer planner.** Choose a target; a chart shows the cost for each departure date and flight time (Lambert's problem). A click on it creates the manoeuvre nodes, followed by suggested small corrections on the way. In the prototype the best flight costs 5.9 km/s in total and takes 220 days, close to real missions.
 
-#### Surface destinations (decided, not yet implemented)
+#### Surface destinations (N1 implemented; N2–N4 planned)
 
 **Two independent selections.** A vessel target is for rendezvous and docking. A destination is a fixed point on a celestial body. A pilot can follow both at once. Selecting or clearing a destination must not change the vessel target, docking ports, manoeuvres or autopilot. Surface guidance is visual; it does not steer the vehicle.
 
-**Getting home.** On foot or in flight, **H** selects the centre of the home base in one press. There is one point for everyone, including aircraft, not separate points for the launch pad and runway. **K** opens the destinations window. Both are remappable actions (section 6.12). **Y** still cycles vessel targets and **N** still plans the next autopilot step. The hangar keeps its own controls.
+**Getting home.** On foot or in flight, **H** selects the centre of the home base in one press. There is one point for everyone, including aircraft, not separate points for the launch pad and runway. Press **H** again to clear it. In N2, **K** will open the destinations window. Both actions are to be remappable (section 6.12). **Y** still cycles vessel targets and **N** still plans the next autopilot step. The hangar keeps its own controls.
 
 **Destinations window.** Start on the current celestial body. Let the player choose another body and list names under *Bases*, *Discovered* and *My locations*. No distance or bearing columns. Select or clear a destination, mark the current location, and rename or delete personal waypoints only. The Inspector parameter `pause_on_navigation` defaults to `true`, so a jet does not fly on while the player types a name. When disabled, opening the window leaves simulation running. Closing it restores the previous pause state; it must not resume a game that was already paused.
 
@@ -940,7 +940,7 @@ Closest approach is marked with distance, speed and time in all views.
 
 | Stage | Scope |
 |---|---|
-| N1 | Surface position and selection, home shortcut, HUD and navigation ball guidance |
+| N1 | **Implemented:** surface position and selection, home shortcut, HUD and navigation ball guidance. On-foot and per-vessel selections are independent for the current session. |
 | N2 | Destinations window, pause option, named personal waypoints and saving |
 | N3 | Automatic village discovery and persistence |
 | N4 | Planetary map and interplanetary destination selection |
@@ -1122,7 +1122,7 @@ Each situation has its own set of controls, so the same key can do different thi
 | Hangar | Place, rotate, copy, symmetry, undo |
 | Map | Select, add manoeuvre, focus |
 
-- **Planned, on foot and in flight:** H selects the centre of the home base; K opens Destinations (section 6.10).
+- **Navigation, on foot and in flight:** H selects or clears the centre of the home base. K for Destinations is planned for N2 (section 6.10).
 - **Every action can be reassigned** for keyboard, mouse, gamepad and joystick, with two entries each. The menu shows conflicts within a set, and offers presets and "reset".
 - Axes have dead zone, curve and inversion.
 - Holding or switching can be chosen, for example for sprinting.
