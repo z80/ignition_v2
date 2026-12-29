@@ -48,6 +48,7 @@ var _selection_dirty := true
 var _fox_villages: Dictionary[int, bool] = {} ## Indices in Villages.entries.
 var _fox_models: Array[String] = []
 var _wearing_foxes := false
+var _village_number := -1
 
 var _walls: Array[Dictionary] = [] ## "at" (x, z), "turn", "half" (Vector2), "reach".
 var _posts: Array[Vector3] = [] ## x, z, radius: well, trees, lamps.
@@ -131,7 +132,7 @@ func _process(delta: float) -> void:
 					ResourceLoader.load_threaded_request(Figure.get_villager_path(someone.who, true, true))
 	if is_instance_valid(village):
 		global_transform = village.global_transform
-		var use_foxes := fox_enabled and _fox_villages.has(villages.near.find_key(village))
+		var use_foxes := fox_enabled and _fox_villages.has(_village_number)
 		if use_foxes != _wearing_foxes:
 			# Change the whole cast together, never a few frames of mixed residents.
 			_wearing_foxes = use_foxes
@@ -153,6 +154,8 @@ func _exit_tree() -> void:
 
 func _move_to(new_village: Village) -> void:
 	village = new_village
+	# The old node can outlive its entry in `near` until the end of the frame.
+	_village_number = villages.near.find_key(village) if village != null else -1
 	visible = village != null
 	balloons.clear()
 	_ship = 0

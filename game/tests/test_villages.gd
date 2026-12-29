@@ -236,7 +236,10 @@ func test_works_are_solid_and_stay() -> void:
 
 
 func test_fox_village_selection() -> void:
-	check(not people.fox_enabled, "ordinary villages by default")
+	people.fox_enabled = false
+	people.fox_seed = 42
+	people.fox_summer_count = 3
+	people.fox_winter_count = 4
 	people._choose_fox_villages()
 	check(people._fox_villages.is_empty(), "off overrides both counts")
 	people.fox_enabled = true
@@ -269,6 +272,7 @@ func test_fox_village_selection() -> void:
 
 
 func test_fox_village_appearance() -> void:
+	people.fox_enabled = false
 	var village := await _visit(7.0, 7.0)
 	await _wait(func() -> bool: return people._undressed.is_empty(), 60)
 	var original := {}

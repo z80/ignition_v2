@@ -113,6 +113,10 @@ script = ExtResource("42")
 script = ExtResource("43")
 shared_phrases = ExtResource("44")
 cold_phrases = ExtResource("46")
+fox_enabled = true
+fox_seed = 42
+fox_summer_count = 3
+fox_winter_count = 4
 
 [node name="LaunchSite" type="Node3D" parent="." node_paths=PackedStringArray("world")]
 script = ExtResource("9")
