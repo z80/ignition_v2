@@ -169,9 +169,9 @@ LIMBS = {
 
 # Female figures, relative to the usual one: shoulders, bust, waist, hips, thighs.
 SHAPES = {
-    "slim": dict(shoulder=.96, bust=.88, waist=.95, hip=.92, thigh=.90),
-    "hourglass": dict(shoulder=1.0, bust=1.05, waist=.98, hip=.98, thigh=.95),
-    "curvy": dict(shoulder=1.02, bust=1.02, waist=1.08, hip=1.03, thigh=1.02),
+    "slim": dict(shoulder=.96, bust=.88, waist=.95, hip=.92, thigh=.90, bow=.012, chest_out=.012, seat_out=.011),
+    "hourglass": dict(shoulder=1.0, bust=1.05, waist=.98, hip=.98, thigh=.95, bow=.015, chest_out=.016, seat_out=.014),
+    "curvy": dict(shoulder=1.02, bust=1.02, waist=1.08, hip=1.03, thigh=1.02, bow=.017, chest_out=.018, seat_out=.016),
 }
 
 # Long hair hangs down the back on a chain of bones. Height of its end above the ground, m: the waist is at 0.61, the
@@ -1079,10 +1079,13 @@ class Person:
         self.paint(suit, lambda p: np.maximum(np.hypot(p[..., 0] - .068, p[..., 1] - .860) - .025, .03 - p[..., 2]), accent, (.03, .82, .03), (.11, .90, .20), .0060, ["chest"], .5, .004)
         self.add(lambda p: np.hypot(np.hypot(p[..., 0], p[..., 2]) - .118, (p[..., 1] - .958)*1.0) - .024, (-.16, .92, -.16), (.16, 1.0, .16), .0075, V(.68, .70, .74), ["chest"], .25)
         self.add(lambda p: box(p, (0, .775, -.170), (.115, .150, .060), .035), (-.14, .60, -.26), (.14, .95, -.09), .0095, V(.78, .79, .82), ["chest"], .4)
+        self.pieces[-1]['rigid_anchor'] = (0, .775, -.110)
         by = .735 if fem else .755
         bz = surface_z(suit, 0, by) + .008 if fem else .132*wide
         self.add(lambda p: union(box(p, (0, by, bz), (.050, .030, .022), .010)), (-.07, by - .045, bz - .05), (.07, by + .045, bz + .06), .0065, V(.16, .17, .20), ["chest"], .3)
         self.add(lambda p: box(p, (0, by + .002, bz + .018), (.032, .015, .008), .004), (-.05, by - .03, bz - .01), (.05, by + .03, bz + .04), .0050, srgb("#37c2c9"), ["chest"], .2)
+        for panel in self.pieces[-2:]:
+            panel['rigid_anchor'] = (0, by, bz)
         self.hands_shoes(None, V(.22, .23, .26), fem, glove=V(.72, .73, .76))
 
 
@@ -1241,6 +1244,51 @@ def shape_lower_belly(vertices, normals, female):
     normals[front] = n/np.linalg.norm(n, axis=1, keepdims=True)
 
 
+def shape_side_profile(vertices, normals, shape, piece):
+    """Side-view offsets in metres, shared by the clothes and the hair lying on them."""
+    hip = BONES['thighL'][1][1]
+    x, y, z = vertices.T
+    region = (y > hip) & (y < .945) & (np.abs(x) < .210)
+    if not region.any():
+        return
+    points = vertices[region]
+    hair = 'head' in piece['bones']
+
+    def ease(a, b, value):
+        t = np.clip((value - a)/(b - a), 0, 1)
+        return t*t*(3 - 2*t)
+
+    def offset(p):
+        x, y, z = p.T
+        front = ease(0, .085, z)
+        back = ease(0, .100, -z)
+        if hair:
+            # Let locks hang across the waist instead of tracing the clothing.
+            forward = (shape['chest_out'] + .5*shape['bow'])*ease(.654, .790, y)*ease(.945, .835, y)
+            behind = shape['seat_out']*ease(hip, .580, y)*ease(.790, .580, y)
+            return forward*front - behind*back
+        # Tilt the rear of the pelvis into the waist. The front stays fixed up
+        # to the top of the lower belly; the shoulders return to the shared rig.
+        rise = ease(.570 + .084*ease(-.070, 0, z), .738, y)
+        curve = shape['bow']*rise*ease(.945, .738, y)
+        chest = shape['chest_out']*front*ease(.724, .829, y)*ease(.935, .829, y)
+        seat = shape['seat_out']*back*ease(hip, .566, y)*ease(.671, .566, y)
+        return (curve + chest - seat)*ease(.210, .110, np.abs(x))
+
+    if 'rigid_anchor' in piece:
+        z += offset(np.array([piece['rigid_anchor']]))[0]
+        return
+
+    # Transform the shading normals by the inverse transpose of the depth warp.
+    step = .0001
+    gradient = np.column_stack([(offset(points + d) - offset(points - d))/(2*step)
+                                for d in np.eye(3)*step])
+    n = normals[region]
+    n -= gradient*(n[:, 2]/(1 + gradient[:, 2]))[:, None]
+    normals[region] = n/np.linalg.norm(n, axis=1, keepdims=True)
+    z[region] += offset(points)
+
+
 def mesh_with_weights(self, triangles=20000):
     """Built from small cells first, then reduced to about this many triangles."""
     seg = {n: (V(*b[1]), V(*b[2])) for n, b in self.bones.items()}
@@ -1282,8 +1330,8 @@ def mesh_with_weights(self, triangles=20000):
                          ("fur", piece["fur"](v) if callable(piece["fur"]) else np.full(len(v), float(piece["fur"]))),
                          ("furry", np.full(len(f_), callable(piece["fur"]) or piece["fur"] > 0))):
             rows[k].append(value)
-        if "hips" in bones and not self.o.get("winter"):
-            torso_layers.append(slice(base, base + len(v)))
+        if not self.o.get("winter") and (self.o['sex'] == 'f' or 'hips' in bones):
+            torso_layers.append((slice(base, base + len(v)), piece))
         base += len(v)
     # No independent jaw bone: both lips stay attached to the head during every clip.
     count = len(lips)
@@ -1309,8 +1357,11 @@ def mesh_with_weights(self, triangles=20000):
         ao -= np.clip((h - d)/h, 0, 1)*strength
     m["ao"] = np.clip(ao, .25, 1)
     # Apply after skinning and shading so the original leg weights stay intact.
-    for span in torso_layers:
-        shape_lower_belly(m["v"][span], m["n"][span], self.o["sex"] == "f")
+    for span, piece in torso_layers:
+        if 'hips' in piece['bones']:
+            shape_lower_belly(m['v'][span], m['n'][span], self.o['sex'] == 'f')
+        if self.o['sex'] == 'f':
+            shape_side_profile(m['v'][span], m['n'][span], self.shape, piece)
     return m
 
 
