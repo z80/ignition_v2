@@ -189,6 +189,7 @@ func _describe() -> Array:
 
 ## Collision shapes and the shape that the wind sees.
 func _update_shape() -> void:
+	air_show.reset_parts()
 	for child in get_children():
 		if child is CollisionShape3D:
 			remove_child(child)
@@ -222,7 +223,9 @@ func _update_shape() -> void:
 		if part is WingPart:
 			faces.append_array(place * part.wind_faces)
 			has_control_surfaces = has_control_surfaces or part.flap != null
-		for model: MeshInstance3D in part.get_own("MeshInstance3D"):
+		var models := part.get_own("MeshInstance3D")
+		air_show.register_part(part, models)
+		for model: MeshInstance3D in models:
 			if not part is WingPart and not model.has_meta(&"rotor") and not part.has_meta(&"inlet_drag"):
 				faces.append_array(place * part._relative(model) * model.mesh.get_faces())
 			model.material_overlay = null
@@ -496,6 +499,7 @@ func _process(delta: float) -> void:
 	heat_load = 0.0
 	for part_name in _parts:
 		var about: Dictionary = core.get_part_state(part_name)
+		air_show.show_part(_parts[part_name], about, instruments.surface_direction)
 		if about.heat_load >= 0.7 and about.heat_load > heat_load:
 			heat_load = about.heat_load
 			heat_warning = "%s   %d%%   ·   %.0f / %.0f °C" % [String(part_name).capitalize(),
@@ -785,6 +789,8 @@ func activate_stage() -> void:
 	if not fallen.is_empty():
 		_find_parts()
 		_update_shape()
+		if state == State.RESTING and world:
+			core.begin_rest(world) # The centre of mass anchoring the body has moved.
 		if state == State.TOUCHING:
 			linear_velocity = core.get_ground_velocity(world)
 			_last_velocity = linear_velocity
@@ -807,6 +813,8 @@ func _drop(lower: IgnVessel) -> Vessel:
 	else:
 		rest.add_to_group(&"debris")
 	rest._change_state(state)
+	if state == State.RESTING and world:
+		rest.core.begin_rest(world) # A newly created body is already RESTING: no transition runs.
 	if rest.is_ship():
 		rest._update_instruments() # Somebody may look at them at once.
 	rest.add_collision_exception_with(self)

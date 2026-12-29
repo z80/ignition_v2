@@ -179,6 +179,7 @@ The orange sentence at the top always says what comes next.
 | M | Map: path, launch pad and where you will land. Drag to turn, wheel to zoom, double click to bring something to the middle |
 | Comma and period | Slower and faster time |
 | Right mouse button, wheel | Turn the camera, closer or farther away |
+| Tab, held in flight | Hover over a part of your vehicle to inspect it. On the map, Tab still changes focus. |
 | F | Get out, once the capsule stands still |
 | V | View from the crowd at the launch pad, or of the rocket |
 | [ and ] | Previous and next person on board |
@@ -215,6 +216,10 @@ changes the view at any time. *Settings, Game* can begin with the rocket instead
 ### Heat and breakup
 
 For reentry, put a heat shield below the capsule and fly with the shield facing the oncoming air. If you turn sideways, the capsule can heat up even with the shield attached. In a fast aircraft, slow down or climb into thinner air if a part gets too hot.
+
+Hold **Tab** in the vehicle view and point at a part for a quarter of a second. The card shows the part name, current mass including fuel, and its temperature and failure limit in °C. The arrow shows whether it is heating, steady or cooling. The colour and bar show how close **that part** is to its own limit. Let go of Tab to dismiss it. The flight keeps running.
+
+The glow is exaggerated for the small solar system. Wind-facing surfaces can brighten quickly, but a hot part can also keep glowing after the plasma disappears. Heat shields shed sparks during intense heating and keep their charred appearance after cooling. This does not consume mass or reduce their protection.
 
 **HEAT** shows the part closest to failure and its current and maximum temperatures in degrees Celsius. Yellow starts at 70% of the way to the limit, orange at 85%. At 95% the warning flashes and time returns to normal. At 100% the part is lost immediately.
 

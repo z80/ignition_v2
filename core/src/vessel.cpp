@@ -492,6 +492,7 @@ void Vessel::update_temperatures(const AirState &air, double dt) {
 		const double front = exposed.size() == parts.size() ? exposed[i] : 0.0;
 		const double air_loss = skin * air_factor * (8.0 + 0.04 * speed);
 		const double radiation = skin * sigma * std::clamp(p.emissivity, 0.0, 1.0);
+		const double start = p.temperature;
 		double left = dt;
 		while (left > 0.0) {
 			const double t = p.temperature;
@@ -499,21 +500,28 @@ void Vessel::update_temperatures(const AirState &air, double dt) {
 			// temperature difference. Only direct aerodynamic input needs visibility.
 			const double radiative = radiation * (t + background) * (t * t + background * background);
 			const double incoming = t < recovery ? transfer * front : 0.0;
+			p.aero_flux = incoming * (recovery - t) / std::max(0.01, skin);
 			const double total = incoming + air_loss + radiative;
 			if (total <= 0.0) {
 				break;
 			}
 			const double power = incoming * (recovery - t) + air_loss * (ambient - t) + radiative * (background - t);
 			const double gap = power / total;
-			if (std::abs(gap) < 1e-8) {
-				break;
-			}
 			// An ordinary flight tick takes one step. Re-evaluate the nonlinear
 			// losses during long time warps rather than overshooting absolute zero.
-			const double step = std::min(left, 0.05 * capacity / total);
+			const bool steady = std::abs(gap) < 1e-8;
+			const double step = steady ? left : std::min(left, 0.05 * capacity / total);
+			if (p.ablative && p.aero_flux > 3000.0) {
+				// Game-scale cosmetic dose. A hot shield resting on the pad does not char further.
+				p.scorch = std::min(1.0, p.scorch + step * (p.aero_flux - 3000.0) / 1.1e6);
+			}
+			if (steady) {
+				break;
+			}
 			p.temperature -= gap * std::expm1(-step * total / capacity);
 			left -= step;
 		}
+		p.heating_rate = (p.temperature - start) / dt;
 	}
 }
 

@@ -72,7 +72,7 @@ const LIST := {
 	&"afterburner": [Set.FLIGHT, "Toggle jet afterburner", "key:J", ""],
 	&"legs": [Set.FLIGHT, "Landing legs / jet wheels", "key:L", ""],
 	&"autopilot": [Set.FLIGHT, "AP: autopilot", "key:G", "joy:10"],
-	&"map_focus_next": [Set.FLIGHT, "Map: own ship in the middle, or its planet", "key:Tab", ""],
+	&"map_focus_next": [Set.FLIGHT, "Hold to inspect parts; map: focus ship or planet", "key:Tab", ""],
 	&"zoom_in": [Set.FLIGHT, "Camera closer", "mouse:4", ""],
 	&"zoom_out": [Set.FLIGHT, "Camera farther away", "mouse:5", ""],
 

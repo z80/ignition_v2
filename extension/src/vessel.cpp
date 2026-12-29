@@ -39,6 +39,7 @@ ign::VesselPart to_part(const Dictionary &d) {
 	p.failure_temperature = std::max(1.0, number("failure_temperature", p.failure_temperature));
 	p.emissivity = std::clamp(number("emissivity", p.emissivity), 0.0, 1.0);
 	p.skin_area = number("skin_area", 0.0);
+	p.ablative = d.get("ablative", false);
 	p.radius = number("radius", 0.5);
 	p.height = number("height", 1.0);
 	p.fuel = number("fuel", 0.0);
@@ -100,6 +101,9 @@ Dictionary from_part(const ign::VesselPart &p) {
 	d["stage"] = p.stage;
 	d["fuel"] = p.fuel;
 	d["temperature"] = p.temperature;
+	if (p.ablative) {
+		d["scorch"] = p.scorch;
+	}
 	d["capacity"] = p.capacity;
 	d["running"] = p.running;
 	d["propeller"] = p.propeller;
@@ -1004,6 +1008,9 @@ Dictionary IgnVessel::get_part_state(const StringName &name) const {
 		const ign::VesselPart &p = vessel.parts[i];
 		if (p.name == wanted) {
 			Dictionary d = from_part(p);
+			d["mass"] = p.dry_mass + p.fuel + p.gas;
+			d["heating_rate"] = p.heating_rate;
+			d["aero_flux"] = p.aero_flux;
 			d["heat_capacity"] = p.thermal_capacity();
 			d["failure_temperature"] = p.failure_temperature;
 			d["emissivity"] = p.emissivity;
@@ -1644,6 +1651,8 @@ void IgnVessel::read(const Dictionary &d) {
 				part.stage = saved.get("stage", -1);
 				part.fuel = saved.get("fuel", 0.0);
 				part.temperature = std::max(1.0, static_cast<double>(saved.get("temperature", p.temperature)));
+				part.heating_rate = part.aero_flux = 0.0;
+				part.scorch = p.ablative ? std::clamp(static_cast<double>(saved.get("scorch", 0.0)), 0.0, 1.0) : 0.0;
 				part.running = !part.afterburner && saved.get("running", false);
 				part.burns = part.reheat = false;
 				part.chute_armed = saved.get("chute_armed", false);

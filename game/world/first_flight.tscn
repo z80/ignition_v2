@@ -23,6 +23,10 @@
 [ext_resource type="Resource" path="res://world/residents/phrases/village_cold.tres" id="46"]
 [ext_resource type="Script" path="res://world/villages/signpost.gd" id="45"]
 
+[sub_resource type="Gradient" id="incandescent_skin"]
+offsets = PackedFloat32Array(0, 0.08, 0.12, 0.18, 0.25, 0.35, 0.5, 0.7, 1)
+colors = PackedColorArray(0, 0, 0, 1, 0, 0, 0, 1, 0.055, 0.001, 0, 1, 0.26, 0.008, 0.001, 1, 0.67, 0.043, 0.002, 1, 1.4, 0.21, 0.012, 1, 2.1, 0.68, 0.055, 1, 2.8, 1.55, 0.21, 1, 3.6, 2.95, 1.68, 1)
+
 [sub_resource type="ShaderMaterial" id="sky_material"]
 shader = ExtResource("3")
 shader_parameter/stars = ExtResource("4")
@@ -68,6 +72,7 @@ compositor_effects = Array[CompositorEffect]([SubResource("air_before"), SubReso
 [node name="FirstFlight" type="Node3D" node_paths=PackedStringArray("world", "player", "tower", "hangar", "people", "monument", "wildlife", "villages", "villagers")]
 physics_interpolation_mode = 2
 script = ExtResource("2")
+incandescence = SubResource("incandescent_skin")
 world = NodePath("World")
 player = NodePath("Player")
 tower = NodePath("LaunchSite/Tower")

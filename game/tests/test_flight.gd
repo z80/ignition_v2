@@ -153,6 +153,128 @@ func test_a73b_capsule_heating_and_cooling() -> void:
 	ship.free()
 
 
+func test_a73d_part_inspection() -> void:
+	scene.board()
+	scene._camera.make_current()
+	var hud: FlightHud = scene._hud
+	hud.only_words = false
+	hud._process(0.0)
+	var display := vessel.air_show
+	var part := vessel.get_part(&"LowerTank")
+	var center := part.to_global(Vector3.UP * part.height * 0.5)
+	var across := part.global_basis.z * 4.0
+	check_equal(display.pick(center + across, center - across), part, "visible mesh of tank")
+	check(display.pick(center + across, center + across * 2.0) == null, "miss")
+	var top := vessel.get_part(&"Capsule")
+	var axis := top.global_basis.y
+	var nose := top.to_global(Vector3(0.2, 4.0, 0.0))
+	var hit := display.pick(nose, nose - axis * 20.0)
+	check(hit and hit != part and hit != vessel.get_part(&"HeatShield"), "first visible skin hides lower parts")
+	var camera: Camera3D = scene._camera
+	camera.global_position = center + across
+	camera.look_at(center, part.global_basis.y)
+	var mouse := camera.unproject_position(center)
+	Input.action_press(&"map_focus_next")
+	hud._update_inspection(0.1, mouse)
+	check(hud._part_info.is_empty(), "no flicker when crossing parts")
+	hud._update_inspection(0.16, mouse)
+	Input.action_release(&"map_focus_next")
+	check_equal(display._inspected, part, "part highlighted")
+	if hud._part_info.is_empty():
+		return
+	var state := vessel.core.get_part_state(part.name)
+	check_near(hud._part_info.mass, part.dry_mass + state.fuel + state.gas, 0.01, "current wet mass")
+	check_equal(hud._part_info.temperature, state.temperature, "actual temperature")
+	check_equal(hud._part_info.failure_temperature, state.failure_temperature, "threshold")
+	check(FlightHud._thermal_colour(0.1).g > FlightHud._thermal_colour(0.95).g, "risk colour")
+	hud._update_inspection(0.0, mouse)
+	check(display._inspected == null and hud._part_info.is_empty(), "released Tab clears highlight and tooltip")
+	check(not display._skins[part].applied, "cold paint restored")
+	hud.hides_target = true
+	check(not hud._can_inspect(), "map keeps Tab")
+
+
+func test_a73d_hot_stage_on_pad() -> void:
+	_check_hot_stage(false)
+
+
+func test_a73d_hot_stage_in_orbit() -> void:
+	_check_hot_stage(true)
+
+
+func _check_hot_stage(in_orbit: bool) -> void:
+	scene.board()
+	var part := vessel.get_part(&"LowerTank")
+	var top := vessel.get_part(&"Capsule")
+	var display := vessel.air_show
+	var snapshot := vessel.write()
+	if in_orbit:
+		snapshot.state = "flying"
+		snapshot.reference = 1
+		snapshot.place = [260000.0, 0.0, 0.0]
+		snapshot.velocity = [0.0, 0.0, -1228.5]
+	for item: Dictionary in snapshot.parts:
+		if item.name == "LowerTank":
+			item.temperature = 500.0
+	vessel.read(snapshot)
+	vessel._process(0.0)
+	check(display._skins[part].applied and not display._skins[top].applied, "one hot part, not a vessel-wide glow")
+	var before := part.global_position
+	display.inspect(part)
+	vessel.activate_stage()
+	vessel.activate_stage()
+	check(not display._skins.has(part) and display._inspected == null, "selection cleared when stage drops")
+	var stage: Vessel = scene.fleet.get_stages()[0]
+	stage._process(0.0)
+	check(part.global_position.distance_to(before) < 0.01, "no jump after separation")
+	check(stage.air_show._skins[part].applied and not stage.air_show._skins[part].picked, "heat follows stage without highlight")
+
+
+func test_a73d_shield_effects() -> void:
+	for kind: StringName in [&"heat_shield", &"heat_shield_wide"]:
+		var design := VesselDesign.new()
+		design.add(&"capsule" if kind == &"heat_shield" else &"capsule_three", -1, Transform3D.IDENTITY)
+		design.attach(kind, &"Top", 0, &"Bottom")
+		scene.design = design
+		scene.start_again()
+		var shield := vessel.get_part(design.parts[1].name)
+		var capsule := vessel.get_part(design.parts[0].name)
+		var display := vessel.air_show
+		var snapshot := vessel.write()
+		snapshot.state = "flying"
+		snapshot.reference = 1
+		snapshot.place = [0.0, 212000.0, 0.0]
+		snapshot.velocity = [0.0, -1550.0, 0.0]
+		snapshot.turn = [1.0, 0.0, 0.0, 0.0]
+		vessel.read(snapshot)
+		await _wait_until(vessel.core.is_shape_ready, 600, "wind ready")
+		var before := vessel.core.get_mass()
+		vessel._process(0.25)
+		var hot := vessel.core.get_part_state(shield.name)
+		var skin := display._skins[shield]
+		check(hot.scorch > 0.0 and hot.aero_flux > 3000.0, "direct exposure marks shield")
+		check(skin.applied and skin.sparks and skin.sparks.emitting, "hot rim and particles")
+		check(not display._skins[capsule].sparks, "no generic nose sparks")
+		check_near(vessel.core.get_mass(), before, 0.001, "no ablator consumption")
+		var saved: Dictionary = JSON.parse_string(JSON.stringify(vessel.write(), "", false, true))
+		saved.place = [260000.0, 0.0, 0.0]
+		saved.velocity = [0.0, 0.0, -1228.5]
+		saved.parts[1].temperature = 520.0
+		vessel.read(saved)
+		vessel._process(0.02)
+		skin = display._skins[shield]
+		check(skin.applied and not skin.sparks, "vacuum glow without ablation")
+		check(Vector3(skin.material.get_shader_parameter(&"stored_glow")).x > 0.1, "exaggerated heat ramp")
+		check_equal(skin.material.get_shader_parameter(&"ablation"), 0.0, "no active rim in vacuum")
+		display.inspect(shield)
+		display.inspect(null)
+		check(skin.applied, "dismissing tooltip preserves hot skin")
+		check(vessel.core.coast(world, 10000.0), "long cooling coast")
+		vessel._process(0.0)
+		check_near(vessel.core.get_part_state(shield.name).scorch, hot.scorch, 0.00001, "char persists after reload and cooling")
+		check(skin.applied and skin.material.get_shader_parameter(&"stored_glow") == Vector3.ZERO, "cooled char, no glow")
+
+
 func test_guide_flies_to_orbit_and_home() -> void:
 	await _launch()
 	var orbit := func() -> bool: return vessel.instruments["periapsis"] > vessel._top_of_air()

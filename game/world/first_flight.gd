@@ -19,6 +19,8 @@ const EARLY := Vector2(7.0, 11.0) ## Long shadows behind the main menu.
 @export var wildlife: Wildlife ## Birds, butterflies, dolphins.
 @export var villages: Villages
 @export var villagers: Villagers ## Who lives there.
+## Linear glow colour from 0 to 1000 °C. This only changes appearance, not failure limits.
+@export var incandescence: Gradient
 ## Begins with the main menu. Otherwise at once on foot beside the rocket, for trying things out.
 @export var shows_menu := false
 
@@ -1093,6 +1095,7 @@ func _watch(made: Vessel) -> void:
 	if made.has_meta(&"watched"):
 		return
 	made.set_meta(&"watched", true)
+	made.air_show.incandescence = incandescence
 	made.crashed.connect(_on_crashed.bind(made))
 	made.thermal_failure.connect(_on_thermal_failure.bind(made))
 	made.state_changed.connect(_on_state_changed.bind(made))

@@ -53,6 +53,10 @@ struct VesselPart {
 	double initial_temperature = 293.15; // K, fixed reference for warnings
 	double emissivity = 0.8;
 	double skin_area = 0.0; // m², or use the cylinder when unspecified.
+	// Observations only. Scorch is a permanent visual mark, never a resource.
+	bool ablative = false;
+	double scorch = 0.0; // 0..1
+	double heating_rate = 0.0, aero_flux = 0.0; // K/s net, W/m² incoming averaged over the skin
 	double thermal_capacity() const { return heat_capacity > 0.0 ? heat_capacity : 80.0 * std::max(dry_mass, 1.0); }
 
 	double fuel = 0.0, capacity = 0.0; // kg

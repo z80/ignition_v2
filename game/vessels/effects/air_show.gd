@@ -1,7 +1,7 @@
 class_name AirShow
 extends Node3D
 ## What the air does around a fast vessel: plasma, glowing surfaces, sparks from the heat shield, and
-## clouds near the speed of sound. Everything follows from the visible shape; parts need no preparation.
+## clouds near the speed of sound. Skin temperature and incoming heat come from the flight core.
 
 const POINTS := 420
 const SLICES := 24
@@ -10,18 +10,135 @@ var vessel: Vessel
 var heat := 0.0 ## 0: nothing, 1: normal return from orbit. Faster ones get hotter.
 
 var _points := PackedVector3Array()
-var _surface := 0.0 ## Heat of the skin; follows slowly.
-var _glows := false
 var _plasma: MeshInstance3D
-var _sparks: GPUParticles3D
 var _light: OmniLight3D
-var _skin := ShaderMaterial.new()
 var _clouds: Array[MeshInstance3D] = []
+var incandescence: Gradient
+
+# One overlay per physical part. Hinged submeshes share it, but mirrored partners do not.
+class PartSkin:
+	var models: Array[Node3D]
+	var material: ShaderMaterial
+	var sparks: GPUParticles3D
+	var hot := false
+	var picked := false
+	var applied := false
+
+	func refresh() -> void:
+		if applied == (hot or picked):
+			return
+		applied = hot or picked
+		if applied and not material:
+			material = ShaderMaterial.new()
+			material.shader = preload("res://vessels/effects/hot_surface.gdshader")
+			material.render_priority = 1
+		for model: MeshInstance3D in models:
+			model.material_overlay = material if applied else null
+
+
+var _skins: Dictionary[RocketPart, PartSkin] = {}
+var _inspected: RocketPart
 
 
 func _init() -> void:
 	top_level = true
-	_skin.shader = preload("res://vessels/effects/hot_surface.gdshader")
+
+
+func reset_parts() -> void:
+	# Mesh ownership changes during staging and docking. Do not clear an overlay
+	# already installed by a fragment's new AirShow.
+	for skin in _skins.values():
+		if skin.sparks:
+			skin.sparks.emitting = false
+			skin.sparks.queue_free()
+		if skin.applied:
+			for model: MeshInstance3D in skin.models:
+				if is_instance_valid(model) and model.material_overlay == skin.material:
+					model.material_overlay = null
+	_inspected = null
+	_skins.clear()
+
+
+func register_part(part: RocketPart, models: Array[Node3D]) -> void:
+	var skin := PartSkin.new()
+	skin.models = models
+	_skins[part] = skin
+
+
+func inspect(part: RocketPart) -> void:
+	if part == _inspected:
+		return
+	if is_instance_valid(_inspected) and _skins.has(_inspected):
+		var old := _skins[_inspected]
+		old.picked = false
+		old.material.set_shader_parameter(&"inspected", false)
+		old.refresh()
+	_inspected = part if part and _skins.has(part) else null
+	if _inspected:
+		var skin := _skins[part]
+		skin.picked = true
+		skin.refresh()
+		skin.material.set_shader_parameter(&"inspected", true)
+
+
+## Use the visible geometry, not physics colliders (disabled on an isolated flying ship).
+## Mesh caches the triangle acceleration structure. Transform the ray for moving flaps and spikes.
+func pick(start: Vector3, end: Vector3) -> RocketPart:
+	var result: RocketPart
+	var closest := end
+	for part in _skins:
+		for model: MeshInstance3D in _skins[part].models:
+			if not model.is_visible_in_tree() or not model.mesh:
+				continue
+			var pose := model.get_global_transform_interpolated() if vessel.state == Vessel.State.TOUCHING else model.global_transform
+			var local := pose.affine_inverse()
+			var a := local * start
+			var b := local * closest
+			if model.get_aabb().intersects_segment(a, b) == null:
+				continue
+			var triangles := model.mesh.generate_triangle_mesh()
+			if not triangles:
+				continue
+			var hit := triangles.intersect_segment(a, b)
+			if not hit.is_empty():
+				closest = pose * Vector3(hit.position)
+				result = part
+	return result
+
+
+## Use the latest actual heat input, not the vessel-wide plasma approximation.
+func show_part(part: RocketPart, state: Dictionary, direction: Vector3) -> void:
+	if not _skins.has(part):
+		return # Retracted gear.
+	var skin := _skins[part]
+	var celsius: float = state.temperature - 273.15
+	var stored := incandescence.sample(clampf(celsius / 1000.0, 0.0, 1.0)) if incandescence else Color.BLACK
+	var scorch: float = state.get("scorch", 0.0)
+	var flux: float = state.aero_flux if vessel.state != Vessel.State.RESTING and vessel.air_density > 0.0 else 0.0
+	var wind := smoothstep(800.0, 30000.0, flux)
+	var ablation := smoothstep(3000.0, 48000.0, flux) if part.ablative else 0.0
+	skin.hot = stored.v > 0.001 or wind > 0.001 or scorch > 0.001
+	skin.refresh()
+	if skin.applied:
+		skin.material.set_shader_parameter(&"stored_glow", Vector3(stored.r, stored.g, stored.b))
+		skin.material.set_shader_parameter(&"wind_glow", wind)
+		skin.material.set_shader_parameter(&"flight", direction)
+		skin.material.set_shader_parameter(&"scorch", scorch)
+		skin.material.set_shader_parameter(&"ablation", ablation)
+		if part.ablative:
+			skin.material.set_shader_parameter(&"shield_radius", part.radius)
+	if ablation > 0.02 and not direction.is_zero_approx():
+		if not skin.sparks:
+			skin.sparks = _make_sparks(part.radius)
+		# The ring stays on the actual shield, even off-axis or on a docked ship.
+		var rim := part.global_transform.translated_local(Vector3.UP * part.height * 0.58)
+		skin.sparks.global_transform = rim
+		var how := skin.sparks.process_material as ParticleProcessMaterial
+		how.direction = rim.basis.inverse() * -direction
+		skin.sparks.amount_ratio = ablation
+		skin.sparks.emitting = true
+	elif skin.sparks:
+		skin.sparks.emitting = false
 
 
 ## Corners of all visible surfaces, in the axes of the vessel.
@@ -31,7 +148,6 @@ func set_shape(faces: PackedVector3Array) -> void:
 	var step := maxi(faces.size() / POINTS, 1)
 	for i in range(0, faces.size(), step):
 		_points.append(faces[i])
-	_glows = false # New parts have to glow too.
 
 
 func _process(delta: float) -> void:
@@ -44,12 +160,9 @@ func _process(delta: float) -> void:
 	if usable:
 		wanted = clampf((sqrt(density) * pow(speed * 0.001, 4.0) * 100.0 - 2.6) / 4.5, 0.0, 1.7)
 	heat = move_toward(heat, wanted, delta * 1.5)
-	_surface = lerpf(_surface, heat, 1.0 - exp(-delta * (0.9 if heat > _surface else 0.22)))
 	var mach: float = vessel.instruments["mach"]
 	var damp := smoothstep(0.05, 0.16, density) if usable and vessel.world.has_sea() else 0.0
 	var cloud := exp(-pow((mach - 0.985) / 0.055, 2.0)) * damp
-	if _surface > 0.02 or _glows:
-		_show_skin()
 	if heat < 0.01 and cloud < 0.02:
 		_hide_all()
 		return
@@ -103,12 +216,10 @@ func _show_plasma(axes: Basis, middle: Vector3, slices: Array) -> void:
 	if heat < 0.01:
 		if _plasma:
 			_plasma.hide()
-			_sparks.emitting = false
 			_light.hide()
 		return
 	if _plasma == null:
 		_plasma = _volume(preload("res://vessels/effects/plasma.gdshader"), 4)
-		_make_sparks()
 		_light = OmniLight3D.new()
 		_light.light_color = Color(1.0, 0.5, 0.22)
 		_light.omni_range = 14.0
@@ -127,29 +238,26 @@ func _show_plasma(axes: Basis, middle: Vector3, slices: Array) -> void:
 	_plasma.material_override.set_shader_parameter("wide", wide)
 	_plasma.material_override.set_shader_parameter("heat", heat)
 	_plasma.show()
-	_sparks.global_transform = Transform3D(axes, front)
-	_sparks.emitting = _surface > 0.35
-	_sparks.amount_ratio = clampf(_surface - 0.2, 0.05, 1.0)
-	(_sparks.process_material as ParticleProcessMaterial).emission_ring_radius = wide * 0.98
-	(_sparks.process_material as ParticleProcessMaterial).emission_ring_inner_radius = wide * 0.55
 	_light.global_position = front + axes.y * wide * 0.8
 	_light.light_energy = 1.6 * heat * randf_range(0.85, 1.15)
 	_light.show()
 
 
-## The heat shield protects by burning away, bit by bit.
-func _make_sparks() -> void:
-	_sparks = GPUParticles3D.new()
-	_sparks.amount = 260
-	_sparks.lifetime = 0.4
-	_sparks.local_coords = true
-	_sparks.emitting = false
-	_sparks.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Y_TO_VELOCITY
-	_sparks.visibility_aabb = AABB(Vector3(-12, -45, -12), Vector3(24, 50, 24))
+## Shield-local cosmetic particles, never emitted from a generic plasma bow.
+func _make_sparks(radius: float) -> GPUParticles3D:
+	var sparks := GPUParticles3D.new()
+	sparks.emitting = false
+	sparks.amount = 260
+	sparks.lifetime = 0.4
+	sparks.local_coords = true
+	sparks.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Y_TO_VELOCITY
+	sparks.visibility_aabb = AABB(Vector3.ONE * -32, Vector3.ONE * 64)
 	var how := ParticleProcessMaterial.new()
 	how.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
 	how.emission_ring_axis = Vector3.UP
-	how.emission_ring_height = 0.1
+	how.emission_ring_height = radius * 0.07
+	how.emission_ring_radius = radius * 0.98
+	how.emission_ring_inner_radius = radius * 0.82
 	how.direction = Vector3.DOWN
 	how.spread = 9.0
 	how.initial_velocity_min = 25.0
@@ -165,7 +273,7 @@ func _make_sparks() -> void:
 	fade.gradient.offsets = PackedFloat32Array([0.0, 0.3, 1.0])
 	fade.gradient.colors = PackedColorArray([Color(1.0, 0.75, 0.4), Color(1.0, 0.4, 0.1), Color(0.5, 0.06, 0.0, 0.0)])
 	how.color_ramp = fade
-	_sparks.process_material = how
+	sparks.process_material = how
 	var streak := BoxMesh.new()
 	streak.size = Vector3(0.012, 0.26, 0.012)
 	var glow := StandardMaterial3D.new()
@@ -179,19 +287,9 @@ func _make_sparks() -> void:
 	glow.distance_fade_min_distance = 2.5
 	glow.distance_fade_max_distance = 7.0
 	streak.material = glow
-	_sparks.draw_pass_1 = streak
-	add_child(_sparks)
-
-
-func _show_skin() -> void:
-	var on := _surface > 0.02
-	if on != _glows:
-		_glows = on
-		for node: MeshInstance3D in vessel.find_children("*", "MeshInstance3D", true, false):
-			if not node.top_level and node.material_override == null:
-				node.material_overlay = _skin if on else null
-	_skin.set_shader_parameter("heat", _surface)
-	_skin.set_shader_parameter("flight", vessel.instruments["surface_direction"])
+	sparks.draw_pass_1 = streak
+	add_child(sparks)
+	return sparks
 
 
 func _show_clouds(axes: Basis, middle: Vector3, slices: Array, strength: float) -> void:
@@ -226,7 +324,6 @@ func _show_clouds(axes: Basis, middle: Vector3, slices: Array, strength: float) 
 func _hide_all() -> void:
 	if _plasma and _plasma.visible:
 		_plasma.hide()
-		_sparks.emitting = false
 		_light.hide()
 	for cloud in _clouds:
 		cloud.hide()

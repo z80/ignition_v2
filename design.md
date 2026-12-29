@@ -773,7 +773,7 @@ What the air shows follows from the same visible shape, without preparation of p
 | Exhaust | A volume of gas. Its spread follows from the logarithm of nozzle pressure over outside pressure: narrow with shock diamonds at sea level, a wide bell in space |
 | Vapour | Clouds behind every shoulder of the outline, close to the speed of sound, in humid air |
 | Trail | Clouds that stay in the air behind a running engine, up to about 18 km |
-| Plasma | Bow shock and wake, from about \(\sqrt{\rho}\,v^4\). Surfaces that face the flow glow and cool down slowly; the heat shield sheds sparks |
+| Plasma | Bow shock and wake, from about \(\sqrt{\rho}\,v^4\). Component glow and heat-shield sparks use the separate thermal simulation below |
 
 These are pictures only. Heat does not damage anything yet. The rocket hangar now marks the centre of air force.
 
@@ -853,6 +853,11 @@ The hangar regression with a tapered main pair, rectangular tail pair and single
 - The most endangered part appears at 70% of the interval from initial to failure temperature, turns orange at 85%, and flashes and stops acceleration of time at 95%. Failure is immediate at 100%, with no structural solver, grace period or accumulated damage.
 - A dry part sheds sparks. Remaining fuel contributes the same energy per kg as a crash, without adding the kinetic energy of orbital flight. A small game-tuned fraction drives a radial impulse on surviving pieces and nearby vessels. Projected area, distance and effective mass govern the kick. Its application point is approximated by the weighted centres of exposed parts. The blast can make a ship spin but cannot itself break an attachment.
 - Keep the controlled vessel with the pilot's seat if possible. If that seat fails, follow another surviving crew member, including in a separated piece. Remember earlier crewed separations across saves so they can also take over. Occupants of failed seats return to base hurt under the existing crew rules. With nobody left to fly, return to base.
+
+**A7.3d.1–4 — inspection and heat effects.** Holding the flight map-focus key (Tab by default) outside the map picks the nearest visible triangle on the controlled vehicle. This does not require active collision shapes. A quarter-second hover gives a subtle highlight and a card with name, live mass and current/limit temperatures. The arrow follows net temperature change; colour follows the same load as the warning, not visual brightness. No permanent panel or thermal map.
+
+- `FirstFlight` exposes an **Incandescence** gradient in linear colour from 0 to 1000 °C. The exaggerated ramp starts at 80 °C and saturates at yellow-white. Stored glow depends only on temperature. A separate wind-facing accent uses incoming aerodynamic power averaged over the part skin, not net temperature change or the plasma strength.
+- The two shields opt into cosmetic ablation. Intense direct heating drives the rim and downstream particles; a cumulative cosmetic dose leaves irregular marks in shield coordinates. Saves retain `scorch` on the part; old saves start clean. There is no ablator inventory, mass loss, erosion, change to heat capacity or reduction in protection.
 
 **Later:** Structural failure (A7.2) remains deferred. Wing fuel storage, engine groups and spaceplanes remain future work.
 

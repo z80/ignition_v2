@@ -27,6 +27,11 @@ const SOON := 5.0 * 86400.0 ## s. What a path does later than this, nobody knows
 var _closest := {} ## See IgnVessel.get_closest().
 var _closest_at := -10000 ## ms
 var _port_marks: Array[Dictionary] = [] ## In the picture: "at", "wide", "own", "name".
+const HOVER_DELAY := 0.25
+var _inspection_ship: Vessel
+var _hovered: RocketPart
+var _hover_time := 0.0
+var _part_info := {}
 
 
 func _init() -> void:
@@ -55,6 +60,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	visible = not is_covered and pilot != null and pilot.active and pilot.vessel != null and not pilot.vessel.instruments.is_empty()
+	_update_inspection(delta, get_viewport().get_mouse_position())
 	if not visible:
 		return
 	_ball.visible = not only_words
@@ -156,6 +162,98 @@ func _draw() -> void:
 
 	_draw_stages(s, core)
 	_draw_target(s)
+	if not _part_info.is_empty() and is_instance_valid(_hovered):
+		_draw_inspection(s)
+
+
+## Flight already has a free pointer. The same remappable key focuses the ship on the map.
+func _can_inspect() -> bool:
+	return is_visible_in_tree() and not hides_target and not only_words and not is_covered \
+		and pilot and pilot.active and is_instance_valid(pilot.vessel) and pilot.vessel.state != Vessel.State.DESTROYED \
+		and Actions.active_set == Actions.Set.FLIGHT and not get_tree().paused
+
+
+func _input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"map_focus_next") and _can_inspect():
+		get_viewport().set_input_as_handled() # Do not tab between flight controls while inspecting.
+
+
+func _update_inspection(delta: float, mouse: Vector2) -> void:
+	var ship: Vessel
+	var part: RocketPart
+	if Input.is_action_pressed(&"map_focus_next") and _can_inspect() and not get_viewport().gui_get_hovered_control():
+		var camera := get_viewport().get_camera_3d()
+		if camera and get_viewport_rect().has_point(mouse):
+			ship = pilot.vessel
+			var ray := camera.project_ray_normal(mouse)
+			var start := camera.project_ray_origin(mouse)
+			var limit := start.distance_to(ship.to_global(ship.center_of_mass)) + ship.radius + 5.0
+			part = ship.air_show.pick(start + ray * camera.near, start + ray * limit)
+	_set_hover(ship, part, delta)
+
+
+func _set_hover(ship: Vessel, part: RocketPart, delta: float) -> void:
+	if not ship and _inspection_ship == null and _part_info.is_empty():
+		return
+	if ship != _inspection_ship or part != _hovered or not is_instance_valid(_hovered):
+		if is_instance_valid(_inspection_ship):
+			_inspection_ship.air_show.inspect(null)
+		_inspection_ship = ship
+		_hovered = part
+		_hover_time = 0.0
+		_part_info.clear()
+	if not part:
+		return
+	_hover_time += delta
+	if _hover_time >= HOVER_DELAY:
+		ship.air_show.inspect(part)
+		_part_info = ship.core.get_part_state(part.name)
+
+
+static func _thermal_colour(load_fraction: float) -> Color:
+	var green := Color(0.37, 0.95, 0.54)
+	var yellow := Color(1.0, 0.89, 0.28)
+	if load_fraction < 0.7:
+		return green.lerp(yellow, smoothstep(0.5, 0.7, load_fraction))
+	if load_fraction < 0.85:
+		return yellow.lerp(ORANGE, smoothstep(0.7, 0.85, load_fraction))
+	return ORANGE.lerp(Color(1.0, 0.27, 0.22), smoothstep(0.85, 0.95, load_fraction))
+
+
+func _draw_inspection(s: float) -> void:
+	var title := _hovered.title if not _hovered.title.is_empty() else String(_hovered.name).capitalize()
+	var fraction := clampf(_part_info.heat_load, 0.0, 1.0)
+	var colour := _thermal_colour(fraction)
+	var rate: float = _part_info.heating_rate
+	var trend := "↑" if rate > 0.05 else ("↓" if rate < -0.05 else "→")
+	var current := "%s %.0f" % [trend, _part_info.temperature - 273.15]
+	var limit := " / %.0f °C" % (_part_info.failure_temperature - 273.15)
+	var font_size := maxi(1, int(16 * s))
+	var suffix := _font.get_string_size(limit, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var wide := maxf(302.0 * s, _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, int(18 * s)).x + 32 * s)
+	var box := Vector2(wide, 114 * s)
+	var mouse := get_local_mouse_position()
+	var at := mouse + Vector2(18, 20) * s
+	if at.x + box.x > size.x:
+		at.x = mouse.x - box.x - 16 * s
+	if at.y + box.y > size.y:
+		at.y = mouse.y - box.y - 16 * s
+	at = at.clamp(Vector2.ZERO, (size - box).max(Vector2.ZERO))
+	_panel(Rect2(at, box))
+	var left := at + Vector2(14, 0) * s
+	var row_width := wide - 28 * s
+	_text(left + Vector2.DOWN * 25 * s, title, 18 * s, ORANGE)
+	var row := left + Vector2.DOWN * 53 * s
+	_text(row, "Mass", font_size, DIM)
+	_text(row, "%.1f kg" % _part_info.mass, font_size, PALE, HORIZONTAL_ALIGNMENT_RIGHT, row_width)
+	row.y += 25 * s
+	_text(row, "Temperature", font_size, DIM)
+	_text(row, current, font_size, colour, HORIZONTAL_ALIGNMENT_RIGHT, row_width - suffix)
+	_text(row, limit, font_size, PALE, HORIZONTAL_ALIGNMENT_RIGHT, row_width)
+	var bar := Rect2(left + Vector2.DOWN * 93 * s, Vector2(row_width, 6 * s))
+	draw_rect(bar, PANEL)
+	bar.size.x *= fraction
+	draw_rect(bar, colour)
 
 
 ## Who has to leave this place first because of the radiation. Nothing near Earth.

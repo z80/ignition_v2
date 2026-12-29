@@ -269,6 +269,34 @@ TEST_CASE("thermal: only exposed skin heats, without conduction or force-preview
 	CHECK(v.parts[1].temperature < warm);
 }
 
+TEST_CASE("thermal visuals: scorch follows direct heating, persists and never consumes material") {
+	Vessel v;
+	v.parts = { part("shield", -1, 0, 0.3, 1, 130), part("back", 0, 1, 0.3, 1, 130) };
+	v.wind = WindTable({ { -1, 0, -1 }, { 1, 0, -1 }, { 0, 0, 1 },
+			{ -1, 1, -1 }, { 1, 1, -1 }, { 0, 1, 1 } }, 40, 24, { 2, { 0, 1 } });
+	v.flight.motion.v = Vec3(0, -1200, 0);
+	Vessel plain = v;
+	v.parts[0].ablative = v.parts[1].ablative = true;
+	const double before = v.mass().mass;
+	const AirState air{ 1.225, 1.0 };
+	v.update_temperatures(air, 1);
+	plain.update_temperatures(air, 1);
+	const double mark = v.parts[0].scorch;
+	CHECK(mark > 0.0);
+	CHECK(mark <= 1.0);
+	CHECK(v.parts[0].heating_rate > 0.0);
+	CHECK(v.parts[0].aero_flux > 0.0);
+	CHECK(v.parts[1].scorch == 0.0);
+	CHECK(v.parts[1].aero_flux == 0.0);
+	CHECK(plain.parts[0].scorch == 0.0);
+	CHECK(v.parts[0].temperature == plain.parts[0].temperature);
+	v.update_temperatures({}, 1e6);
+	CHECK(v.parts[0].heating_rate < 0.0);
+	CHECK(v.parts[0].aero_flux == 0.0);
+	CHECK(v.parts[0].scorch == mark);
+	CHECK(v.mass().mass == before);
+}
+
 TEST_CASE("thermal: radiation, atmospheric cooling and warp") {
 	Vessel hot;
 	hot.parts = { part("tank", -1, 0, 1, 0.5, 100) };

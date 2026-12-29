@@ -37,6 +37,8 @@ enum Category { COMMAND, TANKS, ENGINES, CONNECT, AIR, LANDING }
 @export_range(1.0, 4000.0, 1.0, "or_greater", "suffix:K") var failure_temperature := 700.0
 ## Fraction of ideal thermal radiation emitted by the skin.
 @export_range(0.0, 1.0, 0.01) var emissivity := 0.8
+## Visual charring and rim sparks only. Neither mass nor thermal protection is consumed.
+@export var ablative := false
 
 @export_group("Building")
 ## Is put onto the wall of another part. Its +X axis points away from the wall.
@@ -175,6 +177,7 @@ func describe(place: Transform3D) -> Dictionary:
 		"dry_mass": dry_mass, "radius": radius, "height": height, "splits": is_decoupler, "fins": [],
 		"heat_capacity": heat_capacity, "temperature": initial_temperature,
 		"failure_temperature": failure_temperature, "emissivity": emissivity,
+		"ablative": ablative,
 		"turn": place.basis.get_rotation_quaternion(), "seats": get_seats(),
 	}
 	if goes_on_walls:
