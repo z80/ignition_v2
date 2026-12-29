@@ -375,6 +375,85 @@ func test_destinations_shared_by_ships() -> void:
 	_key(KEY_ESCAPE)
 
 
+func test_surface_map_from_destinations() -> void:
+	_click("New game")
+	var nav: SurfaceNavigation = scene._navigation
+	var map: FlightMap = scene._map
+	var panel = scene._destinations
+	var crater := nav.mark("Crater rim", &"moon", Vector2(17.0, 44.0))
+	var far_side := nav.mark("Far side", &"moon", Vector2(-17.0, -136.0))
+	_key(KEY_H)
+	_key(KEY_K)
+	panel._select_body(&"moon")
+	panel._planet.item_selected.emit(panel._planet.selected)
+	for row in panel._list.item_count:
+		if panel._list.get_item_metadata(row) == crater.id:
+			panel._list.item_selected.emit(row)
+	check(not panel._show_map.disabled, "can inspect a known place")
+	panel._show_map.pressed.emit()
+	await tree.process_frame
+	await tree.process_frame
+	map._process(0.0)
+	check(map.visible and not panel.visible and not tree.paused, "from the paused window to the live map")
+	check_equal(map._get_focus(), &"moon", "focused on the destination body")
+	check_equal(scene._foot_destination, scene._home_base, "inspecting does not select")
+	check(map._pins.has(crater) and not map._pins.has(far_side), "only the facing side has surface flags")
+	var before := map._place_position(crater)
+	world.time_days += 0.2
+	map._process(0.1)
+	var after_turn := map._place_position(crater)
+	check(before.distance_to(after_turn) > 0.00001, "marker moves with lunar rotation")
+	check(map._on_screen(after_turn).distance_to(map._camera.get_viewport().get_visible_rect().size * 0.5) < 1.0, "camera follows the location")
+	check(map._choice._navigate.visible and not map._choice._aim.visible, "destination command, not a vessel target")
+	map._choice._navigate.pressed.emit()
+	check_equal(scene._foot_destination, crater, "selected from the map")
+	_key(KEY_M)
+	check(not map.visible and not nav.visible, "no bearing to the Moon while on Earth")
+	world.place(&"moon", 17.0, 43.0, 0.0)
+	player.global_position = Vector3.ZERO
+	scene._update_navigation()
+	check(nav.visible and nav.destination == crater and nav.metres > 500.0, "guidance resumes at the Moon")
+	check_near(nav.bearing, 90, 1.0, "local lunar bearing")
+
+
+func test_surface_map_selection_in_flight() -> void:
+	_click("New game")
+	scene.start_again()
+	var nav: SurfaceNavigation = scene._navigation
+	var map: FlightMap = scene._map
+	var site := nav.discover(&"rust", 17, "Test settlement", Vector2(-35, 179))
+	var other: Vessel = scene._spawn(ReadyMade.get_design(&"Heron"))
+	scene.fleet.add(other)
+	other.put(world.get_place_transform(7.4, -177.2, 6.0, 0.0))
+	scene.pilot.set_target(other)
+	var destination := vessel.destination
+	var plan := vessel.plan.duplicate()
+	var autopilot: bool = scene.pilot.autopilot
+	scene._show_destination_on_map(site)
+	await tree.process_frame
+	await tree.process_frame
+	map._process(0.0)
+	check(map._pins.has(site), "discovery projected on Mars")
+	if not map._pins.has(site):
+		return
+	var pin := map._pins[site]
+	map._chosen = {}
+	map._click(pin)
+	map._process(0.0)
+	check_equal(map._chosen.get("place"), site, "click selects flag for inspection")
+	map._choice._navigate.pressed.emit()
+	check_equal(vessel.surface_destination, site, "flight selection")
+	check(vessel.get_target() == other and vessel.destination == destination and vessel.plan == plan and scene.pilot.autopilot == autopilot, "no effect on ship target, transfer, burns or autopilot")
+	map._process(0.0)
+	map._choice._navigate.pressed.emit()
+	check(vessel.surface_destination == null and vessel.get_target() == other, "clear only the landmark")
+	_key(KEY_K)
+	check(scene._destinations.visible, "K works while viewing a map")
+	_key(KEY_ESCAPE)
+	check(map.visible and not scene._destinations.visible, "return to map")
+	_key(KEY_M)
+
+
 func test_saves_on_the_pad_and_while_lifting_off() -> void:
 	_click("New game")
 	scene.start_again()

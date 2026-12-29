@@ -139,6 +139,8 @@ func _ready() -> void:
 	_map.world = world
 	_map.pilot = pilot
 	_map.fleet = fleet
+	_map.navigation = _navigation
+	_map._choice.destination_wanted.connect(_select_destination)
 	_map._choice.describe_ship = _describe_for_map
 	_map._choice.journey_wanted.connect(func(other: Vessel) -> void: _go_to_mission({"vessel": other.id}))
 	_map._choice.target_wanted.connect(func(other: Vessel) -> void: pilot.set_target(other))
@@ -171,6 +173,7 @@ func _ready() -> void:
 	_destinations.navigation = _navigation
 	_destinations.observer = _navigation_position
 	_destinations.chosen.connect(_select_destination)
+	_destinations.show_on_map.connect(_show_destination_on_map)
 	_destinations.removed.connect(_remove_destination)
 	_destinations.changed.connect(func(): _saves.save_soon())
 	front.add_child(_destinations)
@@ -1464,6 +1467,7 @@ func _select_destination(selected: SurfaceNavigation.Destination) -> void:
 
 
 func _remove_destination(item: SurfaceNavigation.Destination) -> void:
+	_map.forget_place(item)
 	if _foot_destination == item:
 		_foot_destination = null
 	for ship in fleet.vessels:
@@ -1472,10 +1476,20 @@ func _remove_destination(item: SurfaceNavigation.Destination) -> void:
 	_update_navigation()
 
 
+func _show_destination_on_map(item: SurfaceNavigation.Destination) -> void:
+	if not _map.visible:
+		_toggle_map()
+	_map.show_place(item)
+
+
 func _update_navigation() -> void:
 	var selected: SurfaceNavigation.Destination
-	if is_playing and not (_map.visible or _menu.visible or hangar.is_open() or _is_wrecked):
+	if is_playing and not (_menu.visible or hangar.is_open() or _is_wrecked):
 		selected = _current_destination()
+	_map.can_navigate = is_playing and not _is_wrecked and (player.is_active() or pilot.active)
+	_map.active_destination = selected
+	if _map.visible:
+		selected = null
 	if _destinations.visible and (_is_wrecked or _question.visible or _menu.visible or Actions.active_set != Actions.Set.NAVIGATION):
 		_destinations.close()
 	_navigation.guide(world, _navigation_position() if selected else Vector3.ZERO, selected)
@@ -1611,7 +1625,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toggle_map()
 	elif hangar.is_open():
 		return
-	elif event.is_action_pressed(&"destinations") and not (_map.visible or _menu.visible or _question.visible or _is_wrecked):
+	elif event.is_action_pressed(&"destinations") and not (_map.is_planning() or _menu.visible or _question.visible or _is_wrecked):
 		if player.is_active() or (pilot.active and is_instance_valid(vessel)):
 			_destinations.open(_current_destination(), pause_on_navigation)
 			get_viewport().set_input_as_handled()

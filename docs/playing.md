@@ -168,6 +168,10 @@ Each vehicle and the on-foot view remember separate selections, including across
 
 **Destinations (K).** On foot or in flight, choose a planet and a place, then press **Select** or double-click the name. **Clear destination** stops guidance without deleting the place. **Mark current location** records the point on the surface beneath you at the moment you click. Give it a name and press **Save**. Select it whenever you want to return. Only your own locations can be renamed or deleted. Deleting one clears it from everyone’s guidance. A new game starts with just Home base.
 
+**Places on the map.** Press **K**, choose a planet and a known location, then use **Show on map** to inspect it without changing your destination. Click a flag for **Set destination** or **Clear destination**. Double-click to centre on it. Zoom with the wheel; drag to stop following the point as the planet rotates. The far side hides its flags. K also opens the list from the map.
+
+A selected destination on another planet is marked on that body when it is visible on the orbital map. Plan your own transfer as usual. Surface distance and bearing resume when you reach that planet. Your vessel target, docking ports and autopilot stay independent.
+
 **Discovering villages.** Walk within 170 m of the centre or fly within 1 km of it while less than 1 km above local ground. A first visit adds the village to **K → Discovered** for everyone in this save. Select its name to navigate back. Discovering a village does not replace your current destination. Looking at the map, parking on the runway or flying in orbit does not reveal villages.
 
 The window pauses the simulation by default. Escape cancels an edit or closes the window. With pausing disabled, the world continues moving while you type, but typing does not control the vehicle. Rebind **K** under *Settings → Controls → Navigation*.

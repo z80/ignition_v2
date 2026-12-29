@@ -4,6 +4,7 @@ extends PanelContainer
 signal centre_wanted
 signal journey_wanted(vessel: Vessel)
 signal target_wanted(vessel: Vessel)
+signal destination_wanted(item: SurfaceNavigation.Destination)
 signal closed
 
 ## For another ship: "about" (words), "problem" (why the player cannot go there, or nothing), "can_target".
@@ -14,6 +15,8 @@ var _about := Label.new()
 var _centre := Button.new()
 var _go := Button.new()
 var _aim := Button.new()
+var _navigate := Button.new()
+var _destination: SurfaceNavigation.Destination
 var _ship: Vessel
 
 
@@ -35,6 +38,7 @@ func _init() -> void:
 		[_centre, "Centre here", "A double click does the same", func() -> void: centre_wanted.emit()],
 		[_go, "Go there", "", func() -> void: journey_wanted.emit(_ship)],
 		[_aim, "Set as target", "The ship to meet and to dock with", func() -> void: target_wanted.emit(_ship)],
+		[_navigate, "Set destination", "Surface guidance only. Does not change the flight plan.", func() -> void: destination_wanted.emit(_destination)],
 		[Button.new(), "×", "", func() -> void: closed.emit()],
 	]:
 		var button: Button = entry[0]
@@ -50,8 +54,13 @@ func _init() -> void:
 
 
 ## `ship`: null for a planet, moon or star. `is_own`: the one that the player steers.
-func show_choice(title: String, ship: Vessel, is_own: bool, is_centre: bool) -> void:
+func show_choice(title: String, ship: Vessel, is_own: bool, is_centre: bool,
+		place: SurfaceNavigation.Destination = null, selected := false) -> void:
 	_ship = ship
+	_navigate.visible = place != null
+	_navigate.text = "Clear destination" if selected else "Set destination"
+	_destination = null if selected else place
+	_name.add_theme_color_override("font_color", SurfaceNavigation.CYAN if place else FlightHud.ORANGE)
 	_name.text = title
 	_centre.text = "In the middle" if is_centre else "Centre here"
 	_centre.disabled = is_centre

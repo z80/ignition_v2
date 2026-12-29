@@ -11,6 +11,11 @@ var fleet: Fleet
 var vessel: Vessel
 var world: IgnWorldView
 var pilot: Pilot
+var navigation: SurfaceNavigation
+var active_destination: SurfaceNavigation.Destination
+var can_navigate := false
+var _tracked: SurfaceNavigation.Destination
+var _pins: Dictionary[SurfaceNavigation.Destination, Vector2] = {}
 
 var _view: IgnSpaceView
 var _camera: Camera3D
@@ -24,7 +29,7 @@ var _focus := &"" ## The body from which everything is measured; empty: the one 
 var _ship: Vessel ## The ship in the middle. Null: the body.
 var _ship_yaw := 0.0
 var _ship_pitch := -0.2
-var _chosen := {} ## What was clicked: "body" or "ship".
+var _chosen := {} ## What was clicked: "body", "ship" or "place".
 var _choice := MapChoice.new()
 var _glide := 0.0 ## From 1 to 0 while the camera moves to a new middle.
 var _glide_from := Vector3.ZERO ## Seen from the new middle.
@@ -68,6 +73,9 @@ func _ready() -> void:
 	_view.orbit_width = 2.2
 	port.add_child(_view)
 	_camera = Camera3D.new()
+	# The camera and markers are updated together in _process at the map's time.
+	# Physics interpolation would project this frame's landmarks through an old pose.
+	_camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_camera.fov = 50.0
 	port.add_child(_camera)
 	_marks = Control.new()
@@ -95,6 +103,9 @@ func toggle() -> void:
 	_transfer.hide()
 	_chosen = {}
 	_ship = null
+	_tracked = null
+	_pins.clear()
+	_was.clear()
 	_glide = 0.0
 	if visible and not _has_vessel():
 		_focus = &""
@@ -151,7 +162,13 @@ func _process(delta: float) -> void:
 		_ship = null
 		_distance = maxf(_distance, _get_radius() * 3.0)
 	_view.show_moment(_get_focus(), time, vessel.core if has else null)
+	if _tracked:
+		# Surface points rotate with their body. Use the map's time, not the flight camera.
+		var radial := _place_position(_tracked).normalized()
+		_yaw = atan2(radial.x, radial.z)
+		_pitch = -asin(clampf(radial.y, -1.0, 1.0))
 	_place_camera(delta)
+	_project_places()
 	_show_choice()
 	_marks.queue_redraw()
 	if not has:
@@ -161,7 +178,7 @@ func _process(delta: float) -> void:
 		_landing_age = 1.0
 		_landing = vessel.core.get_landing(world) if vessel.state == Vessel.State.FLYING and vessel.get_burn_count() == 0 else {}
 	# A new plan reaches farther: show it.
-	if vessel.path.size() > 1 and _bodies_before < 2 and _held < 0:
+	if not _tracked and vessel.path.size() > 1 and _bodies_before < 2 and _held < 0:
 		_show_whole_path()
 	_bodies_before = vessel.path.size()
 	if _held >= 0 and _held < MOVES:
@@ -242,15 +259,43 @@ func _place_camera(delta: float) -> void:
 	_camera.basis = Basis(turn)
 	_camera.position = middle + _glide_from * part + _camera.basis.z * distance
 	var close := distance if _ship or part > 0.0 else minf(distance, _get_height() * 2.0)
-	_camera.v_offset = -close * 0.09 # Above the attitude ball.
+	_camera.v_offset = 0.0 if _tracked else -close * 0.09 # Above the attitude ball.
 	_camera.near = close * 0.002
 	_camera.far = distance * 4000.0
 
 
-## `what`: "body" or "ship", as in _chosen.
+func _place_position(item: SurfaceNavigation.Destination) -> Vector3:
+	return _view.get_place_position(item.body, item.place.x, item.place.y)
+
+
+## Inspecting a place is not a command to steer or to change destinations.
+func show_place(item: SurfaceNavigation.Destination) -> void:
+	_ship = null
+	_focus = item.body
+	_tracked = item
+	_chosen = {"place": item}
+	_held = -1
+	_was.clear()
+	_glide = 0.0
+	_distance = _get_radius() * 2.9 # Frame the whole globe, even for a location on its night side.
+
+
+func forget_place(item: SurfaceNavigation.Destination) -> void:
+	_pins.erase(item)
+	if _chosen.get("place") == item:
+		_chosen = {}
+	if _tracked == item:
+		_tracked = null
+
+
+## `what`: "body", "ship" or "place", as in _chosen.
 func center_on(what: Dictionary) -> void:
+	if what.has("place"):
+		show_place(what.place)
+		return
 	if what.is_empty() or _is_middle(what):
 		return
+	_tracked = null
 	_was = {"focus": _get_focus(), "middle": _get_middle(), "turn": _get_turn(), "distance": _distance}
 	if what.has("ship"):
 		_ship = what["ship"]
@@ -265,6 +310,10 @@ func center_on(what: Dictionary) -> void:
 
 
 func _is_middle(what: Dictionary) -> bool:
+	if what.has("place"):
+		return _tracked == what.place
+	if _tracked:
+		return false
 	return what["ship"] == _ship if what.has("ship") else _ship == null and what.get("body", &"") == _get_focus()
 
 
@@ -283,13 +332,21 @@ func _show_choice() -> void:
 		_choice.hide()
 		return
 	var title := ""
+	var landmark: SurfaceNavigation.Destination = _chosen.get("place")
 	if ship:
 		title = (ship as Vessel).vessel_name
+	elif landmark:
+		title = landmark.title
+		for def in world.system.bodies:
+			if def.id == landmark.body:
+				title += "  ·  " + def.display_name
+				break
 	else:
 		for def in world.system.bodies:
 			if def.id == _chosen["body"]:
 				title = def.display_name
-	_choice.show_choice(title, ship, _has_vessel() and ship == vessel, _is_middle(_chosen))
+	_choice.show_choice(title, ship, _has_vessel() and ship == vessel, _is_middle(_chosen),
+		landmark if can_navigate else null, landmark == active_destination)
 	var s := MenuLook.get_scale(get_viewport())
 	_choice.scale = Vector2.ONE * s
 	_choice.position = Vector2((size.x - _choice.size.x * s) * 0.5, 128.0 * s)
@@ -311,6 +368,7 @@ func _gui_input(event: InputEvent) -> void:
 				_ship_pitch = clampf(_ship_pitch - way.y, -1.55, 1.55)
 			else:
 				# Close to the ground the same turn is a much longer way.
+				_tracked = null
 				way *= clampf(_get_height() / maxf(_get_radius(), 0.001), 0.02, 1.0)
 				_yaw -= way.x
 				_pitch = clampf(_pitch - way.y, -1.55, 1.55)
@@ -367,7 +425,36 @@ func _zoom(factor: float) -> void:
 		_distance = minf(_get_radius() + _get_height() * factor, 60000.0)
 
 
-## The ship or body at this point of the screen: "ship" or "body". Empty: nothing.
+## Project only known places. At interplanetary scales the flag identifies the
+## destination body, not an apparent surface point on a planet only a pixel wide.
+func _project_places() -> void:
+	_pins.clear()
+	if not navigation or _transfer.visible or _glide > 0.0:
+		return
+	var s := MenuLook.get_scale(get_viewport())
+	var focus := _get_focus()
+	var resolved := _distance < _get_radius() * 30.0
+	var eye := _view.to_local(_camera.get_camera_transform().origin)
+	var screen := Rect2(Vector2.ZERO, size)
+	for item in navigation.places.values():
+		var at: Vector2
+		if item.body == focus and resolved:
+			var point := _place_position(item)
+			if point.dot(eye - point) <= 0.0:
+				continue # The far side of the globe.
+			at = _on_screen(point) + Vector2.UP * 12.0 * s
+		elif item == active_destination:
+			var centre := _view.get_body_position(item.body)
+			if item.body != focus and _is_hidden(_view.to_global(centre)):
+				continue
+			at = _on_screen(centre) + Vector2.UP * 30.0 * s
+		else:
+			continue
+		if screen.has_point(at):
+			_pins[item] = at
+
+
+## The ship, surface flag or body at this point. Empty: nothing.
 func _find_thing(at: Vector2) -> Dictionary:
 	var ships := _get_others().filter(func(other: Vessel) -> bool: return other.is_ship())
 	if _has_vessel():
@@ -376,6 +463,15 @@ func _find_thing(at: Vector2) -> Dictionary:
 		var place := _view.get_place_of(ship.core)
 		if at.distance_to(_on_screen(place)) < 14.0 and not _is_hidden(_view.to_global(place)):
 			return {"ship": ship}
+	var pin: SurfaceNavigation.Destination
+	var reach := 13.0 * MenuLook.get_scale(get_viewport())
+	for item in _pins:
+		var distance := at.distance_to(_pins[item])
+		if distance < reach or (is_equal_approx(distance, reach) and item == active_destination):
+			reach = distance
+			pin = item
+	if pin:
+		return {"place": pin}
 	var out := {}
 	var nearest := INF
 	for def in world.system.bodies:
@@ -394,7 +490,7 @@ func _find_thing(at: Vector2) -> Dictionary:
 ## Chooses a ship, a burn or a body, or puts a new burn onto the path.
 func _click(at: Vector2) -> void:
 	var thing := _find_thing(at)
-	if thing.has("ship"):
+	if thing.has("ship") or thing.has("place"):
 		_chosen = thing
 		return
 	if _has_vessel():
@@ -466,13 +562,26 @@ func _draw_marks() -> void:
 			_mark(place, other.vessel_name, FlightHud.PINK if is_target else Color(0.75, 0.82, 0.9), 3)
 		else:
 			_mark(place, "", Color(0.6, 0.6, 0.6, 0.8), 6)
-	var pad: Vector2 = vessel.home if vessel and is_instance_valid(vessel) else Vector2(7.215, -177.36)
-	if _distance < 200.0:
-		_mark(_view.get_place_position(&"home", pad.x, pad.y), "Launch pad", Color(0.55, 1.0, 0.6), 1, true)
+	var s := MenuLook.get_scale(get_viewport())
+	for item in _pins:
+		if item == active_destination:
+			continue
+		SurfaceNavigation.flag(_marks, _pins[item], s * 0.82, Color(0.54, 0.79, 0.82))
+	if active_destination and _pins.has(active_destination):
+		var pin := _pins[active_destination]
+		SurfaceNavigation.flag(_marks, pin, s)
+		_words(pin + Vector2.RIGHT * 9 * s, active_destination.title, SurfaceNavigation.CYAN, false)
+	for item in _pins:
+		if item != active_destination:
+			_words(_pins[item] + Vector2.LEFT * 9 * s, item.title, Color(0.65, 0.89, 0.92), true)
 	for def in world.system.bodies:
 		if def.id != _get_focus():
 			_mark(_view.get_body_position(def.id), def.display_name, FlightHud.DIM, 5)
 	if not _chosen.is_empty():
+		if _chosen.has("place"):
+			if _pins.has(_chosen.place):
+				_marks.draw_arc(_pins[_chosen.place], 17.0 * s, 0.0, TAU, 40, FlightHud.ORANGE, 2.0, true)
+			return
 		var at := _on_screen(_view.get_place_of(_chosen["ship"].core) if _chosen.has("ship") else _view.get_body_position(_chosen["body"]))
 		if at != Vector2.INF and not (_chosen.has("body") and _is_middle(_chosen)):
 			_marks.draw_arc(at, 17.0 * MenuLook.get_scale(get_viewport()), 0.0, TAU, 40, FlightHud.ORANGE, 2.0, true)

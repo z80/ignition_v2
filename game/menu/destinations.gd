@@ -2,6 +2,7 @@ extends Control
 ## Shared surface locations. Only the active walker or vehicle changes selection.
 
 signal chosen(item: SurfaceNavigation.Destination)
+signal show_on_map(item: SurfaceNavigation.Destination)
 signal removed(item: SurfaceNavigation.Destination)
 signal changed
 
@@ -22,6 +23,7 @@ var _planet := OptionButton.new()
 var _list := ItemList.new()
 var _note: Label
 var _select: Button
+var _show_map: Button
 var _clear: Button
 var _mark: Button
 var _rename: Button
@@ -56,6 +58,7 @@ func _ready() -> void:
 	var header := HBoxContainer.new()
 	column.add_child(header)
 	MenuLook.label(header, "Destinations", 26).size_flags_horizontal = SIZE_EXPAND_FILL
+	_show_map = MenuLook.button(header, "Show on map", _inspect, "Look at this place without changing guidance")
 	MenuLook.button(header, "Close", close, "Return to the game", &"back")
 	var filter := HBoxContainer.new()
 	column.add_child(filter)
@@ -202,6 +205,7 @@ func _pick(index: int) -> void:
 
 func _buttons_for_selection() -> void:
 	_select.disabled = not _picked
+	_show_map.disabled = not _picked
 	_rename.disabled = not _picked or _picked.kind != &"personal"
 	_delete.disabled = _rename.disabled
 
@@ -209,6 +213,12 @@ func _buttons_for_selection() -> void:
 func _choose(item: SurfaceNavigation.Destination) -> void:
 	close()
 	chosen.emit(item)
+
+
+func _inspect() -> void:
+	if _picked and _edit_mode.is_empty():
+		close()
+		show_on_map.emit(_picked)
 
 
 func _begin_edit(mode: String) -> void:
@@ -222,6 +232,7 @@ func _begin_edit(mode: String) -> void:
 		_select_body(_mark_body)
 		_refresh(null)
 	_edit_mode = mode
+	_show_map.disabled = true
 	_planet.disabled = true
 	_list.mouse_filter = MOUSE_FILTER_IGNORE
 	_list.focus_mode = FOCUS_NONE

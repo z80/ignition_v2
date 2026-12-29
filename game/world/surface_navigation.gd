@@ -149,10 +149,10 @@ func guide(world: IgnWorldView, observer: Vector3, selected: Destination) -> voi
 
 
 ## The same square on a stem in the view, the readout and the attitude ball.
-static func flag(canvas: CanvasItem, at: Vector2, scale_factor: float) -> void:
+static func flag(canvas: CanvasItem, at: Vector2, scale_factor: float, tint := CYAN) -> void:
 	var square := Rect2(at + Vector2(-6, -11) * scale_factor, Vector2(12, 12) * scale_factor)
 	for width in [5.0, 2.5]:
-		var colour := INK if width > 3.0 else CYAN
+		var colour := INK if width > 3.0 else tint
 		canvas.draw_line(at, at + Vector2.DOWN * 12.0 * scale_factor, colour, width * scale_factor, true)
 		canvas.draw_rect(square, colour, false, width * scale_factor, true)
 
