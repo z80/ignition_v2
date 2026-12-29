@@ -614,7 +614,7 @@ Rules that make it efficient and smooth:
 
 ![A village in the snow and its people](docs/images/winter.jpg)
 
-- Men: quilted parkas with a hood and a rim of fur, or a cap with a pompom, thick boots, mittens. Women, designed with the user in four rounds: very thick, fluffy coats with a roll of fur as a collar, and hats of fur that are larger than the head and tilted back, so that the forehead is free; boots of fur or leg warmers. Two of them wear a long, tight coat of smooth cloth instead, with very much fur at its hem and sleeves, and take small steps in it. Each has **one colour** with light variations: white, black, ginger, pink or light blue; no strong contrasts, no belts, and **no brown**. Their arms are held to the sides. It is the same 14 people, so everybody has two sets of clothes.
+- Men: quilted parkas with a hood and a rim of fur, or a cap with a pompom, thick boots, mittens. Women, designed with the user in four rounds: very thick, fluffy coats with a roll of fur as a collar, and hats of fur that are larger than the head and tilted back, so that the forehead is free; boots of fur or leg warmers. Two of them wear a long, tight coat of smooth cloth instead, with very much fur at its hem and sleeves, and take small steps in it. Wilma and Imani both have buttoned coats. Imani also has a second pink coat with matching fur from collar to hem (`front_fur`). Each cold village consistently chooses one of her two coats. Each has **one colour** with light variations: white, black, ginger, pink or light blue; no strong contrasts, no belts, and **no brown**. Their arms are held to the sides. The same 14 people have everyday and winter clothes.
 - **Fur is not modelled** (that looked like crumpled paper). The generator makes a smooth shape and says how long the hair on it is, 3 to 15 cm; `fur.gdshader` draws it in 26 layers, in 13 beyond 8 m, and not at all beyond 45 m. All 14 people right in front of the camera cost 3 ms in full HD, from 11 m away about 0.5 ms.
 - Half of what they say there while waving is about the cold.
 - Grass, flowers, bushes, broad trees and palms have a limit too (*Farthest From Equator* of a rule), so nothing green grows out of the snow except spruces.
@@ -990,7 +990,7 @@ Belts, stripes and badges are thin shapes of their own. That keeps their borders
 
 ##### Character generation — visual drawbacks and ideas to try
 
-**Review in motion.** Run `world/residents/parade.tscn` with F6 to see all 87 variants together: 55 residents in everyday clothes, 18 in suits and 14 in winter clothes. They use the regular crowd behaviour. Click to follow, right-drag to orbit, use the wheel to zoom, O to compare outfits and Space to pause. Home restores the overview.
+**Review in motion.** Run `world/residents/parade.tscn` with F6 to see all 88 variants together: 55 residents in everyday clothes, 18 in suits and 15 in winter clothes. They use the regular crowd behaviour. Click to follow, right-drag to orbit, use the wheel to zoom, O to compare outfits and Space to pause. Home restores the overview.
 
 These are observations from looking at the generated residents. Unless marked **implemented**, the ideas below are proposals, not changes to the style rules. Keep the large heads and small bodies as the starting point. Try one change at a time.
 
@@ -1016,7 +1016,7 @@ These are observations from looking at the generated residents. Unless marked **
 
 **Side profile.** The generator shapes the mesh, not the skeleton. In `SHAPES`, `bow`, `chest_out` and `seat_out` are offsets in metres. Clothes and suits follow the body, hair hangs more loosely, and the backpack and control panel move as rigid pieces. Winter coats keep their original shape.
 
-**Blinking.** The generator writes each resident’s eye position, size, open lid height and skin colour to `world/residents/eyes.gd`. `blink.gd` attaches two thin shells to the head. `blink.gdshader` draws the lids only during a blink, so the original eyes and crew portraits stay unchanged when open. Both eyes close together in 75 ms, stay shut for 45 ms and reopen in 130 ms. The next blink follows after 2 to 5.5 seconds. All 55 residents blink, including the monument guest. The generator takes their names from the full list of models, with one fit per person across all outfits, even when rebuilding a single model.
+**Blinking.** The generator writes eye position, size, lid height, skin colour, iris colour and gaze to `world/residents/eyes.gd`. `blink.gd` attaches two thin shells to the head. Within 25 m, `blink.gdshader` draws the irises, pupils, highlights and eyelids per pixel so even the simpler crowd models have round, sharp eyes. Beyond that distance the original vertex colours take over. Portraits use the detailed eyes with blinking disabled. Both eyes close together in 75 ms, stay shut for 45 ms and reopen in 130 ms. The next blink follows after 2 to 5.5 seconds. All 55 residents blink, including the monument guest. The generator takes their names from the full list of models, with one fit per person across all outfits, even when rebuilding a single model.
 
 ##### Spectators
 

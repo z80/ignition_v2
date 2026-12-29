@@ -11,16 +11,18 @@ const CROWD: Array[String] = ["Nina", "Karl", "Tess", "Omar", "Zoe", "Finn", "Pr
 const VILLAGERS: Array[String] = ["Greta", "Jasper", "Lotte", "Gus", "Imani", "Pablo", "Anouk", "Otis", "Wilma", "Samir", "Carmen", "Nils", "Freya", "Toni"]
 ## So many of the crowd, from the beginning of the list, have a space suit too.
 const VOLUNTEERS := 12
+## Residents with a second winter coat in addition to the buttoned one.
+const FRONT_FUR: Array[String] = ["Imani"]
 
 
 ## `who`: name of a resident, for example "Ada". `is_hurt`: see [Injuries].
 ## `is_cold`: in a coat, a hat and boots, if he has some.
-static func make(who: String, needs_suit: bool, is_hurt := false, is_cold := false) -> Node3D:
+static func make(who: String, needs_suit: bool, is_hurt := false, is_cold := false, front_fur := false) -> Node3D:
 	var path := FOLDER + who.to_lower() + ("_suit.glb" if needs_suit else ".glb")
 	if who in CROWD:
 		path = FOLDER + "crowd/" + who.to_lower() + ("_suit.glb" if needs_suit else ".glb")
 	elif who in VILLAGERS:
-		path = get_villager_path(who, is_cold)
+		path = get_villager_path(who, is_cold, front_fur)
 	if not ResourceLoader.exists(path):
 		who = "Lin"
 		path = FOLDER + ("lin_suit.glb" if needs_suit else "lin.glb")
@@ -41,7 +43,9 @@ static func make(who: String, needs_suit: bool, is_hurt := false, is_cold := fal
 	return out
 
 
-static func get_villager_path(who: String, is_cold: bool) -> String:
+static func get_villager_path(who: String, is_cold: bool, front_fur := false) -> String:
+	if is_cold and front_fur and who in FRONT_FUR:
+		return FOLDER + "village/" + who.to_lower() + "_winter_fur.glb"
 	return FOLDER + "village/" + who.to_lower() + ("_winter.glb" if is_cold else ".glb")
 
 

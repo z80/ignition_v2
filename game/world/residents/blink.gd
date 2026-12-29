@@ -18,7 +18,6 @@ static func fit(skeleton: Skeleton3D, who: String) -> void:
 	var lids := new()
 	lids.name = "Blink"
 	lids.bone_name = "head"
-	lids.hide()
 	lids._setup(Eyes.FIT[who])
 	skeleton.add_child(lids)
 
@@ -29,6 +28,9 @@ func _setup(data: Array) -> void:
 	_look.shader = preload("res://addons/ignition/shaders/blink.gdshader")
 	_look.set_shader_parameter(&"open_lid", data[2])
 	_look.set_shader_parameter(&"skin", data[3])
+	_look.set_shader_parameter(&"iris", data[4])
+	_look.set_shader_parameter(&"gaze", data[5])
+	_look.set_shader_parameter(&"closed", 0.0)
 	if not _shell:
 		_shell = SphereMesh.new()
 		_shell.radial_segments = 32
@@ -38,7 +40,7 @@ func _setup(data: Array) -> void:
 		lid.mesh = _shell
 		lid.material_override = _look
 		lid.position = Vector3(side * centre.x, centre.y, centre.z)
-		# A millimetre clear of the eye, behind the glasses.
+		# Up close this shell draws both the eye and lids. The mesh colour takes over at distance.
 		lid.scale = 2.0 * (radii + Vector3.ONE * 0.001)
 		lid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		lid.visibility_range_end = 25.0
@@ -51,9 +53,8 @@ func _process(delta: float) -> void:
 	if _elapsed < 0.0:
 		return
 	if _elapsed >= CLOSE + HOLD + OPEN:
-		hide()
+		_look.set_shader_parameter(&"closed", 0.0)
 		_elapsed = -_random.randf_range(2.0, 5.5)
 		return
 	var closed := smoothstep(0.0, CLOSE, _elapsed) - smoothstep(CLOSE + HOLD, CLOSE + HOLD + OPEN, _elapsed)
 	_look.set_shader_parameter(&"closed", closed)
-	show()

@@ -35,6 +35,7 @@ var glows := false: ## After too much radiation: everybody else keeps away from 
 
 var _figure: Node3D
 var _wears_winter := false
+var _front_fur := false
 var _clips: AnimationPlayer
 var _skin: MeshInstance3D
 var _dirt: StandardMaterial3D
@@ -58,13 +59,13 @@ var _applause := 0 ## Counts the rounds of it during a launch.
 var _own := RandomNumberGenerator.new()
 
 
-func setup(new_who: String, new_crowd: Crowd, number: int, suited := false, winter := false) -> void:
+func setup(new_who: String, new_crowd: Crowd, number: int, suited := false, winter := false, front_fur := false) -> void:
 	who = new_who
 	name = who
 	crowd = new_crowd
 	_own.seed = 77 + number * 13
 	_steady = _own.randf_range(0.85, 1.2)
-	_put_on(winter, suited)
+	_put_on(winter, suited, front_fur)
 	position = _find_way()
 	_facing = _to_sight()
 	_wait = _own.randf_range(0.0, 6.0)
@@ -72,9 +73,10 @@ func setup(new_who: String, new_crowd: Crowd, number: int, suited := false, wint
 	_clips.advance(_own.randf() * 3.0)
 
 
-func _put_on(is_cold: bool, suited := false) -> void:
+func _put_on(is_cold: bool, suited := false, front_fur := false) -> void:
 	_wears_winter = is_cold
-	_figure = Figure.make(who, suited, false, is_cold)
+	_front_fur = front_fur
+	_figure = Figure.make(who, suited, false, is_cold, front_fur)
 	add_child(_figure)
 	Figure.ignore_motion_of(_figure, crowd)
 	_clips = Figure.get_player(_figure)
@@ -84,11 +86,11 @@ func _put_on(is_cold: bool, suited := false) -> void:
 
 
 ## Other clothes, for another climate.
-func dress(is_cold: bool) -> void:
-	if is_cold == _wears_winter:
+func dress(is_cold: bool, front_fur := false) -> void:
+	if is_cold == _wears_winter and front_fur == _front_fur:
 		return
 	_figure.free()
-	_put_on(is_cold)
+	_put_on(is_cold, false, front_fur)
 	if is_hurt:
 		Injuries.put_on(_figure)
 	if glows:

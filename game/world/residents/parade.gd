@@ -22,6 +22,8 @@ func _ready() -> void:
 			_add_variant(who, true)
 		elif who in Figure.VILLAGERS:
 			_add_variant(who, false, true)
+			if who in Figure.FRONT_FUR:
+				_add_variant(who, false, true, true)
 	_roster.set_item_text(0, "All %d variants" % people.size())
 	_roster.item_selected.connect(func(index: int): _select(index - 1))
 	$HUD/Bar/Previous.pressed.connect(_cycle.bind(-1))
@@ -38,11 +40,13 @@ func _ready() -> void:
 	_select(-1)
 
 
-func _add_variant(who: String, suited := false, winter := false) -> void:
+func _add_variant(who: String, suited := false, winter := false, front_fur := false) -> void:
 	var person := Spectator.new()
 	$People.add_child(person)
-	person.setup(who, self, people.size(), suited, winter)
+	person.setup(who, self, people.size(), suited, winter, front_fur)
 	var outfit := "Flight suit" if suited else ("Winter" if winter else "Everyday")
+	if winter and who in Figure.FRONT_FUR:
+		outfit = "Winter · Fur front" if front_fur else "Winter · Buttons"
 	var title := Spectators.GUEST_NAME if who == Spectators.GUEST else who
 	_roster.add_item("%s  /  %s" % [title, outfit])
 	people.append(person)
@@ -100,8 +104,9 @@ func _cycle(direction: int) -> void:
 
 func _alternate() -> int:
 	if _selected >= 0:
-		for i in [_selected - 1, _selected + 1]:
-			if i >= 0 and i < people.size() and people[i].who == people[_selected].who:
+		for step in range(1, people.size()):
+			var i := (_selected + step) % people.size()
+			if people[i].who == people[_selected].who:
 				return i
 	return -1
 

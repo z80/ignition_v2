@@ -61,10 +61,15 @@ func _process(delta: float) -> void:
 			_has_coats = true
 			for someone in people:
 				ResourceLoader.load_threaded_request(Figure.get_villager_path(someone.who, true))
+				if someone.who in Figure.FRONT_FUR:
+					ResourceLoader.load_threaded_request(Figure.get_villager_path(someone.who, true, true))
 	if is_instance_valid(village):
 		global_transform = village.global_transform
 		if not _undressed.is_empty():
-			(_undressed.pop_back() as Spectator).dress(village.is_cold or winter_everywhere)
+			var person := _undressed.pop_back() as Spectator
+			var cold := village.is_cold or winter_everywhere
+			var front_fur := cold and person.who in Figure.FRONT_FUR and (hash(village.latitude) & 1) == 1
+			person.dress(cold, front_fur)
 	super(delta)
 
 
@@ -72,6 +77,8 @@ func _exit_tree() -> void:
 	if _has_coats:
 		for someone in people:
 			ResourceLoader.load_threaded_get(Figure.get_villager_path(someone.who, true))
+			if someone.who in Figure.FRONT_FUR:
+				ResourceLoader.load_threaded_get(Figure.get_villager_path(someone.who, true, true))
 
 
 func _move_to(new_village: Village) -> void:

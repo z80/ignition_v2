@@ -235,6 +235,22 @@ func test_works_are_solid_and_stay() -> void:
 		check(not scene.blast.dig(&"home", world.get_place(to), 15.0, 5.0, 0.9), "no crater under it")
 
 
+func test_parade_coats() -> void:
+	var parade := preload("res://world/residents/parade.tscn").instantiate()
+	tree.root.add_child(parade)
+	var paths := {}
+	for person in parade.people:
+		paths[person._figure.scene_file_path] = true
+	check_equal(paths.size(), 88, "every parade outfit has its own model")
+	var everyday: int = parade.people.find(parade.find("Imani"))
+	parade._select(everyday)
+	for path: String in ["imani_winter.glb", "imani_winter_fur.glb", "imani.glb"]:
+		parade._other_outfit()
+		var wearer: Spectator = parade.people[parade._selected]
+		check_equal(wearer._figure.scene_file_path.get_file(), path, "cycle through Imani's outfits")
+	parade.free()
+
+
 func test_winter_clothes() -> void:
 	for who in Figure.VILLAGERS:
 		for is_cold: bool in [false, true]:

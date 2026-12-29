@@ -51,12 +51,19 @@ func test_blinking() -> void:
 	for who: String in Agency.PEOPLE + Figure.CROWD + Figure.VILLAGERS + [Spectators.GUEST]:
 		var villager := who in Figure.VILLAGERS
 		var has_suit := who in Agency.PEOPLE or who in Figure.CROWD.slice(0, Figure.VOLUNTEERS)
-		for alternate in (2 if villager or has_suit else 1):
-			var figure := Figure.make(who, alternate == 1 and has_suit, false, alternate == 1 and villager)
+		var outfits := 2 if villager or has_suit else 1
+		if who in Figure.FRONT_FUR:
+			outfits += 1
+		for alternate in outfits:
+			var figure := Figure.make(who, alternate == 1 and has_suit, false, alternate > 0 and villager, alternate == 2)
 			var lids := figure.find_child("Blink", true, false) as Figure.Blink
 			check(lids != null, "%s has eyelids in outfit %d" % [who, alternate])
 			if lids:
-				check(lids.bone_name == &"head" and not lids.visible, "%s starts with eyes open" % who)
+				check(lids.bone_name == &"head" and lids.visible, "%s has detailed eyes on the head" % who)
+				check_equal(lids._look.get_shader_parameter(&"closed"), 0.0, "%s starts with eyes open" % who)
+				check_equal(lids._look.get_shader_parameter(&"iris"), Figure.Blink.Eyes.FIT[who][4], "%s keeps the iris colour" % who)
+				var gaze: Vector3 = lids._look.get_shader_parameter(&"gaze")
+				check_near(gaze.length(), 1.0, 0.00001, "%s has a unit gaze direction" % who)
 				check_equal(lids.get_child_count(), 2, "%s: two lids" % who)
 				check(lids.get_child(0).material_override == lids.get_child(1).material_override, "both blink together")
 			figure.free()
@@ -68,12 +75,12 @@ func test_blinking() -> void:
 	a._process(-a._elapsed + 0.0375)
 	check_near(a._look.get_shader_parameter(&"closed"), 0.5, 0.001, "closing")
 	a._process(0.06)
-	check(a.visible and not b.visible, "only the first figure blinks")
+	check_equal(b._look.get_shader_parameter(&"closed"), 0.0, "only the first figure blinks")
 	check_near(a._look.get_shader_parameter(&"closed"), 1.0, 0.001, "shut")
 	a._process(0.0875)
 	check_near(a._look.get_shader_parameter(&"closed"), 0.5, 0.001, "opening more slowly")
 	a._process(0.1)
-	check(not a.visible and a._elapsed < 0.0, "open again and waiting for the next blink")
+	check(a._look.get_shader_parameter(&"closed") == 0.0 and a._elapsed < 0.0, "open again and waiting for the next blink")
 	first.free()
 	second.free()
 
@@ -224,7 +231,7 @@ func test_the_man_at_the_monument() -> void:
 		lids._process(-lids._elapsed + Figure.Blink.CLOSE + Figure.Blink.HOLD * 0.5)
 		check(lids.visible and lids._look.get_shader_parameter(&"closed") == 1.0, "the guest closes his eyes")
 		lids._process(Figure.Blink.HOLD + Figure.Blink.OPEN)
-		check(not lids.visible, "the guest opens his eyes again")
+		check_equal(lids._look.get_shader_parameter(&"closed"), 0.0, "the guest opens his eyes again")
 	check(not guest.haunt.is_finite() and not Spectators.GUEST in scene._get_people_at_base(), "a resident like the others, who never flies")
 	for one in people.people:
 		check(one == guest or one.stand.distance_to(guest.stand) > 1.5, "%s has his own place" % one.who)
