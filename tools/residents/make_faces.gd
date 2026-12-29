@@ -54,6 +54,7 @@ func _process(_delta: float) -> bool:
 	if _names.is_empty():
 		return true
 	_figure = Figure.make(_names[0], false)
+	_figure.find_child("Blink", true, false).process_mode = Node.PROCESS_MODE_DISABLED # Eyes open for portraits.
 	_figure.rotation_degrees.y = 14.0
 	_stage.add_child(_figure)
 	Figure.get_player(_figure).play(&"idle")

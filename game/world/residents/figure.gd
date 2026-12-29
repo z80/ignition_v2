@@ -2,6 +2,7 @@ class_name Figure
 ## Residents as they are seen in the game: with or without space suit, standing and breathing.
 
 const FOLDER := "res://world/residents/"
+const Blink := preload("res://world/residents/blink.gd")
 const CLIPS: Array[StringName] = [&"idle", &"walk", &"run", &"fall", &"wave", &"cheer", &"look_up", &"brace", &"tumble", &"lie", &"limp", &"limp_idle"]
 ## Simpler figures for the people who watch a launch, see [Spectators].
 const CROWD: Array[String] = ["Nina", "Karl", "Tess", "Omar", "Zoe", "Finn", "Priya", "Theo", "Olga", "Sam", "Ines", "Yuki",
@@ -21,6 +22,7 @@ static func make(who: String, needs_suit: bool, is_hurt := false, is_cold := fal
 	elif who in VILLAGERS:
 		path = get_villager_path(who, is_cold)
 	if not ResourceLoader.exists(path):
+		who = "Lin"
 		path = FOLDER + ("lin_suit.glb" if needs_suit else "lin.glb")
 	var out: Node3D = (load(path) as PackedScene).instantiate()
 	var player := get_player(out)
@@ -30,6 +32,7 @@ static func make(who: String, needs_suit: bool, is_hurt := false, is_cold := fal
 	var skeleton: Skeleton3D = out.find_child("Skeleton3D")
 	if needs_suit:
 		_add_helmet(skeleton)
+	Blink.fit(skeleton, who)
 	_let_hair_swing(skeleton, is_cold)
 	if is_cold:
 		Fur.grow_on(out)

@@ -988,6 +988,28 @@ Clips: stand, walk, run, fall, wave, cheer, look up, lean against the wind, tumb
 
 Belts, stripes and badges are thin shapes of their own. That keeps their borders sharp although the mesh is simplified.
 
+##### Character generation — visual drawbacks and ideas to try
+
+These are observations from looking at the generated residents. Unless marked **implemented**, the ideas below are proposals, not changes to the style rules. Keep the large heads and small bodies as the starting point. Try one change at a time.
+
+| What stands out | What to try |
+|---|---|
+| **Eyes.** The eyes stayed open, giving everyone a fixed stare. | **Implemented:** residents blink independently of one another and of their body animations. |
+| **Women’s hair, seen from the front.** The back looks good, but the front could frame the face better. | Let long side locks fall over the shoulders and down the front of the body. |
+| **Loose long hair.** It gets thinner all the way down. | Compare two shapes: one that widens before tapering towards the ends, and one that widens gradually all the way to the bottom. Both could be variants. |
+| **Braids.** They look thin next to the large head. | Make the braids thicker in proportion to the head. |
+| **Ponytails.** They need more volume along their length. | Make the whole ponytail thicker. Let it widen below the tie, then taper gradually towards the tip. |
+| **Heads and faces.** Both are very round, with little definition around the cheeks, jaw and mouth. | Give the jaw a clearer outline, flatten the cheeks a little and try a more clearly shaped mouth with distinct lips. |
+| **Upper thighs and pelvis.** The fuller thighs look right, but they bulge both forwards and backwards, making the trousers look stuffed. | Keep the fullness of the thighs but flatten the front of the crotch where the legs meet the pelvis. |
+| **Women’s silhouette.** Men and women can be hard to tell apart by body shape. | In side view, try a gentle bow in the torso: tilt the pelvis forwards and gradually straighten the torso towards the shoulders. Separately, try slightly exaggerating the breasts and buttocks and compare the silhouettes. |
+| **Eye makeup.** An optional detail for women. | Try short eyeliner strokes at the outer corners of the eyes. |
+
+**Helmet fit is required for every new or revised hairstyle.** Check the same resident with the helmet off and on. With the helmet on, tuck away side locks, loose hair, braids and ponytails using the short style or one or two buns. No hair may pass through the helmet or visor, even during animation.
+
+**The monument guest is a generated resident.** Wernher von Braun uses the same `Person` generator as the other men, with a `GUEST` preset rather than a separate model generator. Apply shared male improvements to him too. Preserve his distinct jaw and nose, combed hair, dark buttoned suit, tie and badge. Check him separately alongside an ordinary male resident after each change. His special role stays the same: he belongs to the monument, not the crew, and needs no space suit.
+
+**Blinking.** The generator writes each resident’s eye position, size, open lid height and skin colour to `world/residents/eyes.gd`. `blink.gd` attaches two thin shells to the head. `blink.gdshader` draws the lids only during a blink, so the original eyes and crew portraits stay unchanged when open. Both eyes close together in 75 ms, stay shut for 45 ms and reopen in 130 ms. The next blink follows after 2 to 5.5 seconds. All 55 residents blink, including the monument guest. The generator takes their names from the full list of models, with one fit per person across all outfits, even when rebuilding a single model.
+
 ##### Spectators
 
 ![Watching a launch](docs/images/spectators.jpg)
@@ -1040,7 +1062,7 @@ people with crashes and radiation. Nobody who is still alive.
 | Vera (Rubin) | "Most of the universe is missing. Have you looked behind the hangar?" |
 | Henrietta (Leavitt), Lise (Meitner) | To be written |
 
-**Still missing:** voices, faces that move (blinking, looking, talking, joy, fear), hands that hold things, and clothes that do not touch the legs when walking.
+**Still missing:** voices, moving eyes to look at things, talking and expressions (joy, fear), hands that hold things, and clothes that do not touch the legs when walking.
 
 **Why they are good for the game**
 
@@ -1049,7 +1071,7 @@ people with crashes and radiation. Nobody who is still alive.
 - They watch launches, cheer, and are blown away.
 - They give the *hints* of section 9.6: the professor who saw strange lights over the southern crater.
 
-The generator is `tools/residents/generate_residents.py`; it makes all 59 files in about half a minute. The faces for the panel come from `tools/residents/make_faces.gd`. A new person is one line in its list.
+The generator is `tools/residents/generate_residents.py`; it makes the models and the eyelid fits. The faces for the panel come from `tools/residents/make_faces.gd`. A new person is one line in its list.
 
 ### 6.12 Controls
 

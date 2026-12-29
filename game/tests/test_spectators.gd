@@ -47,6 +47,37 @@ func test_figures() -> void:
 		figure.free()
 
 
+func test_blinking() -> void:
+	for who: String in Agency.PEOPLE + Figure.CROWD + Figure.VILLAGERS + [Spectators.GUEST]:
+		var villager := who in Figure.VILLAGERS
+		var has_suit := who in Agency.PEOPLE or who in Figure.CROWD.slice(0, Figure.VOLUNTEERS)
+		for alternate in (2 if villager or has_suit else 1):
+			var figure := Figure.make(who, alternate == 1 and has_suit, false, alternate == 1 and villager)
+			var lids := figure.find_child("Blink", true, false) as Figure.Blink
+			check(lids != null, "%s has eyelids in outfit %d" % [who, alternate])
+			if lids:
+				check(lids.bone_name == &"head" and not lids.visible, "%s starts with eyes open" % who)
+				check_equal(lids.get_child_count(), 2, "%s: two lids" % who)
+				check(lids.get_child(0).material_override == lids.get_child(1).material_override, "both blink together")
+			figure.free()
+	var first := Figure.make("Ada", false)
+	var second := Figure.make("Ada", true)
+	var a := first.find_child("Blink", true, false) as Figure.Blink
+	var b := second.find_child("Blink", true, false) as Figure.Blink
+	check(a._look != b._look, "each figure controls its own eyes")
+	a._process(-a._elapsed + 0.0375)
+	check_near(a._look.get_shader_parameter(&"closed"), 0.5, 0.001, "closing")
+	a._process(0.06)
+	check(a.visible and not b.visible, "only the first figure blinks")
+	check_near(a._look.get_shader_parameter(&"closed"), 1.0, 0.001, "shut")
+	a._process(0.0875)
+	check_near(a._look.get_shader_parameter(&"closed"), 0.5, 0.001, "opening more slowly")
+	a._process(0.1)
+	check(not a.visible and a._elapsed < 0.0, "open again and waiting for the next blink")
+	first.free()
+	second.free()
+
+
 func test_everybody_gets_up_again() -> void:
 	seed(4)
 	for up: Vector3 in [Vector3.UP, Vector3(0.3, -0.5, 0.8).normalized()]:
@@ -187,6 +218,13 @@ func test_the_man_at_the_monument() -> void:
 	var straight := PhysicsRayQueryParameters3D.create(monument.global_position + monument.global_basis.y + monument.global_basis.x * 12.0, monument.global_position + monument.global_basis.y)
 	var guest := people.find(Spectators.GUEST)
 	check(not monument.visible and guest != null and guest.visible, "he is there, but not the monument")
+	var lids := guest.find_child("Blink", true, false) as Figure.Blink
+	check(lids != null and lids.is_processing(), "the guest blinks at the base")
+	if lids:
+		lids._process(-lids._elapsed + Figure.Blink.CLOSE + Figure.Blink.HOLD * 0.5)
+		check(lids.visible and lids._look.get_shader_parameter(&"closed") == 1.0, "the guest closes his eyes")
+		lids._process(Figure.Blink.HOLD + Figure.Blink.OPEN)
+		check(not lids.visible, "the guest opens his eyes again")
 	check(not guest.haunt.is_finite() and not Spectators.GUEST in scene._get_people_at_base(), "a resident like the others, who never flies")
 	for one in people.people:
 		check(one == guest or one.stand.distance_to(guest.stand) > 1.5, "%s has his own place" % one.who)

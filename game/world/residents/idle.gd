@@ -4,6 +4,7 @@ extends Node3D
 
 func _ready() -> void:
 	for resident in get_children():
+		Figure.Blink.fit(resident.find_child("Skeleton3D"), resident.name)
 		var player: AnimationPlayer = resident.find_child("AnimationPlayer")
 		player.get_animation(&"idle").loop_mode = Animation.LOOP_LINEAR
 		player.play(&"idle")
