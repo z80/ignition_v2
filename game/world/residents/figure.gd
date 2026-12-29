@@ -13,10 +13,12 @@ const VILLAGERS: Array[String] = ["Greta", "Jasper", "Lotte", "Gus", "Imani", "P
 const VOLUNTEERS := 12
 ## Residents with a second winter coat in addition to the buttoned one.
 const FRONT_FUR: Array[String] = ["Imani"]
-## Not a population list: only the separate fitting scene requests these models.
+## Animal models. Only foxes can be selected for villages; cats and wolves are preview-only.
 const ANIMAL_PREVIEW := {
 	"Pippa": "fox", "Shiori": "fox", "Aoi": "fox", "Sakura": "fox",
 	"Rowan": "fox", "Haru": "fox",
+	"Hana": "fox", "Rin": "fox", "Kaede": "fox", "Hina": "fox",
+	"Nao": "fox", "Saki": "fox", "Koharu": "fox", "Sumire": "fox",
 	"Mina": "cat", "Kit": "cat",
 	"Yara": "wolf", "Bram": "wolf",
 }

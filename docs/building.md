@@ -73,6 +73,8 @@ While the game runs from the editor, the same values can be changed in the *Remo
 
 ## Villages
 
+**Fox villages** on **Villages/People** is off by default. Turn on *Enabled* and set *Seed*, *Summer Count* and *Winter Count*. The counts are villages, not residents. Use zero to skip either climate. A count larger than the available villages selects them all in that climate. The same seed and terrain repeat the selection. *Winter Everywhere* only changes clothes.
+
 `world/first_flight.tscn`, node **Villages/People**: how many villagers there are, how many of them sleep at night (*Sleepers*), what they say (*Shared Phrases*,
 a resource with one more list, *Landed*, for a ship in their village), and the same speech settings as above.
 

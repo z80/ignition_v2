@@ -235,10 +235,74 @@ func test_works_are_solid_and_stay() -> void:
 		check(not scene.blast.dig(&"home", world.get_place(to), 15.0, 5.0, 0.9), "no crater under it")
 
 
+func test_fox_village_selection() -> void:
+	check(not people.fox_enabled, "ordinary villages by default")
+	people._choose_fox_villages()
+	check(people._fox_villages.is_empty(), "off overrides both counts")
+	people.fox_enabled = true
+	people._choose_fox_villages()
+	var original := people._fox_villages.duplicate()
+	var cold := 0
+	for index: int in original:
+		if absf(villages.entries[index]["latitude"]) > Village.COLD:
+			cold += 1
+	check_equal(cold, 4, "four winter villages")
+	check_equal(original.size() - cold, 3, "three summer villages")
+	people.fox_seed = 83
+	people._choose_fox_villages()
+	check(people._fox_villages != original, "a different population seed changes the picks")
+	people.fox_seed = 42
+	people._choose_fox_villages()
+	check_equal(people._fox_villages, original, "same seed restores the same villages")
+	people.fox_summer_count = 0
+	people._choose_fox_villages()
+	check_equal(people._fox_villages.size(), 4, "winter only")
+	for index: int in people._fox_villages:
+		check(original.has(index) and absf(villages.entries[index]["latitude"]) > Village.COLD, "winter choices unchanged")
+	people.fox_winter_count = 0
+	people._choose_fox_villages()
+	check(people._fox_villages.is_empty(), "both counts may be zero")
+	people.fox_summer_count = 10000
+	people._choose_fox_villages()
+	var available := villages.entries.filter(func(entry: Dictionary) -> bool: return absf(entry["latitude"]) <= Village.COLD)
+	check_equal(people._fox_villages.size(), available.size(), "no overflow into the other climate")
+
+
+func test_fox_village_appearance() -> void:
+	var village := await _visit(7.0, 7.0)
+	await _wait(func() -> bool: return people._undressed.is_empty(), 60)
+	var original := {}
+	for person in people.people:
+		original[person.who] = person._figure.scene_file_path
+	people.fox_summer_count = villages.entries.size()
+	people.fox_winter_count = 0
+	people.fox_enabled = true
+	await _wait(func() -> bool: return people._wearing_foxes, 10)
+	check_equal(people.people.size(), 14, "same number of villagers")
+	var summer := {}
+	var appearances := {}
+	for person in people.people:
+		check(person._figure.scene_file_path.begins_with(Figure.FOLDER + "fox/"), "fox appearance only")
+		check(original.has(person.who), "same villager identity")
+		summer[person.who] = person._figure.scene_file_path.get_basename()
+		appearances[person._figure.scene_file_path] = true
+	check_equal(appearances.size(), 14, "every villager has a distinct fox appearance")
+	people.winter_everywhere = true
+	await _wait(func() -> bool: return people._undressed.is_empty(), 60)
+	for person in people.people:
+		check_equal(person._figure.scene_file_path, summer[person.who] + "_winter.glb", "same fox in winter clothes")
+	people.winter_everywhere = false
+	people.fox_enabled = false
+	await _wait(func() -> bool: return not people._wearing_foxes, 10)
+	check(people.village == village, "same village without a reload")
+	for person in people.people:
+		check_equal(person._figure.scene_file_path, original[person.who], "ordinary appearance restored")
+
+
 func test_animal_preview_is_separate() -> void:
 	var preview := preload("res://world/residents/fox_preview.tscn").instantiate()
 	tree.root.add_child(preview)
-	check_equal(preview.people.size(), 12, "six fox residents in both seasons by default")
+	check_equal(preview.people.size(), 28, "fourteen fox residents in both seasons by default")
 	for person: Spectator in preview.people:
 		check_equal(Figure.ANIMAL_PREVIEW[person.who], "fox", "only foxes at first")
 	var toggle := preview.get_node("HUD/Bar/FoxesOnly") as CheckButton
@@ -257,9 +321,9 @@ func test_animal_preview_is_separate() -> void:
 				if walk.track_get_path(track).get_concatenated_subnames() == bone:
 					animated = true
 			check(animated, "walk animates " + bone)
-	check_equal(paths.size(), 20, "all fox, cat and wolf residents in both seasons")
+	check_equal(paths.size(), 36, "all fox, cat and wolf residents in both seasons")
 	toggle.button_pressed = true
-	check_equal(preview.people.size(), 12, "return to foxes alone")
+	check_equal(preview.people.size(), 28, "return to foxes alone")
 	preview.free()
 
 

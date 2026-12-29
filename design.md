@@ -610,6 +610,8 @@ Rules that make it efficient and smooth:
 - Measured: 7 ms of the graphics card for a picture with a whole plant in full HD; a low flight over the coast at 60 pictures per second, 21 ms at worst.
 - They have no effect on the game yet. For the economy they could be what delivers parts and fuel.
 
+**Fox villages (implemented).** Under *Villages → People → Fox villages*, the four controls are *Enabled* (off), *Seed* (42), *Summer Count* (3 villages) and *Winter Count* (4 villages). Rank villages by a stable combination of the population seed and each village’s terrain seed. Take the requested number in each climate, up to the available count. No elevation weights or additional geographical exclusions. Winter means more than 47° from the equator. *Winter Everywhere* changes clothes, not which villages are selected. Only the models change: all 14 villagers have distinct fox appearances, each with a matching summer and winter outfit. The buildings, names, behaviour and map remain ordinary. Switching off restores the ordinary models.
+
 **Cold villages (implemented).** Beyond 47° north and south the villagers wear winter clothes, and spruces stand between the houses. From about 53° on, snow lies on the ground and the roofs; paths and yards are cleared.
 
 ![A village in the snow and its people](docs/images/winter.jpg)
@@ -990,7 +992,7 @@ Belts, stripes and badges are thin shapes of their own. That keeps their borders
 
 ##### Character generation — visual drawbacks and ideas to try
 
-**Animal preview only.** Run `world/residents/fox_preview.tscn` with F6. It starts with six foxes in summer and winter clothes. Akane has ginger waves, Shiori white hair with a fringe, Aoi a blue ponytail and Sakura a pink braid. Ren and Haru have short hair and ginger and white tails respectively. Tail and tip colours are independent of hair colour. Everyone wears trousers, boots and fluffy leg warmers in both seasons. Switch off *Foxes only* to include Mina and Kaito (cats) and Yuna and Daichi (wolves). The preview shows Japanese given names while keeping existing model IDs stable. These residents are not in the agency, launch crowd, ordinary parade or villages. Rare villages remain an idea for later.
+**Animal preview.** Run `world/residents/fox_preview.tscn` with F6. It starts with 14 foxes in summer and winter clothes (28 models). Akane has ginger waves, Shiori white hair with a fringe, Aoi a blue ponytail and Sakura a pink braid. Ren and Haru have short hair and ginger and white tails respectively. Hana, Rin, Kaede, Hina, Nao, Saki, Koharu and Sumire complete the roster, bringing it to 12 women and two men. Tail and tip colours are independent of hair colour. Everyone wears trousers, boots and fluffy leg warmers in both seasons. Switch off *Foxes only* to include Mina and Kaito (cats) and Yuna and Daichi (wolves). The preview shows Japanese given names while keeping existing model IDs stable. Only fox appearances can be enabled in villages. Cats and wolves remain preview-only. The agency, launch crowd and ordinary parade are unchanged.
 
 **Review in motion.** Run `world/residents/parade.tscn` with F6 to see all 88 variants together: 55 residents in everyday clothes, 18 in suits and 15 in winter clothes. They use the regular crowd behaviour. Click to follow, right-drag to orbit, use the wheel to zoom, O to compare outfits and Space to pause. Home restores the overview.
 

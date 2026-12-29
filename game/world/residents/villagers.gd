@@ -19,8 +19,35 @@ const FIRST := 12.0 ## m between the ship and the first ones who look at it.
 		winter_everywhere = value
 		_undressed = people.duplicate()
 
+@export_group("Fox villages", "fox_")
+## Change only the villagers' appearance. Off leaves the ordinary cast everywhere.
+@export var fox_enabled := false:
+	set(value):
+		fox_enabled = value
+		_selection_dirty = true
+## Changing this seed never changes the terrain or the villagers' behaviour.
+@export var fox_seed := 42:
+	set(value):
+		fox_seed = value
+		_selection_dirty = true
+## Number of ordinary-climate villages with fox residents.
+@export_range(0, 1000, 1, "or_greater") var fox_summer_count := 3:
+	set(value):
+		fox_summer_count = maxi(value, 0)
+		_selection_dirty = true
+## Number of cold-climate villages with fox residents.
+@export_range(0, 1000, 1, "or_greater") var fox_winter_count := 4:
+	set(value):
+		fox_winter_count = maxi(value, 0)
+		_selection_dirty = true
+
 var villages: Villages
 var village: Village
+
+var _selection_dirty := true
+var _fox_villages: Dictionary[int, bool] = {} ## Indices in Villages.entries.
+var _fox_models: Array[String] = []
+var _wearing_foxes := false
 
 var _walls: Array[Dictionary] = [] ## "at" (x, z), "turn", "half" (Vector2), "reach".
 var _posts: Array[Vector3] = [] ## x, z, radius: well, trees, lamps.
@@ -35,6 +62,9 @@ var _undressed: Array[Spectator] = [] ## They still wear the clothes of another 
 func setup(new_villages: Villages, new_world: IgnWorldView, new_fleet: Fleet, new_blast: Blast, new_agency: Agency) -> void:
 	_begin(new_world, new_fleet, new_blast, new_agency)
 	villages = new_villages
+	for model: String in Figure.ANIMAL_PREVIEW:
+		if Figure.ANIMAL_PREVIEW[model] == "fox":
+			_fox_models.append(model)
 	seen_from = 700.0
 	hide()
 	for k in mini(count, Figure.VILLAGERS.size()):
@@ -46,9 +76,45 @@ func setup(new_villages: Villages, new_world: IgnWorldView, new_fleet: Fleet, ne
 		people.append(someone)
 
 
+## Rank every village once by its own seed. Taking the first N in each climate
+## makes the two counts independent and preserves earlier picks when N increases.
+func _choose_fox_villages() -> void:
+	_selection_dirty = false
+	_fox_villages.clear()
+	if not fox_enabled:
+		return
+	var order := range(villages.entries.size())
+	var ranks := PackedInt64Array()
+	for entry: Dictionary in villages.entries:
+		ranks.append(hash([fox_seed, entry["seed"]]))
+	order.sort_custom(func(a: int, b: int) -> bool:
+		return ranks[a] < ranks[b] if ranks[a] != ranks[b] else a < b)
+	var summer := fox_summer_count
+	var winter := fox_winter_count
+	for index: int in order:
+		if absf(villages.entries[index]["latitude"]) > Village.COLD:
+			if winter <= 0:
+				continue
+			winter -= 1
+		else:
+			if summer <= 0:
+				continue
+			summer -= 1
+		_fox_villages[index] = true
+
+
+func _dress(person: Spectator) -> void:
+	var cold := village.is_cold or winter_everywhere
+	var model := _fox_models[person.get_index() % _fox_models.size()] if _wearing_foxes else ""
+	var front_fur := not _wearing_foxes and cold and person.who in Figure.FRONT_FUR and (hash(village.latitude) & 1) == 1
+	person.dress(cold, front_fur, model)
+
+
 func _process(delta: float) -> void:
 	if villages == null:
 		return
+	if _selection_dirty:
+		_choose_fox_villages()
 	_guard -= delta
 	if _guard < 0.0 or not is_instance_valid(village):
 		_guard = 0.5
@@ -65,11 +131,15 @@ func _process(delta: float) -> void:
 					ResourceLoader.load_threaded_request(Figure.get_villager_path(someone.who, true, true))
 	if is_instance_valid(village):
 		global_transform = village.global_transform
-		if not _undressed.is_empty():
-			var person := _undressed.pop_back() as Spectator
-			var cold := village.is_cold or winter_everywhere
-			var front_fur := cold and person.who in Figure.FRONT_FUR and (hash(village.latitude) & 1) == 1
-			person.dress(cold, front_fur)
+		var use_foxes := fox_enabled and _fox_villages.has(villages.near.find_key(village))
+		if use_foxes != _wearing_foxes:
+			# Change the whole cast together, never a few frames of mixed residents.
+			_wearing_foxes = use_foxes
+			_undressed.clear()
+			for person in people:
+				_dress(person)
+		elif not _undressed.is_empty():
+			_dress(_undressed.pop_back())
 	super(delta)
 
 
