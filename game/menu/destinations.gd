@@ -155,6 +155,12 @@ func _select_body(body: StringName) -> void:
 			return
 
 
+## In live mode discoveries can arrive while the list is open. Editing refreshes on exit.
+func refresh_discoveries() -> void:
+	if visible and _edit_mode.is_empty():
+		_refresh(_picked)
+
+
 func _refresh(highlight: SurfaceNavigation.Destination) -> void:
 	_list.clear()
 	_picked = null

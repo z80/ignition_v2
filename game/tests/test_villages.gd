@@ -123,6 +123,131 @@ func test_nothing_destroys_a_house() -> void:
 		check(not hit.is_empty(), "house of kind %d is solid" % house["kind"])
 
 
+func test_discovery_walking_boundary() -> void:
+	scene.new_game()
+	await _wait(func() -> bool: return villages.near.has(villages.get_home()), 240)
+	var village: Village = villages.near[villages.get_home()]
+	village.put_right()
+	var nav: SurfaceNavigation = scene._navigation
+	player.global_position = village.to_global(Vector3(171, 0, 0))
+	scene._greet_village(0.2)
+	check_equal(nav.places.size(), 1, "171 m away on foot")
+	player.global_position = village.to_global(Vector3(169, 0, 0))
+	scene._map.show()
+	scene._greet_village(0.2)
+	check_equal(nav.places.size(), 1, "map view is not a visit")
+	scene._map.hide()
+	scene._greet_village(0.2)
+	check_equal(nav.places.size(), 2, "169 m away on foot")
+
+
+func test_discover_on_foot() -> void:
+	var village := await _visit(7.0, 7.0)
+	var nav: SurfaceNavigation = scene._navigation
+	await _wait(func() -> bool: return nav.places.size() > 1, 60)
+	check_equal(nav.places.size(), 2, "only the base and the village just visited")
+	var home := villages.get_home()
+	var entry: Dictionary = villages.entries[home]
+	var key := StringName("village_home_%d" % entry.seed)
+	var found: SurfaceNavigation.Destination = nav.places.get(key)
+	check(found != null, "village recorded by terrain seed")
+	if not found:
+		return
+	check_equal(found.kind, &"discovered", "appears under Discovered")
+	check_equal(found.title, village.title, "ordinary name")
+	check_equal(found.place, Vector2(entry.latitude, entry.longitude), "village centre, not walker position")
+	check(not scene._discover_village(home), "no second announcement")
+	var panel = scene._destinations
+	panel.open(null, true)
+	var row := -1
+	for i in panel._list.item_count:
+		if panel._list.get_item_metadata(i) == key:
+			row = i
+	check(row >= 0, "in the list")
+	if row < 0:
+		panel.close()
+		return
+	panel._list.item_selected.emit(row)
+	check(panel._rename.disabled and panel._delete.disabled, "discoveries are read-only")
+	panel._select.pressed.emit()
+	check(nav.destination == found and nav.visible, "can navigate back")
+	check_equal(scene._saves.save("discovery", null), OK, "save the discovery")
+	scene.new_game()
+	check(not nav.places.has(key), "new game starts without discoveries")
+	scene.load_game("discovery")
+	check(nav.places.has(key) and scene._foot_destination == nav.places[key], "discovery and selection restored")
+	check(not scene._discover_village(home), "no rediscovery after loading")
+	Saves.delete("discovery")
+
+
+func test_discovery_does_not_reveal_residents() -> void:
+	people.fox_enabled = true
+	people.fox_summer_count = villages.entries.size()
+	var village := await _visit(7.0, 7.0)
+	var nav: SurfaceNavigation = scene._navigation
+	await _wait(func() -> bool: return people._wearing_foxes and nav.places.size() > 1, 60)
+	check(people._wearing_foxes, "special population active")
+	var saved: Array = nav.write().places
+	check_equal(saved.size(), 1, "only the visited village is known")
+	if not saved.is_empty():
+		check_equal(saved[0].title, village.title, "same village name")
+		check_equal(saved[0].kind, "discovered", "same destination group")
+		check(not "fox" in JSON.stringify(saved).to_lower(), "no population hint")
+
+
+func test_discover_from_low_flight() -> void:
+	scene.new_game()
+	scene.design = ReadyMade.get_design(&"Peregrine")
+	scene.start_again()
+	var nav: SurfaceNavigation = scene._navigation
+	var aircraft: Vessel = scene.vessel
+	var home := villages.get_home()
+	var centre := world.get_place_transform(MIDDLE.x, MIDDLE.y, 0, 0)
+	scene._select_destination(scene._home_base)
+	scene._greet_village(0.2)
+	check_equal(nav.places.size(), 1, "a parked plane cannot discover from the runway")
+	# Altitude and horizontal range are separate, even when the slant distance exceeds 1 km.
+	var high := centre * Vector3(0, 1100, 0)
+	var far := centre * Vector3(1030, 800, 0)
+	var close := centre * Vector3(950, 800, 0)
+	check(home not in villages.below(far, 1000), "outside horizontal radius")
+	check(home in villages.below(close, 1000), "inside horizontal radius")
+	for point: Vector3 in [high, far, close]:
+		aircraft.put(Transform3D(centre.basis, point))
+		aircraft._change_state(Vessel.State.TOUCHING)
+		if point == close:
+			scene._map.show()
+		scene._greet_village(0.2)
+		check_equal(nav.places.size(), 1, "no discovery above the limit, out of range or with the map open")
+	scene._map.hide()
+	scene._greet_village(0.2)
+	check_equal(nav.places.size(), 2, "a low flyover discovers the village")
+	check("Discovered" in scene._said and Villages.HOME in scene._said, "named announcement")
+	check(aircraft.surface_destination == scene._home_base, "no change to active guidance")
+	var key := StringName("village_home_%d" % villages.entries[home].seed)
+	if nav.places.has(key):
+		scene._select_destination(nav.places[key])
+		scene._greet_village(0.2)
+		check_equal(nav.places.size(), 2, "passing again adds nothing")
+	world.place(&"moon", MIDDLE.x, MIDDLE.y, 0.0)
+	check(villages.below(Vector3.ZERO, 1000).is_empty(), "no Earth villages on the Moon")
+
+
+func test_discovery_shared_names() -> void:
+	var nav: SurfaceNavigation = scene._navigation
+	var personal := nav.mark("Starfield", &"home", Vector2.ONE)
+	var a := nav.discover(&"home", 1, "Starfield", Vector2(2, 3))
+	var b := nav.discover(&"home", 2, "Starfield", Vector2(4, 5))
+	check(a.title != b.title and a.title != personal.title, "distinct names in the menu")
+	check(nav.discover(&"home", 1, "Starfield", a.place) == null, "same seed is not a new village")
+	var saved := nav.write()
+	saved.places[0].erase("kind") # N2 format.
+	nav.read(saved)
+	check_equal(nav.places[personal.id].kind, &"personal", "older marks remain editable")
+	check_equal(nav.places[b.id].kind, &"discovered", "discovered type retained")
+	check_equal(nav.places[a.id].place, a.place, "not merged by title")
+
+
 func test_people() -> void:
 	var village := await _visit(7.0, 7.0)
 	check_equal(village.title, Villages.HOME, "its name")

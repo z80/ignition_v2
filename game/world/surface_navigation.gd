@@ -67,11 +67,26 @@ func mark(title: String, body: StringName, location: Vector2) -> Destination:
 	return item
 
 
+## Names recur across the planet. Identify a settlement by its terrain seed and body.
+func discover(body: StringName, village_seed: int, title: String, location: Vector2) -> Destination:
+	var key := StringName("village_%s_%d" % [body, village_seed])
+	if places.has(key):
+		return null
+	var label := title
+	var suffix := 2
+	while not valid_name(label, body):
+		label = "%s (%d)" % [title.left(38), suffix]
+		suffix += 1
+	var item := Destination.new(key, label, body, location, &"discovered")
+	places[key] = item
+	return item
+
+
 func write() -> Dictionary:
 	var saved := []
 	for item in places.values():
-		if item.kind == &"personal":
-			saved.append({"id": String(item.id), "title": item.title, "body": String(item.body),
+		if item.kind in [&"personal", &"discovered"]:
+			saved.append({"id": String(item.id), "kind": String(item.kind), "title": item.title, "body": String(item.body),
 				"latitude": item.place.x, "longitude": item.place.y})
 	return {"next_id": _next_id, "places": saved}
 
@@ -81,15 +96,20 @@ func read(data: Dictionary) -> void:
 	_next_id = maxi(1, int(data.get("next_id", 1)))
 	for saved: Dictionary in data.get("places", []):
 		var key := StringName(saved.get("id", ""))
+		var kind := StringName(saved.get("kind", "personal")) # Older saves have personal marks only.
 		var body := StringName(saved.get("body", ""))
 		var title := String(saved.get("title", "")).strip_edges()
 		var location := Vector2(saved.get("latitude", NAN), saved.get("longitude", NAN))
-		if not String(key).begins_with("waypoint_") or places.has(key) or body == &"" or not valid_name(title, body):
+		if kind not in [&"personal", &"discovered"]:
+			continue
+		var prefix := "waypoint_" if kind == &"personal" else "village_%s_" % body
+		if not String(key).begins_with(prefix) or places.has(key) or body == &"" or not valid_name(title, body):
 			continue
 		if not location.is_finite() or absf(location.x) > 90.0 or absf(location.y) > 180.0:
 			continue
-		places[key] = Destination.new(key, title, body, location, &"personal")
-		_next_id = maxi(_next_id, String(key).trim_prefix("waypoint_").to_int() + 1)
+		places[key] = Destination.new(key, title, body, location, kind)
+		if kind == &"personal":
+			_next_id = maxi(_next_id, String(key).trim_prefix(prefix).to_int() + 1)
 
 
 ## Great-circle distance and initial bearing. atan2 stays accurate at short distances

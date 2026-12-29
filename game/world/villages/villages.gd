@@ -88,6 +88,20 @@ func get_title(number: int) -> String:
 	return HOME if number == _home else Village.NAMES[(number * 17 + 5) % Village.NAMES.size()]
 
 
+## Surface radius around the actual vehicle, independent of the camera and loaded buildings.
+func below(point: Vector3, reach: float) -> PackedInt32Array:
+	var result := PackedInt32Array()
+	if _middles.is_empty() or world.get_reference() != BODY:
+		return result
+	var local := world.get_planet_transform().affine_inverse() * point
+	var projected := local.normalized() * _radius
+	var chord := 2.0 * _radius * sin(minf(PI, reach / _radius) * 0.5)
+	for k in _middles.size():
+		if projected.distance_squared_to(_middles[k]) <= chord * chord:
+			result.append(k)
+	return result
+
+
 func _process(delta: float) -> void:
 	if world == null or entries.is_empty():
 		return

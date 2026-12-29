@@ -27,6 +27,12 @@ const EARLY := Vector2(7.0, 11.0) ## Long shadows behind the main menu.
 ## Freeze simulation while browsing and naming surface destinations.
 @export var pause_on_navigation := true
 
+@export_group("Village discovery", "discovery_")
+@export_range(1, 1000, 1, "suffix:m") var discovery_walking_radius := 170.0
+@export_range(1, 5000, 1, "suffix:m") var discovery_flight_radius := 1000.0
+@export_range(1, 5000, 1, "suffix:m") var discovery_max_height := 1000.0 ## Above local terrain.
+@export_group("")
+
 ## The stone rocket. Not from the beginning: a mission of the story will bring it. Until then the man who will walk
 ## around it is one of the residents.
 @export var shows_monument := false:
@@ -78,7 +84,8 @@ var _talk_requested := false
 var _warp_index := 0 ## Of the time on the ground, see [constant Vessel.WARPS].
 var _waits_for_morning := false
 var _quitting := false
-var _village := "" ## Where the player is on foot.
+var _village := -1 ## Where the player is on foot.
+var _discovery_wait := 0.0
 var _before_launch := {} ## The whole world at that moment, for one flight that shall never have happened.
 
 
@@ -386,6 +393,8 @@ func _quit() -> void:
 
 ## No vessels, nobody around, nothing going on.
 func _empty_world() -> void:
+	_village = -1
+	_discovery_wait = 0.0
 	_destinations.close()
 	_navigation.reset()
 	_foot_destination = null
@@ -1379,17 +1388,51 @@ func _process(delta: float) -> void:
 		crowd.away = _person if player.is_active() else ""
 		if crowd.has_player:
 			crowd.player_place = crowd.to_local(player.global_position)
-	_greet_village()
+	_greet_village(delta)
 
 
-## Its name, when somebody comes on foot.
-func _greet_village() -> void:
-	var near := villages.find_near(player.global_position, 170.0) if player.is_active() and is_playing else null
-	var title := near.title if near else ""
-	if title != _village and title != "":
-		_say(title, 4.0)
-	if title != "" or villages.find_near(player.global_position, 230.0) == null:
-		_village = title
+## Only the active player discovers villages. The map camera and unattended ships do not.
+func _greet_village(delta: float) -> void:
+	if not is_playing or _map.visible or _menu.visible or hangar.is_open() or world.get_reference() != Villages.BODY:
+		return
+	if player.is_active():
+		var near := villages.find_near(player.global_position, discovery_walking_radius)
+		if near:
+			var number: int = villages.near.find_key(near)
+			if number != _village:
+				_village = number
+				if not _discover_village(number):
+					_say(near.title, 4.0) # Keep the usual welcome on a return visit.
+		elif _village >= 0 and not villages.find_near(player.global_position, discovery_walking_radius + 60.0):
+			_village = -1
+		return
+	_village = -1
+	if not pilot.active or not is_instance_valid(vessel) or _is_wrecked or vessel.is_resting:
+		return
+	var height: float = vessel.instruments.get("ground_height", INF)
+	if height < 0.0 or height >= discovery_max_height:
+		return
+	_discovery_wait -= delta
+	if _discovery_wait > 0.0:
+		return
+	_discovery_wait = 0.1
+	# Low flight uses Godot physics (TOUCHING) even when well clear of the ground.
+	if vessel.state != Vessel.State.FLYING and (vessel.wheels_down > 0 or not vessel.is_in_air()):
+		return
+	for number in villages.below(_navigation_position(), discovery_flight_radius):
+		_discover_village(number)
+
+
+func _discover_village(number: int) -> bool:
+	var entry: Dictionary = villages.entries[number]
+	var centre := Vector2(entry["latitude"], entry["longitude"])
+	var found := _navigation.discover(Villages.BODY, entry["seed"], villages.get_title(number), centre)
+	if not found:
+		return false
+	_destinations.refresh_discoveries()
+	_say("Discovered: %s  ·  %s: Destinations" % [found.title, Actions.label(&"destinations")], 4.0)
+	_saves.save_soon()
+	return true
 
 
 func _navigation_position() -> Vector3:

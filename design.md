@@ -924,7 +924,7 @@ Closest approach is marked with distance, speed and time in all views.
 
 **Transfer planner.** Choose a target; a chart shows the cost for each departure date and flight time (Lambert's problem). A click on it creates the manoeuvre nodes, followed by suggested small corrections on the way. In the prototype the best flight costs 5.9 km/s in total and takes 220 days, close to real missions.
 
-#### Surface destinations (N1–N2 implemented; N3–N4 planned)
+#### Surface destinations (N1–N3 implemented; N4 planned)
 
 **Two independent selections.** A vessel target is for rendezvous and docking. A destination is a fixed point on a celestial body. A pilot can follow both at once. Selecting or clearing a destination must not change the vessel target, docking ports, manoeuvres or autopilot. Surface guidance is visual; it does not steer the vehicle.
 
@@ -936,13 +936,13 @@ Closest approach is marked with distance, speed and time in all views.
 
 **Discovery and saving.** The agency shares discoveries and personal waypoints across crew and vehicles in one saved game. Each vehicle remembers its own selection. Store a stable identifier, name, kind, celestial body identifier, latitude and longitude, not scene coordinates. A mark in flight records the ground directly below. Keep a destination selected across interplanetary travel; show local surface guidance only on its own body. A new game starts with known bases only. Older saves without navigation data must still load.
 
-**Proposed discovery thresholds, to test:** within 170 m on foot, or within 1 km horizontally and below 1 km above local terrain in flight. Record a village once and announce its name on first discovery. No discovery by browsing the map or passing in orbit. Fox villages have ordinary names and markers; navigation never reveals who lives there.
+**Village discovery (implemented).** Approach within 170 m on foot, or fly within 1 km horizontally and below 1 km above local terrain in the active vehicle. Adjust these limits under *Village Discovery* on the FirstFlight root. No discovery while parked, taxiing, browsing the map or passing in orbit. The agency records the village centre, not the observer’s position. Body and terrain seed identify each village; repeated names get a suffix in the list. The first visit announces the discovery without changing guidance; later walks into the village still show its name. Fox villages have ordinary names and markers; navigation never reveals who lives there.
 
 | Stage | Scope |
 |---|---|
 | N1 | **Implemented:** surface position and selection, home shortcut, HUD and navigation ball guidance. On-foot and per-vessel selections are independent. |
 | N2 | **Implemented:** destinations window, optional pause, named personal waypoints and saved selections. The mark captures the location before the player types. Deleting a waypoint clears it for every vehicle and the walker. |
-| N3 | Automatic village discovery and persistence |
+| N3 | **Implemented:** automatic village discovery and shared, saved, read-only destinations. |
 | N4 | Planetary map and interplanetary destination selection |
 
 ### 6.11 Astronaut and residents
