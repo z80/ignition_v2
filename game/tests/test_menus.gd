@@ -175,6 +175,21 @@ func test_picture_and_sound_follow_the_settings() -> void:
 		check(menu._settings._lines.get_child_count() > 4, "page %d is filled" % tab)
 
 
+func test_shutdown_silences_music_and_effects() -> void:
+	var voice: AudioStreamPlayer3D = scene.wildlife._voices[0]
+	voice.stream = preload("res://world/nature/sounds/bird.wav")
+	voice.play()
+	Sound.play(&"click")
+	Sound.play_music(&"space")
+	check(voice.playing and Sound._players[&"click"].playing, "effects are playing")
+	check(Sound._players[&"title"].playing and Sound._players[&"space"].playing, "mid-crossfade")
+	Sound.silence()
+	check(not voice.playing, "stop spatial effects, including pending playback")
+	for player_node: AudioStreamPlayer in Sound._players.values():
+		check(not player_node.playing, "stop menu sounds and both music tracks")
+	check(Sound._fade == null and Sound._piece == &"", "no pending music transition")
+
+
 func test_mouse_and_running_follow_the_settings() -> void:
 	var event := InputEventMouseMotion.new()
 	event.relative = Vector2(10.0, 4.0)

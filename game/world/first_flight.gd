@@ -68,6 +68,7 @@ var _question := Question.new()
 var _person := "Lin" ## Who the player is at the moment.
 var _warp_index := 0 ## Of the time on the ground, see [constant Vessel.WARPS].
 var _waits_for_morning := false
+var _quitting := false
 var _village := "" ## Where the player is on foot.
 var _before_launch := {} ## The whole world at that moment, for one flight that shall never have happened.
 
@@ -170,6 +171,17 @@ func _ready() -> void:
 		show_main_menu()
 	else:
 		start_again(false)
+	if get_tree().current_scene == self:
+		get_tree().auto_accept_quit = false
+		if DisplayServer.get_name() == "headless" and OS.get_cmdline_user_args().has("--check-startup"):
+			_check_startup()
+
+
+## Exercise the real window-close path instead of tearing down a running audio server.
+func _check_startup() -> void:
+	for frame in 600:
+		await get_tree().process_frame
+	get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST)
 
 
 func _exit_tree() -> void:
@@ -217,10 +229,7 @@ func _connect_menu() -> void:
 	_menu.wants_main_menu.connect(func() -> void:
 		_save_before_leaving()
 		show_main_menu())
-	_menu.wants_quit.connect(func() -> void:
-		Sound.silence()
-		await get_tree().create_timer(0.1).timeout
-		get_tree().quit())
+	_menu.wants_quit.connect(_quit)
 	_menu.opened.connect(func() -> void:
 		_screen.hide()
 		hangar.screen.hide())
@@ -326,10 +335,23 @@ func _suggest_name() -> String:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready():
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready() and get_tree().current_scene == self:
+		_quit()
+
+
+func _quit() -> void:
+	if _quitting:
+		return
+	_quitting = true
+	if is_playing:
 		if not _menu.visible:
 			_picture = FlightSaves.take_picture(get_viewport())
 		_save_before_leaving()
+	Sound.silence()
+	# Don't start another engine loop or bird call while the mixer drains.
+	process_mode = Node.PROCESS_MODE_DISABLED
+	await get_tree().create_timer(0.3, true, false, true).timeout
+	get_tree().quit()
 
 
 # --- One world: going from one place to another

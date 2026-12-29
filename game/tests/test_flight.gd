@@ -467,6 +467,7 @@ func test_burns_are_put_on_the_map_and_pulled() -> void:
 	vessel.core.throttle = 0.0
 	vessel._process(0.05)
 	var map: FlightMap = scene._map
+	map.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	map.size = Vector2(1200, 800)
 	map.toggle()
 	map._process(0.05)
@@ -674,6 +675,7 @@ func test_places_stand_still() -> void:
 ## A click chooses, a double click brings to the middle, and one key goes between the ship and its planet.
 func test_the_middle_of_the_map() -> void:
 	var map: FlightMap = scene._map
+	map.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	map.size = Vector2(1200, 800)
 	scene.board()
 	map.toggle()
@@ -684,6 +686,7 @@ func test_the_middle_of_the_map() -> void:
 	check(map._distance < 0.1, "from close by: %.0f km" % (map._distance * 1000.0))
 	var middle := map._view.get_place_of(vessel.core)
 	var picture := map._camera.get_viewport().get_visible_rect().size
+	check_equal(picture, Vector2(1200, 800), "the map keeps its test viewport size")
 	check(map._on_screen(middle).distance_to(picture * 0.5) < picture.y * 0.15, "%s of %s" % [map._on_screen(middle), picture])
 	var above := map._on_screen(middle * 1.02)
 	check(above.y < map._on_screen(middle).y - 20.0 and absf(above.x - map._on_screen(middle).x) < 5.0, "up is away from the ground: %s" % above)

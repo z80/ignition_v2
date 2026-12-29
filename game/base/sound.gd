@@ -87,13 +87,15 @@ func play_music(piece: StringName) -> void:
 		_fade.tween_property(_players[piece], "volume_linear", 1.0, 4.0)
 
 
-## At once, before the program ends.
+## Stop the world players as well as the music and menu sounds before quitting.
 func silence() -> void:
 	if _fade:
 		_fade.kill()
+		_fade = null
 	_piece = &""
-	for player: AudioStreamPlayer in _players.values():
-		player.stop()
+	for kind in ["AudioStreamPlayer", "AudioStreamPlayer2D", "AudioStreamPlayer3D"]:
+		for player in get_tree().root.find_children("*", kind, true, false):
+			player.stop()
 
 
 func _exit_tree() -> void:

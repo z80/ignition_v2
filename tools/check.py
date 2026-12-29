@@ -31,7 +31,7 @@ def run(title, command, forbid_errors=False):
                             text=True, encoding="utf-8", errors="replace", timeout=1800)
     problems = [line for line in result.stdout.splitlines()
                 if re.match(r"\s*(SCRIPT ERROR|ERROR|USER ERROR|Parse Error)", line)
-                and "still in use at exit" not in line] if forbid_errors else []  # Music that plays while the game closes.
+                or "ObjectDB instances were leaked" in line] if forbid_errors else []
     if result.returncode != 0 or problems:
         for line in result.stdout.splitlines():
             if line.startswith(("FAILED", "        ")):
@@ -57,7 +57,7 @@ def check_export(godot):
     folder.mkdir(parents=True)
     game = folder / "ignition.exe"
     run("Export the game", [godot, "--headless", "--path", str(GAME), "--export-release", "Windows Desktop", str(game)], forbid_errors=True)
-    run("Start the exported game", [str(game), "--headless", "--quit-after", "600"], forbid_errors=True)
+    run("Start and close the exported game", [str(game), "--headless", "--", "--check-startup"], forbid_errors=True)
     shutil.rmtree(folder, ignore_errors=True)
 
 
