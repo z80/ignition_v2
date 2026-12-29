@@ -257,8 +257,16 @@ func show_main_menu(words := "") -> void:
 	world.set_changes({})
 	_go_to_pad()
 	_wait_for_sun(EARLY)
-	_put_on_pad(design)
-	_menu_view.start(tower.get_parent(), vessel.to_global(vessel.center_of_mass).distance_to(world.get_ground(Vector3.ZERO)) * 2.0)
+	# Placed normally catches up next frame. The title camera needs the new origin now.
+	var site := tower.get_parent() as Placed
+	site.put_right()
+	site.reset_physics_interpolation()
+	# An aircraft stands on the runway, not the pad. Keep the title display independent
+	# of the last craft and measure only the height above the pad in its local frame.
+	_put_on_pad(ReadyMade.get_design(&"Sparrow"))
+	var centre := site.to_local(vessel.to_global(vessel.center_of_mass))
+	_menu_view.start(site, centre.y * 2.0)
+	_menu_view.reset_physics_interpolation()
 	_crash = ""
 	_hint.text = ""
 	Sound.play_music(&"title")

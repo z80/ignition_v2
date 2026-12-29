@@ -98,6 +98,41 @@ func test_from_the_main_menu_into_the_game_and_back() -> void:
 	check(world.get_place(player.global_position).distance_to(place) < 0.0005, "at the same place")
 
 
+func test_main_menu_after_a_crash() -> void:
+	var camera: MenuView = scene._menu_view
+	var site: Placed = scene.tower.get_parent()
+	var title_height := camera.tall
+	for craft: StringName in [&"Sparrow", &"Peregrine"]:
+		_click("New game")
+		scene.design = ReadyMade.get_design(craft)
+		scene.start_again()
+		# Far enough from the pad for the world origin to be at the crash site.
+		world.place(&"home", 8.0, -177.0, 0.0)
+		vessel.put(world.get_place_transform(8.0, -177.0, 3.0, 0.0))
+		site.put_right()
+		vessel._change_state(Vessel.State.TOUCHING)
+		vessel.wakes.emit()
+		vessel.destroy(80.0)
+		check(scene._is_wrecked, "%s crashed" % craft)
+		_key(KEY_ESCAPE)
+		_click("Main menu")
+		check(menu.is_main and camera.current, "back at the title screen")
+		check_equal(scene.design.title, String(craft), "display rocket does not replace the player's design")
+		check(not vessel.aircraft and scene.fleet.is_on_pad(vessel), "the title rocket is on the pad")
+		var pad := world.get_place_transform(scene.PAD.x, scene.PAD.y, 0.0, 0.0)
+		check(site.global_position.distance_to(pad.origin) < 0.1, "%s: pad is current before the first frame" % craft)
+		check_near(camera.tall, title_height, 0.01, "%s: same framing as at startup" % craft)
+		for step in 5:
+			if step > 0:
+				await tree.process_frame
+				camera._process(MenuView.PERIOD / 4.0)
+			var eye := camera.global_position
+			var clearance := world.get_height_of(eye) - world.get_height_of(world.get_ground(eye))
+			check(clearance > 0.5, "%s: camera %.2f m above terrain" % [craft, clearance])
+			check(eye.distance_to(pad.origin) < 80.0, "%s: menu camera %.1f m from pad" % [craft, eye.distance_to(pad.origin)])
+			check(camera.is_position_in_frustum(pad.origin + pad.basis.y * title_height * 0.5), "launch pad in view")
+
+
 func test_saves_with_a_name() -> void:
 	_click("New game")
 	scene.start_again()
