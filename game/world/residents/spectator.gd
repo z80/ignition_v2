@@ -58,13 +58,13 @@ var _applause := 0 ## Counts the rounds of it during a launch.
 var _own := RandomNumberGenerator.new()
 
 
-func setup(new_who: String, new_crowd: Crowd, number: int) -> void:
+func setup(new_who: String, new_crowd: Crowd, number: int, suited := false, winter := false) -> void:
 	who = new_who
 	name = who
 	crowd = new_crowd
 	_own.seed = 77 + number * 13
 	_steady = _own.randf_range(0.85, 1.2)
-	_put_on(false)
+	_put_on(winter, suited)
 	position = _find_way()
 	_facing = _to_sight()
 	_wait = _own.randf_range(0.0, 6.0)
@@ -72,9 +72,9 @@ func setup(new_who: String, new_crowd: Crowd, number: int) -> void:
 	_clips.advance(_own.randf() * 3.0)
 
 
-func _put_on(is_cold: bool) -> void:
+func _put_on(is_cold: bool, suited := false) -> void:
 	_wears_winter = is_cold
-	_figure = Figure.make(who, false, false, is_cold)
+	_figure = Figure.make(who, suited, false, is_cold)
 	add_child(_figure)
 	Figure.ignore_motion_of(_figure, crowd)
 	_clips = Figure.get_player(_figure)

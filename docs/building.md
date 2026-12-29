@@ -26,6 +26,7 @@ Open the folder `game` in Godot. F5 starts the game with its main menu, F6 the o
 | `vessels/sparrow.tscn`, `heron`, `swift`, `albatross`, `wren`, `stork`, `robin` | The ready-made rockets, to look at and to change. Their parts are in `parts` |
 | `hangar/hangar.tscn` | The hall in which rockets are built |
 | `world/first_planet.tscn` | The home planet in real scale, from the beach to far away |
+| `world/residents/parade.tscn` | All 87 resident outfits walking on one plaza, without loading a mission |
 | `world/system_map.tscn` | Map of the small Solar System |
 
 | Command | Effect |
@@ -50,6 +51,10 @@ These programs draw the icon and the loading picture, and record the film in the
 | `uv run --with pillow tools/icon/make_icon.py game` | `game/icon.png` and `game/icon.ico` |
 | `uv run --with pillow tools/splash/make_splash.py game/splash.png` | The loading picture with the warning label |
 | `uv run --with pillow --with numpy tools/film/make_film.py` | `docs/images/ignition.gif`. It plays every scene in the game, which takes some minutes; `--only launch` records one scene again |
+
+## Inspecting residents
+
+Open `world/residents/parade.tscn` and press F6. Click a walker or choose a name and outfit from the list. Left and right arrows cycle through the cast; O switches to the same person's other outfit when available. Right-drag to orbit, use the wheel to zoom, and Q/E to lower or raise the view. Space freezes the crowd without locking the camera. WASD leaves follow mode and moves around the plaza. Home or Escape returns to the overview. H hides or shows the controls.
 
 ## What the residents say
 

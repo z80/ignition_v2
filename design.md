@@ -990,6 +990,8 @@ Belts, stripes and badges are thin shapes of their own. That keeps their borders
 
 ##### Character generation — visual drawbacks and ideas to try
 
+**Review in motion.** Run `world/residents/parade.tscn` with F6 to see all 87 variants together: 55 residents in everyday clothes, 18 in suits and 14 in winter clothes. They use the regular crowd behaviour. Click to follow, right-drag to orbit, use the wheel to zoom, O to compare outfits and Space to pause. Home restores the overview.
+
 These are observations from looking at the generated residents. Unless marked **implemented**, the ideas below are proposals, not changes to the style rules. Keep the large heads and small bodies as the starting point. Try one change at a time.
 
 | What stands out | What to try |
