@@ -99,6 +99,8 @@ func _process(delta: float) -> void:
 	for someone in people:
 		var here := is_near and _is_present(someone)
 		if someone.visible != here:
+			if not here:
+				someone.end_reply()
 			someone.visible = here
 			someone.process_mode = Node.PROCESS_MODE_INHERIT if here else Node.PROCESS_MODE_DISABLED
 	if not is_near:
@@ -149,15 +151,23 @@ func _on_exploded(place: Vector3, energy: float) -> void:
 
 # --- What they say
 
-## Somebody begins to wave or to cheer: for the player, or for a rocket. Whoever still has a balloon finishes that first.
-func somebody_waves(someone: Spectator) -> void:
-	if randf() >= (speech_chance_player if someone.greets else speech_chance_rocket):
-		return
-	if balloons.any(func(balloon: Dictionary) -> bool: return balloon["who"] == someone):
-		return
-	var words := get_next_words(someone.who, _get_occasion(someone))
+## Spontaneous waves respect probability and existing balloons. A direct question always gets a fresh reply.
+func somebody_waves(someone: Spectator, asked := false) -> void:
+	if not asked:
+		if randf() >= (speech_chance_player if someone.greets else speech_chance_rocket):
+			return
+		if balloons.any(func(balloon: Dictionary) -> bool: return balloon["who"] == someone):
+			return
+	# Pick before replacing the balloon so its current line is avoided.
+	var words := get_next_words(someone.who, _get_occasion(someone, asked))
+	if asked:
+		stop_speaking(someone)
 	if words != "":
-		balloons.append({"who": someone, "words": words, "age": 0.0, "left": balloon_seconds})
+		balloons.append({"who": someone, "words": words, "age": 0.0, "left": balloon_seconds, "asked": asked})
+
+
+func stop_speaking(someone: Spectator) -> void:
+	balloons = balloons.filter(func(line: Dictionary) -> bool: return line["who"] != someone)
 
 
 func _let_balloons_go(delta: float) -> void:
@@ -168,8 +178,8 @@ func _let_balloons_go(delta: float) -> void:
 		return balloon["left"] > 0.0 and balloon["who"].visible and balloon["who"].tumble == null)
 
 
-func _get_occasion(someone: Spectator) -> StringName:
-	if someone.greets:
+func _get_occasion(someone: Spectator, asked := false) -> StringName:
+	if someone.greets or asked:
 		if agency.is_glowing(away):
 			return &"glowing"
 		if agency.is_hurt(away):

@@ -17,6 +17,7 @@ Everything about flying, building and living with the consequences. What the gam
 | Shift | Run |
 | Space | Jump. On the Moon it carries much higher |
 | [ and ] | At the base: continue as somebody else. Or stand in front of him and press F |
+| T / Pad Y | Talk to the person in the centre of the view, within 5 m. Press again for another line. |
 | Tab, held | The mouse pointer, for a click on a face |
 | V | Through the eyes, or from behind |
 | Mouse wheel | Camera closer or farther away |
@@ -388,7 +389,9 @@ hurt.** It can happen to you too.
 
 ![Words above their heads](images/balloons.jpg)
 
-When they wave, they often have something to say. *Settings, Game, Speech balloons* turns that off.
+When they wave, they often have something to say. *Settings, Game, Speech balloons* turns the words off, not the wave.
+
+On foot, look at an upright resident or astronaut and press **T** when the Talk hint appears. They stop, face you, wave and respond, then carry on. You can move freely or press again for another line. A wall blocks the greeting, and somebody blown away needs to get back up first. **F** still switches to a nearby crew member. Remap **Talk** under *Settings → Controls → On foot*.
 
 ## The animals
 

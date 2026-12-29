@@ -3,6 +3,7 @@ extends Node3D
 ## goes on in the meantime. One world with one clock: whatever the player leaves, goes on without him.
 
 const PAD := Vector2(7.215, -177.36) ## Latitude and longitude.
+const TALK_REACH := 5.0 ## Metres from the walker, not the third-person camera.
 const HOLDERS := 1.85 ## Height above the foot of the pad at which the rocket stands, m.
 const LOWEST := 0.60 ## No nozzle comes closer to the pad, m.
 const BASE := Vector3(8.0, 0.0, 62.0) ## Between the hall and the launch pad: here everybody comes home.
@@ -66,6 +67,8 @@ var blast := Blast.new()
 var _trail := SmokeTrail.new()
 var _question := Question.new()
 var _person := "Lin" ## Who the player is at the moment.
+var _talk_target: Spectator
+var _talk_requested := false
 var _warp_index := 0 ## Of the time on the ground, see [constant Vessel.WARPS].
 var _waits_for_morning := false
 var _quitting := false
@@ -130,7 +133,10 @@ func _ready() -> void:
 	_hud.ships.person_chosen.connect(_become)
 	_hud.ships.place_chosen.connect(_sit_down)
 	_hud.ships.undock_chosen.connect(_undock)
-	for crowd: Crowd in [people, villagers]:
+	agency.waiting.shared_phrases = people.shared_phrases
+	agency.waiting.own_phrases = people.own_phrases
+	agency.waiting.balloon_seconds = people.balloon_seconds
+	for crowd: Crowd in [people, villagers, agency.waiting]:
 		var balloons := preload("res://world/residents/balloons.gd").new()
 		balloons.crowd = crowd
 		screen.add_child(balloons) # Below everything else.
@@ -682,6 +688,9 @@ func _find_person_ahead() -> String:
 		var place := agency.get_place(who)
 		if StringName(place["body"]) == world.get_reference():
 			spots[who] = world.get_point(place["latitude"], place["longitude"])
+	# When two crew stand together, both hints should refer to the one under the camera.
+	if is_instance_valid(_talk_target) and spots.has(_talk_target.who) and _talk_target.global_position.distance_to(player.global_position) < CLOSE:
+		return _talk_target.who
 	for who: String in spots:
 		var way: Vector3 = spots[who] - player.global_position
 		if way.length() < nearest and way.length() > 0.01 and way.normalized().dot(player.get_forward()) > 0.45:
@@ -1352,6 +1361,60 @@ func _greet_village() -> void:
 		_village = title
 
 
+func _can_talk() -> bool:
+	return is_playing and player.is_active() and not player.is_tumbling() and player.camera.current \
+		and not (_map.visible or _menu.visible or _question.visible or hangar.is_open())
+
+
+## Ray tests belong in the physics step. Recheck the view on every press.
+func _physics_process(_delta: float) -> void:
+	_talk_target = _find_listener() if _can_talk() else null
+	if _talk_requested and _talk_target:
+		_talk_target.crowd.away = _person
+		_talk_target.talk_to(player)
+	_talk_requested = false
+
+
+func _find_listener() -> Spectator:
+	var camera := player.camera
+	var eye := camera.global_position
+	var forward := -camera.global_basis.z
+	var feet := player.global_position
+	var face := feet + player.up_direction * player.eye_height
+	var aim_end := eye + forward * (eye.distance_to(feet) + TALK_REACH + 2.0)
+	var space := player.get_world_3d().direct_space_state
+	var best: Spectator
+	var best_angle := INF
+	for crowd: Crowd in [people, villagers, agency.waiting]:
+		if not crowd.is_visible_in_tree():
+			continue
+		for person in crowd.people:
+			if person.who == _person or not person.visible:
+				continue
+			var at := person.global_position
+			if feet.distance_squared_to(at) > TALK_REACH * TALK_REACH or forward.dot(at - feet) <= 0.0 or not person.can_talk():
+				continue
+			# Aim anywhere from the torso to the head. At equal aim prefer the nearer person.
+			var up := person.global_basis.y
+			var pair := Geometry3D.get_closest_points_between_segments(eye, aim_end, at + up * 0.45, at + up * 1.35)
+			var distance := eye.distance_to(pair[1])
+			var miss := pair[0].distance_to(pair[1])
+			if miss > 0.32 + distance * 0.025:
+				continue
+			var angle := miss / maxf(distance, 0.01) + distance * 0.0001
+			if angle >= best_angle:
+				continue
+			var ray := PhysicsRayQueryParameters3D.create(eye, pair[1], 0xFFFFFFFF, [player.get_rid()])
+			if not space.intersect_ray(ray).is_empty():
+				continue
+			ray.from = face
+			if not space.intersect_ray(ray).is_empty():
+				continue
+			best = person
+			best_angle = angle
+	return best
+
+
 func _update_words() -> void:
 	var s := MenuLook.get_scale(get_viewport())
 	_hint.add_theme_font_size_override("font_size", int(22.0 * s))
@@ -1387,6 +1450,8 @@ func _update_words() -> void:
 			_hint.text = people.get_name_near(people.player_place)
 		if can_finish():
 			_hint.text += ("   " if _hint.text != "" else "") + "%s: finish the mission" % Actions.label(&"finish_mission")
+	if _can_talk() and is_instance_valid(_talk_target) and _talk_target.can_talk():
+		_hint.text += ("   " if _hint.text != "" else "") + "%s: Talk" % Actions.label(&"talk")
 
 
 ## Quietly in space. In the air the engines and the wind are enough.
@@ -1425,6 +1490,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toggle_map()
 	elif hangar.is_open():
 		return
+	elif event.is_action_pressed(&"talk") and _can_talk():
+		_talk_requested = true
+		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed(&"use") and player.is_active():
 		var ship := _find_boardable()
 		var ahead := _find_person_ahead()

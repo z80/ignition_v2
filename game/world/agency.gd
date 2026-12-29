@@ -30,12 +30,19 @@ var fleet: Fleet
 ## name: {"body", "latitude", "longitude", "heading"}
 var _standing: Dictionary[String, Dictionary] = {}
 var _figures: Dictionary[String, Placed] = {}
+## Reuse greetings and speech, but keep each astronaut at the saved location.
+var waiting := Crowd.new()
 var get_walker := func() -> Array: return [] ## The player on foot: [name, body]. Empty: he is not.
 var _dose: Dictionary[String, float] = {} ## Radiation of everybody who is out there. 1 is the limit.
 var _seen_at := NAN
 var _hurt: Dictionary[String, int] = {} ## Flights that he still has to skip.
 var _glowing: Dictionary[String, bool] = {} ## Those of them who were hurt by radiation.
 var _has_lifted := false ## Something has left the launch pad since the last mission has ended.
+
+
+func _init() -> void:
+	add_child(waiting)
+	waiting.agency = self
 
 
 func get_standing() -> Array[String]:
@@ -133,6 +140,11 @@ func get_free(wish := "") -> String:
 # --- Radiation
 
 func _process(_delta: float) -> void:
+	if not waiting.people.is_empty():
+		waiting._let_balloons_go(_delta)
+		for person in waiting.people:
+			if not person.update_reply(_delta):
+				person._play(&"idle")
 	var now := world.get_time_seconds()
 	var step := now - _seen_at if is_finite(_seen_at) else 0.0
 	_seen_at = now
@@ -288,7 +300,14 @@ func leave_standing(who: String, place: Dictionary) -> void:
 
 func pick_up(who: String) -> void:
 	_standing.erase(who)
+	_remove_figure(who)
+
+
+func _remove_figure(who: String) -> void:
 	if _figures.has(who):
+		var person := waiting.find(who)
+		waiting.stop_speaking(person)
+		waiting.people.erase(person)
 		_figures[who].queue_free()
 		_figures.erase(who)
 
@@ -299,8 +318,7 @@ func clear() -> void:
 
 
 func _show(who: String) -> void:
-	if _figures.has(who):
-		_figures[who].queue_free()
+	_remove_figure(who)
 	var place := _standing[who]
 	var spot := Placed.new()
 	spot.world = world
@@ -313,11 +331,12 @@ func _show(who: String) -> void:
 	for def in world.system.bodies:
 		if def.id == spot.body:
 			needs_suit = Figure.needs_suit(def)
-	var figure := Figure.make(who, needs_suit)
-	figure.rotation.y = PI # The figures look along +Z.
-	spot.add_child(figure)
-	add_child(spot)
-	Figure.get_player(figure).play(&"idle")
+	waiting.add_child(spot)
+	var person := Spectator.new()
+	spot.add_child(person)
+	person.setup(who, waiting, waiting.people.size(), needs_suit)
+	person.rotation.y = PI # The figures look along +Z.
+	waiting.people.append(person)
 	_figures[who] = spot
 
 

@@ -321,6 +321,140 @@ func test_nobody_stands_beside_somebody_who_glows() -> void:
 
 
 ## Waving, and sometimes a few words with it.
+func _talk_setup() -> Spectator:
+	scene.new_game()
+	for frame in 5:
+		await tree.process_frame
+	people.set_process(false)
+	people.balloons.clear()
+	for person in people.people:
+		person.visible = false
+	var ada := people.find("Ada")
+	ada.show()
+	ada.process_mode = Node.PROCESS_MODE_INHERIT
+	ada.position = people.to_local(player.global_position + player.get_forward() * 2.0)
+	ada._greeted = 100.0
+	people.speech_chance_player = 0.0
+	people.speech_chance_rocket = 0.0
+	player._pitch = -0.1
+	scene._said_left = 0.0
+	await tree.physics_frame
+	await tree.process_frame
+	await tree.process_frame # The HUD reads the physics target during _process.
+	return ada
+
+
+func _press_talk_key(key: Key) -> void:
+	for down in [true, false]:
+		var input := InputEventKey.new()
+		input.keycode = key
+		input.physical_keycode = key
+		input.pressed = down
+		tree.root.push_input(input)
+	await tree.physics_frame
+	await tree.process_frame
+
+
+func test_talk_on_foot() -> void:
+	var ada := await _talk_setup()
+	var other := people.find("Edwin")
+	other.show()
+	other.global_position = player.global_position + player.get_forward() * 1.4 + player.camera.global_basis.x * 0.4
+	await tree.physics_frame
+	await tree.process_frame
+	await tree.process_frame
+	check_equal(scene._talk_target, ada, "camera finds the astronaut")
+	check("F: continue as Ada" in scene._hint.text and "T: Talk" in scene._hint.text, "both hints: " + scene._hint.text)
+	check(Actions.conflicts(&"talk", "key:T").is_empty(), "T is free on foot")
+	var own := Phrases.new()
+	own.waving.assign(["Hello!", "How are you?"])
+	people.own_phrases["Ada"] = own
+	people.event = Crowd.Event.NOTHING
+	ada._is_going = true
+	ada._route.assign([ada.position + Vector3.RIGHT * 4.0])
+	var before := ada.position
+	await _press_talk_key(KEY_T)
+	check_equal(people.balloons.size(), 1, "bypasses probability and cooldown")
+	if people.balloons.is_empty():
+		return
+	var first: String = people.balloons[0]["words"]
+	var held := InputEventKey.new()
+	held.keycode = KEY_T
+	held.physical_keycode = KEY_T
+	held.pressed = true
+	held.echo = true
+	tree.root.push_input(held)
+	check(not scene._talk_requested, "holding a key does not request another reply")
+	for i in 10:
+		ada.live(0.05)
+	check_equal(ada.position, before, "stops walking")
+	check(ada.global_basis.z.dot(-player.get_forward()) > 0.97, "turns to the player")
+	check_equal(ada._clips.current_animation, "wave", "waves")
+	check("T: Talk" in scene._hint.text, "can ask again")
+	Actions.bind(&"talk", 0, "key:G")
+	await _press_talk_key(KEY_T)
+	check_equal(people.balloons[0]["words"], first, "old binding does nothing")
+	check("G: Talk" in scene._hint.text, "hint follows the binding")
+	await _press_talk_key(KEY_G)
+	Actions.bind(&"talk", 0, "key:T")
+	check(people.balloons.size() == 1 and people.balloons[0]["words"] != first, "next sentence, not another balloon")
+	check_near(ada._reply_left, people.balloon_seconds, 0.01, "fresh reply duration")
+	for i in 85:
+		ada.live(0.05)
+	check(ada.position.distance_to(before) > 0.1 and ada._greeted > 0.0, "continues along the route, automatic wave waits")
+	ada.talk_to(player)
+	ada.blow_away(Vector3.UP * 10.0)
+	check(people.balloons.is_empty() and not ada.can_talk(), "blast interrupts speech")
+	for phase in [Tumble.Phase.FLIES, Tumble.Phase.LIES, Tumble.Phase.GETS_UP]:
+		ada.tumble.phase = phase
+		ada.talk_to(player)
+		check(people.balloons.is_empty(), "cannot reply during a tumble")
+
+
+func test_talk_line_of_sight() -> void:
+	var ada := await _talk_setup()
+	var ahead := player.get_forward()
+	var wall := StaticBody3D.new()
+	var collision := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(0.7, 4.0, 0.7)
+	collision.shape = box
+	wall.add_child(collision)
+	scene.add_child(wall)
+	wall.global_position = player.global_position + ahead + player.up_direction
+	await _press_talk_key(KEY_T)
+	check(scene._talk_target == null and people.balloons.is_empty(), "a wall blocks the conversation")
+	wall.free()
+	ada.global_position = player.global_position + ahead * 5.2
+	await _press_talk_key(KEY_T)
+	check(scene._talk_target == null and people.balloons.is_empty(), "out of reach")
+	ada.global_position = player.global_position - ahead * 2.0
+	await _press_talk_key(KEY_T)
+	check(scene._talk_target == null, "not someone behind the player")
+	ada.global_position = player.global_position + ahead * 3.0
+	player.through_the_eyes = true
+	ada.is_hurt = true
+	await _press_talk_key(KEY_T)
+	check(scene._talk_target == ada and people.balloons.size() == 1, "can greet an upright injured astronaut in first person")
+
+
+func test_talk_to_standing_crew() -> void:
+	var ada := await _talk_setup()
+	ada.hide()
+	var place: Vector2 = scene.world.get_place(player.global_position + player.get_forward() * 2.5)
+	scene.agency.leave_standing("Ada", {"body": "home", "latitude": place.x, "longitude": place.y, "heading": 0.0})
+	var waiting: Crowd = scene.agency.waiting
+	var astronaut := waiting.find("Ada")
+	await tree.process_frame
+	await tree.process_frame
+	await _press_talk_key(KEY_T)
+	check_equal(scene._talk_target, astronaut, "a crew member left standing on the surface")
+	check_equal(waiting.balloons.size(), 1, "replies without joining a crowd")
+	check_equal(astronaut._clips.current_animation, "wave", "waves back")
+	scene.agency.pick_up("Ada")
+	check(waiting.balloons.is_empty() and waiting.people.is_empty(), "taking over removes the reply")
+
+
 func test_words_above_their_heads() -> void:
 	scene.new_game()
 	Engine.time_scale = 4.0

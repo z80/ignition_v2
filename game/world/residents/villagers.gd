@@ -237,8 +237,8 @@ func get_sight() -> Vector3:
 	return Vector3(watched.x, 0.0, watched.z) if event != Event.NOTHING else Vector3.ZERO
 
 
-func _get_occasion(someone: Spectator) -> StringName:
-	var out := super(someone)
+func _get_occasion(someone: Spectator, asked := false) -> StringName:
+	var out := super(someone, asked)
 	return &"landed" if out == &"waving" and (event == Event.WAITS or event == Event.READY) else out
 
 

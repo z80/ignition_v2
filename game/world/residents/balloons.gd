@@ -36,12 +36,22 @@ func _place_all() -> void:
 		return
 	var fresh: Array[Dictionary] = []
 	for balloon in crowd.balloons:
-		var head: Vector3 = crowd.global_transform * (balloon["who"].position + Vector3(0.0, 1.62, 0.0))
+		var speaker: Spectator = balloon["who"]
+		if not speaker.is_visible_in_tree():
+			continue
+		var head := speaker.to_global(Vector3(0.0, 1.62, 0.0))
 		var away := camera.global_position.distance_to(head)
 		if away > crowd.balloon_reach or camera.is_position_behind(head):
 			continue
 		var one := _measure(balloon, camera.unproject_position(head), away)
-		if balloon.has("lift"):
+		if balloon.get("asked", false):
+			# A close-up may put the top of the head just outside the picture.
+			var box: Rect2 = one["box"]
+			box.position.y = maxf(box.position.y, 5.0)
+			one["box"] = box
+			one["at"].y = maxf(one["at"].y, box.end.y + 6.0)
+			_placed.append(one)
+		elif balloon.has("lift"):
 			_placed.append(one)
 		elif not balloon.get("is_unseen", false) and Rect2(Vector2.ZERO, size).has_point(one["at"]):
 			fresh.append(one)

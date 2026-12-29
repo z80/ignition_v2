@@ -52,6 +52,8 @@ var _pushed := Vector3.ZERO
 var _joy := 0.0 ## s of cheering left.
 var _dizzy := 0.0
 var _greeted := 0.0
+var _reply_left := 0.0
+var _listener: Walker
 var _is_shy := false
 var greets := false ## Waves at the player, not at a rocket.
 var _waves := false ## Or cheers.
@@ -105,6 +107,7 @@ func dress(is_cold: bool, front_fur := false, appearance := "") -> void:
 
 
 func go_to_stand() -> void:
+	end_reply()
 	position = stand
 	position.y = crowd.get_ground(position)
 	_is_going = false
@@ -116,11 +119,50 @@ func go_to_stand() -> void:
 
 ## Whom the player has just been.
 func take_place(place: Vector3) -> void:
+	end_reply()
 	position = place
 	tumble = null
 	_is_going = false
 	_wait = 5.0
 	Figure.still_hair(_figure)
+
+
+func can_talk() -> bool:
+	return is_visible_in_tree() and tumble == null and _dizzy <= 0.0 and _clips.current_animation != &"brace"
+
+
+## An explicit greeting interrupts the walk without discarding its route or current goal.
+func talk_to(listener: Walker) -> void:
+	if not can_talk():
+		return
+	_listener = listener
+	_reply_left = crowd.balloon_seconds
+	_greeted = _own.randf_range(crowd.wave_pause.x, crowd.wave_pause.y)
+	crowd.somebody_waves(self, true)
+	_play(&"wave")
+
+
+func end_reply() -> void:
+	if _listener != null:
+		crowd.stop_speaking(self)
+	_listener = null
+	_reply_left = 0.0
+
+
+func update_reply(delta: float) -> bool:
+	if _listener == null:
+		return false
+	_reply_left -= delta
+	if _reply_left <= 0.0 or not _listener.is_active() or not is_visible_in_tree():
+		end_reply()
+		return false
+	var direction := to_local(_listener.global_position)
+	direction.y = 0.0
+	if direction.length_squared() > 0.0001:
+		var turn := Basis.looking_at(-direction.normalized(), Vector3.UP)
+		basis = basis.orthonormalized().slerp(basis * turn, 1.0 - exp(-9.0 * delta))
+	_play(&"wave")
+	return true
 
 
 func live(delta: float) -> void:
@@ -133,6 +175,10 @@ func live(delta: float) -> void:
 	var strength := wind.length() / _steady
 	if strength > Tumble.LIFTS_OFF:
 		blow_away(wind * 0.25 + Vector3.UP * 2.0)
+		return
+	if strength > 4.5:
+		end_reply()
+	elif update_reply(delta):
 		return
 	_dizzy -= delta
 	_joy -= delta
@@ -332,6 +378,7 @@ func _greet() -> bool:
 
 
 func blow_away(kick: Vector3) -> void:
+	end_reply()
 	if tumble and tumble.phase == Tumble.Phase.FLIES:
 		tumble.velocity += kick
 		return

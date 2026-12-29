@@ -235,6 +235,36 @@ func test_works_are_solid_and_stay() -> void:
 		check(not scene.blast.dig(&"home", world.get_place(to), 15.0, 5.0, 0.9), "no crater under it")
 
 
+func test_talk_in_a_village() -> void:
+	await _visit(7.0, 7.0)
+	people.set_process(false)
+	people.speech_chance_player = 0.0
+	people.speech_chance_rocket = 0.0
+	people.balloons.clear()
+	for person in people.people:
+		person.visible = false
+	var greta := people.find("Greta")
+	greta.show()
+	greta.global_position = player.global_position + player.get_forward() * 2.0
+	greta._greeted = 100.0
+	player._pitch = -0.1
+	scene._said_left = 0.0
+	await tree.physics_frame
+	await tree.process_frame
+	await tree.process_frame
+	check_equal(scene._talk_target, greta, "villager under the camera")
+	var press := InputEventAction.new()
+	press.action = &"talk"
+	press.pressed = true
+	tree.root.push_input(press)
+	await tree.physics_frame
+	await tree.process_frame
+	check_equal(people.balloons.size(), 1, "requested village greeting")
+	if not people.balloons.is_empty():
+		check_equal(people.balloons[0]["who"], greta, "the selected villager answers")
+		check(people.balloons[0]["words"] in people.shared_phrases.waving, "uses the village phrases")
+
+
 func test_fox_village_selection() -> void:
 	people.fox_enabled = false
 	people.fox_seed = 42

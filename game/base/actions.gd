@@ -30,6 +30,7 @@ const LIST := {
 	&"jump": [Set.ON_FOOT, "Jump", "key:Space", "joy:0"],
 	&"sprint": [Set.ON_FOOT, "Run", "key:Shift", "joy:7"],
 	&"use": [Set.ON_FOOT, "Use, enter", "key:F", "joy:2"],
+	&"talk": [Set.ON_FOOT, "Talk", "key:T", "joy:3"],
 	&"next_ship": [Set.ALWAYS, "Next person on board or at the base", "key:BracketRight", ""],
 	&"last_ship": [Set.ALWAYS, "Previous person on board or at the base", "key:BracketLeft", ""],
 	&"other_ship": [Set.ALWAYS, "Next ship with a crew", "key:BackSlash", ""],
