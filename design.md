@@ -990,6 +990,8 @@ Belts, stripes and badges are thin shapes of their own. That keeps their borders
 
 ##### Character generation — visual drawbacks and ideas to try
 
+**Separate fox preview, not in the game world.** Run `world/residents/fox_preview.tscn` with F6 to see Pippa and Rowan in everyday and winter clothes. They have pointed ears instead of human ears, and white-tipped tails that sway as they walk. Both wear winter boots with fluffy leg warmers in both seasons, tapered at the ankles so the boots stay visible. Fox residents wear trousers rather than skirts so the warmers stay clear. Pippa has a short fitted winter jacket with matching fur trim. They are not in the agency, the launch crowd, the ordinary parade or any village. A rare village to discover is an idea, not yet a placement rule.
+
 **Review in motion.** Run `world/residents/parade.tscn` with F6 to see all 88 variants together: 55 residents in everyday clothes, 18 in suits and 15 in winter clothes. They use the regular crowd behaviour. Click to follow, right-drag to orbit, use the wheel to zoom, O to compare outfits and Space to pause. Home restores the overview.
 
 These are observations from looking at the generated residents. Unless marked **implemented**, the ideas below are proposals, not changes to the style rules. Keep the large heads and small bodies as the starting point. Try one change at a time.

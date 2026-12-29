@@ -13,6 +13,8 @@ const VILLAGERS: Array[String] = ["Greta", "Jasper", "Lotte", "Gus", "Imani", "P
 const VOLUNTEERS := 12
 ## Residents with a second winter coat in addition to the buttoned one.
 const FRONT_FUR: Array[String] = ["Imani"]
+## Not a population list: only the separate fitting scene requests these models.
+const FOX_PREVIEW: Array[String] = ["Pippa", "Rowan"]
 
 
 ## `who`: name of a resident, for example "Ada". `is_hurt`: see [Injuries].
@@ -23,6 +25,8 @@ static func make(who: String, needs_suit: bool, is_hurt := false, is_cold := fal
 		path = FOLDER + "crowd/" + who.to_lower() + ("_suit.glb" if needs_suit else ".glb")
 	elif who in VILLAGERS:
 		path = get_villager_path(who, is_cold, front_fur)
+	elif who in FOX_PREVIEW:
+		path = FOLDER + "fox/" + who.to_lower() + ("_winter.glb" if is_cold else ".glb")
 	if not ResourceLoader.exists(path):
 		who = "Lin"
 		path = FOLDER + ("lin_suit.glb" if needs_suit else "lin.glb")
@@ -36,7 +40,7 @@ static func make(who: String, needs_suit: bool, is_hurt := false, is_cold := fal
 		_add_helmet(skeleton)
 	Blink.fit(skeleton, who)
 	_let_hair_swing(skeleton, is_cold)
-	if is_cold:
+	if is_cold or who in FOX_PREVIEW:
 		Fur.grow_on(out)
 	if is_hurt:
 		Injuries.put_on(out)

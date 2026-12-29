@@ -2,6 +2,7 @@ extends Crowd
 ## A standalone fitting plaza. F6 runs the same Spectator brains and figures without a planet.
 
 const LIMIT := Vector3(12.3, 0, 8.3)
+@export var fox_preview := false
 
 @onready var _camera: Camera3D = $Camera3D
 @onready var _roster: OptionButton = $HUD/Bar/Roster
@@ -16,9 +17,12 @@ var _height := 0.8
 
 func _ready() -> void:
 	_roster.add_item("Overview")
-	for who: String in Agency.PEOPLE + Figure.CROWD + [Spectators.GUEST] + Figure.VILLAGERS:
+	var cast: Array = Figure.FOX_PREVIEW if fox_preview else Agency.PEOPLE + Figure.CROWD + [Spectators.GUEST] + Figure.VILLAGERS
+	for who: String in cast:
 		_add_variant(who)
-		if who in Agency.PEOPLE or who in Figure.CROWD.slice(0, Figure.VOLUNTEERS):
+		if fox_preview:
+			_add_variant(who, false, true)
+		elif who in Agency.PEOPLE or who in Figure.CROWD.slice(0, Figure.VOLUNTEERS):
 			_add_variant(who, true)
 		elif who in Figure.VILLAGERS:
 			_add_variant(who, false, true)
@@ -53,6 +57,8 @@ func _add_variant(who: String, suited := false, winter := false, front_fur := fa
 
 
 func find_free_place(rng: RandomNumberGenerator, _now: Vector3) -> Vector3:
+	if fox_preview:
+		return Vector3(rng.randf_range(-3.4, 3.4), 0, rng.randf_range(-2.1, 2.1))
 	return Vector3(rng.randf_range(-LIMIT.x, LIMIT.x), 0, rng.randf_range(-LIMIT.z, LIMIT.z))
 
 
@@ -83,9 +89,9 @@ func _pause() -> void:
 func _select(index: int) -> void:
 	if index < 0:
 		_target = Vector3(0, 0.7, 0)
-		_pitch = deg_to_rad(41)
+		_pitch = deg_to_rad(18 if fox_preview else 41)
 		_yaw = 0.0
-		_distance = 28.0
+		_distance = 9.0 if fox_preview else 28.0
 	elif _selected < 0:
 		_pitch = deg_to_rad(8)
 		_yaw = 0.0

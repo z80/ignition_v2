@@ -235,6 +235,27 @@ func test_works_are_solid_and_stay() -> void:
 		check(not scene.blast.dig(&"home", world.get_place(to), 15.0, 5.0, 0.9), "no crater under it")
 
 
+func test_fox_preview_is_separate() -> void:
+	var preview := preload("res://world/residents/fox_preview.tscn").instantiate()
+	tree.root.add_child(preview)
+	var paths := {}
+	for person: Spectator in preview.people:
+		check(person.who in Figure.FOX_PREVIEW, "only preview residents")
+		check(person.who not in Figure.VILLAGERS + Figure.CROWD + Agency.PEOPLE, "not in ordinary populations")
+		paths[person._figure.scene_file_path] = true
+		var skeleton: Skeleton3D = person._figure.find_child("Skeleton3D")
+		var walk := Figure.get_player(person._figure).get_animation(&"walk")
+		for bone in ["earL", "earR", "tail0", "tail4"]:
+			check(skeleton.find_bone(bone) >= 0, "has " + bone)
+			var animated := false
+			for track in walk.get_track_count():
+				if walk.track_get_path(track).get_concatenated_subnames() == bone:
+					animated = true
+			check(animated, "walk animates " + bone)
+	check_equal(paths.size(), 4, "two fox residents in both seasons")
+	preview.free()
+
+
 func test_parade_coats() -> void:
 	var parade := preload("res://world/residents/parade.tscn").instantiate()
 	tree.root.add_child(parade)
