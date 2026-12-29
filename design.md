@@ -1004,7 +1004,7 @@ These are observations from looking at the generated residents. Unless marked **
 | **Heads and faces.** The cheeks, jaw and mouth lacked definition. | **Implemented:** flatter cheeks, a clearer jawline, a shaped chin and separate upper and lower lip contours. The large round crown stays. |
 | **Lower belly.** The torso bulged forwards just above where the legs start. The original thighs were right. | **Implemented:** flatten only the front of the lower torso between the hip joints and waist, together with the clothing and belt. Keep the original thighs, hip width and rear profile. Leave bulky winter coats alone. |
 | **Women’s silhouette.** Men and women could be hard to tell apart by body shape. | **Implemented:** a gentle forward curve from the pelvis through the waist that straightens towards the shoulders, with a fuller bust and seat. The three figure presets control these changes separately. Keep the approved lower belly and thighs. |
-| **Eye makeup.** An optional detail for women. | Try short eyeliner strokes at the outer corners of the eyes. |
+| **Eye makeup.** An optional detail for women. | **Implemented:** a short, tapered flick at the outer corner only. Avoid a fixed arch over the eye: it reads as a second eyebrow, especially during a blink. Set `eyeliner` to a hex colour in a resident’s preset or omit it for regular lashes. Maya, Nina, Priya, Ines, Freya and Imani wear it in all their outfits. |
 
 **Helmet fit is required for every new or revised hairstyle.** Check the same resident with the helmet off and on. With the helmet on, tuck away side locks, loose hair, braids and ponytails using the short style or one or two buns. No hair may pass through the helmet or visor, even during animation.
 

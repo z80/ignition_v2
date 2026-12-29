@@ -338,6 +338,7 @@ class Person:
         look /= np.linalg.norm(look)
         iris = srgb(o.get("iris", "#5a3a22"))
         lid = o.get("lid", .55)
+        liner = o.get("eyeliner")  # Optional sRGB colour, kept when changing clothes.
         centre = V(ex, ey, face_z(ex, ey) - .030)
         self.eye = (centre - V(*self.bones["head"][1]), V(er, er*1.06, er*.72), lid)
         for s in (1, -1):
@@ -359,7 +360,19 @@ class Person:
                 return out
 
             self.add(eye, c0 - .08, c0 + .08, .0062, eye_colour, ["head"], .15)
-            if fem:
+            if fem and liner:
+                # Start on the outside edge of the eye, not above the moving lid.
+                # Follow the eye round to the corner, then taper onto the temple.
+                root = c0 + V(s*.052, .020, .017)
+                corner = c0 + V(s*.059, .006, .009)
+                tip = c0 + V(s*.079, .021, -.016)
+
+                def flick(p, root=root, corner=corner, tip=tip):
+                    return smin(cap(p, root, corner, .002, .005),
+                                cap(p, corner, tip, .005, .001), k=.003)
+
+                self.add(flick, corner - .035, corner + .035, .0032, srgb(liner), ["head"], .5)
+            elif fem:
                 def lashes(p, s=s, c0=c0):
                     pts = [(c0[0] + s*er*1.05*np.sin(t), c0[1] + er*1.05*np.cos(t)*.95, c0[2] + er*.62*np.cos((t - .1)*.75)) for t in np.linspace(-.9, 1.25, 9)]
                     d = tube(p, pts, .0055)
@@ -1705,6 +1718,7 @@ CAST = [
     },
     {
         'name': 'Maya',
+        'eyeliner': '#36172e',
         'sex': 'f',
         'skin': '#7d4e33',
         'hair': '#1c1412',
@@ -1783,12 +1797,12 @@ GUEST = dict(name="Braun", sex="m", skin="#efc3a2", hair="#96733f", style="combe
 
 # People who come to see a launch: seen from farther away, and many at once.
 CROWD = [
-    dict(name="Nina", sex="f", skin="#f4d0b4", hair="#e0b45c", style="waves", shape="hourglass", glasses="round", frame="#3a6ea5", shirt="#4f9d69", bottom="#34456b", accent="#ffffff", iris="#3f6f9c", shoe="#f0f0f0", smile=1.4),
+    dict(name="Nina", sex="f", eyeliner="#352631", skin="#f4d0b4", hair="#e0b45c", style="waves", shape="hourglass", glasses="round", frame="#3a6ea5", shirt="#4f9d69", bottom="#34456b", accent="#ffffff", iris="#3f6f9c", shoe="#f0f0f0", smile=1.4),
     dict(name="Tess", sex="f", skin="#f0c39e", hair="#6e4023", style="braid", shape="slim", glasses="cat", frame="#1f1f24", shirt="#e36b5a", bottom="#f0e2c0", accent="#3bb5b0", skirt=True, tights="#4a3a4a", belt="#6b3a2a", iris="#5a7a3a", shoe="#6b3a2a"),
-    dict(name="Priya", sex="f", skin="#a8714a", hair="#15100f", style="waist", shape="curvy", shirt="#d6457d", bottom="#e39a2d", accent="#ffd35c", skirt=True, hem=.20, tights="#7a4a2d", belt="#ffd35c", iris="#2f1a10", shoe="#a3602c", smile=1.2),
+    dict(name="Priya", sex="f", eyeliner="#20141f", skin="#a8714a", hair="#15100f", style="waist", shape="curvy", shirt="#d6457d", bottom="#e39a2d", accent="#ffd35c", skirt=True, hem=.20, tights="#7a4a2d", belt="#ffd35c", iris="#2f1a10", shoe="#a3602c", smile=1.2),
     dict(name="Olga", sex="f", skin="#f7dac6", hair="#f0d58a", style="ponytail", shape="curvy", glasses="square", frame="#a03050", shirt="#f4f4f0", bottom="#a03050", accent="#e0457a", coat="#f4f6f8", skirt=True, tights="#33303c", iris="#5f8fb0", shoe="#a03050"),
     dict(name="Zoe", sex="f", skin="#6b4029", hair="#1a1210", style="curls", shape="hourglass", glasses="round", frame="#e0a92e", shirt="#7e57c2", bottom="#e8e2d2", accent="#f0c03a", pattern="stripes", iris="#2a1810", shoe="#7e57c2", smile=1.5, seed=5),
-    dict(name="Ines", sex="f", skin="#e8b98f", hair="#4a2c1c", style="waves", shape="slim", shirt="#f2c14e", bottom="#c0503a", accent="#c0503a", skirt=True, hem=.36, tights="#f2e6d6", belt="#3b2a22", iris="#4a3018", shoe="#c0503a", seed=3),
+    dict(name="Ines", sex="f", eyeliner="#41212a", skin="#e8b98f", hair="#4a2c1c", style="waves", shape="slim", shirt="#f2c14e", bottom="#c0503a", accent="#c0503a", skirt=True, hem=.36, tights="#f2e6d6", belt="#3b2a22", iris="#4a3018", shoe="#c0503a", seed=3),
     dict(name="Karl", sex="m", skin="#f0c6aa", hair="#4a2f1e", style="crop", glasses="square", frame="#4a4a50", shirt="#f0ead8", bottom="#43506b", accent="#8c3b3b", pattern="vest", tie="tie", wide=1.03, nose=1.15, brow=1.05, iris="#54708a"),
     dict(name="Theo", sex="m", skin="#f3cdb0", hair="#a34a22", style="curls", glasses="round", frame="#22222a", shirt="#6fae8f", bottom="#3c4256", accent="#f0f0e8", pattern="stripes", iris="#4d7a4a", smile=1.3, seed=11),
     dict(name="Omar", sex="m", skin="#c08a5e", hair="#1b1512", style="sidepart", glasses="square", frame="#2a2a30", shirt="#e9eef5", bottom="#55432f", accent="#2f6f9f", tie="tie", nose=1.3, brow=1.3, iris="#3a2414", wide=1.05),
@@ -1805,8 +1819,8 @@ VILLAGERS = [
     dict(name="Lotte", sex="f", skin="#f7dac6", hair="#e6c27a", style="ponytail", shape="slim", glasses="round", frame="#c0503a", shirt="#d9534f", bottom="#35507a", accent="#f7ead0", pattern="checks", dungarees=True, iris="#3f6f9c", shoe="#5a3a22", smile=1.3),
     dict(name="Wilma", sex="f", skin="#efc3a2", hair="#7a3218", style="waves", shape="hourglass", shirt="#e9b949", bottom="#6d4a2f", accent="#ffffff", skirt=True, hem=.26, apron="#d7e3d0", tights="#4a3a32", belt="#3b2a22", iris="#5a3a22", shoe="#3b2a22", smile=1.2, seed=9),
     dict(name="Anouk", sex="f", skin="#d9a878", hair="#1d1816", style="waist", shape="slim", shirt="#7fa65a", bottom="#e8dcc0", accent="#e36b5a", pattern="stripes", hat="straw", band="#3a6ea5", iris="#2a1810", shoe="#a3602c", smile=1.5),
-    dict(name="Freya", sex="f", skin="#f6d6c0", hair="#f0d58a", style="waist", shape="curvy", shirt="#5b7fb8", bottom="#8c2f39", accent="#f0c03a", skirt=True, hem=.22, tights="#2f2a38", belt="#f0c03a", iris="#5f8fb0", shoe="#2a2a30", smile=1.1),
-    dict(name="Imani", sex="f", skin="#6b4029", hair="#120d0c", style="curls", shape="hourglass", shirt="#f08a3c", bottom="#2f6f73", accent="#ffe08a", pattern="checks", skirt=True, hem=.28, apron="#f7ead0", tights="#3a2a24", belt="#ffe08a", iris="#24140c", shoe="#f0a33a", smile=1.6, seed=14),
+    dict(name="Freya", sex="f", eyeliner="#34232b", skin="#f6d6c0", hair="#f0d58a", style="waist", shape="curvy", shirt="#5b7fb8", bottom="#8c2f39", accent="#f0c03a", skirt=True, hem=.22, tights="#2f2a38", belt="#f0c03a", iris="#5f8fb0", shoe="#2a2a30", smile=1.1),
+    dict(name="Imani", sex="f", eyeliner="#211522", skin="#6b4029", hair="#120d0c", style="curls", shape="hourglass", shirt="#f08a3c", bottom="#2f6f73", accent="#ffe08a", pattern="checks", skirt=True, hem=.28, apron="#f7ead0", tights="#3a2a24", belt="#ffe08a", iris="#24140c", shoe="#f0a33a", smile=1.6, seed=14),
     dict(name="Carmen", sex="f", skin="#c98f62", hair="#2a1c14", style="braid", shape="curvy", glasses="cat", frame="#2f7f6f", shirt="#c23b6b", bottom="#43506b", accent="#f4f4f0", dungarees=True, hat="straw", band="#c23b6b", iris="#3a2414", shoe="#7a3b3b", smile=1.3),
     dict(name="Jasper", sex="m", skin="#f3cdb0", hair="#8c5a30", style="tousled", shirt="#b8433a", bottom="#35507a", accent="#f3e6cf", pattern="checks", dungarees=True, hat="straw", band="#2f5f3f", wide=1.12, nose=1.2, iris="#4d7a4a", shoe="#4a2f1e", smile=1.4),
     dict(name="Pablo", sex="m", skin="#c08a5e", hair="#1b1512", style="sidepart", shirt="#f4f1e6", bottom="#6d4a2f", accent="#7a4a2d", pattern="vest", hat="straw", band="#8c2f39", nose=1.3, brow=1.3, iris="#3a2414", shoe="#3a2a20", smile=1.3),
