@@ -23,7 +23,7 @@ const CONCRETE := Color(0.70, 0.69, 0.66)
 const RED := Color(0.75, 0.12, 0.08)
 
 var _tool: SurfaceTool
-var _needles: SurfaceTool
+var _detail: SurfaceTool
 var _windows := 0
 
 
@@ -89,15 +89,11 @@ func _store(name: String, build: Callable) -> void:
 	var mesh := _tool.commit()
 	mesh.surface_set_material(0, load("res://world/villages/house.tres"))
 	var triangles := mesh.surface_get_array_index_len(0) / 3
-	if _needles:
-		var foliage := ShaderMaterial.new()
-		foliage.shader = load("res://addons/ignition/shaders/christmas_spruce.gdshader")
-		foliage.set_shader_parameter(&"leaves", load("res://world/nature/leaves.png"))
-		_needles.set_material(foliage)
-		_needles.index()
-		_needles.commit(mesh)
+	if _detail:
+		_detail.index()
+		_detail.commit(mesh)
 		triangles += mesh.surface_get_array_index_len(1) / 3
-		_needles = null
+		_detail = null
 	mesh.resource_name = name
 	ResourceSaver.save(mesh, FOLDER + name + ".res", ResourceSaver.FLAG_COMPRESS)
 	print("%s: %d triangles, %s" % [name, triangles, mesh.get_aabb()])
@@ -465,14 +461,16 @@ func _snowball(at: Vector3, radius: float, number: int, squash: float) -> void:
 			normals[p] += normal
 	for index in indices:
 		var p := points[index]
-		_tool.set_color(Color(0.94, 0.97, 1.0))
-		_tool.set_normal(normals[p].normalized())
-		_tool.set_uv(Vector2(p.x, p.y))
-		_tool.set_uv2(Vector2(Paint.PLAIN, 0.0))
-		_tool.add_vertex(at + p)
+		_detail.set_normal(normals[p].normalized())
+		_detail.add_vertex(at + p)
 
 
 func _snowman(cap: bool) -> void:
+	var snow := ShaderMaterial.new()
+	snow.shader = load("res://addons/ignition/shaders/packed_snow.gdshader")
+	_detail = SurfaceTool.new()
+	_detail.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_detail.set_material(snow)
 	var lean := 0.034 if cap else -0.029
 	var head := Vector3(lean, 1.32, 0.025)
 	var number := 47 if cap else 12
@@ -510,10 +508,10 @@ func _spray(start: Vector3, end: Vector3, width: Vector3, tint: float) -> void:
 	var uv := [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
 	var crown := start - Vector3.UP * start.distance_to(end) * 0.65
 	for i: int in [0, 1, 2, 0, 2, 3]:
-		_needles.set_normal((points[i] - crown).normalized())
-		_needles.set_uv(uv[i])
-		_needles.set_color(Color(tint, tint, tint))
-		_needles.add_vertex(points[i])
+		_detail.set_normal((points[i] - crown).normalized())
+		_detail.set_uv(uv[i])
+		_detail.set_color(Color(tint, tint, tint))
+		_detail.add_vertex(points[i])
 
 
 func _christmas_tree() -> void:
@@ -522,8 +520,12 @@ func _christmas_tree() -> void:
 	var gold := Color(1.0, 0.76, 0.24)
 	var colors := [Color(1.0, 0.15, 0.12), gold, Color(0.28, 0.67, 1.0), Color(1.0, 0.94, 0.72)]
 	_turned(Vector3.ZERO, [[0.19, -0.4], [0.13, 2.1], [0.025, 8.18]], 14, Paint.PLANKS, WOOD)
-	_needles = SurfaceTool.new()
-	_needles.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_detail = SurfaceTool.new()
+	_detail.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var foliage := ShaderMaterial.new()
+	foliage.shader = load("res://addons/ignition/shaders/christmas_spruce.gdshader")
+	foliage.set_shader_parameter(&"leaves", load("res://world/nature/leaves.png"))
+	_detail.set_material(foliage)
 	var tips: Array[Vector3] = []
 	# Older limbs droop, the new growth points up. Stagger the forks around the stem.
 	for k in 270:

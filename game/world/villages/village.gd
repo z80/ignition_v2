@@ -155,9 +155,8 @@ func _build_winter() -> void:
 		groups.get_or_add(item["kind"], []).append([place, item["colors"]])
 	for kind: StringName in groups:
 		var group := _add_group(_model(kind), groups[kind], LOOK)
-		if kind == &"christmas_tree":
-			# Keep LOOK on the ornaments and the separate needle material on the boughs.
-			group.material_override = null
+		# Keep the baked second material for the spruce needles or packed snow.
+		group.material_override = null
 		group.visibility_range_end = 900.0 if kind == &"christmas_tree" else 250.0
 
 

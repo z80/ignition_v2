@@ -4,6 +4,7 @@ render_mode cull_back, depth_draw_always, ambient_light_disabled, specular_disab
 
 #include "planet_water.gdshaderinc"
 #include "ground_materials.gdshaderinc"
+#include "snow_crystals.gdshaderinc"
 
 uniform vec3 ground_color : source_color = vec3(0.5);
 uniform vec3 dry_color : source_color = vec3(0.5);
@@ -154,6 +155,7 @@ void fragment() {
 	vec3 dx = dFdx(pattern), dy = dFdy(pattern), planet_normal = to_body * normal;
 	Material m = read_material(layers[first], pattern, dx, dy, planet_normal, pixel);
 	vec3 surface = colors[first] * m.color;
+	float snow_visible = first == 4 ? 1.0 : 0.0;
 	if (mixing > 0.17) {
 		// The higher one covers the other: grass grows between the stones.
 		Material other_one = read_material(layers[second], pattern, dx, dy, planet_normal, pixel);
@@ -164,6 +166,7 @@ void fragment() {
 		float t = wb / (wa + wb);
 		t *= smoothstep(0.17, 0.25, mixing);
 		surface = mix(surface, colors[second] * other_one.color, t);
+		snow_visible = mix(snow_visible, second == 4 ? 1.0 : 0.0, t);
 		m.height = mix(m.height, other_one.height, t);
 		m.slope = mix(m.slope, other_one.slope, t);
 	}
@@ -190,6 +193,17 @@ void fragment() {
 	vec3 arriving, from_sky;
 	arriving_light(sun_up, ground_height, arriving, from_sky);
 	sunlit = surface * mix(1.0, open, 0.4) * arriving * strength * max(dot(slope_normal, to_sun), 0.0) * smoothstep(-0.05, 0.05, dot(normal, to_sun));
+	// Add to direct light only: shadows, shelter and the setting sun mask the crystals too.
+	if (snow_visible > 0.0 && pixel < 0.007 && sun_up > 0.0 && ground_height > 0.0) {
+		float footprint = max(length(dx), length(dy));
+		if (footprint < 0.007) {
+			vec3 eye = mat3(INV_VIEW_MATRIX) * VIEW;
+			vec3 halfway = to_body * normalize(to_sun + eye);
+			float glint = snow_glint(pattern, halfway, footprint);
+			float clean = snow_visible * (1.0 - path) * (1.0 - burnt);
+			sunlit += arriving * strength * (6.0 * glint * clean * max(dot(normal, to_sun), 0.0));
+		}
+	}
 	// Away from the ground by some centimetres, so it casts no stripes of shadow on itself.
 	LIGHT_VERTEX = VERTEX + NORMAL * (0.02 + 0.004 * distance_here);
 	vec3 other = surface * open * from_sky * strength * (0.55 + 0.45 * dot(slope_normal, up));
