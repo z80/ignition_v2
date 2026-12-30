@@ -154,26 +154,66 @@ double Fin::command(const Vec3 &center, const Vec3 &turn) const {
 	return std::clamp(steer * mix(center).dot(turn) + trim, -steer, steer);
 }
 
-bool Vessel::has_reheat(int engine) const {
-	if (engine < 0 || engine >= static_cast<int>(parts.size()) || !parts[engine].turbojet) {
+namespace {
+
+// The forward part's bottom socket must coincide with the rear part's top.
+// Work in vessel coordinates, not the scene graph (flattened after docking).
+bool axial_joint(const VesselPart &forward, const VesselPart &rear) {
+	const Vec3 axis = forward.turn * Vec3(0, 1, 0);
+	const Vec3 nose = rear.turn * Vec3(0, 1, 0);
+	const Vec3 gap = forward.center - axis * (0.5 * forward.height) - (rear.center + nose * (0.5 * rear.height));
+	return forward.member == rear.member && axis.dot(nose) > 0.999 && gap.length() < 0.05;
+}
+
+} // namespace
+
+int Vessel::intake_owner(int intake) const {
+	if (intake < 0 || intake >= static_cast<int>(parts.size()) || parts[intake].intake == VesselPart::None) {
+		return -1;
+	}
+	const auto &duct = parts[intake];
+	for (int i = 0; i < static_cast<int>(parts.size()); ++i) {
+		const auto &motor = parts[i];
+		if (motor.turbojet && (duct.parent == i || motor.parent == intake) && axial_joint(duct, motor)) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+bool Vessel::open_intake(int intake) const {
+	if (intake < 0 || intake >= static_cast<int>(parts.size()) || parts[intake].intake == VesselPart::None) {
 		return false;
 	}
-	// Check the current tree, not an index saved before staging or docking.
-	const VesselPart &jet = parts[engine];
-	const Vec3 nose = jet.turn * Vec3(0, 1, 0);
-	const Vec3 aft = jet.center - nose * (0.5 * jet.height);
-	for (const VesselPart &child : parts) {
-		if (child.parent != engine || !child.afterburner || child.member != jet.member) {
+	const auto &duct = parts[intake];
+	bool shared = false;
+	for (int i = 0; i < static_cast<int>(parts.size()); ++i) {
+		const auto &motor = parts[i];
+		if (!motor.turbojet || motor.member != duct.member) {
 			continue;
 		}
-		const Vec3 axis = child.turn * Vec3(0, 1, 0);
-		const Vec3 front = child.center + axis * (0.5 * child.height);
-		if (nose.dot(axis) > 0.999 && (front - aft).length() < 0.05) {
-			return true;
+		if (duct.parent == i || motor.parent == intake) {
+			return axial_joint(duct, motor);
+		}
+		shared = true;
+	}
+	return shared;
+}
+
+int Vessel::exhaust_extension(int engine) const {
+	if (engine < 0 || engine >= static_cast<int>(parts.size()) || !parts[engine].turbojet) {
+		return -1;
+	}
+	for (int i = 0; i < static_cast<int>(parts.size()); ++i) {
+		const auto &child = parts[i];
+		if (child.parent == engine && child.afterburner && axial_joint(parts[engine], child)) {
+			return i;
 		}
 	}
-	return false;
+	return -1;
 }
+
+bool Vessel::has_reheat(int engine) const { return exhaust_extension(engine) >= 0; }
 
 // One intake supplies one jet. Re-evaluate physical connections after separation or docking.
 Vessel::Inlet Vessel::inlet(int engine, double mach) const {
@@ -207,30 +247,16 @@ Vessel::Inlet Vessel::inlet(int engine, double mach) const {
 		fitted = true;
 		const double power = recovery(p.intake);
 		const double servo = p.intake == VesselPart::Adjustable ? 1.0 : 0.0;
-		// A wall mount has the fuselage as parent. A coaxial stack can be built either way.
-		int owner = p.parent;
-		if (owner < 0 || !parts[owner].turbojet) {
-			owner = -1;
-			for (int j = 0; j < static_cast<int>(parts.size()); ++j) {
-				if (parts[j].parent == i && parts[j].turbojet && parts[j].member == p.member) {
-					owner = j;
-					break;
-				}
-			}
+		const int owner = intake_owner(i);
+		if (owner == engine) {
+			return { power, 1.0, servo };
 		}
-		if (owner >= 0 && parts[owner].member == p.member) {
-			const auto &motor = parts[owner];
-			const auto axis = motor.turn * Vec3(0, 1, 0);
-			const auto joint = motor.center + axis * (0.5 * motor.height);
-			if (axis.dot(p.turn * Vec3(0, 1, 0)) > 0.999 && (p.center - axis * (0.5 * p.height) - joint).length() < 0.05) {
-				if (owner == engine) {
-					return { power, 1.0, servo };
-				}
-				if (motor.running) {
-					--demand;
-					continue;
-				}
-			}
+		if (owner >= 0 && parts[owner].running) {
+			--demand;
+			continue;
+		}
+		if (owner < 0 && !open_intake(i)) {
+			continue; // A failed axial joint is not a wall-mounted supply.
 		}
 		total += power;
 		adjustable += servo;
@@ -421,14 +447,30 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 			const double reach = m.inertia.row[0].x / std::max(m.mass, 1e-9);
 			out.torque += Vec3(-spin.x, -0.1 * spin.y, -spin.z) * (drag * reach * 1.5);
 		}
-		for (const VesselPart &p : parts) {
-			if (p.intake != VesselPart::None) {
-				// Open ducts use effective drag area, not a solid disk in the cached wind mesh.
+		// Game coefficients, not a nozzle flow simulation. The wind mesh already
+		// accounts for the engine jacket, but not the openings or rolled lips.
+		const auto opening_drag = [&](const VesselPart &part, double duct_cd, bool inlet) {
+			const Vec3 axis = part.turn * Vec3(0, 1, 0);
+			const double axial = std::min(1.0, std::abs(flow.dot(axis)));
+			const double mouth = part.mouth_radius > 0.0 ? part.mouth_radius : part.radius;
+			const double lip = std::max(mouth, part.lip_radius);
+			const double rim = lip * lip - mouth * mouth;
+			const double end_area = (duct_cd * mouth * mouth + 0.08 * rim) * axial * axial;
+			// Only intake housings are omitted entirely from the mesh. Retain their side loss.
+			const double side_area = inlet ? 0.5 * part.radius * part.radius * (1.0 - axial) : 0.0;
+			const Vec3 at = inlet ? part.center : part.center - axis * (0.5 * part.height);
+			add(flow * (out.pressure * mach_factor(out.mach) * pi * (end_area + side_area)), at);
+		};
+		for (int i = 0; i < static_cast<int>(parts.size()); ++i) {
+			const VesselPart &p = parts[i];
+			if (p.intake != VesselPart::None && open_intake(i)) {
 				const double cd = p.intake == VesselPart::Standard ? 0.035 : (p.intake == VesselPart::Fixed ? 0.041 : 0.048);
-				const double side = 1.0 - std::abs(flow.dot(p.turn * Vec3(0, 1, 0)));
-				const Vec3 drag = flow * (out.pressure * mach_factor(out.mach) * pi * p.radius * p.radius * (cd + 0.5 * side));
-				out.force += drag;
-				out.torque += (p.center - m.center).cross(drag);
+				opening_drag(p, cd, true);
+			}
+			if (p.turbojet) {
+				// One exposed exhaust per motor, regardless of whether reheat is lit.
+				const int extension = exhaust_extension(i);
+				opening_drag(extension >= 0 ? parts[extension] : p, 0.020, false);
 			}
 			for (const Fin &fin : p.fins) {
 				Vec3 at = fin.at, normal = fin.normal;

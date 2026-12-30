@@ -27,6 +27,8 @@ public:
 
 	// Each part is a Dictionary with the names of the members of ign::VesselPart.
 	void set_parts(const godot::Array &parts);
+	// Part names whose mounting face is open in the current assembly.
+	godot::Dictionary get_open_nacelles() const;
 	// Triangles of all visible parts, in the axes of the vessel. The air forces follow from them; the
 	// calculation takes a moment and happens in the background.
 	// Optional ordered part name -> exclusive end in the face vertex array.

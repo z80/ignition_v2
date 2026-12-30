@@ -74,6 +74,7 @@ struct VesselPart {
 	bool turbojet = false;
 	enum Intake { None, Standard, Fixed, Adjustable } intake = None;
 	bool afterburner = false; // Unpowered exhaust extension, not an engine.
+	double mouth_radius = 0.0, lip_radius = 0.0; // Inner and outer opening radii, m, from the part profile.
 	static constexpr double reheat_throttle = 0.85;
 	bool reheat = false; // Turbojet actually using its extension in the last force sample.
 	bool is_air_breathing() const { return propeller || turbojet; }
@@ -214,6 +215,9 @@ public:
 		double recovery = 0.0, supply = 0.0, adjustable = 0.0;
 	};
 	Inlet inlet(int engine, double mach) const;
+	int intake_owner(int intake) const; // Directly connected motor, or -1 for a separate intake.
+	bool open_intake(int intake) const; // Direct inlet or a shared duct on a powered airframe.
+	int exhaust_extension(int engine) const; // Terminal nozzle if fitted, otherwise -1.
 	VesselPart::Output engine_output(int engine, const AirState &air, double forward, double throttle, bool boost) const;
 	bool has_reheat(int engine) const; // An extension is fitted to this turbojet's aft face.
 	bool has_engines() const; // Running or not, with or without fuel.

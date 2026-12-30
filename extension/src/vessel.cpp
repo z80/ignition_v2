@@ -52,6 +52,8 @@ ign::VesselPart to_part(const Dictionary &d) {
 	p.turbojet = d.get("turbojet", false);
 	p.intake = static_cast<ign::VesselPart::Intake>(std::clamp(int(d.get("intake", 0)), 0, 3));
 	p.afterburner = d.get("afterburner", false);
+	p.mouth_radius = number("mouth_radius", 0.0);
+	p.lip_radius = number("lip_radius", 0.0);
 	p.thrust = p.afterburner ? 0.0 : number("thrust", 0.0);
 	p.exhaust_space = number("exhaust_space", 0.0);
 	p.exhaust_ground = number("exhaust_ground", 0.0);
@@ -234,6 +236,26 @@ Dictionary IgnVessel::build_wing(const Array &sections, double dihedral, bool po
 	result["panels"] = panels;
 	result["area"] = wing.area;
 	return result;
+}
+
+Dictionary IgnVessel::get_open_nacelles() const {
+	Dictionary open;
+	const auto mark = [&](int index) {
+		if (index >= 0) {
+			open[StringName(vessel.parts[index].name.c_str())] = true;
+		}
+	};
+	for (int i = 0; i < static_cast<int>(vessel.parts.size()); ++i) {
+		const auto &part = vessel.parts[i];
+		if (part.intake != ign::VesselPart::None && vessel.open_intake(i)) {
+			mark(i);
+			mark(vessel.intake_owner(i));
+		}
+		if (part.turbojet) {
+			mark(vessel.exhaust_extension(i));
+		}
+	}
+	return open;
 }
 
 void IgnVessel::set_shape(const PackedVector3Array &faces, bool paired, const Dictionary &part_ends) {
@@ -1737,6 +1759,7 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("overheated"), &IgnVessel::overheated);
 	ClassDB::bind_method(D_METHOD("fracture", "lost", "preferred"), &IgnVessel::fracture);
 	ClassDB::bind_method(D_METHOD("get_part_names"), &IgnVessel::get_part_names);
+	ClassDB::bind_method(D_METHOD("get_open_nacelles"), &IgnVessel::get_open_nacelles);
 	ClassDB::bind_method(D_METHOD("get_part_state", "name"), &IgnVessel::get_part_state);
 	ClassDB::bind_method(D_METHOD("get_stages", "mach", "height"), &IgnVessel::get_stages, DEFVAL(-1.0), DEFVAL(0.0));
 	ClassDB::bind_method(D_METHOD("has_thrust"), &IgnVessel::has_thrust);
