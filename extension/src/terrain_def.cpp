@@ -9,7 +9,19 @@ namespace {
 constexpr double degree = ign::pi / 180.0;
 // In the order of tools/ground_textures.py.
 const char *materials = "Grass,Meadow,Sand,Ripples,Gravel,Dust,Rock,Layered Rock,Scree,Snow";
-const char *stamp_kinds = "Hill,Mesa,Crater,Flat,Canyon,Cave,Arch,Volcano,Village,Track,Works";
+const char *stamp_kinds = "Hill,Mesa,Crater,Flat,Canyon,Cave,Arch,Volcano,Village,Track,Works,Shield Volcano";
+
+ign::TerrainMask region_mask(double latitude, double longitude, double inner, double outer, double outside, double warp) {
+	ign::TerrainMask mask;
+	const double lat = latitude * degree, lon = longitude * degree;
+	mask.axis = ign::Vec3(std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon));
+	inner = std::clamp(inner, 0.0, 179.9);
+	mask.inner_cos = std::cos(inner * degree);
+	mask.outer_cos = std::cos(std::clamp(outer, inner + 0.1, 180.0) * degree);
+	mask.outside = std::clamp(outside, 0.0, 1.0);
+	mask.irregularity = std::clamp(warp, 0.0, 0.5);
+	return mask;
+}
 
 } // namespace
 
@@ -27,6 +39,7 @@ ign::TerrainLayer IgnTerrainLayer::to_core() const {
 	out.lowest = lowest_ground;
 	out.highest = highest_ground;
 	out.fade = MAX(fade, 0.1);
+	out.mask = region_mask(region_latitude, region_longitude, region_inner, region_outer, outside_weight, boundary_warp);
 	return out;
 }
 
@@ -45,6 +58,13 @@ void IgnTerrainLayer::_bind_methods() {
 	IGN_BIND(IgnTerrainLayer, Variant::FLOAT, lowest_ground, PROPERTY_HINT_RANGE, "-100000,100000,1,suffix:m");
 	IGN_BIND(IgnTerrainLayer, Variant::FLOAT, highest_ground, PROPERTY_HINT_RANGE, "-100000,100000,1,suffix:m");
 	IGN_BIND(IgnTerrainLayer, Variant::FLOAT, fade, PROPERTY_HINT_RANGE, "0.1,10000,0.1,exp,suffix:m");
+	ADD_GROUP("Region", "");
+	IGN_BIND(IgnTerrainLayer, Variant::FLOAT, region_latitude, PROPERTY_HINT_RANGE, "-90,90,0.1,degrees");
+	IGN_BIND(IgnTerrainLayer, Variant::FLOAT, region_longitude, PROPERTY_HINT_RANGE, "-180,180,0.1,degrees");
+	IGN_BIND(IgnTerrainLayer, Variant::FLOAT, region_inner, PROPERTY_HINT_RANGE, "0,179.9,0.1,degrees");
+	IGN_BIND(IgnTerrainLayer, Variant::FLOAT, region_outer, PROPERTY_HINT_RANGE, "0.1,180,0.1,degrees");
+	IGN_BIND(IgnTerrainLayer, Variant::FLOAT, outside_weight, PROPERTY_HINT_RANGE, "0,1,0.01");
+	IGN_BIND(IgnTerrainLayer, Variant::FLOAT, boundary_warp, PROPERTY_HINT_RANGE, "0,0.5,0.001");
 }
 
 ign::CaveSettings IgnCaveSettings::to_core() const {
@@ -112,6 +132,7 @@ ign::TerrainStamp IgnTerrainStamp::to_core() const {
 	out.height = height;
 	out.raise = raise;
 	out.keeps_free = keeps_free;
+	out.protected_site = protected_site;
 	out.variant = works;
 	out.turn = turn * degree;
 	out.roughness = roughness;
@@ -131,6 +152,7 @@ void IgnTerrainStamp::_bind_methods() {
 	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, height, PROPERTY_HINT_RANGE, "-5000,5000,0.1,or_greater,or_less,suffix:m");
 	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, raise, PROPERTY_HINT_RANGE, "-1000,1000,0.1,or_greater,or_less,suffix:m");
 	IGN_BIND(IgnTerrainStamp, Variant::BOOL, keeps_free, PROPERTY_HINT_NONE, "");
+	IGN_BIND(IgnTerrainStamp, Variant::BOOL, protected_site, PROPERTY_HINT_NONE, "");
 	IGN_BIND(IgnTerrainStamp, Variant::INT, works, PROPERTY_HINT_ENUM, "Factory,Solar Tower,Nuclear Plant,Wind Turbines");
 	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, turn, PROPERTY_HINT_RANGE, "-180,180,0.1,degrees");
 	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, roughness, PROPERTY_HINT_RANGE, "0,1,0.01");
@@ -150,6 +172,7 @@ ign::TerrainScatter IgnTerrainScatter::to_core() const {
 	out.highest = highest_ground;
 	out.farthest = farthest_from_equator;
 	out.industry = industry;
+	out.mask = region_mask(region_latitude, region_longitude, region_inner, region_outer, outside_weight, boundary_warp);
 	out.roughness = roughness;
 	out.seed = static_cast<uint32_t>(seed);
 	if (out.kind == ign::TerrainStamp::Kind::Cave && cave_settings.is_valid()) {
@@ -160,7 +183,7 @@ ign::TerrainScatter IgnTerrainScatter::to_core() const {
 
 void IgnTerrainScatter::_bind_methods() {
 	IGN_BIND(IgnTerrainScatter, Variant::BOOL, enabled, PROPERTY_HINT_NONE, "");
-	IGN_BIND(IgnTerrainScatter, Variant::INT, kind, PROPERTY_HINT_ENUM, "Hill:0,Mesa:1,Crater:2,Canyon:4,Cave:5,Volcano:7,Village:8");
+	IGN_BIND(IgnTerrainScatter, Variant::INT, kind, PROPERTY_HINT_ENUM, "Hill:0,Mesa:1,Crater:2,Canyon:4,Cave:5,Volcano:7,Village:8,Shield Volcano:11");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, smallest, PROPERTY_HINT_RANGE, "1,100000,0.1,exp,suffix:m");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, largest, PROPERTY_HINT_RANGE, "1,1000000,0.1,exp,suffix:m");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, share, PROPERTY_HINT_RANGE, "0,0.3,0.00001");
@@ -174,6 +197,34 @@ void IgnTerrainScatter::_bind_methods() {
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, highest_ground, PROPERTY_HINT_RANGE, "-100000,100000,1,suffix:m");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, farthest_from_equator, PROPERTY_HINT_RANGE, "0,90,0.1,degrees");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, industry, PROPERTY_HINT_RANGE, "0,1,0.01");
+	ADD_GROUP("Region", "");
+	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, region_latitude, PROPERTY_HINT_RANGE, "-90,90,0.1,degrees");
+	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, region_longitude, PROPERTY_HINT_RANGE, "-180,180,0.1,degrees");
+	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, region_inner, PROPERTY_HINT_RANGE, "0,179.9,0.1,degrees");
+	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, region_outer, PROPERTY_HINT_RANGE, "0.1,180,0.1,degrees");
+	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, outside_weight, PROPERTY_HINT_RANGE, "0,1,0.01");
+	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, boundary_warp, PROPERTY_HINT_RANGE, "0,0.5,0.001");
+}
+
+ign::TerrainPath IgnTerrainPath::to_core() const {
+	ign::TerrainPath out;
+	out.roughness = roughness;
+	out.seed = static_cast<uint32_t>(seed);
+	for (int i = 0; i < points.size(); ++i) {
+		const Vector4 p = points[i];
+		const double lat = std::clamp(double(p.x), -90.0, 90.0) * degree, lon = p.y * degree;
+		const ign::Vec3 direction(std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon));
+		out.points.push_back({ direction, std::max(1.0, double(p.z)), std::max(0.0, double(p.w)) });
+	}
+	return out;
+}
+
+void IgnTerrainPath::_bind_methods() {
+	IGN_BIND(IgnTerrainPath, Variant::BOOL, enabled, PROPERTY_HINT_NONE, "");
+	IGN_BIND(IgnTerrainPath, Variant::FLOAT, roughness, PROPERTY_HINT_RANGE, "0,1,0.01");
+	IGN_BIND(IgnTerrainPath, Variant::INT, seed, PROPERTY_HINT_RANGE, "0,10000,1,or_greater");
+	ADD_GROUP("Latitude, longitude, half width (m), depth (m)", "");
+	IGN_BIND(IgnTerrainPath, Variant::PACKED_VECTOR4_ARRAY, points, PROPERTY_HINT_NONE, "");
 }
 
 void IgnTerrainDef::set_list(Array &list, const Array &value) {
@@ -214,6 +265,12 @@ ign::Terrain IgnTerrainDef::to_core(double radius) const {
 		const Ref<IgnTerrainStamp> stamp = stamps[i];
 		if (stamp.is_valid() && stamp->get_enabled()) {
 			out.stamps.push_back(stamp->to_core());
+		}
+	}
+	for (int i = 0; i < paths.size(); ++i) {
+		const Ref<IgnTerrainPath> path = paths[i];
+		if (path.is_valid() && path->get_enabled()) {
+			out.paths.push_back(path->to_core());
 		}
 	}
 	out.finish();
@@ -328,6 +385,9 @@ void IgnTerrainDef::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_stamps", "stamps"), &IgnTerrainDef::set_stamps);
 	ClassDB::bind_method(D_METHOD("get_stamps"), &IgnTerrainDef::get_stamps);
 	ADD_PROPERTY(list("stamps", "IgnTerrainStamp"), "set_stamps", "get_stamps");
+	ClassDB::bind_method(D_METHOD("set_paths", "paths"), &IgnTerrainDef::set_paths);
+	ClassDB::bind_method(D_METHOD("get_paths"), &IgnTerrainDef::get_paths);
+	ADD_PROPERTY(list("paths", "IgnTerrainPath"), "set_paths", "get_paths");
 	ClassDB::bind_method(D_METHOD("get_placed", "radius_km"), &IgnTerrainDef::get_placed);
 	ClassDB::bind_method(D_METHOD("get_villages", "radius_km"), &IgnTerrainDef::get_villages);
 	ClassDB::bind_method(D_METHOD("get_works", "radius_km"), &IgnTerrainDef::get_works);
@@ -350,5 +410,7 @@ void IgnTerrainDef::_bind_methods() {
 	IGN_BIND(IgnTerrainDef, Variant::INT, scree_material, PROPERTY_HINT_ENUM, materials);
 	IGN_BIND(IgnTerrainDef, Variant::FLOAT, rock_height, PROPERTY_HINT_RANGE, "0,100000,1,suffix:m");
 	IGN_BIND(IgnTerrainDef, Variant::FLOAT, snow_height, PROPERTY_HINT_RANGE, "0,100000,1,suffix:m");
+	IGN_BIND(IgnTerrainDef, Variant::FLOAT, north_ice_latitude, PROPERTY_HINT_RANGE, "0,90,0.1,degrees");
+	IGN_BIND(IgnTerrainDef, Variant::FLOAT, south_ice_latitude, PROPERTY_HINT_RANGE, "0,90,0.1,degrees");
 	ClassDB::bind_method(D_METHOD("_part_changed"), &IgnTerrainDef::part_changed);
 }

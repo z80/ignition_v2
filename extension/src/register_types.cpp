@@ -28,6 +28,7 @@ void initialize(ModuleInitializationLevel level) {
 	GDREGISTER_CLASS(IgnCaveSettings);
 	GDREGISTER_CLASS(IgnTerrainStamp);
 	GDREGISTER_CLASS(IgnTerrainScatter);
+	GDREGISTER_CLASS(IgnTerrainPath);
 	GDREGISTER_CLASS(IgnTerrainDef);
 	GDREGISTER_CLASS(IgnBodyDef);
 	GDREGISTER_CLASS(IgnSystemDef);

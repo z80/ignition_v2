@@ -50,12 +50,16 @@ func _above(reference: int, up: Vector3, height: float, down: float, along: floa
 	data["turn"] = [turn.w, turn.x, turn.y, turn.z]
 	vessel.read(data)
 	vessel._process(0.0)
+	_separate_robin()
+	return vessel
+
+
+func _separate_robin() -> void:
 	for k in 3:
 		vessel.activate_stage()
 	vessel.core.throttle = 0.0
 	for stage in fleet.get_stages():
 		fleet.remove(stage)
-	return vessel
 
 
 func test_full_thrust_at_the_last_moment() -> void:
@@ -125,12 +129,17 @@ func _wait(condition: Callable, frames: int) -> void:
 
 ## In water 2.4 km deep. `down`, `along`: m/s.
 func _over_the_sea(kind: StringName, height: float, down: float, along: float, nose_up := false) -> Vessel:
+	return await _above_site(kind, &"home", -9.8, -105.9, height, down, along, nose_up)
+
+
+func _above_site(kind: StringName, body: StringName, latitude: float, longitude: float,
+		height: float, down: float, along: float, nose_up: bool) -> Vessel:
 	scene.design = ReadyMade.get_design(kind)
 	scene.start_again()
 	for i in 2:
 		await tree.physics_frame
 	var ship := vessel
-	world.place(&"home", -9.8, -105.9, height)
+	world.place(body, latitude, longitude, height)
 	var up := world.get_vertical(Vector3.ZERO)
 	var side := up.cross(Vector3.RIGHT if absf(up.x) < 0.8 else Vector3.FORWARD).normalized()
 	var speed := up * -down + side * along
@@ -243,6 +252,29 @@ func test_far_away_ships_and_the_sea() -> void:
 		if ship.state == Vessel.State.RESTING:
 			fleet.remove(ship)
 		await tree.process_frame
+
+
+func test_robin_at_olympus_mons() -> void:
+	# Start relative to the rotating ground, not an inertial direction in space.
+	await _above_site(&"Robin", &"rust", 18.0, 34.0, 400.0, 15.0, 0.0, true)
+	_separate_robin()
+	var guide: FlightGuide = scene.pilot.guide
+	guide.set_goal(FlightGuide.Goal.LAND)
+	guide._landing = FlightGuide.Landing.FALL
+	vessel.legs_out = true
+	scene.pilot.autopilot = true
+	Engine.time_scale = 4.0
+	await _wait(func() -> bool: return vessel.state in [Vessel.State.RESTING, Vessel.State.DESTROYED], 6000)
+	check_equal(vessel.state, Vessel.State.RESTING, "Robin lands inside Olympus Mons")
+	if vessel.state != Vessel.State.RESTING:
+		return
+	var distance := vessel.global_position.distance_to(world.get_point(18.0, 34.0))
+	check(distance < 300.0, "on the summit floor, %.1f m from centre" % distance)
+	check(vessel.global_basis.y.dot(world.get_vertical(vessel.global_position)) > 0.95, "upright")
+	scene.pilot.autopilot = false
+	vessel.core.throttle = 1.0
+	await _wait(func() -> bool: return vessel.state == Vessel.State.FLYING, 3000)
+	check_equal(vessel.state, Vessel.State.FLYING, "takes off again")
 
 
 func test_engines_dig_and_the_lander_stands_in_it() -> void:

@@ -68,6 +68,17 @@ func test_walks_on_the_ground() -> void:
 	check(player.global_position.distance_to(stop) < 0.01, "stops at once and does not slide")
 
 
+func test_walk_inside_olympus_mons() -> void:
+	await _stand(&"rust", 18.0, 34.0)
+	var start := player.global_position
+	Input.action_press(&"walk_forward")
+	for i in 240:
+		await tree.physics_frame
+		check(absf(_above_ground()) < 0.25, "walking on the crater floor")
+	Input.action_release(&"walk_forward")
+	check(player.global_position.distance_to(start) > player.walk_speed, "can cross the summit floor")
+
+
 func test_jumps_higher_on_the_moon() -> void:
 	await _stand(&"home", 7.45, -177.2)
 	check_near(await _highest_of_a_jump(), player.jump_height, 0.1, "on Earth")

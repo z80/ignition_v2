@@ -224,6 +224,7 @@ void IgnSpaceView::rebuild() {
 			material->set_shader_parameter("snow_color", ground->get_snow_color());
 			material->set_shader_parameter("rock_height", ground->get_rock_height());
 			material->set_shader_parameter("snow_height", ground->get_snow_height());
+			material->set_shader_parameter("ice_latitude", Vector2(ground->get_north_ice_latitude(), ground->get_south_ice_latitude()));
 			relief.push_back({ i, std::async(std::launch::async, measure_ground, ground->to_core(core.body(i).radius)) });
 		}
 		material->set_shader_parameter("color", color);

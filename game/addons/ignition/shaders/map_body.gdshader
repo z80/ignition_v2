@@ -19,6 +19,7 @@ uniform float radius = 200000.0; // m
 uniform float seed = 0.0;
 uniform float rock_height = 100000.0;
 uniform float snow_height = 100000.0;
+uniform vec2 ice_latitude = vec2(90.0); // North, south: degrees from the equator. 90 disables a cap.
 uniform vec3 sea_color : source_color = vec3(0.13, 0.27, 0.42);
 uniform vec3 ground_color : source_color = vec3(0.5);
 uniform vec3 dry_color : source_color = vec3(0.5);
@@ -73,6 +74,11 @@ void fragment() {
 		surface = mix(ground_color, dry_color, smoothstep(0.36, 0.66, wide + 0.2 * fine));
 		surface = mix(surface, rock_color, max(smoothstep(0.85, 1.1, (height + 500.0 * (wide - 0.5)) / rock_height), smoothstep(0.12, 0.3, length(slope))));
 		float snow = smoothstep(0.9, 1.05, (height + 900.0 * (wide - 0.5)) / snow_height);
+		float cap = p.y >= 0.0 ? ice_latitude.x : ice_latitude.y;
+		if (cap < 90.0) {
+			float margin = abs(p.y) + 0.09 * (wide - 0.5);
+			snow = max(snow, smoothstep(sin(radians(cap - 2.0)), sin(radians(min(90.0, cap + 2.0))), margin));
+		}
 		if (sea) {
 			surface = mix(shore_color, surface, smoothstep(10.0, 60.0, height + 60.0 * fine));
 			snow = max(snow, smoothstep(0.80, 0.93, abs(p.y) + (wide - 0.5) * 0.3));

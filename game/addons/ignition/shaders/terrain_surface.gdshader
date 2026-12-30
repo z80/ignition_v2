@@ -18,6 +18,7 @@ uniform bool sea = false;
 uniform bool draws_water = false;
 uniform float rock_height = 100000.0;
 uniform float snow_height = 100000.0;
+uniform vec2 ice_latitude = vec2(90.0); // North, south: degrees from the equator. 90 disables a cap.
 
 varying float ground_height;
 varying vec3 pattern; // Position that repeats every 4096 m.
@@ -99,6 +100,11 @@ void fragment() {
 	shore = max(shore * (1.0 - garden), max(path, earth));
 	dry *= 1.0 - 0.45 * garden * (1.0 - tilled);
 	float snow = smoothstep(0.9, 1.05, (ground_height + 900.0 * (wide - 0.5) + 200.0 * (close - 0.5)) / snow_height);
+	float cap = p.y >= 0.0 ? ice_latitude.x : ice_latitude.y;
+	if (cap < 90.0) {
+		float margin = abs(p.y) + 0.09 * (wide - 0.5);
+		snow = max(snow, smoothstep(sin(radians(cap - 2.0)), sin(radians(min(90.0, cap + 2.0))), margin));
+	}
 	if (sea) {
 		snow = max(snow, smoothstep(0.80, 0.93, abs(p.y) + (wide - 0.5) * 0.3 * (1.0 - 0.9 * garden)) * smoothstep(-2.0, 2.0, ground_height));
 	}

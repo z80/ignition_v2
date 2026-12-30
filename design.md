@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 40**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N4: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 45**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N4: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -575,10 +575,50 @@ Rules that make it efficient and smooth:
 
 - A volcano is a cone with a crater, a rim of uneven height, gullies cut by rain, and dark tongues of old lava. Nothing that needs soil grows on the lava (`needs_soil` of a rule).
 - A canyon winds, has five side arms, and walls of hard and soft layers with ledges between them. A valley is at most about as deep as its walls are wide; otherwise the ridges between two valleys become thinner than the mesh can show.
-- **Placed by hand:** a volcano 9.5 km east of the launch pad, visible from there; a volcano as an island in the west; a canyon 6.5 km to the north-east; a giant of 2.9 km on Mars.
+- **Placed by hand:** a volcano 9.5 km east of the launch pad, visible from there; a volcano as an island in the west; a canyon 6.5 km to the north-east; Olympus Mons, a 7 km cone on Mars.
 - **Placed by a rule:** about 130 volcanoes and 50 canyons on Earth, 60 and 200 on Mars. They are few and large, so they are calculated once, in 1 to 2 ms, when a planet is loaded, and never closer than 2.5 km to a launch site.
 - **Steep walls need care:** a cube of the mesh was left out when its middle was far from the ground, with slopes up to 2 in mind. Near a canyon or a mesa, 27 points are asked now. Before, pieces of a wall were missing.
 - Cubes of up to 1 km cast shadows (before: 64 m), so the wall of a canyon darkens its floor. The time per picture stayed the same.
+
+#### Mars: Olympus Mons and the ground around it
+
+**Scope:** the small Mars (`rust`, radius 106.4 km). The real-size system is separate. Keep the positions of the important places by hand; let the seed give them detail. Players find landmarks by looking out from orbit, flying over them or exploring on foot. They can name and save a personal waypoint if they want to return.
+
+![Olympus Mons: giant cone, low shield and tall shield, from three matching viewpoints](docs/images/olympus-comparison.jpg)
+
+**Tested in the explorer:** A (cone) had the clearest peak on approach, B (low shield) nearly disappeared, and C (tall shield) had a distinctive basal cliff. The deciding view was from the surface. We kept the cone and compared four heights at the same position and light.
+
+![Olympus Mons seen from the ground at four heights](docs/images/olympus-heights-ground.jpg)
+
+[Low approach](docs/images/olympus-heights-approach.jpg) · [High approach](docs/images/olympus-heights-flight.jpg)
+
+**R1 — implemented on the small Mars.** At 18° N, 34° E the existing `rust_giant` is now named Olympus Mons. Use the regular `Volcano` stamp with a 20 km radius, 7 km height, roughness 0.45 and seed 3. Height is added to the underlying terrain, not measured from the planet's reference sphere. The rim rises above a single deep crater. Keep the radial gullies and lava flows. This is intentionally steeper than the real mountain: the 4.2 km cone was hidden behind a foreground ridge where the 7 km cone stood out. The shield generator is available for Tharsis, not for Olympus.
+
+**R3 — implemented on the small Mars.** A region is a circular patch on the globe with a full-strength inner part, a fading belt and an optional irregular boundary. A layer uses the weight for height, a scatter rule for probability. Outside weight 1 leaves the old behaviour unchanged. The northern plains sit up to 850 m lower and have fewer ridges, impacts, volcanoes and canyons. The southern highlands rise up to 710 m and have an extra population of old impacts.
+
+![Tharsis, southern highlands, both poles, northern ice and northern plains in Godot](docs/images/mars-regions.jpg)
+
+- Tharsis is a broad rise of up to 1,150 m. Its three shields are Ascraeus (3.2 km), Pavonis (2.5 km) and Arsia (2.8 km). These are stamp heights above the underlying ground. Keep random impacts, including their ejecta, outside the four large volcanic footprints. Engines and crashes may still dig there.
+- Ice lies on raised polar terrain. The material starts around 70° north and 75° south with irregular margins, independently of sea level and of whether the planet has an ocean. A setting of 90° disables the corresponding cap. No seasonal changes yet.
+- Tested: in 360 paired samples per hemisphere between 48° and 63°, the south averages over 1 km higher, with more than twice the average absolute change in height over one degree of longitude. Repeated the R1 terrain, walking and Robin tests. Inspected the six views above. Old saves with landed craft in changed regions still need a compatibility check.
+
+**R4 — Valles Marineris and Noctis Labyrinthus (implemented).** A 144.7 km main trough runs east from the fractured plateaus beyond Tharsis. Parallel chasms diverge and rejoin. The deepest specified cut is 1.95 km. No map flags or automatic discoveries.
+
+![Rift from orbit, Noctis, parallel chasms, Candor and two views near the floor](docs/images/mars-rift.jpg)
+
+- The 19 editable `IgnTerrainPath` resources contain 90 great-circle segments. Each point gives latitude and east longitude in degrees, half width and depth in metres. Only nearby segments are evaluated in each chunk. At junctions use the deepest cut, not a sum. Rock layers follow the existing canyon profile. Irregular wall retreats expose isolated mesas; fine noise is reduced on deep floors. Random landmarks and impacts stay out of the paths.
+- Tested in Godot: sampled the main route at intervals no greater than 100 m. A steep step at the first western crossing was corrected by extending the entry slope. Each sampled change is now below 100 m. This is a continuity check, not a guarantee of a walkable route. The core test checks depth at a crossing, local against wide sampling and the longitude seam. A synthetic crossing averaged about 14 ms per 512 m mesh over 12 cubes on this machine, not a frame-time measurement.
+
+**Implementation order.** Skip R2 (map and destinations). R5 remains proposed terrain work only. Each step leaves a playable build.
+
+| Step | Work | Check before moving on |
+|---|---|---|
+| R1 — Olympus Mons | Regular cone, 40 km across and 7 km high, replacing the old giant in place. | Godot checks the rim in 16 directions, walks on the crater floor and lands and launches Robin there. Still inspect the rim at close range across mesh detail changes. |
+| R3 — Regions | Implemented: northern plains, southern highlands, Tharsis and both ice caps. | Regional height and relief checks, visual review and R1 regression tests passed. |
+| R4 — Valles Marineris | Implemented: linked chasms, layered walls and the western Noctis maze. | Checked the main floor profile, segment joins and six views in Godot. |
+| R5 — Ancient water and exploration | Reuse the path with shallow profiles for dry flood channels, streamlined islands and a delta at Jezero. Contrast them with the broad Hellas basin. Place lava-tube entrances beside natural landing sites. Artificial canals remain an open story choice. | A pilot can distinguish a rift from a flood channel, follow a channel to its delta and find a place to land without guidance. |
+
+Before shipping changed terrain, check saved landed craft and engine craters at changed sites. Keep a fixed seed and compare before and after; do not silently leave craft buried or suspended.
 
 **Villages (implemented)** (`core/village`, `world/villages`, `world/residents/villagers.gd`).
 
@@ -2036,6 +2076,8 @@ Practices that make this reliable:
 | 33 | Who sits where | **The player decides, always.** Nothing moves people by itself, not even the autopilot |
 | 34 | Surface navigation | **Implemented, N1–N4 (section 6.10).** H selects or clears home. K opens the shared catalogue of bases, discoveries and personal waypoints. *Show on map* inspects a place without selecting it. Surface guidance stays independent of vessel targeting and autopilot. |
 | 35 | Aircraft performance | **Parts and design determine performance.** No artificial speeds or per-aircraft exceptions. Diagnose drag before tuning handling (A8, section 6.9). |
+| 36 | Olympus Mons | **Regular giant cone, 7 km high and 40 km across.** A strong skyline from the surface takes precedence over real proportions. One summit crater (section 6.6, R1). |
+| 37 | Mars exploration | **Players discover the terrain themselves.** No built-in landmark markers, selectable destinations or automatic discovery entries for Martian features. Personal waypoints remain available. |
 
 Still open, none of them blocks M0:
 

@@ -139,6 +139,84 @@ func test_volcanoes_and_canyons() -> void:
 	check_equal(placed, home.terrain.get_placed(home.radius_km), "the same every time")
 
 
+func test_olympus_mons() -> void:
+	world.place(&"rust", 18.0, 34.0, 0.0)
+	var cones := 0
+	for stamp: IgnTerrainStamp in world.get_body_def().terrain.stamps:
+		if stamp.enabled and stamp.latitude == 18.0 and stamp.longitude == 34.0:
+			cones += 1
+			check_equal(stamp.kind, 7, "regular volcano, one crater")
+			check_equal(stamp.size, 20000.0, "radius")
+			check_equal(stamp.height, 7000.0, "height above the underlying terrain")
+	check_equal(cones, 1, "one Olympus Mons")
+	var floor_height := world.get_height()
+	for i in 16:
+		var direction := Vector3.FORWARD.rotated(Vector3.UP, i * TAU / 16.0)
+		var rim := world.get_height_of(world.get_ground(direction * 2700.0))
+		var flank := world.get_height_of(world.get_ground(direction * 9500.0))
+		check(rim > floor_height + 1400.0, "rim above the floor in direction %d" % i)
+		check(rim > flank + 3000.0, "cone slopes away from the rim in direction %d" % i)
+
+
+func test_mars_regions() -> void:
+	world.place(&"rust", 0.0, 0.0, 0.0)
+	var mars := world.get_body_def()
+	var terrain := mars.terrain
+	check(not terrain.sea, "the ice caps do not need a sea")
+	check(terrain.north_ice_latitude < terrain.south_ice_latitude and terrain.south_ice_latitude < 90.0, "two caps, larger in the north")
+	var shields := 0
+	for stamp: IgnTerrainStamp in terrain.stamps:
+		if stamp.enabled and stamp.kind == 11:
+			shields += 1
+			check(stamp.protected_site and stamp.height < 4000.0, "smaller protected shields")
+			var summit := world.get_height_of(world.get_point(stamp.latitude, stamp.longitude))
+			check(summit > 1800.0, "%s summit %.0f m" % [stamp.resource_name, summit])
+	check_equal(shields, 3, "Tharsis chain")
+	var relief := [0.0, 0.0]
+	var elevation := [0.0, 0.0]
+	for side in 2:
+		for latitude in range(48, 64, 3):
+			var lat := float(latitude if side == 0 else -latitude)
+			for lon in range(-180, 180, 6):
+				var h := world.get_height_of(world.get_point(lat, lon))
+				elevation[side] += h
+				relief[side] += absf(h - world.get_height_of(world.get_point(lat, lon + 1.0)))
+	check(elevation[1] - elevation[0] > 360.0 * 1000.0, "southern highlands average at least 1 km higher")
+	check(relief[1] > 2.0 * relief[0], "plains smoother than highlands")
+
+
+func test_mars_rift() -> void:
+	world.place(&"rust", -10.1, 113.0, 2.0)
+	var mars := world.get_body_def()
+	var paths := mars.terrain.paths
+	check(paths.size() >= 10, "parallel valleys and western fractures")
+	if paths.is_empty():
+		return
+	var length := 0.0
+	var worst_step := 0.0
+	var points := paths[0].points
+	var last := world.get_height_of(world.get_point(points[0].x, points[0].y))
+	for k in range(1, points.size()):
+		var a := points[k - 1]
+		var b := points[k]
+		var start := Vector3.RIGHT.rotated(Vector3.BACK, deg_to_rad(a.x)).rotated(Vector3.UP, deg_to_rad(a.y))
+		var end := Vector3.RIGHT.rotated(Vector3.BACK, deg_to_rad(b.x)).rotated(Vector3.UP, deg_to_rad(b.y))
+		var metres := start.angle_to(end) * mars.radius_km * 1000.0
+		length += metres
+		var steps := ceili(metres / 100.0)
+		for i in range(1, steps + 1):
+			var up := start.slerp(end, float(i) / steps)
+			var ground := world.get_point(rad_to_deg(asin(up.y)), rad_to_deg(atan2(-up.z, up.x)))
+			var h := world.get_height_of(ground)
+			worst_step = maxf(worst_step, absf(h - last))
+			last = h
+	check(length > 120000.0 and length < 150000.0, "main route %.0f m" % length)
+	check(worst_step < 100.0, "no abrupt steps along the floor: %.1f m per 100 m" % worst_step)
+	var floor_height := world.get_height() - 2.0
+	var rim := world.get_height_of(world.get_point(-13.0, 113.0))
+	check(rim > floor_height + 1000.0, "deep central walls: %.0f m" % (rim - floor_height))
+
+
 func test_cave_settings() -> void:
 	var stamp := IgnTerrainStamp.new()
 	var scatter := IgnTerrainScatter.new()

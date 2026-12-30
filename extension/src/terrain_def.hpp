@@ -2,6 +2,7 @@
 #pragma once
 
 #include <godot_cpp/classes/resource.hpp>
+#include <godot_cpp/variant/packed_vector4_array.hpp>
 #include <godot_cpp/variant/typed_array.hpp>
 
 #include "ign/terrain.hpp"
@@ -25,6 +26,12 @@ class IgnTerrainLayer : public godot::Resource {
 	IGN_PROPERTY(double, lowest_ground, -100000.0)
 	IGN_PROPERTY(double, highest_ground, 100000.0)
 	IGN_PROPERTY(double, fade, 200.0)
+	IGN_PROPERTY(double, region_latitude, 90.0)
+	IGN_PROPERTY(double, region_longitude, 0.0)
+	IGN_PROPERTY(double, region_inner, 30.0)
+	IGN_PROPERTY(double, region_outer, 45.0)
+	IGN_PROPERTY(double, outside_weight, 1.0)
+	IGN_PROPERTY(double, boundary_warp, 0.0)
 
 public:
 	ign::TerrainLayer to_core() const;
@@ -67,6 +74,7 @@ class IgnTerrainStamp : public godot::Resource {
 	IGN_PROPERTY(double, height, 20.0)
 	IGN_PROPERTY(double, raise, 0.0)
 	IGN_PROPERTY(bool, keeps_free, false)
+	IGN_PROPERTY(bool, protected_site, false)
 	IGN_PROPERTY(int, works, 0)
 	IGN_PROPERTY(double, turn, 0.0)
 	IGN_PROPERTY(double, roughness, 0.2)
@@ -101,6 +109,12 @@ class IgnTerrainScatter : public godot::Resource {
 	IGN_PROPERTY(double, highest_ground, 100000.0)
 	IGN_PROPERTY(double, farthest_from_equator, 90.0)
 	IGN_PROPERTY(double, industry, 0.0)
+	IGN_PROPERTY(double, region_latitude, 90.0)
+	IGN_PROPERTY(double, region_longitude, 0.0)
+	IGN_PROPERTY(double, region_inner, 30.0)
+	IGN_PROPERTY(double, region_outer, 45.0)
+	IGN_PROPERTY(double, outside_weight, 1.0)
+	IGN_PROPERTY(double, boundary_warp, 0.0)
 
 private:
 	godot::Ref<IgnCaveSettings> cave_settings;
@@ -109,6 +123,20 @@ public:
 	void set_cave_settings(const godot::Ref<IgnCaveSettings> &value);
 	godot::Ref<IgnCaveSettings> get_cave_settings() const { return cave_settings; }
 	ign::TerrainScatter to_core() const;
+
+protected:
+	static void _bind_methods();
+};
+
+class IgnTerrainPath : public godot::Resource {
+	GDCLASS(IgnTerrainPath, godot::Resource)
+	IGN_PROPERTY(bool, enabled, true)
+	IGN_PROPERTY(godot::PackedVector4Array, points, godot::PackedVector4Array())
+	IGN_PROPERTY(double, roughness, 0.65)
+	IGN_PROPERTY(int, seed, 1)
+
+public:
+	ign::TerrainPath to_core() const;
 
 protected:
 	static void _bind_methods();
@@ -132,6 +160,8 @@ class IgnTerrainDef : public godot::Resource {
 	IGN_PROPERTY(int, scree_material, 8)
 	IGN_PROPERTY(double, rock_height, 100000.0)
 	IGN_PROPERTY(double, snow_height, 100000.0)
+	IGN_PROPERTY(double, north_ice_latitude, 90.0)
+	IGN_PROPERTY(double, south_ice_latitude, 90.0)
 
 public:
 	void set_layers(const godot::TypedArray<IgnTerrainLayer> &value) { set_list(layers, value); }
@@ -140,6 +170,8 @@ public:
 	godot::TypedArray<IgnTerrainScatter> get_scatters() const { return scatters; }
 	void set_stamps(const godot::TypedArray<IgnTerrainStamp> &value) { set_list(stamps, value); }
 	godot::TypedArray<IgnTerrainStamp> get_stamps() const { return stamps; }
+	void set_paths(const godot::TypedArray<IgnTerrainPath> &value) { set_list(paths, value); }
+	godot::TypedArray<IgnTerrainPath> get_paths() const { return paths; }
 
 	void set_things(const godot::TypedArray<IgnSurfaceRule> &value) { set_list(things, value); }
 	godot::TypedArray<IgnSurfaceRule> get_things() const { return things; }
@@ -164,5 +196,6 @@ private:
 	godot::TypedArray<IgnTerrainLayer> layers;
 	godot::TypedArray<IgnTerrainScatter> scatters;
 	godot::TypedArray<IgnTerrainStamp> stamps;
+	godot::TypedArray<IgnTerrainPath> paths;
 	godot::TypedArray<IgnSurfaceRule> things;
 };

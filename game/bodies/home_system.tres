@@ -403,11 +403,115 @@ haze_height_km = 3.9
 haze_forward = 0.5
 layer = Vector3(0, 0, 0)
 
+[sub_resource type="IgnTerrainLayer" id="rust_plains"]
+resource_name = "Northern lowlands"
+shape = 3
+height = -850.0
+region_inner = 45.0
+region_outer = 58.0
+outside_weight = 0.0
+boundary_warp = 0.065
+
+[sub_resource type="IgnTerrainLayer" id="rust_south"]
+resource_name = "Southern highlands"
+shape = 3
+height = 710.0
+region_latitude = -90.0
+region_inner = 69.0
+region_outer = 86.0
+outside_weight = 0.0
+boundary_warp = 0.12
+
+[sub_resource type="IgnTerrainLayer" id="rust_tharsis"]
+resource_name = "Tharsis rise"
+shape = 3
+height = 1150.0
+region_latitude = 0.0
+region_longitude = 64.0
+region_inner = 11.0
+region_outer = 24.0
+outside_weight = 0.0
+boundary_warp = 0.012
+
+[sub_resource type="IgnTerrainLayer" id="rust_north_ice"]
+resource_name = "Northern ice plateau"
+shape = 3
+height = 420.0
+region_inner = 11.0
+region_outer = 22.0
+outside_weight = 0.0
+boundary_warp = 0.012
+
+[sub_resource type="IgnTerrainLayer" id="rust_south_ice"]
+resource_name = "Southern ice plateau"
+shape = 3
+height = 310.0
+region_latitude = -90.0
+region_inner = 8.0
+region_outer = 16.0
+outside_weight = 0.0
+boundary_warp = 0.008
+
+[sub_resource type="IgnTerrainScatter" id="rust_old_impacts"]
+resource_name = "Southern impact fields"
+smallest = 120.0
+largest = 8200.0
+share = 0.042
+height = 0.16
+roughness = 0.32
+seed = 144
+region_latitude = -90.0
+region_inner = 69.0
+region_outer = 86.0
+outside_weight = 0.0
+boundary_warp = 0.12
+
+[sub_resource type="IgnTerrainStamp" id="rust_ascraeus"]
+resource_name = "Ascraeus Mons"
+kind = 11
+latitude = 10.0
+longitude = 72.0
+size = 12500.0
+height = 3200.0
+turn = 30.0
+roughness = 0.46
+seed = 53
+protected_site = true
+
+[sub_resource type="IgnTerrainStamp" id="rust_pavonis"]
+resource_name = "Pavonis Mons"
+kind = 11
+latitude = 0.0
+longitude = 64.0
+size = 11000.0
+height = 2500.0
+turn = 112.0
+roughness = 0.39
+seed = 77
+protected_site = true
+
+[sub_resource type="IgnTerrainStamp" id="rust_arsia"]
+resource_name = "Arsia Mons"
+kind = 11
+latitude = -10.0
+longitude = 56.0
+size = 13000.0
+height = 2800.0
+turn = -44.0
+roughness = 0.56
+seed = 97
+protected_site = true
+
 [sub_resource type="IgnTerrainLayer" id="rust_highlands"]
 height = 1500.0
 wavelength = 80000.0
 warp = 0.2
 seed = 8
+region_latitude = -90.0
+region_inner = 122.0
+region_outer = 135.0
+outside_weight = 0.2
+boundary_warp = 0.065
 
 [sub_resource type="IgnTerrainLayer" id="rust_ridges"]
 shape = 1
@@ -415,6 +519,11 @@ height = 1800.0
 wavelength = 16000.0
 seed = 9
 coverage = 0.3
+region_latitude = -90.0
+region_inner = 122.0
+region_outer = 135.0
+outside_weight = 0.045
+boundary_warp = 0.065
 
 [sub_resource type="IgnTerrainLayer" id="rust_dunes"]
 shape = 2
@@ -431,6 +540,11 @@ patch_size = 30000.0
 smallest = 8.0
 largest = 6000.0
 share = 0.025
+region_latitude = -90.0
+region_inner = 122.0
+region_outer = 135.0
+outside_weight = 0.24
+boundary_warp = 0.065
 
 [sub_resource type="IgnTerrainStamp" id="rust_canyon"]
 kind = 4
@@ -452,11 +566,13 @@ roughness = 0.5
 seed = 7
 
 [sub_resource type="IgnTerrainStamp" id="rust_giant"]
+resource_name = "Olympus Mons"
+protected_site = true
 kind = 7
 latitude = 18.0
 longitude = 34.0
-size = 14000.0
-height = 2900.0
+size = 20000.0
+height = 7000.0
 roughness = 0.45
 seed = 3
 
@@ -468,6 +584,11 @@ share = 0.004
 height = 0.2
 roughness = 0.5
 seed = 17
+region_latitude = -90.0
+region_inner = 122.0
+region_outer = 135.0
+outside_weight = 0.14
+boundary_warp = 0.065
 
 [sub_resource type="IgnTerrainScatter" id="rust_canyons"]
 kind = 4
@@ -477,6 +598,11 @@ share = 0.007
 height = 0.11
 roughness = 0.6
 seed = 18
+region_latitude = -90.0
+region_inner = 122.0
+region_outer = 135.0
+outside_weight = 0.15
+boundary_warp = 0.065
 
 [sub_resource type="IgnCaveSettings" id="rust_manual_settings"]
 
@@ -501,14 +627,132 @@ height = 0.15
 roughness = 0.62
 seed = 39
 
+[sub_resource type="IgnTerrainPath" id="rift_valles_marineris"]
+resource_name = "Valles Marineris"
+roughness = 0.85
+seed = 221
+points = PackedVector4Array(-6.6, 73, 700, 0, -7.3, 76.5, 1100, 670, -7.6, 78, 1350, 760, -7.2, 82, 1800, 1010, -8.2, 86, 2100, 1280, -8.5, 90, 2700, 1550, -9.7, 96, 3200, 1790, -10.1, 102, 2950, 1730, -10.4, 108, 3800, 1940, -10.1, 113, 3600, 1950, -11.2, 119, 2800, 1770, -11.6, 124, 3150, 1690, -11.2, 129, 3450, 1610, -10.2, 134, 3300, 1500, -9.9, 139, 2500, 1190, -8.4, 144, 2100, 890, -7.7, 148, 1750, 560, -8.3, 151, 1200, 0)
+
+[sub_resource type="IgnTerrainPath" id="rift_ius"]
+resource_name = "Ius"
+roughness = 0.85
+seed = 222
+points = PackedVector4Array(-10.3, 83, 800, 0, -11, 87, 1800, 1080, -12, 92, 2000, 1190, -13.1, 99, 2200, 1290, -13.5, 104, 1950, 1260, -12.7, 109, 2200, 1330, -10.1, 113, 2200, 1430)
+
+[sub_resource type="IgnTerrainPath" id="rift_tithonium"]
+resource_name = "Tithonium"
+roughness = 0.85
+seed = 223
+points = PackedVector4Array(-5, 85, 950, 0, -5.1, 89, 1550, 850, -5.5, 94, 2000, 1190, -6.7, 100, 1650, 990, -6.6, 104, 1200, 500, -7.5, 106, 760, 0)
+
+[sub_resource type="IgnTerrainPath" id="rift_candor"]
+resource_name = "Candor"
+roughness = 0.85
+seed = 224
+points = PackedVector4Array(-10.1, 102, 1850, 1140, -8.7, 106, 1700, 1080, -6.4, 110, 2350, 1410, -5.6, 115, 2750, 1550, -6.4, 119, 2400, 1370, -7.1, 124, 1900, 1190, -9.6, 127, 2100, 1240, -11.2, 129, 2500, 1370)
+
+[sub_resource type="IgnTerrainPath" id="rift_ophir"]
+resource_name = "Ophir"
+roughness = 0.85
+seed = 225
+points = PackedVector4Array(-5.6, 115, 1300, 760, -3.1, 113.4, 1500, 930, -2.2, 110, 1200, 700, -1.1, 106.5, 600, 0)
+
+[sub_resource type="IgnTerrainPath" id="rift_coprates"]
+resource_name = "Coprates"
+roughness = 0.85
+seed = 226
+points = PackedVector4Array(-11.2, 119, 2000, 1370, -14.3, 124, 1900, 1230, -14.6, 129, 1650, 980, -13.7, 133.5, 1350, 840, -11.5, 137, 1650, 940, -9.9, 139, 1900, 1120)
+
+[sub_resource type="IgnTerrainPath" id="rift_ganges"]
+resource_name = "Ganges"
+roughness = 0.85
+seed = 227
+points = PackedVector4Array(-5.1, 129, 1000, 0, -5.2, 133, 2000, 1010, -5.5, 139, 1600, 920, -6.4, 142, 1400, 850, -8.4, 144, 1700, 800)
+
+[sub_resource type="IgnTerrainPath" id="rift_noctis_north"]
+resource_name = "Noctis north"
+roughness = 0.85
+seed = 228
+points = PackedVector4Array(-3.2, 73, 500, 0, -4.3, 77, 980, 620, -3.5, 80, 1120, 690, -4.6, 84, 1390, 790, -5.1, 89, 1050, 590)
+
+[sub_resource type="IgnTerrainPath" id="rift_noctis_south"]
+resource_name = "Noctis south"
+roughness = 0.85
+seed = 229
+points = PackedVector4Array(-9.5, 73.5, 510, 0, -10.5, 76.5, 1230, 780, -11.6, 80.5, 1350, 810, -10.8, 83, 1250, 750, -11, 87, 1450, 810)
+
+[sub_resource type="IgnTerrainPath" id="rift_noctis_west"]
+resource_name = "Noctis west"
+roughness = 0.85
+seed = 230
+points = PackedVector4Array(-1.4, 77.4, 540, 0, -4.3, 77, 1120, 680, -7.9, 76.4, 990, 630, -10.5, 76.5, 1200, 710, -13.1, 75.4, 560, 0)
+
+[sub_resource type="IgnTerrainPath" id="rift_noctis_central"]
+resource_name = "Noctis central"
+roughness = 0.85
+seed = 231
+points = PackedVector4Array(-2, 79, 600, 0, -3.5, 80, 920, 580, -6.3, 79.5, 1210, 730, -9.1, 81.2, 1080, 710, -11.6, 80.5, 1250, 730, -14.4, 82.1, 600, 0)
+
+[sub_resource type="IgnTerrainPath" id="rift_noctis_east"]
+resource_name = "Noctis east"
+roughness = 0.85
+seed = 232
+points = PackedVector4Array(-2.3, 84.6, 510, 0, -4.6, 84, 1150, 740, -7.4, 83.8, 1190, 810, -10.8, 83, 1100, 710, -13.8, 84.7, 610, 0)
+
+[sub_resource type="IgnTerrainPath" id="rift_noctis_fork"]
+resource_name = "Noctis fork"
+roughness = 0.85
+seed = 233
+points = PackedVector4Array(-7.2, 82, 950, 580, -5.3, 86.6, 990, 620, -2.1, 88.1, 570, 0)
+
+[sub_resource type="IgnTerrainPath" id="rift_noctis_fault"]
+resource_name = "Noctis fault"
+roughness = 0.85
+seed = 234
+points = PackedVector4Array(-4.3, 77, 840, 490, -6.3, 79.5, 930, 590, -7.2, 82, 1070, 680, -9.3, 86.2, 990, 670, -11, 87, 930, 590, -13.4, 89.7, 630, 0)
+
+[sub_resource type="IgnTerrainPath" id="rift_noctis_spur"]
+resource_name = "Noctis spur"
+roughness = 0.91
+seed = 300
+points = PackedVector4Array(-4.9, 74.0, 470, 0, -6.2, 76.7, 910, 520, -7.7, 78.2, 870, 500, -8.4, 79.7, 470, 0)
+
+[sub_resource type="IgnTerrainPath" id="rift_noctis_collapse"]
+resource_name = "Noctis collapse"
+roughness = 0.91
+seed = 301
+points = PackedVector4Array(-11.8, 78.5, 490, 0, -10.5, 79.2, 1140, 680, -9.1, 81.2, 1180, 720, -9.6, 83.1, 710, 420)
+
+[sub_resource type="IgnTerrainPath" id="rift_noctis_scarp"]
+resource_name = "Noctis scarp"
+roughness = 0.91
+seed = 302
+points = PackedVector4Array(-10.1, 86.3, 870, 570, -8.2, 86.0, 1320, 810, -7.9, 88.3, 900, 520, -6.6, 89.4, 400, 0)
+
+[sub_resource type="IgnTerrainPath" id="rift_ius_spur"]
+resource_name = "Ius spur"
+roughness = 0.91
+seed = 303
+points = PackedVector4Array(-16.4, 95.2, 360, 0, -15.5, 96.0, 920, 540, -14.4, 95.6, 1140, 680, -12.6, 96.6, 1650, 990)
+
+[sub_resource type="IgnTerrainPath" id="rift_candor_fork"]
+resource_name = "Candor fork"
+roughness = 0.91
+seed = 304
+points = PackedVector4Array(-7.1, 124, 1650, 970, -5.1, 122.8, 1240, 750, -4.0, 124.3, 900, 480, -2.2, 124.1, 410, 0)
+
 [sub_resource type="IgnTerrainDef" id="rust_terrain"]
+paths = Array[IgnTerrainPath]([SubResource("rift_valles_marineris"), SubResource("rift_ius"), SubResource("rift_tithonium"), SubResource("rift_candor"), SubResource("rift_ophir"), SubResource("rift_coprates"), SubResource("rift_ganges"), SubResource("rift_noctis_north"), SubResource("rift_noctis_south"), SubResource("rift_noctis_west"), SubResource("rift_noctis_central"), SubResource("rift_noctis_east"), SubResource("rift_noctis_fork"), SubResource("rift_noctis_fault"), SubResource("rift_noctis_spur"), SubResource("rift_noctis_collapse"), SubResource("rift_noctis_scarp"), SubResource("rift_ius_spur"), SubResource("rift_candor_fork")])
+north_ice_latitude = 70.0
+south_ice_latitude = 75.0
+snow_color = Color(0.83, 0.89, 0.95, 1)
 things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_boulders"), ExtResource("thing_bare_pebbles")])
 ground_material = 4
 dry_material = 3
 rock_material = 7
-layers = Array[IgnTerrainLayer]([SubResource("rust_highlands"), SubResource("rust_ridges"), SubResource("rust_dunes")])
-scatters = Array[IgnTerrainScatter]([SubResource("rust_craters"), SubResource("rust_volcanoes"), SubResource("rust_canyons"), SubResource("rust_caves")])
-stamps = Array[IgnTerrainStamp]([SubResource("rust_canyon"), SubResource("rust_mesa"), SubResource("rust_giant"), SubResource("rust_cave")])
+layers = Array[IgnTerrainLayer]([SubResource("rust_highlands"), SubResource("rust_ridges"), SubResource("rust_dunes"), SubResource("rust_plains"), SubResource("rust_south"), SubResource("rust_tharsis"), SubResource("rust_north_ice"), SubResource("rust_south_ice")])
+scatters = Array[IgnTerrainScatter]([SubResource("rust_craters"), SubResource("rust_volcanoes"), SubResource("rust_canyons"), SubResource("rust_caves"), SubResource("rust_old_impacts")])
+stamps = Array[IgnTerrainStamp]([SubResource("rust_canyon"), SubResource("rust_mesa"), SubResource("rust_giant"), SubResource("rust_cave"), SubResource("rust_ascraeus"), SubResource("rust_pavonis"), SubResource("rust_arsia")])
 ground_color = Color(0.6, 0.36, 0.22, 1)
 dry_color = Color(0.7, 0.47, 0.3, 1)
 rock_color = Color(0.42, 0.25, 0.18, 1)

@@ -14,6 +14,15 @@
 
 namespace ign {
 
+// A circular region on the globe. The dot product avoids angles and seams per sample.
+struct TerrainMask {
+	Vec3 axis = Vec3(0, 1, 0);
+	double inner_cos = 1.0, outer_cos = -1.0;
+	double outside = 1.0; // 1 disables the mask, 0 fades to nothing.
+	double irregularity = 0.0;
+	double weight(const Vec3 &direction) const;
+};
+
 // Noise over the whole planet.
 struct TerrainLayer {
 	enum class Shape {
@@ -36,10 +45,11 @@ struct TerrainLayer {
 	double lowest = -1e6;
 	double highest = 1e6;
 	double fade = 200.0;
+	TerrainMask mask;
 };
 
 struct TerrainStamp {
-	enum class Kind { Hill, Mesa, Crater, Flat, Canyon, Cave, Arch, Volcano, Village, Track, Works };
+	enum class Kind { Hill, Mesa, Crater, Flat, Canyon, Cave, Arch, Volcano, Village, Track, Works, ShieldVolcano };
 	Kind kind = Kind::Hill;
 	Vec3 direction = Vec3(0, 1, 0); // Place, seen from the centre of the planet.
 	double size = 100.0; // Radius, m.
@@ -52,11 +62,12 @@ struct TerrainStamp {
 	bool keeps_free = false; // Nothing grows or lies on its inner part.
 	std::shared_ptr<const CaveSettings> cave_settings;
 	double soot = 0.0; // How black the ground is in the middle, 0 to 1.
+	bool protected_site = false; // Keep generated impacts and other local scatter outside the footprint.
 };
 
 // Many stamps, placed at random by a rule. They are never stored.
 struct TerrainScatter {
-	TerrainStamp::Kind kind = TerrainStamp::Kind::Crater; // Hill, Mesa, Crater, Canyon, Cave, Volcano or Village.
+	TerrainStamp::Kind kind = TerrainStamp::Kind::Crater; // Hill, Mesa, Crater, Canyon, Cave, Volcano, ShieldVolcano or Village.
 	double smallest = 20.0; // Radius, m. Larger ones are rarer, but cover the same area.
 	double largest = 10000.0;
 	double share = 0.05; // Part of the ground that each class of size covers.
@@ -69,8 +80,23 @@ struct TerrainScatter {
 	double highest = 1e6;
 	double farthest = 90.0; // From the equator, degrees.
 	double industry = 0.0; // Villages: how often there are works beside one, 0 to 1.
+	TerrainMask mask;
 	std::shared_ptr<const CaveSettings> cave_settings;
-	bool is_listed() const { return kind == TerrainStamp::Kind::Cave || kind == TerrainStamp::Kind::Canyon || kind == TerrainStamp::Kind::Volcano || kind == TerrainStamp::Kind::Village; }
+	bool is_listed() const {
+		using Kind = TerrainStamp::Kind;
+		return kind == Kind::Cave || kind == Kind::Canyon || kind == Kind::Volcano || kind == Kind::ShieldVolcano || kind == Kind::Village;
+	}
+};
+
+// One continuous trough. Adjacent paths may share points or cross.
+struct TerrainPath {
+	struct Point {
+		Vec3 direction;
+		double half_width, depth; // m
+	};
+	std::vector<Point> points;
+	double roughness = 0.65;
+	uint32_t seed = 1;
 };
 
 class Terrain {
@@ -78,6 +104,7 @@ public:
 	double radius = 200000.0;
 	std::vector<TerrainLayer> layers;
 	std::vector<TerrainScatter> scatters;
+	std::vector<TerrainPath> paths;
 	std::vector<TerrainStamp> stamps; // In this order.
 	std::vector<TerrainStamp> dug; // After them: craters that came into being during the game.
 
@@ -116,6 +143,7 @@ public:
 			std::shared_ptr<const Works> works; // Only of works.
 		};
 		std::vector<Placed> placed;
+		std::vector<size_t> segments;
 		double detail = 0.0; // Forms smaller than twice this are left out.
 	};
 	struct Underground {
@@ -155,6 +183,17 @@ public:
 	double layers_height(const Vec3 &direction, double detail) const;
 
 private:
+	struct Segment {
+		TerrainPath::Point a, b;
+		Vec3 middle, tangent;
+		double reach, roughness;
+		uint32_t seed;
+		bool near(const Vec3 &surface, double extra) const;
+		double distance(const Vec3 &surface, double radius, double &along) const;
+	};
+	std::vector<Segment> segments;
+	bool near_path(const Vec3 &surface, double extra) const;
+	double path_cut(const Region &region, const Vec3 &surface) const;
 	Region::Placed prepare(const TerrainStamp &stamp) const;
 	bool fit_cave(TerrainStamp &stamp, Region::Placed &placed) const;
 	void add_dug();

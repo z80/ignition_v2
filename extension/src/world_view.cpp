@@ -238,6 +238,7 @@ void IgnWorldView::rebuild() {
 				d.ground_material->set_shader_parameter("ground_surfaces", ResourceLoader::get_singleton()->load(ground_surfaces_path));
 				d.ground_material->set_shader_parameter("rock_height", terrain->get_rock_height());
 				d.ground_material->set_shader_parameter("snow_height", terrain->get_snow_height());
+				d.ground_material->set_shader_parameter("ice_latitude", Vector2(terrain->get_north_ice_latitude(), terrain->get_south_ice_latitude()));
 				d.ground_material->set_shader_parameter("sea", terrain->get_sea());
 				for (Drawn &old : before) {
 					if (old.surface && old.id == b.id) {

@@ -165,6 +165,75 @@ TEST_CASE("a volcano has a crater, and lava only on itself") {
 	CHECK(lava(3100.0) == 0.0);
 }
 
+TEST_CASE("regional masks blend relief and protect sites from generated impacts") {
+	Terrain t;
+	t.radius = 10000.0;
+	TerrainLayer layer;
+	layer.shape = TerrainLayer::Shape::Level;
+	layer.height = 600.0;
+	const Vec3 north(0, 1, 0), south(0, -1, 0);
+	CHECK(layer.mask.weight(south) == 1.0); // Unset: unchanged worldwide.
+	layer.mask.inner_cos = 0.5;
+	layer.mask.outer_cos = -0.5;
+	layer.mask.outside = 0.0;
+	t.layers.push_back(layer);
+	CHECK(t.layers_height(north, 0.0) == 600.0);
+	CHECK(t.layers_height(south, 0.0) == 0.0);
+	CHECK(t.layers_height(Vec3(1, 0, 0), 0.0) == 300.0);
+	TerrainScatter impacts;
+	impacts.smallest = impacts.largest = 500.0;
+	impacts.share = 0.15;
+	impacts.mask = layer.mask;
+	t.scatters.push_back(impacts);
+	t.finish();
+	const auto before = t.collect(north * t.radius, 2000.0, 0.0);
+	REQUIRE_FALSE(before.placed.empty());
+	CHECK(t.collect(south * t.radius, 2000.0, 0.0).placed.empty());
+	TerrainStamp site;
+	site.direction = north;
+	site.size = 2000.0;
+	site.protected_site = true;
+	t.stamps.push_back(site);
+	t.finish();
+	const auto after = t.collect(north * t.radius, 5000.0, 0.0);
+	REQUIRE(after.placed.size() > 1);
+	for (const auto &p : after.placed) {
+		if (p.stamp.kind == TerrainStamp::Kind::Crater) {
+			CHECK((north - p.stamp.direction).length() * t.radius >= site.size + 2.0 * p.stamp.size);
+		}
+	}
+}
+
+TEST_CASE("a shield volcano has a broad flank, basal cliff and sunken summit") {
+	Terrain t;
+	t.radius = 106404.0;
+	TerrainStamp s;
+	s.kind = TerrainStamp::Kind::ShieldVolcano;
+	s.direction = Vec3(1, 0, 0);
+	s.size = 20000.0;
+	s.roughness = 0.0;
+	const auto at = [&](double u) {
+		const double a = 2.0 * std::asin(0.5 * u * s.size / t.radius);
+		return Vec3(std::cos(a), 0, -std::sin(a));
+	};
+	for (double height : { 1350.0, 4200.0 }) {
+		s.height = height;
+		t.stamps = { s };
+		t.finish();
+		const auto h = [&](double u) { return t.ground(at(u)) / height; };
+		CHECK(h(0.18) > 0.93);
+		CHECK(h(0.0) < h(0.18) - 0.12);
+		CHECK(h(0.50) > 0.55);
+		CHECK(h(0.86) - h(0.91) > 0.15);
+		CHECK(std::abs(h(0.9999)) < 0.00001);
+		CHECK(h(1.01) == 0.0);
+		CHECK(t.has_cliffs(at(0.88) * t.radius, 10.0));
+		const auto region = t.collect(s.direction * t.radius, s.size, 0.0);
+		CHECK(t.lava(region, at(1.01)) == 0.0);
+		CHECK(t.lava(region, at(0.0)) > 0.6);
+	}
+}
+
 TEST_CASE("canyons and volcanoes are placed by a rule, where they may stand") {
 	Terrain t = example();
 	TerrainStamp site;
@@ -427,6 +496,40 @@ TEST_CASE("the mesh lies on the ground, faces outwards and has no holes") {
 	}
 	CHECK(holes == 0);
 	CHECK(wrong <= static_cast<int>(mesh.surface_indices / 3 / 100));
+}
+
+TEST_CASE("rift paths cross the longitude seam and join without doubling the depth") {
+	Terrain t;
+	t.radius = 106404.0;
+	const auto point = [](double lat, double lon, double width, double depth) {
+		lat *= pi / 180.0;
+		lon *= pi / 180.0;
+		return TerrainPath::Point{ Vec3(std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon)), width, depth };
+	};
+	TerrainPath rift, branch;
+	rift.points = { point(0, 175, 1800, 800), point(0, -175, 3200, 1600) };
+	branch.points = { point(-5, 180, 1700, 900), point(0, 180, 1700, 900), point(5, 180, 1700, 900) };
+	t.paths = { rift, branch };
+	t.finish();
+	const Vec3 centre(-t.radius, 0, 0);
+	CHECK(t.ground(centre) == doctest::Approx(-1200.0));
+	CHECK(t.has_cliffs(centre, 64.0));
+	CHECK(t.collect(-centre, 64.0, 0.0).segments.empty());
+	const auto whole = t.collect(centre, 30000.0, 0.0);
+	for (int i = -240; i <= 240; ++i) {
+		const Vec3 p = Vec3(-t.radius, 900, i * 64.0).normalized() * t.radius;
+		CHECK(t.value(p) == doctest::Approx(t.value(whole, p)));
+		CHECK(t.value(p) <= -t.lowest() + 1e-6);
+	}
+	const auto start = std::chrono::steady_clock::now();
+	for (int i = -6; i < 6; ++i) {
+		const Vec3 dir = Vec3(-t.radius, 0, i * 512.0).normalized();
+		const Vec3 on = dir * (t.radius + t.ground(dir));
+		const Vec3 center(std::floor(on.x / 512.0) * 512.0 + 256.0, 256.0, i * 512.0 + 256.0);
+		CHECK_FALSE(build_terrain_mesh(t, center, 512.0).empty());
+	}
+	const auto elapsed = std::chrono::steady_clock::now() - start;
+	MESSAGE("Rift crossing, 512 m mesh: ", std::chrono::duration<double, std::milli>(elapsed).count() / 12.0, " ms per cube");
 }
 
 TEST_CASE("the mesh of a deep canyon has no holes, not even where a mesa stands at its edge") {
