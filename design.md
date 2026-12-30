@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 46**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N4: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 46**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -1128,7 +1128,7 @@ Closest approach is marked with distance, speed and time in all views.
 
 **Transfer planner.** Choose a target; a chart shows the cost for each departure date and flight time (Lambert's problem). A click on it creates the manoeuvre nodes, followed by suggested small corrections on the way. In the prototype the best flight costs 5.9 km/s in total and takes 220 days, close to real missions.
 
-#### Surface destinations (N1–N4 implemented)
+#### Surface destinations (N1–N5 implemented)
 
 **Two independent selections.** A vessel target is for rendezvous and docking. A destination is a fixed point on a celestial body. A pilot can follow both at once. Selecting or clearing a destination must not change the vessel target, docking ports, manoeuvres or autopilot. Surface guidance is visual; it does not steer the vehicle.
 
@@ -1136,7 +1136,7 @@ Closest approach is marked with distance, speed and time in all views.
 
 **Destinations window.** Start on the current celestial body. Let the player choose another body and list names under *Bases*, *Discovered* and *My locations*. No distance or bearing columns. Select or clear a destination, mark the current location, and rename or delete personal waypoints only. The Inspector parameter `pause_on_navigation` defaults to `true`, so a jet does not fly on while the player types a name. When disabled, opening the window leaves simulation running. Closing it restores the previous pause state; it must not resume a game that was already paused.
 
-**Guidance.** Keep pink for vessels. Use a small cyan outline square on a vertical stick for a surface destination, consistently in the view, on the navigation ball and on the planetary map. Show only the selected destination’s name, surface distance and bearing on the HUD. Use an edge arrow when it is off screen. Follow the shortest route over the sphere, with bearing clockwise from local geographical north. Beyond the horizon, indicate the horizontal direction of travel, not a line through the planet.
+**Guidance.** Keep pink for vessels. Use a small cyan outline square on a vertical stick for a surface destination, consistently in the view, on the navigation ball and on the planetary map. Show only the selected destination’s name, surface distance and bearing on the HUD. Use an edge arrow when it is off screen. Follow the shortest route over the sphere, with bearing clockwise from local geographical north. The navigation ball shows the horizontal course. The world flag and edge arrow point directly at the destination, even through the planet. Dim both when the line of sight crosses the planetary sphere. Crossing the horizon changes the tint, not the projection. Local obstructions such as mountains do not affect the tint.
 
 **Discovery and saving.** The agency shares discoveries and personal waypoints across crew and vehicles in one saved game. Each vehicle remembers its own selection. Store a stable identifier, name, kind, celestial body identifier, latitude and longitude, not scene coordinates. A mark in flight records the ground directly below. Keep a destination selected across interplanetary travel; show local surface guidance only on its own body. A new game starts with known bases only. Older saves without navigation data must still load.
 
@@ -1150,6 +1150,7 @@ Closest approach is marked with distance, speed and time in all views.
 | N2 | **Implemented:** destinations window, optional pause, named personal waypoints and saved selections. The mark captures the location before the player types. Deleting a waypoint clears it for every vehicle and the walker. |
 | N3 | **Implemented:** automatic village discovery and shared, saved, read-only destinations. |
 | N4 | **Implemented:** surface flags on the rotating map, inspection and interplanetary destination selection. |
+| N5 | **Implemented:** direct projection of the selected surface flag and edge arrow, dimmed beyond the horizon. |
 
 ### 6.11 Astronaut and residents
 
@@ -2083,7 +2084,7 @@ Practices that make this reliable:
 | 31 | Launch pad | **Empty**, until the player brings a rocket. Only the main menu shows one |
 | 32 | Radiation | **A dose for everybody; at the limit home, glowing blue.** No storms for now; glow and ticks only at the base |
 | 33 | Who sits where | **The player decides, always.** Nothing moves people by itself, not even the autopilot |
-| 34 | Surface navigation | **Implemented, N1–N4 (section 6.10).** H selects or clears home. K opens the shared catalogue of bases, discoveries and personal waypoints. *Show on map* inspects a place without selecting it. Surface guidance stays independent of vessel targeting and autopilot. |
+| 34 | Surface navigation | **Implemented, N1–N5 (section 6.10).** H selects or clears home. K opens the shared catalogue of bases, discoveries and personal waypoints. *Show on map* inspects a place without selecting it. Surface guidance stays independent of vessel targeting and autopilot. |
 | 35 | Aircraft performance | **Parts and design determine performance.** No artificial speeds or per-aircraft exceptions. Diagnose drag before tuning handling (A8, section 6.9). |
 | 36 | Olympus Mons | **Regular giant cone, 7 km high and 40 km across.** A strong skyline from the surface takes precedence over real proportions. One summit crater (section 6.6, R1). |
 | 37 | Mars exploration | **Players discover the terrain themselves.** No built-in landmark markers, selectable destinations or automatic discovery entries for Martian features. Personal waypoints remain available. |

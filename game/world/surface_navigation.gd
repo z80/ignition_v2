@@ -3,6 +3,7 @@ extends Control
 ## Guidance to a fixed place on a rotating body. Never steers the vehicle.
 
 const CYAN := Color(0.25, 0.96, 1.0)
+const BEYOND_HORIZON := Color(0.16, 0.62, 0.66)
 const INK := Color(0.015, 0.07, 0.09, 0.9)
 
 class Destination:
@@ -27,8 +28,9 @@ var destination: Destination
 var metres := 0.0
 var bearing := NAN ## Clockwise from north. Undefined at the destination and its antipode.
 var direction := Vector3.ZERO ## Horizontal, in the current world frame.
-var _ground := Vector3.ZERO
-var _vertical := Vector3.UP
+var _marker_point := Vector3.ZERO
+var _body_centre := Vector3.ZERO
+var _radius := 0.0
 
 
 func _init() -> void:
@@ -136,15 +138,18 @@ func guide(world: IgnWorldView, observer: Vector3, selected: Destination) -> voi
 	if not visible:
 		return
 	var here := world.get_place(observer)
-	var result := course(here, selected.place, world.get_body_def().radius_km * 1000.0)
+	_radius = world.get_body_def().radius_km * 1000.0
+	var result := course(here, selected.place, _radius)
 	metres = result.x
 	bearing = result.y
 	if is_finite(bearing):
 		var frame := world.get_place_transform(here.x, here.y, 0.0, 0.0).basis
 		var angle := deg_to_rad(bearing)
 		direction = frame.x * sin(angle) - frame.z * cos(angle)
-		_ground = world.get_point(selected.place.x, selected.place.y)
-		_vertical = world.get_vertical(_ground)
+	var ground := world.get_point(selected.place.x, selected.place.y)
+	var vertical := world.get_vertical(ground)
+	_marker_point = ground + vertical * 1.5
+	_body_centre = ground - vertical * (_radius + world.get_height_of(ground))
 	queue_redraw()
 
 
@@ -162,7 +167,7 @@ func _draw() -> void:
 		return
 	var s := MenuLook.get_scale(get_viewport())
 	var camera := get_viewport().get_camera_3d()
-	if camera and direction != Vector3.ZERO:
+	if camera and metres >= 1.0:
 		_draw_marker(camera, s)
 	var rect := Rect2(size - Vector2(270, 80) * s, Vector2(260, 70) * s)
 	var panel := StyleBoxFlat.new()
@@ -184,19 +189,24 @@ func _draw() -> void:
 	draw_string(font, rect.position + Vector2(46, 54) * s, readout, HORIZONTAL_ALIGNMENT_LEFT, 202 * s, roundi(18 * s), Color.WHITE)
 
 
+func _marker_tint(eye: Vector3) -> Color:
+	# Only a segment through the planet obscures the flag. An elevated destination
+	# can still be visible above the horizon. Local terrain is not tested here.
+	var nearest := Geometry3D.get_closest_point_to_segment(_body_centre, eye, _marker_point)
+	return BEYOND_HORIZON if nearest.distance_squared_to(_body_centre) < _radius * _radius else CYAN
+
+
 func _draw_marker(camera: Camera3D, s: float) -> void:
-	# Over the horizon mark the course, not a point below the ground.
-	var eye := camera.global_position
-	var beyond := (eye - _ground).dot(_vertical) < 0.0
-	var point := eye + direction * 100.0 if beyond else _ground + _vertical * 1.5
-	var local := camera.to_local(point)
+	# Project the same point on either side of the horizon. Only the navball uses the course.
+	var tint := _marker_tint(camera.global_position)
+	var local := camera.to_local(_marker_point)
 	var centre := size * 0.5
 	var margin := Vector2(42, 95) * s
 	var limits := (centre - margin).max(Vector2.ONE)
 	if local.z < -camera.near:
-		var at := camera.unproject_position(point)
+		var at := camera.unproject_position(_marker_point)
 		if Rect2(centre - limits, 2.0 * limits).has_point(at):
-			flag(self, at, s)
+			flag(self, at, s, tint)
 			return
 	var way := Vector2(local.x, -local.y).normalized()
 	if way.is_zero_approx():
@@ -204,5 +214,5 @@ func _draw_marker(camera: Camera3D, s: float) -> void:
 	var edge := centre + way / maxf(absf(way.x) / limits.x, absf(way.y) / limits.y)
 	var side := way.orthogonal() * 7 * s
 	var point_at := edge + way * 14 * s
-	draw_colored_polygon(PackedVector2Array([point_at, edge + side, edge - side]), CYAN)
-	flag(self, edge - way * 14 * s, s)
+	draw_colored_polygon(PackedVector2Array([point_at, edge + side, edge - side]), tint)
+	flag(self, edge - way * 14 * s, s, tint)

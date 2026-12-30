@@ -162,7 +162,7 @@ Stages are arranged automatically; the small arrows change the order. *Balance* 
 
 ## Flying
 
-**Finding home.** Press **H** on foot or in flight to select the centre of the base, between the pad and the hangar. Press it again to clear the destination. The cyan square on a stem marks home; an arrow points to it when it is off screen. The lower-right readout gives surface distance and bearing clockwise from north. Beyond the horizon, follow the cyan course along the surface, not down through the planet. The same symbol appears on the flight attitude ball. At the destination the bearing is undefined and shown as a dash.
+**Finding home.** Press **H** on foot or in flight to select the centre of the base, between the pad and the hangar. Press it again to clear the destination. The cyan square on a stem marks home; an arrow points to it when it is off screen. The lower-right readout gives surface distance and bearing clockwise from north. The flag and arrow dim when the planet blocks your view. They still point directly at the destination. To fly there, follow the cyan symbol on the attitude ball along the surface rather than diving towards the dim flag. At the destination the bearing is undefined and shown as a dash.
 
 Each vehicle and the on-foot view remember separate selections, including across saves. Guidance appears only when you are at the selected planet or moon. **H** does not steer, change your pink vessel target or affect docking. Rebind it under *Settings → Controls → Navigation*. In the hangar, **H** still switches the editor view.
 
