@@ -161,18 +161,8 @@ func test_jet_manual_pitch() -> void:
 	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
 	var elevation := world.get_height_of(Vector3.ZERO)
 	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
-		var plane := _design(title).build()
-		plane.world = world
-		tree.root.add_child(plane)
-		plane.set_process(false)
-		plane.set_physics_process(false)
-		plane.gear_up = true
-		plane._update_shape()
-		while not plane.core.is_shape_ready():
-			await tree.process_frame
-		var pilot := Pilot.new()
-		pilot.vessel = plane
-		pilot.active = true
+		var pilot := await _manual_pilot(title)
+		var plane := pilot.vessel
 		var initial := plane.core
 		world.place(&"home", Villages.PAD.x, Villages.PAD.y, 1500.0 - elevation)
 		for att in [false, true]:
@@ -236,3 +226,99 @@ func _pull(pilot: Pilot, speed: float, dive: int, bank: int, input := 1.0) -> Di
 	check(core.turn == Vector3.ZERO, "release returns pitch to neutral")
 	check(core.hold == (IgnVessel.HOLD_ATTITUDE if pilot.holds else IgnVessel.HOLD_OFF), "ATT switch retained")
 	return {"loss": 1500.0 - at.height, "heading": absf(heading), "vertical": at.vertical_speed}
+
+
+func _manual_pilot(title: StringName) -> Pilot:
+	var plane := _design(title).build()
+	plane.world = world
+	tree.root.add_child(plane)
+	plane.set_process(false)
+	plane.set_physics_process(false)
+	plane.gear_up = true
+	plane._update_shape()
+	while not plane.core.is_shape_ready():
+		await tree.process_frame
+	var pilot := Pilot.new()
+	pilot.vessel = plane
+	pilot.active = true
+	return pilot
+
+
+# A8.3b. One second on the control, one second released. Measure track separately from heading.
+func test_jet_manual_lateral() -> void:
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
+	var elevation := world.get_height_of(Vector3.ZERO)
+	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
+		var pilot := await _manual_pilot(title)
+		var plane := pilot.vessel
+		var initial := plane.core
+		for att in [false, true]:
+			pilot.holds = att
+			var label := "%s, ATT %s" % [title, att]
+			world.place(&"home", Villages.PAD.x, Villages.PAD.y, 1500.0 - elevation)
+			for side in ["left", "right"]:
+				var sign_of_turn := 1.0 if side == "right" else -1.0
+				plane.core = initial.copy()
+				var roll := _lateral(pilot, 1500, 340, "roll_" + side, 1.0)
+				check(sign_of_turn * roll.bank > 45 and absf(roll.bank) < 120, "%s: roll %s" % [label, side])
+				check(absf(roll.rate) < 10, "%s: roll subsides after release" % label)
+				plane.core = initial.copy()
+				var yaw := _lateral(pilot, 1500, 340, "yaw_" + side, 1.0)
+				check(sign_of_turn * yaw.track > 0.45 and sign_of_turn * yaw.nose > 0.8, "%s: yaw %s" % [label, side])
+				check(yaw.slip < 4 and absf(yaw.bank) < 15, "%s: bounded rudder coupling" % label)
+				plane.core = initial.copy()
+				var gentle := _lateral(pilot, 1500, 340, "roll_" + side, 0.5)
+				check(sign_of_turn * gentle.bank > 5 and absf(gentle.bank) < absf(roll.bank), "%s: partial roll" % label)
+			world.place(&"home", Villages.PAD.x, Villages.PAD.y, 5000.0 - elevation)
+			plane.core = initial.copy()
+			var data := plane.core.write()
+			for part in data.parts:
+				part.fuel *= 0.25
+			plane.core.read(data)
+			var high := _lateral(pilot, 5000, 238, &"roll_right", 1.0)
+			check(high.bank > 30 and high.rollrate < 150, "%s: thin-air roll" % label)
+		plane.core = initial
+		pilot.free()
+		plane.free()
+
+
+func _lateral(pilot: Pilot, height: float, speed: float, action: StringName, amount: float) -> Dictionary:
+	var plane := pilot.vessel
+	var core := plane.core
+	core.activate_stage()
+	core.throttle = 1.0
+	core.afterburner = true
+	core.hold = IgnVessel.HOLD_OFF
+	var radius := world.get_body_def().radius_km * 1000.0 + height
+	_trim(core, speed, radius)
+	plane.instruments = core.get_instruments(world)
+	var result := {}
+	var peak_slip := 0.0
+	var peak_rate := 0.0
+	Input.action_press(action, amount)
+	for tick in 2 * HZ:
+		if tick == HZ:
+			Input.action_release(action)
+		if tick % 2 == 0:
+			pilot._process(2.0 / HZ)
+		var alive := core.fly(world, 1.0 / HZ, true)
+		plane.instruments = core.get_instruments(world)
+		var at := plane.instruments
+		var basis := Basis(at.turn)
+		var spin := basis.inverse() * core.get_ground_spin(world)
+		peak_rate = maxf(peak_rate, absf(rad_to_deg(spin.y)))
+		peak_slip = maxf(peak_slip, absf(rad_to_deg(asin(at.air_velocity.normalized().x))))
+		if not alive:
+			check(false, "impact")
+			break
+		if tick == HZ - 1:
+			result.bank = rad_to_deg(atan2(-basis.x.dot(at.up), basis.z.dot(at.up)))
+			result.nose = rad_to_deg(atan2(at.nose.dot(Vector3.LEFT), at.nose.dot(Vector3.BACK)))
+			result.track = rad_to_deg(atan2(at.surface_direction.dot(Vector3.LEFT), at.surface_direction.dot(Vector3.BACK)))
+		if tick == 2 * HZ - 1:
+			result.rate = rad_to_deg(spin.y)
+	Input.action_release(action)
+	result.slip = peak_slip
+	check(core.turn == Vector3.ZERO, "lateral release returns to neutral")
+	result.rollrate = peak_rate
+	return result

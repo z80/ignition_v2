@@ -126,7 +126,7 @@ struct Controls {
 	bool jets = false; // The cold gas thrusters are switched on.
 	Vec3 push; // What they should do besides turning: m/s^2, axes of the vessel.
 	bool afterburner = false;
-	bool jet_stick = false; // Manual jet cockpit input; turn.x is the unscaled pitch stick.
+	bool jet_stick = false; // Manual jet cockpit input; turn contains raw stick and pedals.
 };
 
 class Vessel {

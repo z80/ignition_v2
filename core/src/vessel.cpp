@@ -374,20 +374,43 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 			}
 		}
 	}
-	Vec3 torque = wanted_torque(controls, m, w, strength + by_gas);
-	constexpr double approach = 4200.0, transition = 8000.0, travel = 14000.0; // Pa
-	if (controls.jet_stick && controls.turn.x != 0.0 && out.pressure > approach) {
-		// Direct elevator authority on a hard pull, even with ATT. Blend out of the
-		// normal servo near centre and at approach speeds; leave the other axes alone.
-		const double stick = std::clamp(controls.turn.x, -1.0, 1.0);
-		const double excess = out.pressure - approach;
-		const double weight = controls.hold == Controls::Hold::Off ? 1.0 : std::abs(stick);
-		const double blend = std::min(excess / transition, 1.0) * weight;
+	const Vec3 available = strength + by_gas;
+	Vec3 torque = wanted_torque(controls, m, w, available);
+	constexpr double approach = 4200.0, transition = 8000.0; // Pa
+	if (controls.jet_stick && out.pressure > 0.0 && controls.turn.length_squared() > 0.0) {
+		// Blend into direct surface control independently on each commanded axis.
+		// At centre, keep the original ATT servo, including its rate damping.
+		const auto manual = [&](double &axis, double authority, double input, double pressure, double travel, double damping) {
+			if (input == 0.0 || pressure <= approach) {
+				return;
+			}
+			const double excess = pressure - approach;
+			const double fade = std::min(excess / transition, 1.0);
+			const double stick = std::clamp(input, -1.0, 1.0);
+			const double weight = controls.hold == Controls::Hold::Off ? 1.0 : std::abs(stick);
+			const double command = stick * travel / (travel + excess) / (1.0 + damping * damping);
+			axis += fade * weight * (command * authority - axis);
+		};
 		// Speed times pitch rate approximates normal acceleration in a steady pull.
 		// Soften sustained turns, never the input that reverses one. Not a hard g cap.
-		const double pull = spin.x * stick > 0.0 ? fast * spin.x / (9.0 * standard_gravity) : 0.0;
-		const double manual = stick * travel / (travel + excess) / (1.0 + pull * pull);
-		torque.x += blend * (manual * (strength.x + by_gas.x) - torque.x);
+		const double pull = spin.x * controls.turn.x > 0.0 ? fast * spin.x / (9.0 * standard_gravity) : 0.0;
+		manual(torque.x, available.x, controls.turn.x, out.pressure, 14000.0, pull);
+		// In thin air, aerodynamic rate damping weakens at the same dynamic pressure.
+		// Schedule lateral travel with a reference density floor (kg/m³) only;
+		// forces and available torque still use the actual atmosphere.
+		const double lateral = std::max(out.pressure, 0.5 * 0.75 * fast * fast);
+		// Half the scheduled travel at 1.6 rad/s roll or 0.32 rad/s yaw.
+		const double roll = spin.y * controls.turn.y > 0.0 ? spin.y / 1.6 : 0.0;
+		manual(torque.y, available.y, controls.turn.y, lateral, 18000.0, roll);
+		const double yaw = spin.z * controls.turn.z > 0.0 ? spin.z / 0.32 : 0.0;
+		manual(torque.z, available.z, controls.turn.z, lateral, 13000.0, yaw);
+		// Rudder-induced sideslip can also roll the wings. Use aileron authority
+		// to damp that rate while on the pedals; yield to deliberate bank input.
+		const double pedals = std::min(std::abs(controls.turn.z), 1.0);
+		const double free_roll = 1.0 - std::min(std::abs(controls.turn.y), 1.0);
+		const double counter = std::clamp(spin.y * 0.15, -0.15, 0.15);
+		const double fade = std::clamp((lateral - approach) / transition, 0.0, 1.0);
+		torque.y -= fade * pedals * free_roll * counter * strength.y;
 	}
 	const auto share = [](double wanted, double strong) { return strong > 0.0 ? std::clamp(wanted / strong, -1.0, 1.0) : 0.0; };
 	const Vec3 part_of(share(torque.x, strength.x), share(torque.y, strength.y), share(torque.z, strength.z));

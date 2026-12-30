@@ -197,10 +197,8 @@ func _process(delta: float) -> void:
 		autopilot = false
 		aim = Aim.NONE
 	if vessel.jet_cockpit and vessel.aircraft:
-		# The core schedules manual pitch each physics step. Keep the lateral limits.
-		var pressure: float = vessel.instruments.get("air_pressure", 0.0)
-		var lateral := clampf(4200.0 / maxf(pressure, 1.0), 0.12, 1.0)
-		core.set_jet_turn(Vector3(turn.x, turn.y * lateral, turn.z * lateral))
+		# The flight core schedules each axis at the current dynamic pressure.
+		core.set_jet_turn(turn)
 	else:
 		core.turn = turn
 	vessel.brakes = Input.is_action_pressed(&"wheel_brake")

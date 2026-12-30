@@ -381,10 +381,15 @@ func _physics_process(delta: float) -> void:
 	apply_central_force(push[0])
 	apply_torque(push[1])
 	wheels_down = 0
+	var steering := core.turn.z
+	if not gear_up and jet_cockpit and aircraft:
+		# Keep the nosewheel's original high-speed limit independent of rudder travel.
+		var pressure: float = instruments.get("air_pressure", 0.0)
+		steering *= clampf(4200.0 / maxf(pressure, 1.0), 0.12, 1.0)
 	for gear in landing_gear:
 		if gear_up:
 			break
-		gear.roll(self, core.turn.z, brakes, delta)
+		gear.roll(self, steering, brakes, delta)
 		if gear.touching:
 			wheels_down += 1
 	ground_velocity = linear_velocity

@@ -867,7 +867,7 @@ The hangar regression with a tapered main pair, rectangular tail pair and single
 |---|---|
 | A8.1 | **Implemented:** aircraft use local +Z at the top of the ball, rockets retain -Z. The horizon, velocity, retrograde, guidance, vessel target and surface destination use the same frame. Checked level flight, pitch, bank and inversion; no change to steering or physics. |
 | A8.2 | **A8.2a–e complete:** nacelle geometry, connection-aware openings, effective resistance, thermal shielding and comparative flight testing. Longer-run handling issues are tracked separately in A8.3. |
-| A8.3 | **A8.3a implemented:** manual jet pitch. Next: lateral control, ATT, propeller handling and extended regression tests. Retain stalls and natural turning inertia. |
+| A8.3 | **A8.3a–b implemented:** manual jet pitch, roll and yaw. Next: ATT, propeller handling and extended regression tests. Retain stalls and natural turning inertia. |
 | A8.4 | Add flight-envelope regression tests using the player input path, not just direct core commands. Cover level acceleration, banked turns, rudder response, stall recovery and pull-outs from 10–15° descents with measured altitude loss. Retain takeoff, landing and rocket checks. |
 
 **Why this order.** At 1,500 m, gear up and full throttle, the initial force comparison found the Ravens close to zero net forward force near Mach 0.7 dry and 0.84 boosted. Removing the engine-stack meshes only from a diagnostic wind calculation greatly reduced frontal resistance. These are observations, not target speeds. Isolate the cause before tuning handling: a drag correction changes the flight envelope. The existing jet takeoff tests bypass the manual pressure limiter.
@@ -994,7 +994,23 @@ Both Ravens passed Mach 1 dry and entered the adjustable spike’s operating ran
 
 All 72 original 10°/15° dives per mode recovered (previously 69 off and 23 on). The expanded 864-dive sweep included 30° descents, Mach 0.5–1.35, 150–5,000 m ASL and full/quarter tanks. Peak resultant load was 9.93 g. At 150 m ASL only two of 72 steep dives recovered. These are simulated airborne starts without reaction delay, not minimum safe altitudes. `test_jet_manual_pitch` keeps representative dives, banked pulls, partial input and release in regression coverage.
 
-**Remaining A8.3:** (b) roll and yaw; (c) ATT response and stabilization; (d) Skylark trim and control authority; (e) extended handling regression, including the Raven oscillation above. Separate aircraft dynamics from test-pilot feedback and run beyond two minutes.
+##### A8.3b — manual jet roll and yaw (implemented)
+
+**Change.** Send unscaled lateral input to the flight core. As for pitch, blend each commanded axis independently from the normal response to direct control. Roll and rudder use different travel scales (18 and 13 kPa) and soften as the aircraft rotates with the command (half scheduled travel at 1.6 and 0.32 rad/s respectively). Opposite inputs retain reversal authority. In thin air, use a minimum reference density of 0.75 kg/m³ for the lateral travel schedule only: air forces and torque authority still come from the real atmosphere and fitted parts. Preserve the nosewheel's separate high-speed steering limit.
+
+**Rudder coupling.** While the pilot presses a pedal, use up to 15% of available roll authority to damp induced roll rate. This fades out with deliberate roll input; it does not seek wings-level or continue after pedal release. Rudder is for course corrections, not a substitute for banking and pulling.
+
+**Verification.** Start in level trim at Mach 1 and 1,500 m ASL, full tanks and reheat, gear up. Apply full right roll or right rudder separately for one second. Pairs show ATT off / on. Track is the direction of surface velocity, not nose heading.
+
+| Aircraft | Bank before | Bank after | Rudder track change before | Rudder track change after |
+|---|---:|---:|---:|---:|
+| Peregrine | 30.0° / 2.1° | 57.0° / 57.0° | 0.27° / 0.20° | 0.56° / 0.59° |
+| Raven | 81.5° / 2.9° | 98.3° / 99.2° | 0.34° / 0.18° | 0.57° / 0.56° |
+| Raven Mk II | 77.8° / 3.5° | 95.9° / 97.5° | 0.54° / 0.30° | 0.78° / 0.76° |
+
+`test_jet_manual_lateral` checks both directions, partial roll, release, rudder coupling and light-fuel roll at 5,000 m. The thin-air guard limits the commanded roll, not subsequent coasting: with ATT off, a quarter-fuel Raven at 170 m/s and 5,000 m went from 91° at release to 160° a second later. At that altitude and speed Peregrine's nose moved right on right rudder but its track initially moved slightly left. These short pulses do not establish sustained stability.
+
+**Remaining A8.3:** (c) ATT response and stabilization, including release behaviour; (d) Skylark trim and control authority; (e) extended handling regression, including the Raven oscillation above. Separate aircraft dynamics from test-pilot feedback and run beyond two minutes.
 
 **Later:** Structural failure (A7.2) remains deferred. Wing fuel storage, engine groups and spaceplanes remain future work.
 
