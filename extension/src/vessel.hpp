@@ -32,7 +32,8 @@ public:
 	// Triangles of all visible parts, in the axes of the vessel. The air forces follow from them; the
 	// calculation takes a moment and happens in the background.
 	// Optional ordered part name -> exclusive end in the face vertex array.
-	void set_shape(const godot::PackedVector3Array &faces, bool paired = false, const godot::Dictionary &part_ends = {});
+	// Optional part name -> extra thermal triangles in vessel coordinates (not pressure faces).
+	void set_shape(const godot::PackedVector3Array &faces, bool paired = false, const godot::Dictionary &part_ends = {}, const godot::Dictionary &thermal_faces = {});
 	// Flow points downstream in vessel axes. Empty until current ownership is available.
 	godot::Dictionary get_exposed_areas(const godot::Vector3 &flow);
 	static godot::Dictionary build_wing(const godot::Array &sections, double dihedral, bool port, const godot::Vector3 &cut);

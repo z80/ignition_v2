@@ -195,6 +195,11 @@ func wind_faces_of(model: MeshInstance3D, _open_joint := false) -> PackedVector3
 	return model.mesh.get_faces()
 
 
+## Additional exterior faces in part coordinates that receive heat but already have analytical drag.
+func thermal_faces(_open_joint: bool) -> PackedVector3Array:
+	return PackedVector3Array()
+
+
 ## Meshes or shapes of this part, also those that a module moves, but not those of parts attached to it.
 func get_own(type: String) -> Array[Node3D]:
 	var found: Array[Node3D] = []

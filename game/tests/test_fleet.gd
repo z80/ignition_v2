@@ -140,6 +140,30 @@ func test_a73c_empty_tank_and_simultaneous_loss() -> void:
 	check(fleet.get_ships().is_empty(), "no empty vessel left")
 
 
+func test_nacelle_thermal_separation() -> void:
+	var plane := _in_orbit(&"Raven Mk II", 60000, 60000)
+	var ducts := plane.design.parts.filter(func(p: VesselDesign.Part) -> bool: return p.id == &"intake_adjustable")
+	var left: StringName = ducts[0].name
+	var right: StringName = ducts[1].name
+	var left_engine: StringName = plane.design.parts[ducts[0].parent].name
+	var right_engine: StringName = plane.design.parts[ducts[1].parent].name
+	while not plane.core.is_shape_ready():
+		await tree.process_frame
+	var front := plane.core.get_exposed_areas(Vector3.DOWN)
+	check(front[left] > 0.5 and front[right] > 0.5, "both intakes catch the flow")
+	check_near(front[left_engine] + front[right_engine], 0.0, 0.01, "both motors shielded")
+	var before := plane.core.copy()
+	_heat(plane, {left: 700.0})
+	while not plane.core.is_shape_ready():
+		await tree.process_frame
+	var after_loss := plane.core.get_exposed_areas(Vector3.DOWN)
+	check(not after_loss.has(left) and after_loss.has(right), "lost intake no longer intercepts heat")
+	check(after_loss[left_engine] > 0.5, "newly exposed motor front")
+	check_near(after_loss[right_engine], 0.0, 0.01, "the other motor stays shielded")
+	check_near(after_loss[right], front[right], 0.02, "other inlet retains exposure")
+	check_equal(before.get_exposed_areas(Vector3.DOWN), front, "prediction copy retains original owners")
+
+
 func test_a73c_warning_and_wing_failure() -> void:
 	var plane := _in_orbit(&"Raven Mk II", 60000, 60000)
 	var wings := plane.design.parts.filter(func(p: VesselDesign.Part) -> bool: return p.id == &"wing_cranked")

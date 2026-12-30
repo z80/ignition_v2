@@ -54,6 +54,7 @@ const INTAKE := [
 static var _spikes: Dictionary[int, ArrayMesh] = {}
 static var _skins: Dictionary[int, ArrayMesh] = {}
 static var _jackets: Dictionary[int, PackedVector3Array] = {}
+static var _heat_skins: Dictionary[int, PackedVector3Array] = {}
 static var _motor_front := PackedVector3Array()
 static var _hulls: Dictionary[int, ConvexPolygonShape3D] = {}
 static var _intakes: Dictionary[int, ConvexPolygonShape3D] = {}
@@ -95,6 +96,15 @@ func wind_faces_of(model: MeshInstance3D, open_joint := false) -> PackedVector3A
 		# Pressure projection is two-sided. Mirror the points like the visual mesh.
 		return Transform3D(FLIP, Vector3.ZERO) * jacket if reflected else jacket
 	return super(model, open_joint)
+
+
+func thermal_faces(open_joint: bool) -> PackedVector3Array:
+	# A disconnected intake or extension already uses its full mesh. The core
+	# filters out a motor's outlet if there is an extension downstream.
+	if not _heat_skins.has(form) or (not open_joint and form != Form.TURBOJET):
+		return PackedVector3Array()
+	var skin := _heat_skins[form]
+	return Transform3D(FLIP, Vector3.ZERO) * skin if reflected else skin
 
 
 func _notification(what: int) -> void:
@@ -141,6 +151,9 @@ func _build_skin() -> void:
 					stations.append(Vector3(0.73, 0.195, 0))
 				_build_spike()
 	var exhaust := form == Form.TURBOJET or form == Form.AFTERBURNER
+	var thermal := SurfaceTool.new() if exhaust or form >= Form.STANDARD else null
+	if thermal:
+		thermal.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var jacket := SurfaceTool.new() if exhaust else null
 	if jacket:
 		jacket.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -172,6 +185,9 @@ func _build_skin() -> void:
 		surface.set_uv2(Vector2(finish, 0))
 		if previous.is_empty():
 			AIRFRAME._cap(surface, ring, Vector3.UP * station.x, true)
+			if exhaust:
+				# Reverse flow meets the recessed exhaust disk, not the intake through the motor.
+				AIRFRAME._cap(thermal, ring, Vector3.UP * station.x, true)
 		else:
 			surface.set_smooth_group(2 + finish)
 			AIRFRAME._join(surface, previous, ring)
@@ -179,7 +195,19 @@ func _build_skin() -> void:
 			# Neither disk, the bore nor the flat annulus belongs in the wind mesh.
 			if jacket and k > OUTER_LIP:
 				AIRFRAME._join(jacket, previous, ring)
+			# For heat only, trace the real recesses to their end faces. A ray
+			# through the duct must not heat a second part behind the compressor.
+			if (exhaust and k <= OUTER_LIP) or form >= Form.STANDARD:
+				AIRFRAME._join(thermal, previous, ring)
 		previous = ring
+	if thermal:
+		if form >= Form.STANDARD:
+			AIRFRAME._cap(thermal, previous, Vector3.UP * previous[0].y, false)
+		var heat_faces := thermal.commit().get_faces()
+		if form > Form.STANDARD:
+			# Use the extended spike for this cached envelope, independent of preview Mach.
+			heat_faces.append_array(_spikes[form].get_faces())
+		_heat_skins[form] = heat_faces
 	if jacket:
 		_jackets[form] = jacket.commit().get_faces()
 	if form == Form.TURBOJET:

@@ -215,6 +215,39 @@ TEST_CASE("wind exposure: only the first surface owns each projected cell") {
 	}
 }
 
+TEST_CASE("nacelle: thermal-only geometry shields and heats without changing pressure or torque") {
+	const auto square = [](double y, double r) {
+		return std::vector<Vec3>{ { -r, y, -r }, { r, y, -r }, { r, y, r },
+			{ -r, y, -r }, { r, y, r }, { -r, y, r } };
+	};
+	const auto motor = square(0, 1);
+	const auto pressure = WindTable::paired(motor, 80, 40, { 2, { 0, 0 } });
+	for (double radius : { 0.5, 1.0, 2.0 }) {
+		auto mesh = motor;
+		const auto duct = square(1, radius);
+		mesh.insert(mesh.end(), duct.begin(), duct.end());
+		const auto heated = WindTable::paired(mesh, 80, 40, { 2, { 0, 0, 1, 1 }, 2 });
+		const auto front = heated.exposed_areas({ 0, -1, 0 });
+		REQUIRE(front.size() == 2);
+		CHECK(front[1] == doctest::Approx(4 * radius * radius));
+		CHECK(front[0] == doctest::Approx(std::max(0.0, 4 - front[1])));
+		const auto rear = heated.exposed_areas({ 0, 1, 0 });
+		CHECK(rear[0] == doctest::Approx(4));
+		CHECK(rear[1] == doctest::Approx(std::max(0.0, 4 * radius * radius - 4)));
+		for (const Vec3 &flow : { Vec3(0, -1, 0), Vec3(0, 1, 0), Vec3(1, -2, 3).normalized() }) {
+			CHECK((pressure.at(flow).force - heated.at(flow).force).length_squared() == 0);
+			CHECK((pressure.at(flow).torque - heated.at(flow).torque).length_squared() == 0);
+		}
+		Vessel v;
+		v.parts = { part("motor", -1, 0, 1, 1, 100), part("inlet", 0, 1, 1, 1, 100) };
+		v.wind = heated;
+		v.flight.motion.v = { 0, 340, 0 };
+		v.update_temperatures({ 1.225, 1.0 }, 0.1);
+		CHECK(v.parts[1].aero_flux > 0.0);
+		CHECK((v.parts[0].aero_flux > 0.0) == (radius < 1.0));
+	}
+}
+
 TEST_CASE("wind exposure: mirrored partial shadows, part order and heated area conservation") {
 	const auto body = turned({ { -1, 0 }, { -1, 0.5 }, { 1, 0.5 }, { 1, 0 } });
 	std::vector<Vec3> mesh;

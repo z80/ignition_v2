@@ -1178,6 +1178,38 @@ func test_nacelle_axial_resistance() -> void:
 		plane.free()
 
 
+func test_nacelle_heating_in_flight() -> void:
+	scene.design = ReadyMade.get_design(&"Raven")
+	scene.start_again()
+	var pose := Transform3D(Basis(Vector3.RIGHT, Vector3.FORWARD, Vector3.UP), Vector3.UP * 1500.0)
+	vessel.gear_up = true
+	vessel._update_shape()
+	while not vessel.core.is_shape_ready():
+		await tree.process_frame
+	var ducts := vessel.design.parts.filter(func(p: VesselDesign.Part) -> bool: return p.id == &"intake_adjustable")
+	var left: StringName = ducts[0].name
+	var right: StringName = ducts[1].name
+	var motor: StringName = vessel.design.parts[ducts[0].parent].name
+	var initial: float = vessel.core.get_part_state(left).temperature
+	vessel.core.from_body(world, pose, Vector3.FORWARD * 340.0, Vector3.ZERO)
+	vessel.core.get_push(world, 0.1)
+	var exposed := vessel.core.get_part_state(left)
+	check(exposed.temperature > initial and exposed.aero_flux > 0, "airflow heats the duct skin")
+	check_near(exposed.aero_flux, vessel.core.get_part_state(right).aero_flux, 1.0, "equal heat on mirrored inlets")
+	check_near(vessel.core.get_part_state(motor).aero_flux, 0.0, 0.1, "no heating through the compressor")
+	for side: float in [-1.0, 1.0]:
+		vessel.core.from_body(world, pose, Vector3.RIGHT * side * 340.0, Vector3.ZERO)
+		vessel.core.get_push(world, 0.05)
+		var a: float = vessel.core.get_part_state(left).aero_flux
+		var b: float = vessel.core.get_part_state(right).aero_flux
+		check((a - b) * side > 0, "windward inlet receives more heat")
+		if side > 0:
+			check(vessel.core.get_part_state(motor).aero_flux > 0, "side exposure heats the casing")
+	vessel.core.from_body(world, pose, Vector3.BACK * 340.0, Vector3.ZERO)
+	vessel.core.get_push(world, 0.05)
+	check_near(vessel.core.get_part_state(left).aero_flux, 0.0, 0.1, "reverse flow is blocked at the exhaust")
+
+
 func test_raven_takeoff() -> void:
 	await _takeoff_raven(ReadyMade.get_design(&"Raven"))
 

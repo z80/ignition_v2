@@ -21,6 +21,7 @@ WindForce look_with_the_wind(const std::vector<Vec3> &corners, const Vec3 &flow,
 struct WindOwners {
 	int parts = 0;
 	std::vector<int> triangle; // One part index per consecutive triple of corners.
+	int thermal_only = 0; // Trailing triangles with analytical drag: exposure and shielding only.
 };
 
 // The same for all directions, calculated once per shape.

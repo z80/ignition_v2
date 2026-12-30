@@ -9,14 +9,16 @@ namespace {
 constexpr double front_pressure = 0.95; // Air that hits a surface directly.
 constexpr double rear_suction = 0.22;
 
-WindForce project(const std::vector<Vec3> &corners, const Vec3 &flow, int cells, const WindOwners &owners, double *areas) {
+WindForce project(const std::vector<Vec3> &corners, const Vec3 &flow, int cells, const WindOwners &owners, double *areas, bool heat_only = false) {
 	WindForce out;
-	if (corners.size() < 3) {
+	const int count = static_cast<int>(corners.size() / 3) - (heat_only ? 0 : owners.thermal_only);
+	if (count < 1) {
 		return out;
 	}
 	const Vec3 x = flow.any_perpendicular(), y = flow.cross(x);
 	double low_x = 1e30, high_x = -1e30, low_y = 1e30, high_y = -1e30;
-	for (const Vec3 &p : corners) {
+	for (int i = 0; i < 3 * count; ++i) {
+		const Vec3 &p = corners[i];
 		low_x = std::min(low_x, p.dot(x));
 		high_x = std::max(high_x, p.dot(x));
 		low_y = std::min(low_y, p.dot(y));
@@ -29,7 +31,6 @@ WindForce project(const std::vector<Vec3> &corners, const Vec3 &flow, int cells,
 		int front_triangle = -1, rear_triangle = -1;
 	};
 	std::vector<Hit> grid(static_cast<size_t>(nx) * ny);
-	const int count = static_cast<int>(corners.size() / 3);
 	for (int t = 0; t < count; ++t) {
 		const Vec3 &a = corners[3 * t], &b = corners[3 * t + 1], &c = corners[3 * t + 2];
 		const double ax = (a.dot(x) - low_x) / size, ay = (a.dot(y) - low_y) / size, bx = (b.dot(x) - low_x) / size, by = (b.dot(y) - low_y) / size;
@@ -76,6 +77,9 @@ WindForce project(const std::vector<Vec3> &corners, const Vec3 &flow, int cells,
 			if (areas) {
 				areas[owners.triangle[hit.front_triangle]] += cell_area;
 			}
+			if (heat_only) {
+				continue;
+			}
 			const Vec3 beside = x * (low_x + (i + 0.5) * size) + y * (low_y + (j + 0.5) * size);
 			// Whichever way the triangle is turned: its outside is where the wind comes from.
 			Vec3 n = normal(hit.front_triangle);
@@ -113,7 +117,7 @@ WindTable WindTable::paired(const std::vector<Vec3> &corners, int directions, in
 }
 
 WindTable::WindTable(const std::vector<Vec3> &corners, int directions, int cells, const WindOwners &owners, bool mirror) {
-	if (directions < 2 || cells < 1) {
+	if (directions < 2 || cells < 1 || owners.thermal_only < 0 || owners.thermal_only > static_cast<int>(corners.size() / 3)) {
 		return;
 	}
 	std::shared_ptr<std::vector<double>> rows;
@@ -123,6 +127,12 @@ WindTable::WindTable(const std::vector<Vec3> &corners, int directions, int cells
 	}
 	const auto sample = [&](const std::vector<Vec3> &mesh, const Vec3 &flow) {
 		double *row = rows ? rows->data() + forces.size() * owners.parts : nullptr;
+		// Keep the pressure grid and its extents identical to the original. For
+		// thermal visibility all faces compete in one common depth buffer.
+		if (row && owners.thermal_only) {
+			project(mesh, flow, cells, owners, row, true);
+			row = nullptr;
+		}
 		return project(mesh, flow, cells, owners, row);
 	};
 	for (int i = 0; i < directions; ++i) {

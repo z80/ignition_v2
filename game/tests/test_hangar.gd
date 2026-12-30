@@ -1270,6 +1270,21 @@ func test_nacelle_wind_geometry() -> void:
 		part.free()
 
 
+func test_nacelle_thermal_geometry() -> void:
+	for id: StringName in [&"intake_standard", &"intake_fixed", &"intake_adjustable"]:
+		var part := PartCatalogue.make(id)
+		var exterior := part.thermal_faces(true)
+		check(not exterior.is_empty() and part.thermal_faces(false).is_empty(), "only open ducts need extra thermal faces")
+		for model: MeshInstance3D in part.get_own("MeshInstance3D"):
+			check(part.wind_faces_of(model, true).is_empty(), "no duplicate drag on the inlet or spike")
+			check(not part.wind_faces_of(model, false).is_empty(), "closed inlet uses actual skin")
+		part.call(&"set_intake_mach", 3.2)
+		check_equal(part.thermal_faces(true), exterior, "preview Mach cannot alter the cached thermal envelope")
+		part.reflect_part()
+		check_equal(part.thermal_faces(true), Transform3D(RocketPart.FLIP, Vector3.ZERO) * exterior, "mirrored thermal skin")
+		part.free()
+
+
 func test_nacelle_hangar_matches_flight() -> void:
 	var design := ReadyMade.get_design(&"Raven")
 	var root := Node3D.new()
@@ -1280,17 +1295,21 @@ func test_nacelle_hangar_matches_flight() -> void:
 	tree.root.add_child(plane)
 	while not facts.core.is_shape_ready() or not plane.core.is_shape_ready():
 		await tree.process_frame
-	for direction: Vector3 in [Vector3.DOWN, Vector3.RIGHT, Vector3.LEFT]:
+	for direction: Vector3 in [Vector3.DOWN, Vector3.UP, Vector3.RIGHT, Vector3.LEFT, Vector3(0.2, -1, 0).normalized()]:
 		var expected := facts.core.get_exposed_areas(direction)
 		var actual := plane.core.get_exposed_areas(direction)
 		var motors := 0.0
 		for part in design.parts:
+			check_near(actual[part.name], expected[part.name], 0.01, "same exposure in hangar and flight")
 			if part.id in [&"turbojet", &"afterburner"]:
-				check_near(actual[part.name], expected[part.name], 0.01, "same exposure in hangar and flight")
 				motors += actual[part.name]
-			if part.id == &"intake_adjustable":
-				check_equal(actual[part.name], 0.0, "intakes still use their own drag law")
-		if direction != Vector3.DOWN:
+			if part.id == &"intake_adjustable" and direction == Vector3.DOWN:
+				check(actual[part.name] > 0.5, "the inlet receives frontal heat")
+			if part.id == &"intake_adjustable" and direction == Vector3.UP:
+				check_near(actual[part.name], 0.0, 0.01, "no backwards heating through the exhaust")
+		if direction == Vector3.DOWN:
+			check_near(motors, 0.0, 0.01, "duct shields both nacelles head-on")
+		elif direction in [Vector3.LEFT, Vector3.RIGHT]:
 			check(motors > 0.5, "housing still exposed to crossflow")
 	plane.free()
 	root.free()
@@ -1307,7 +1326,7 @@ func test_a73_aircraft_exposure() -> void:
 		if part.id == &"wing_cranked":
 			mains.append(deployed[part.name])
 		if part.id == &"intake_adjustable":
-			check_equal(deployed[part.name], 0.0, "separate intake drag contributes no wind triangles")
+			check(deployed[part.name] > 0, "intake housing intercepts crossflow for heat only")
 	check(mains[0] > 5 and absf(mains[0] - mains[1]) < 0.02, "mirrored wing exposure")
 	plane.gear_up = true
 	plane._update_shape()

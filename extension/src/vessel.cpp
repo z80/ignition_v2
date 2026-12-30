@@ -128,18 +128,18 @@ Dictionary from_part(const ign::VesselPart &p) {
 // large numbers.
 // Identical geometry can be partitioned into different parts. Include each run's
 // owner and end in the key, not the names (renaming doesn't change geometry).
-using WindKey = std::tuple<size_t, bool, int, std::vector<std::pair<int, int>>>;
+using WindKey = std::tuple<size_t, bool, int, int, std::vector<std::pair<int, int>>>;
 std::map<WindKey, std::shared_future<ign::WindTable>> known;
 
 std::shared_future<ign::WindTable> wind_table_of(std::vector<ign::Vec3> corners, bool paired,
-		int parts, const std::vector<std::pair<int, int>> &runs) {
+		int parts, const std::vector<std::pair<int, int>> &runs, int thermal_only) {
 	size_t key = corners.size();
 	for (const ign::Vec3 &c : corners) {
 		for (const double x : { c.x, c.y, c.z }) {
 			key = key * 1099511628211ULL ^ std::hash<float>()(static_cast<float>(std::round(x * 1000.0)));
 		}
 	}
-	const WindKey lookup{ key, paired, parts, runs };
+	const WindKey lookup{ key, paired, parts, thermal_only, runs };
 	const auto found = known.find(lookup);
 	if (found != known.end()) {
 		return found->second;
@@ -149,9 +149,10 @@ std::shared_future<ign::WindTable> wind_table_of(std::vector<ign::Vec3> corners,
 			entry = entry->second.wait_for(std::chrono::seconds(0)) == std::future_status::ready ? known.erase(entry) : std::next(entry);
 		}
 	}
-	const std::shared_future<ign::WindTable> out = std::async(std::launch::async, [corners = std::move(corners), paired, parts, runs] {
+	const std::shared_future<ign::WindTable> out = std::async(std::launch::async, [corners = std::move(corners), paired, parts, runs, thermal_only] {
 		ign::WindOwners owners;
 		owners.parts = parts;
+		owners.thermal_only = thermal_only;
 		owners.triangle.reserve(corners.size() / 3);
 		for (const auto &[part, end] : runs) {
 			owners.triangle.resize(end / 3, part);
@@ -258,12 +259,13 @@ Dictionary IgnVessel::get_open_nacelles() const {
 	return open;
 }
 
-void IgnVessel::set_shape(const PackedVector3Array &faces, bool paired, const Dictionary &part_ends) {
+void IgnVessel::set_shape(const PackedVector3Array &faces, bool paired, const Dictionary &part_ends, const Dictionary &thermal_faces) {
 	// Resolve scene names on the main thread. Tree order can differ from core order
 	// after docking, loading or staging. Missing parts (e.g. stowed gear) get zero.
 	std::vector<std::pair<int, int>> runs;
+	std::map<std::string, int> index;
+	ERR_FAIL_COND(!thermal_faces.is_empty() && part_ends.is_empty());
 	if (!part_ends.is_empty()) {
-		std::map<std::string, int> index;
 		for (int i = 0; i < static_cast<int>(vessel.parts.size()); ++i) {
 			index[vessel.parts[i].name] = i;
 		}
@@ -291,8 +293,26 @@ void IgnVessel::set_shape(const PackedVector3Array &faces, bool paired, const Di
 		low = { std::min(low.x, c.x), std::min(low.y, c.y), std::min(low.z, c.z) };
 		high = { std::max(high.x, c.x), std::max(high.y, c.y), std::max(high.z, c.z) };
 	}
+	// Add these after computing the physical bounds. Do not expose the jet's
+	// internal exit lip when its extension is the actual terminal nozzle.
+	const Array extra_names = thermal_faces.keys();
+	for (int i = 0; i < extra_names.size(); ++i) {
+		const String name = extra_names[i];
+		const auto part = index.find(name.utf8().get_data());
+		ERR_FAIL_COND(part == index.end());
+		if (vessel.parts[part->second].turbojet && vessel.exhaust_extension(part->second) >= 0) {
+			continue;
+		}
+		const PackedVector3Array extra = thermal_faces[extra_names[i]];
+		ERR_FAIL_COND(extra.size() % 3 != 0);
+		for (int64_t k = 0; k < extra.size(); ++k) {
+			corners.push_back(to_core(extra[k]));
+		}
+		runs.emplace_back(part->second, static_cast<int>(corners.size()));
+	}
+	const int thermal_only = static_cast<int>((corners.size() - faces.size()) / 3);
 	vessel.wind.forget_exposure();
-	new_wind = wind_table_of(std::move(corners), paired, part_ends.is_empty() ? 0 : static_cast<int>(vessel.parts.size()), runs);
+	new_wind = wind_table_of(std::move(corners), paired, part_ends.is_empty() ? 0 : static_cast<int>(vessel.parts.size()), runs, thermal_only);
 }
 
 void IgnVessel::take_shape() {
@@ -1727,7 +1747,7 @@ void IgnVessel::read(const Dictionary &d) {
 
 void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_parts", "parts"), &IgnVessel::set_parts);
-	ClassDB::bind_method(D_METHOD("set_shape", "faces", "paired", "part_ends"), &IgnVessel::set_shape, DEFVAL(false), DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("set_shape", "faces", "paired", "part_ends", "thermal_faces"), &IgnVessel::set_shape, DEFVAL(false), DEFVAL(Dictionary()), DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("get_exposed_areas", "flow"), &IgnVessel::get_exposed_areas);
 	ClassDB::bind_static_method("IgnVessel", D_METHOD("build_wing", "sections", "dihedral", "port", "cut"), &IgnVessel::build_wing, DEFVAL(false), DEFVAL(Vector3()));
 	ClassDB::bind_method(D_METHOD("is_shape_ready"), &IgnVessel::is_shape_ready);

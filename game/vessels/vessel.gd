@@ -198,6 +198,7 @@ func _update_shape() -> void:
 	var faces := PackedVector3Array()
 	var part_ends := {}
 	var openings := core.get_open_nacelles()
+	var heat := {}
 	has_control_surfaces = false
 	landing_gear.clear()
 	wheels_down = 0
@@ -225,15 +226,19 @@ func _update_shape() -> void:
 		if part is WingPart:
 			faces.append_array(place * part.wind_faces)
 			has_control_surfaces = has_control_surfaces or part.flap != null
+		var open := openings.has(part_name)
+		var extra := part.thermal_faces(open)
+		if not extra.is_empty():
+			heat[part_name] = place * extra
 		var models := part.get_own("MeshInstance3D")
 		air_show.register_part(part, models)
 		for model: MeshInstance3D in models:
 			if not part is WingPart:
-				faces.append_array(place * part._relative(model) * part.wind_faces_of(model, openings.has(part_name)))
+				faces.append_array(place * part._relative(model) * part.wind_faces_of(model, open))
 			model.material_overlay = null
 		part_ends[part_name] = faces.size()
 	aircraft = cockpit and not landing_gear.is_empty()
-	core.set_shape(faces, _parts.values().any(func(part: RocketPart) -> bool: return part is WingPart), part_ends)
+	core.set_shape(faces, _parts.values().any(func(part: RocketPart) -> bool: return part is WingPart), part_ends, heat)
 	air_show.set_shape(faces)
 	lowest = Vector3(0.0, INF, 0.0)
 	for corner in faces:

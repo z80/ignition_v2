@@ -842,7 +842,7 @@ The hangar regression with a tapered main pair, rectangular tail pair and single
 
 **A7.3a — exposure to airflow.** The hangar and flight give each wind triangle a part owner. In each wind view, only the first triangle hit in a cell gets its projected area. A shield can therefore cover another part fully or partly, depending on orientation. This uses the existing wind grid, without changing drag or torque. Exact sampled directions, including both ends of a rocket, take their own measurement without blending in side views. Other directions interpolate nearby samples.
 
-`IgnVessel.get_exposed_areas(flow)` takes the direction the air moves in vessel coordinates and returns projected square metres by part name. Zero flow gives zero areas. Stowed wheels, propeller blades and separately modelled intake ducts contribute no triangles. Deployed wheels do. A replacement table never reports the previous assembly's areas: the dictionary is empty while a replacement is pending. Exposure alone does not change temperature or destroy parts.
+`IgnVessel.get_exposed_areas(flow)` takes the direction the air moves in vessel coordinates and returns projected square metres by part name. Zero flow gives zero areas. Stowed wheels and propeller blades contribute no triangles. Deployed wheels do. Open intakes contribute thermal faces but no pressure triangles (A8.2d). A replacement table never reports the previous assembly's areas: the dictionary is empty while a replacement is pending. Exposure alone does not change temperature or destroy parts.
 
 **A7.3b — part temperatures.** Every part has one effective skin temperature in kelvin. In the Godot inspector, *Thermal* sets the heat capacity, initial and failure temperatures, and emissivity. These are game tuning values, not material specifications or hangar upgrades. A zero capacity setting uses \(80\,\mathrm{J/(kg\,K)}\) times dry mass (minimum one kg). The two capsules and shields have their own presets. Fuel consumption does not change the capacity. Saves carry the current temperature, not the material settings. Staging and docking carry each part's temperature with it.
 
@@ -866,7 +866,7 @@ The hangar regression with a tapered main pair, rectangular tail pair and single
 | Step | Scope and acceptance checks |
 |---|---|
 | A8.1 | **Implemented:** aircraft use local +Z at the top of the ball, rockets retain -Z. The horizon, velocity, retrograde, guidance, vessel target and surface destination use the same frame. Checked level flight, pitch, bank and inversion; no change to steering or physics. |
-| A8.2 | **A8.2a–c implemented:** separate wind geometry, connection-aware openings and effective resistance. Heating, shielding and comparative flight checks remain in A8.2d–e. |
+| A8.2 | **A8.2a–d implemented:** separate wind geometry, connection-aware openings, effective resistance and thermal shielding. Comparative flight checks remain in A8.2e. |
 | A8.3 | Reassess manual pitch, roll and yaw separately across speed, altitude and fuel load. Check jet pressure limiting, trim and restoring moments; investigate the propeller aircraft separately. Retain stalls and natural turning inertia while ensuring useful control for recovery. |
 | A8.4 | Add flight-envelope regression tests using the player input path, not just direct core commands. Cover level acceleration, banked turns, rudder response, stall recovery and pull-outs from 10–15° descents with measured altitude loss. Retain takeoff, landing and rocket checks. |
 
@@ -893,12 +893,12 @@ The hangar regression with a tapered main pair, rectangular tail pair and single
 | A8.2a | **Implemented:** the hangar and flight use cached exterior faces from the turbojet and afterburner profiles, including mirrored petals and jacket. Caps, bores and flat lips are absent from the wind mesh, not the visual mesh. Collision hulls are unchanged. |
 | A8.2b | **Implemented:** resolve open mounting faces from the current part tree, socket positions, axes and docked-ship membership. Shared air supply is not a hole through the engine face. |
 | A8.2c | **Implemented:** charge effective inlet and rim losses per open intake, and outlet and rim losses once at the terminal nozzle of each turbojet. |
-| A8.2d | Verify hangar and flight consistency, wind exposure for heating, shielding and changes after separation. |
+| A8.2d | **Implemented:** separate thermal exposure for open intakes and terminal nozzles. Verified drag isolation, hangar/flight agreement, shielding and loss of an intake. |
 | A8.2e | Fly comparative dry and boosted profiles with gear retracted, including player-built aircraft. Verify transonic acceleration and record regression coverage before A8.3. |
 
 The diagnostic exterior-only geometry changed **net forward force** at Mach 1 with afterburners from +12.1 to +10.8 kN (Peregrine), −104.4 to +41.9 kN (Raven) and −101.3 to +44.9 kN (Raven Mk II). These samples balance vertical force and pitch moment independently at each speed. They are not attained speeds or an end-to-end flight test.
 
-**A8.2a verification.** The production wind meshes reproduced the exterior-only samples above. At Mach 0.7 and 10° sideslip, Raven and Raven Mk II still opposed the slip with 72.0 and 77.6 kN of total lateral force, respectively. In a separate short flight-core check starting at Mach 0.70 and 1,500 m, gear stowed and afterburners active, a scripted pitch/bank controller limited to the manual input envelope crossed Mach 1 in 10.09 s (Peregrine), 5.75 s (Raven) and 5.58 s (Raven Mk II). Both Ravens went on to Mach 1.20 while climbing slightly. This is not a maximum-speed measurement or a test of manual handling. These A8.2a results predate connection checks and opening losses. The exposure table sees the new exterior faces; detailed heating and shielding checks remain in A8.2d.
+**A8.2a verification.** The production wind meshes reproduced the exterior-only samples above. At Mach 0.7 and 10° sideslip, Raven and Raven Mk II still opposed the slip with 72.0 and 77.6 kN of total lateral force, respectively. In a separate short flight-core check starting at Mach 0.70 and 1,500 m, gear stowed and afterburners active, a scripted pitch/bank controller limited to the manual input envelope crossed Mach 1 in 10.09 s (Peregrine), 5.75 s (Raven) and 5.58 s (Raven Mk II). Both Ravens went on to Mach 1.20 while climbing slightly. This is not a maximum-speed measurement or a test of manual handling. These A8.2a results predate connection checks and opening losses. A8.2d below describes the subsequent thermal correction.
 
 **A8.2b — which faces are open.** `Vessel::intake_owner`, `open_intake` and `exhaust_extension` inspect the current assembly, not the original blueprint or the scene-node hierarchy. A direct joint must be within the same docked member, the two axes must have a dot product greater than 0.999, and the axial socket centres must be less than 0.05 m apart. These are assembly tolerances, not criteria for the engine to be running.
 
@@ -938,7 +938,27 @@ The force is \(q\,f_{\rm Mach}\,A_{\rm eff}\,\hat f\), using the existing dynami
 | Raven | 17.52 kN | 18.08 kN | 81.67 kN |
 | Raven Mk II | 16.86 kN | 17.42 kN | 81.67 kN |
 
-Targeted checks covered both intake parent orders, shared supply, bad joints, separation, docked-member isolation, nozzle selection with reheat on and off, crossflow, vacuum, mirrored geometry and hangar/flight exposure. Detailed thermal validation and full flight-envelope comparisons remain separate tasks.
+Targeted checks covered both intake parent orders, shared supply, bad joints, separation, docked-member isolation, nozzle selection with reheat on and off, crossflow, vacuum, mirrored geometry and hangar/flight exposure. Thermal verification and flight-envelope comparisons are separate from these A8.2b–c checks.
+
+**A8.2a–c verification after integration.** All 117 core tests and 22 targeted Godot tests passed. In 16 additional connection cases the expected sockets opened or closed. For seven assembly configurations, the hangar and flight reported the same part exposures in all 24 directions sampled. Independent checks of the opening law covered 288 combinations of inlet, exhaust, speed and flow direction. Maximum differences were 0.0065 N and 0.0070 N·m. These check implementation against the game equations, not real engine performance.
+
+**Acceleration with the revised losses.** The flight core started at Mach 0.70, 1,500 m above sea level, gear retracted, full throttle. A scripted controller kept pitch and bank inputs within the manual limits. The northbound route ran into rising terrain, not overheating. The comparison below uses the clear southbound route, with at least 1,455 m terrain clearance. Speeds after 20 s are not maximum speeds.
+
+| Aircraft | Dry: time to Mach 1 | Dry: Mach at 20 s | Boosted: time to Mach 1 | Boosted: Mach at 20 s |
+|---|---:|---:|---:|---:|
+| Peregrine | Not reached | 0.926 | 10.72 s | 1.054 |
+| Raven | 16.52 s | 1.011 | 5.88 s | 1.283 |
+| Raven Mk II | 14.29 s | 1.026 | 5.70 s | 1.321 |
+
+Both Ravens passed Mach 1 dry and entered the adjustable spike’s operating range under boost. This does not replace testing user-built designs or the player input path.
+
+**A8.2d — thermal exposure and shielding.** The original open intake had no pressure triangles and therefore received no direct aerodynamic heating, even in crossflow. The fix keeps pressure and thermal visibility separate. For parts with analytical opening drag, the hangar and flight supply extra heat-only triangles to `IgnVessel.set_shape`. The thermal projection compares them with the rest of the craft in a single depth buffer. The first surface along the airflow owns the projected area, so a cell cannot heat two parts. The pressure pass retains its original triangles and grid bounds; no change to thrust, drag coefficients or the temperature law.
+
+- Open intakes include the housing, rolled lip, spike and recessed compressor face for heat. The cached spike stays extended, even when the visual spike retracts. This is an exposure approximation, not a simulation of internal airflow or combustion.
+- The terminal outlet includes its rim, bore and recessed disk for reverse flow. A fitted afterburner replaces the motor outlet; the buried outlet is not counted again. Disconnected parts that already use their full visual mesh need no duplicate thermal surface.
+- Both the thermal geometry and the split between pressure and heat-only triangles participate in the wind-table cache key. A rebuild drops stale ownership. In a Raven Mk II intake-loss test, the exposed motor acquired the frontal area, the opposite motor remained shielded and the prediction copy retained its original table.
+
+**Measurements.** At 1,500 m, gear up, Mach 1 head-on, each Raven intake intercepted 0.876 m² and received about 1,187 W/m² of initial skin-averaged heating, up from zero. For Raven Mk II the corresponding readings were 0.867 m² and 1,174 W/m². The motors and extensions behind the intakes received no direct head-on heating. Side flow heated exposed casings and reverse flow heated the terminal outlets. Hangar and flight exposure agreed across seven configurations and 24 directions per configuration. At Mach 0.70 the measured head-on resistance stayed at 11.541, 18.075 and 17.423 kN for Peregrine, Raven and Raven Mk II respectively.
 
 **Later:** Structural failure (A7.2) remains deferred. Wing fuel storage, engine groups and spaceplanes remain future work.
 
