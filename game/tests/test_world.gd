@@ -291,7 +291,7 @@ func test_walking_caves() -> void:
 			var inward := Vector3.RIGHT.rotated(Vector3.UP, deg_to_rad(stamp.turn))
 			var deep := false
 			for across in range(-12, 13):
-				var eye := inward * 94.6 + inward.cross(Vector3.UP) * across + Vector3.DOWN * 12.0
+				var eye := inward * (0.86 * stamp.size) + inward.cross(Vector3.UP) * across + Vector3.DOWN * stamp.height
 				if world.get_cave_darkness(eye) < 0.95:
 					continue
 				var floor_below := world.look_for_ground(eye, Vector3.DOWN)

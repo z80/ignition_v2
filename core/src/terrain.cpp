@@ -489,7 +489,7 @@ bool Terrain::near_path(const Vec3 &surface, double extra) const {
 }
 
 double Terrain::path_cut(const Region &region, const Vec3 &surface) const {
-	double cut = 0.0;
+	double cut = 0.0, deposit = 0.0;
 	for (size_t index : region.segments) {
 		const Segment &s = segments[index];
 		if (!s.near(surface, 0.0)) {
@@ -499,6 +499,21 @@ double Terrain::path_cut(const Region &region, const Vec3 &surface) const {
 		const double d = s.distance(surface, radius, t);
 		const double width = mix(s.a.half_width, s.b.half_width, t);
 		if (d >= width * path_margin) {
+			continue;
+		}
+		if (s.profile != TerrainPath::Profile::Rift) {
+			const double edge = std::clamp(broken(surface / 1800.0, s.seed), -1.0, 1.0);
+			const double across = d / (width * (1.0 + 0.37 * s.roughness * edge));
+			const double relief = mix(s.a.depth, s.b.depth, t);
+			if (s.profile == TerrainPath::Profile::Deposit) {
+				// A flat-topped remnant or fan, with a steeper outer lip.
+				const double bar = 0.78 * smooth(1.0, 0.63, across) + 0.22 * smooth(0.82, 0.0, across);
+				deposit = std::max(deposit, relief * bar);
+			} else {
+				// Broad spillway, inset bench and a shallow low-water groove.
+				const double bed = 0.68 * smooth(1.0, 0.64, across) + 0.21 * smooth(0.70, 0.43, across) + 0.11 * smooth(0.37, 0.05, across);
+				cut = std::max(cut, relief * bed);
+			}
 			continue;
 		}
 		// Body-fixed noise runs through bends without restarting at each control point.
@@ -513,7 +528,7 @@ double Terrain::path_cut(const Region &region, const Vec3 &surface) const {
 			cut = std::max(cut, depth * canyon_wall(x, s.roughness * uneven));
 		}
 	}
-	return cut;
+	return cut - deposit;
 }
 
 void Terrain::finish() {
@@ -533,7 +548,7 @@ void Terrain::finish() {
 		}
 	}
 	segments.clear();
-	double deepest = 0.0;
+	double deepest = 0.0, tallest = 0.0;
 	for (const TerrainPath &path : paths) {
 		for (size_t i = 1; i < path.points.size(); ++i) {
 			auto a = path.points[i - 1], b = path.points[i];
@@ -547,11 +562,13 @@ void Terrain::finish() {
 			const Vec3 middle = mid.normalized() * radius;
 			const double reach = (middle - a.direction * radius).length() + path_margin * std::max(a.half_width, b.half_width);
 			const Vec3 tangent = chord * (radius * mid.length() / chord.length_squared());
-			segments.push_back({ a, b, middle, tangent, reach, std::clamp(path.roughness, 0.0, 1.0), path.seed });
-			deepest = std::max(deepest, std::max(a.depth, b.depth));
+			segments.push_back({ a, b, middle, tangent, reach, std::clamp(path.roughness, 0.0, 1.0), path.seed, path.profile });
+			double &bound = path.profile == TerrainPath::Profile::Deposit ? tallest : deepest;
+			bound = std::max(bound, std::max(a.depth, b.depth));
 		}
 	}
 	low -= deepest;
+	high += tallest;
 	prepared.clear();
 	for (size_t i = 0; i < scatters.size(); ++i) {
 		if (scatters[i].is_listed()) {
@@ -831,6 +848,15 @@ double Terrain::value(const Region &region, const Vec3 &p) const {
 					u *= 1.0 + s.roughness * 0.5 * noise(on_ground * (1.3 / s.size), s.seed) * std::max(1.0 - 0.5 * u, 0.0);
 				}
 				f -= s.height * crater(u);
+			} break;
+			case Kind::Basin: {
+				// Sediments bury the old relief. Preserve channels and bars through the rim and across the floor.
+				const double rough = broken(on_ground * (5.0 / s.size), s.seed);
+				const double x = u + 0.15 * s.roughness * rough * smooth(1.0, 0.84, u);
+				const double rim = smooth(0.68, 0.81, x) * smooth(1.0, 0.81, x);
+				const double floor = r - radius - placed.base + cut + s.height * (1.0 - 0.12 * s.roughness * rough);
+				f = mix(f, floor, 0.96 * smooth(0.80, 0.47, x));
+				f -= s.height * 0.24 * rim;
 			} break;
 			case Kind::Flat: {
 				f = mix(f, r - radius - placed.base, smooth(1.0, 0.7, u));

@@ -498,6 +498,39 @@ TEST_CASE("the mesh lies on the ground, faces outwards and has no holes") {
 	CHECK(wrong <= static_cast<int>(mesh.surface_indices / 3 / 100));
 }
 
+TEST_CASE("flood channels and deposits cross a sediment basin without adding twice") {
+	Terrain t;
+	t.radius = 106404.0;
+	TerrainStamp basin;
+	basin.kind = TerrainStamp::Kind::Basin;
+	basin.size = 12000.0;
+	basin.height = 750.0;
+	basin.roughness = 0.0;
+	t.stamps.push_back(basin);
+	t.finish();
+	const Vec3 centre(0, 1, 0);
+	const double floor = t.ground(centre);
+	CHECK(floor < -700.0);
+	CHECK(t.ground(Vec3(9700.0, t.radius, 0)) > 100.0);
+	CHECK(t.ground(Vec3(13000.0, t.radius, 0)) == doctest::Approx(0.0));
+	TerrainPath flood;
+	flood.profile = TerrainPath::Profile::Flood;
+	flood.roughness = 0.0;
+	flood.points = { { Vec3(-0.1, 1, 0), 2000, 350 }, { Vec3(0.1, 1, 0), 2000, 350 } };
+	t.paths = { flood, flood };
+	t.finish();
+	CHECK(t.ground(centre) == doctest::Approx(floor - 350.0));
+	TerrainPath island;
+	island.profile = TerrainPath::Profile::Deposit;
+	island.roughness = 0.0;
+	island.points = { { Vec3(-0.01, 1, 0), 520, 240 }, { Vec3(0.01, 1, 0), 520, 240 } };
+	t.paths = { island, flood, island };
+	t.finish();
+	CHECK(t.ground(centre) == doctest::Approx(floor - 110.0));
+	CHECK(t.ground(Vec3(0, t.radius, 850)) < floor - 250.0);
+	CHECK(t.ground(Vec3(0, t.radius, 2100)) == doctest::Approx(floor));
+}
+
 TEST_CASE("rift paths cross the longitude seam and join without doubling the depth") {
 	Terrain t;
 	t.radius = 106404.0;

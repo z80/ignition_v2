@@ -255,8 +255,20 @@ func test_far_away_ships_and_the_sea() -> void:
 
 
 func test_robin_at_olympus_mons() -> void:
+	await _mars_landing(18.0, 34.0, "Olympus Mons", 300.0)
+
+
+func test_robin_at_jezero() -> void:
+	await _mars_landing(17.95323, 160.4334, "Jezero", 70.0)
+
+
+func test_robin_at_hellas() -> void:
+	await _mars_landing(-33.16683, -50.03167, "Hellas", 70.0)
+
+
+func _mars_landing(latitude: float, longitude: float, site: String, tolerance: float) -> void:
 	# Start relative to the rotating ground, not an inertial direction in space.
-	await _above_site(&"Robin", &"rust", 18.0, 34.0, 400.0, 15.0, 0.0, true)
+	await _above_site(&"Robin", &"rust", latitude, longitude, 400.0, 15.0, 0.0, true)
 	_separate_robin()
 	var guide: FlightGuide = scene.pilot.guide
 	guide.set_goal(FlightGuide.Goal.LAND)
@@ -265,11 +277,11 @@ func test_robin_at_olympus_mons() -> void:
 	scene.pilot.autopilot = true
 	Engine.time_scale = 4.0
 	await _wait(func() -> bool: return vessel.state in [Vessel.State.RESTING, Vessel.State.DESTROYED], 6000)
-	check_equal(vessel.state, Vessel.State.RESTING, "Robin lands inside Olympus Mons")
+	check_equal(vessel.state, Vessel.State.RESTING, "Robin lands at " + site)
 	if vessel.state != Vessel.State.RESTING:
 		return
-	var distance := vessel.global_position.distance_to(world.get_point(18.0, 34.0))
-	check(distance < 300.0, "on the summit floor, %.1f m from centre" % distance)
+	var distance := vessel.global_position.distance_to(world.get_point(latitude, longitude))
+	check(distance < tolerance, "%s, %.1f m from landing site" % [site, distance])
 	check(vessel.global_basis.y.dot(world.get_vertical(vessel.global_position)) > 0.95, "upright")
 	scene.pilot.autopilot = false
 	vessel.core.throttle = 1.0

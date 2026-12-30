@@ -49,7 +49,7 @@ struct TerrainLayer {
 };
 
 struct TerrainStamp {
-	enum class Kind { Hill, Mesa, Crater, Flat, Canyon, Cave, Arch, Volcano, Village, Track, Works, ShieldVolcano };
+	enum class Kind { Hill, Mesa, Crater, Flat, Canyon, Cave, Arch, Volcano, Village, Track, Works, ShieldVolcano, Basin };
 	Kind kind = Kind::Hill;
 	Vec3 direction = Vec3(0, 1, 0); // Place, seen from the centre of the planet.
 	double size = 100.0; // Radius, m.
@@ -90,11 +90,13 @@ struct TerrainScatter {
 
 // One continuous trough. Adjacent paths may share points or cross.
 struct TerrainPath {
+	enum class Profile { Rift, Flood, Deposit };
 	struct Point {
 		Vec3 direction;
 		double half_width, depth; // m
 	};
 	std::vector<Point> points;
+	Profile profile = Profile::Rift;
 	double roughness = 0.65;
 	uint32_t seed = 1;
 };
@@ -188,6 +190,7 @@ private:
 		Vec3 middle, tangent;
 		double reach, roughness;
 		uint32_t seed;
+		TerrainPath::Profile profile;
 		bool near(const Vec3 &surface, double extra) const;
 		double distance(const Vec3 &surface, double radius, double &along) const;
 	};

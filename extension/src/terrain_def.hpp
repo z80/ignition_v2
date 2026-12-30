@@ -131,6 +131,7 @@ protected:
 class IgnTerrainPath : public godot::Resource {
 	GDCLASS(IgnTerrainPath, godot::Resource)
 	IGN_PROPERTY(bool, enabled, true)
+	IGN_PROPERTY(int, profile, 0)
 	IGN_PROPERTY(godot::PackedVector4Array, points, godot::PackedVector4Array())
 	IGN_PROPERTY(double, roughness, 0.65)
 	IGN_PROPERTY(int, seed, 1)

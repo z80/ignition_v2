@@ -79,6 +79,30 @@ func test_walk_inside_olympus_mons() -> void:
 	check(player.global_position.distance_to(start) > player.walk_speed, "can cross the summit floor")
 
 
+func test_mars_lava_tube_entrances() -> void:
+	for site: Array in [[18.04331, 160.3278, 138.0], [-33.06678, -50.14926, 132.0]]:
+		var inward := Vector3.RIGHT.rotated(Vector3.UP, deg_to_rad(site[2]))
+		world.place(&"rust", site[0], site[1], 1.7)
+		player.enter(-inward * 5.0, inward)
+		for i in 2000:
+			await tree.physics_frame
+			if world.is_solid_near(player) and player.is_on_floor():
+				break
+		check(player.is_on_floor(), "outside the entrance")
+		var start := player.global_position
+		Input.action_press(&"walk_forward")
+		for i in 1600:
+			await tree.physics_frame
+			if (player.global_position - start).dot(inward) > 20.0:
+				break
+		Input.action_release(&"walk_forward")
+		var walked := (player.global_position - start).dot(inward)
+		check(walked > 19.0, "walks into the tube: %.1f m" % walked)
+		var roof := world.look_for_ground(player.global_position + Vector3.UP * 1.7, Vector3.UP)
+		check(roof > 0.5 and roof < 10.0, "rock overhead, %.1f m clearance" % roof)
+		player.leave()
+
+
 func test_jumps_higher_on_the_moon() -> void:
 	await _stand(&"home", 7.45, -177.2)
 	check_near(await _highest_of_a_jump(), player.jump_height, 0.1, "on Earth")

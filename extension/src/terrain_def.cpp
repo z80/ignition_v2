@@ -9,7 +9,7 @@ namespace {
 constexpr double degree = ign::pi / 180.0;
 // In the order of tools/ground_textures.py.
 const char *materials = "Grass,Meadow,Sand,Ripples,Gravel,Dust,Rock,Layered Rock,Scree,Snow";
-const char *stamp_kinds = "Hill,Mesa,Crater,Flat,Canyon,Cave,Arch,Volcano,Village,Track,Works,Shield Volcano";
+const char *stamp_kinds = "Hill,Mesa,Crater,Flat,Canyon,Cave,Arch,Volcano,Village,Track,Works,Shield Volcano,Basin";
 
 ign::TerrainMask region_mask(double latitude, double longitude, double inner, double outer, double outside, double warp) {
 	ign::TerrainMask mask;
@@ -208,6 +208,7 @@ void IgnTerrainScatter::_bind_methods() {
 
 ign::TerrainPath IgnTerrainPath::to_core() const {
 	ign::TerrainPath out;
+	out.profile = static_cast<ign::TerrainPath::Profile>(profile);
 	out.roughness = roughness;
 	out.seed = static_cast<uint32_t>(seed);
 	for (int i = 0; i < points.size(); ++i) {
@@ -221,9 +222,10 @@ ign::TerrainPath IgnTerrainPath::to_core() const {
 
 void IgnTerrainPath::_bind_methods() {
 	IGN_BIND(IgnTerrainPath, Variant::BOOL, enabled, PROPERTY_HINT_NONE, "");
+	IGN_BIND(IgnTerrainPath, Variant::INT, profile, PROPERTY_HINT_ENUM, "Rift,Flood,Deposit");
 	IGN_BIND(IgnTerrainPath, Variant::FLOAT, roughness, PROPERTY_HINT_RANGE, "0,1,0.01");
 	IGN_BIND(IgnTerrainPath, Variant::INT, seed, PROPERTY_HINT_RANGE, "0,10000,1,or_greater");
-	ADD_GROUP("Latitude, longitude, half width (m), depth (m)", "");
+	ADD_GROUP("Latitude, longitude, half width (m), depth or height (m)", "");
 	IGN_BIND(IgnTerrainPath, Variant::PACKED_VECTOR4_ARRAY, points, PROPERTY_HINT_NONE, "");
 }
 
