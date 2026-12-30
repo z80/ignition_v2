@@ -867,7 +867,7 @@ The hangar regression with a tapered main pair, rectangular tail pair and single
 |---|---|
 | A8.1 | **Implemented:** aircraft use local +Z at the top of the ball, rockets retain -Z. The horizon, velocity, retrograde, guidance, vessel target and surface destination use the same frame. Checked level flight, pitch, bank and inversion; no change to steering or physics. |
 | A8.2 | **A8.2a–e complete:** nacelle geometry, connection-aware openings, effective resistance, thermal shielding and comparative flight testing. Longer-run handling issues are tracked separately in A8.3. |
-| A8.3 | **A8.3a–b implemented:** manual jet pitch, roll and yaw. Next: ATT, propeller handling and extended regression tests. Retain stalls and natural turning inertia. |
+| A8.3 | **A8.3a–b accepted in play; A8.3c reviewed:** keep current ATT behaviour. Next: Skylark handling and extended regression tests. Retain stalls and natural turning inertia. |
 | A8.4 | Add flight-envelope regression tests using the player input path, not just direct core commands. Cover level acceleration, banked turns, rudder response, stall recovery and pull-outs from 10–15° descents with measured altitude loss. Retain takeoff, landing and rocket checks. |
 
 **Why this order.** At 1,500 m, gear up and full throttle, the initial force comparison found the Ravens close to zero net forward force near Mach 0.7 dry and 0.84 boosted. Removing the engine-stack meshes only from a diagnostic wind calculation greatly reduced frontal resistance. These are observations, not target speeds. Isolate the cause before tuning handling: a drag correction changes the flight envelope. The existing jet takeoff tests bypass the manual pressure limiter.
@@ -1010,7 +1010,11 @@ All 72 original 10°/15° dives per mode recovered (previously 69 off and 23 on)
 
 `test_jet_manual_lateral` checks both directions, partial roll, release, rudder coupling and light-fuel roll at 5,000 m. The thin-air guard limits the commanded roll, not subsequent coasting: with ATT off, a quarter-fuel Raven at 170 m/s and 5,000 m went from 91° at release to 160° a second later. At that altitude and speed Peregrine's nose moved right on right rudder but its track initially moved slightly left. These short pulses do not establish sustained stability.
 
-**Remaining A8.3:** (c) ATT response and stabilization, including release behaviour; (d) Skylark trim and control authority; (e) extended handling regression, including the Raven oscillation above. Separate aircraft dynamics from test-pilot feedback and run beyond two minutes.
+##### A8.3c — ATT review (no further tuning needed)
+
+**Playtest decision.** After the pitch, roll and rudder changes in A8.3a–b, the player found the aircraft much easier to control and reported no handling problems with ATT enabled. Keep the current balance between manual control and attitude stabilization. No separate ATT change is planned unless a reproducible issue appears.
+
+**Remaining A8.3:** (d) Skylark trim and control authority; (e) extended handling regression. Check high-altitude roll after release with ATT off separately from the sustained Raven oscillation noted in A8.2e. Separate aircraft dynamics from test-pilot feedback and run beyond two minutes.
 
 **Later:** Structural failure (A7.2) remains deferred. Wing fuel storage, engine groups and spaceplanes remain future work.
 
