@@ -866,7 +866,7 @@ The hangar regression with a tapered main pair, rectangular tail pair and single
 | Step | Scope and acceptance checks |
 |---|---|
 | A8.1 | **Implemented:** aircraft use local +Z at the top of the ball, rockets retain -Z. The horizon, velocity, retrograde, guidance, vessel target and surface destination use the same frame. Checked level flight, pitch, bank and inversion; no change to steering or physics. |
-| A8.2 | **A8.2a–d implemented:** separate wind geometry, connection-aware openings, effective resistance and thermal shielding. Comparative flight checks remain in A8.2e. |
+| A8.2 | **A8.2a–e complete:** nacelle geometry, connection-aware openings, effective resistance, thermal shielding and comparative flight testing. Longer-run handling issues are tracked separately in A8.3. |
 | A8.3 | Reassess manual pitch, roll and yaw separately across speed, altitude and fuel load. Check jet pressure limiting, trim and restoring moments; investigate the propeller aircraft separately. Retain stalls and natural turning inertia while ensuring useful control for recovery. |
 | A8.4 | Add flight-envelope regression tests using the player input path, not just direct core commands. Cover level acceleration, banked turns, rudder response, stall recovery and pull-outs from 10–15° descents with measured altitude loss. Retain takeoff, landing and rocket checks. |
 
@@ -894,7 +894,7 @@ The hangar regression with a tapered main pair, rectangular tail pair and single
 | A8.2b | **Implemented:** resolve open mounting faces from the current part tree, socket positions, axes and docked-ship membership. Shared air supply is not a hole through the engine face. |
 | A8.2c | **Implemented:** charge effective inlet and rim losses per open intake, and outlet and rim losses once at the terminal nozzle of each turbojet. |
 | A8.2d | **Implemented:** separate thermal exposure for open intakes and terminal nozzles. Verified drag isolation, hangar/flight agreement, shielding and loss of an intake. |
-| A8.2e | Fly comparative dry and boosted profiles with gear retracted, including player-built aircraft. Verify transonic acceleration and record regression coverage before A8.3. |
+| A8.2e | **Complete:** 30 matched flight profiles and permanent regression coverage. See the extended-run finding below. |
 
 The diagnostic exterior-only geometry changed **net forward force** at Mach 1 with afterburners from +12.1 to +10.8 kN (Peregrine), −104.4 to +41.9 kN (Raven) and −101.3 to +44.9 kN (Raven Mk II). These samples balance vertical force and pitch moment independently at each speed. They are not attained speeds or an end-to-end flight test.
 
@@ -959,6 +959,26 @@ Both Ravens passed Mach 1 dry and entered the adjustable spike’s operating ran
 - Both the thermal geometry and the split between pressure and heat-only triangles participate in the wind-table cache key. A rebuild drops stale ownership. In a Raven Mk II intake-loss test, the exposed motor acquired the frontal area, the opposite motor remained shielded and the prediction copy retained its original table.
 
 **Measurements.** At 1,500 m, gear up, Mach 1 head-on, each Raven intake intercepted 0.876 m² and received about 1,187 W/m² of initial skin-averaged heating, up from zero. For Raven Mk II the corresponding readings were 0.867 m² and 1,174 W/m². The motors and extensions behind the intakes received no direct head-on heating. Side flow heated exposed casings and reverse flow heated the terminal outlets. Hangar and flight exposure agreed across seven configurations and 24 directions per configuration. At Mach 0.70 the measured head-on resistance stayed at 11.541, 18.075 and 17.423 kN for Peregrine, Raven and Raven Mk II respectively.
+
+##### A8.2e — comparative flight tests (complete)
+
+**Method.** `test_jet_comparative_flights` runs 30 southbound profiles in the actual flight core: five hangar-validated, serialised and reloaded designs, three starting altitudes above sea level, dry and boosted. These are airborne starts at Mach 0.70, full tanks, full throttle, wheels stowed and attitude hold off. For 60 seconds at 120 Hz, a test pilot adjusts pitch and bank within the current jet input envelope and makes no rudder inputs. Trim is estimated on a copy every half second. Only the initial state is set; the real trajectory, heating and fuel use evolve freely. The comparison does not test keyboard handling. No aircraft performance or control settings changed.
+
+**Mach after 60 seconds, dry / boosted.** The two edited designs replace both adjustable intakes with fixed cones on Raven, or add a single adjustable intake to Peregrine’s fuselage wall. They are test fixtures, not new stock aircraft.
+
+| Aircraft | 1,500 m | 3,000 m | 5,000 m | Fuel used in 60 s at 1,500 m (kg) | Peak skin temperature at 1,500 m (K) |
+|---|---:|---:|---:|---:|---:|
+| Peregrine | 0.939 / 1.072 | 0.935 / 1.067 | 0.896 / 1.032 | 59.1 / 152.5 | 308.2 / 314.4 |
+| Raven | 1.025 / 1.374 | 1.023 / 1.362 | 0.981 / 1.236 | 118.6 / 324.5 | 318.1 / 342.1 |
+| Raven Mk II | 1.045 / 1.426 | 1.041 / 1.408 | 0.986 / 1.260 | 119.8 / 326.5 | 319.0 / 346.0 |
+| Raven fixed | 1.050 / 1.408 | 1.048 / 1.403 | 1.011 / 1.305 | 126.7 / 337.7 | 326.7 / 357.1 |
+| Peregrine wall | 0.910 / 1.023 | 0.904 / 1.019 | 0.841 / 0.983 | 55.2 / 142.2 | 310.8 / 316.9 |
+
+**Results.** All 30 runs finished without thermal failure, fuel exhaustion or ground contact. Maximum altitude error was 1.64 m. Both stock Ravens crossed Mach 1 dry at 1,500 and 3,000 m and passed Mach 1.2 boosted at all three altitudes. At 1,500 m the boosted crossings of Mach 1 took 10.71 s (Peregrine), 5.82 s (Raven) and 5.65 s (Raven Mk II). Fixed cones improved the Raven’s acceleration in this speed range; adding the wall intake to Peregrine reduced it. This does not establish which inlet is better outside the tested envelope.
+
+**Limits and follow-up.** Timed speeds are not top speeds. At 1,500 m the initial full-fuel estimates of the first level-flight thrust/drag balance under boost were Mach 1.072, 1.375 and 1.427 respectively. Separate extended runs lasted 140 s at 3,000 m and 240 s at 5,000 m. At 5,000 m both Raven and the fixed-cone Raven developed growing bank and sideslip oscillations, then lost height and speed, with fuel remaining and no overheat. Under boost, Raven peaked near Mach 1.344 at 112 s and exceeded 5 m altitude error at 120 s. Raven Mk II remained within 2 m of its assigned altitude. Do not treat the unstable runs as sustainable level-flight speeds.
+
+**A8.3 remains separate.** Reproduce the high-altitude oscillation and distinguish the aircraft’s coupled yaw/roll dynamics from test-pilot feedback and the manual pressure limiter. Include long runs, especially beyond two minutes, and cover the reported dive recovery and yaw issues before deciding on any tuning.
 
 **Later:** Structural failure (A7.2) remains deferred. Wing fuel storage, engine groups and spaceplanes remain future work.
 
