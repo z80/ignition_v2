@@ -187,9 +187,7 @@ HAIR_TAIL = [(1.34, -.300), (1.22, -.355), (1.08, -.346), (.95, -.318), (.82, -.
 
 
 def loose_width(style, t):
-    """Half-span of the outer locks, from nape to hem. Straight hair fans out all the way."""
-    if style == "waist":
-        return .154 + .065*t
+    """Half-span of the wavy or curly outer locks, from nape to hem."""
     if style == "waves":
         return .165 + .052*np.sin(np.pi*t) + .011*t
     return .180 + .036*np.sin(np.pi*t) + .010*t
@@ -201,13 +199,44 @@ def straight_landmarks():
     return (hip + knee)/2, (knee + ankle)/2
 
 
+def straight_locks(x, y, path):
+    """Shared flow for the relief, uneven lower edge and painted highlights."""
+    nape, tip = path[0][1], path[-1][1]
+    widest, calf = straight_landmarks()
+    # Scale the taper to the available length for deliberately shorter cuts.
+    if tip != calf:
+        widest = tip + (widest - calf)*(nape - tip)/(nape - calf)
+    spread = np.clip((nape - y)/(nape - widest), 0, 1)
+    span = .183 + .060*spread**2*(3 - 2*spread)
+    # Follow the widening back but let each lock end separately on the taper.
+    u = x/span
+    u += .032*np.sin(6*spread + 3*u) + .018*np.sin(9*u - 3*spread)
+    seams = [-1.06, -.81, -.59, -.32, -.12, .13, .31, .61, .84, 1.04]
+    phase = np.interp(u, seams, np.arange(len(seams)))
+    groove = .5 + .5*np.cos(2*np.pi*phase)
+    fade = np.clip((nape + .07 - y)/.24, 0, 1)*np.clip((y - tip)/.04, 0, 1)
+    return phase, groove, fade, spread, widest
+
+
+def straight_colour(base, path):
+    def colour(v, normal):
+        x, y, z = v.T
+        phase, groove, fade, _, _ = straight_locks(x, y, path)
+        shine = np.sin(2*np.pi*(phase - .18))*.24 + np.sin(phase*2.6)*.12
+        back = np.clip((-z - .06)/.08, 0, 1)
+        return np.clip(base*(1 + back*fade*(shine - .22*groove))[:, None], 0, 1)
+    return colour
+
+
 def straight_fall(p, path):
     """One curved cross-section, not a row of tubes. Its width follows the leg landmarks."""
     x, y, z = np.moveaxis(p, -1, 0)
-    widest, tip = straight_landmarks()
-    nape = path[0][1]
-    spread = np.clip((nape - y)/(nape - widest), 0, 1)
+    nape, tip = path[0][1], path[-1][1]
+    phase, groove, fade, spread, widest = straight_locks(x, y, path)
     taper = np.clip((y - tip)/(widest - tip), 0, 1)
+    # Draw the gaps up from the hem, leaving the centre lock longest.
+    lift = groove*(.041 + .018*np.sin(phase*2.3)) + .011*np.sin(phase*3.9)
+    taper = np.clip(taper - fade*lift/(widest - tip), 0, 1)
     fullness = np.sin(taper*np.pi/2)**1.28
     width = (.183 + .060*spread**2*(3 - 2*spread))*(.036 + .964*fullness)
     thickness = (.048 + .007*spread)*(.17 + .83*fullness)
@@ -225,6 +254,8 @@ def straight_fall(p, path):
     across = np.clip(x/width, -1, 1)
     curve = (.055 - .029*spread)*across**2
     grain = .0014*np.cos(12*across + 2*spread) + .0008*np.sin(21*across - spread)
+    thickness *= 1 + fade*(.036 - .079*groove)
+    grain += fade*(.003*np.sin(phase*2.3) + .001*groove)
     depth = z - centre - fullness*(curve + grain)
     section = (np.hypot(x/width, depth/thickness) - 1)*thickness
     return smax(section, np.maximum(tip - y, y - 1.265), k=.012)
@@ -236,7 +267,7 @@ def hair_path(o):
     if style not in HAIR_ENDS:
         return []
     end = HAIR_ENDS[style] + o.get("hair_length", (sum(map(ord, o["name"])) % 5 - 2)*.012)
-    if style == 'waist' and o.get('single_taper'):
+    if style == 'waist' and 'hair_length' not in o:
         _, end = straight_landmarks()
     top = {"braid": 1.09, "ponytail": 1.34}.get(style, 1.10)
     count = max(4, round((top - end)/.125))
@@ -250,7 +281,7 @@ def hair_path(o):
         if o.get("winter") and not (o.get('animal') == 'fox' and not o.get('fur', True)):
             fitted = o.get("long") or o.get("fitted_jacket")
             # Short jackets have the same collar as long coats, but no flared skirt below.
-            if o.get('fitted_jacket') and o.get('single_taper') and not o.get('animal'):
+            if o.get('fitted_jacket') and style == 'waist' and not o.get('animal'):
                 # Clear the fur roll at the waist and fall straight below it.
                 z = min(z, depth(HAIR_LONG_COAT, max(y, .58)), -.275)
             elif fitted and o.get('animal') == 'fox':
@@ -271,6 +302,50 @@ def along(path, t):
     path = np.array(path, float)
     x = np.clip(t, 0, 1)*(len(path) - 1)
     return np.array([np.interp(x, np.arange(len(path)), path[:, i]) for i in range(3)])
+
+
+def woven_braid(path):
+    """Three interleaved locks, following the same centreline and tie as the original."""
+    segments = []
+    crossings = 21
+    for lock in range(3):
+        points = []
+        for t in np.linspace(0, 1, crossings*4 + 1):
+            centre = along(path, .955*t)
+            turn = t*crossings*np.pi/3 + .085*np.sin(11*t) + lock*2*np.pi/3
+            width = (.061 - .018*.88*t)*1.83*(.85 - .20*t)
+            gather = np.clip((t - .91)/.09, 0, 1)**1.5
+            width *= 1 - .47*gather
+            point = centre + width*V(.56*np.sin(turn), 0, .31*np.sin(2*turn))
+            radius = width*(.44 + .014*np.cos(2*turn + lock))
+            points.append((point, radius))
+        for (a, r), (b, s) in zip(points, points[1:]):
+            segments.append((a, b, r, s, lock))
+    knot = along(path, .955)
+    for lock, (side, length, depth) in enumerate([(-.026, .065, .004), (.004, .081, -.008), (.025, .055, .003)]):
+        mid = knot + V(side*.56, -.029, depth)
+        segments.append((knot, mid, .019, .016, lock))
+        segments.append((mid, knot + V(side, -length, depth), .016, .004, lock))
+
+    def strands(p):
+        # Evaluate only in each segment's neighbourhood; keep separate distances for shading.
+        flat = p.reshape(-1, 3)
+        bounds = (np.abs(flat[:, 0]) < .15) & (flat[:, 2] < -.06) & (flat[:, 1] < 1.19)
+        near = np.flatnonzero(bounds)
+        vertices = flat[near]
+        # Flatten the plait along its curved back without flattening the loose tuft.
+        y = vertices[:, 1]
+        centre = np.interp(-y, -np.array(path)[:, 1], np.array(path)[:, 2])
+        vertices[:, 2] += .50*(vertices[:, 2] - centre)*np.clip((y - knot[1])/.06, 0, 1)
+        fields = np.full((3, len(flat)), .04)
+        for a, b, r, s, lock in segments:
+            reach = max(r, s) + .018
+            band = np.abs(vertices[:, 1] - (a[1] + b[1])*.5) < reach + abs(a[1] - b[1])*.5
+            indices = near[band]
+            if len(indices):
+                fields[lock, indices] = np.minimum(fields[lock, indices], cap(vertices[band], a, b, r, s))
+        return fields.reshape((3,) + p.shape[:-1])
+    return strands
 
 
 def lumps(p, fine=1.0):
@@ -549,6 +624,16 @@ class Person:
             front = (p[..., 2] - .055)*.80 - (p[..., 1] - hc - line - dip*np.abs(p[..., 0])/.2)*.60
             side = -(p[..., 1] - hc + .035 + 1.0*np.maximum(-p[..., 2] - .03, 0))
             return smax(smax(outer, front, k=.02), side, k=.02)
+        strands = woven_braid(self.hair) if style == 'braid' else None
+
+        def braid_colour(vertices, normals):
+            distances = strands(vertices)
+            nearest = distances.min(axis=0)
+            weights = np.exp((nearest - distances)/.005)
+            variation = V(-.12, .045, .16) @ weights / weights.sum(axis=0)
+            fade = np.clip((1.10 - vertices[:, 1])/.09, 0, 1)*np.clip((.016 - nearest)/.012, 0, 1)
+            return np.clip(hair*(1 + fade*variation)[:, None], 0, 1)
+
         def hair_fn(p):
             if style == "sidepart":
                 d = shell(p)
@@ -635,18 +720,7 @@ class Person:
                 d = shell(p, .026, .105, -.02)
                 for x in np.linspace(-.13, .13, 6):
                     d = smin(d, cap(p, (x*.7, hc + .215, .09), (x, hc + .125 - abs(x)*.12, .200 - x*x*2.2), .034, .020), k=.012)
-                if o.get('single_taper'):
-                    d = smin(d, straight_fall(p, self.hair), k=.036)
-                else:
-                    back = self.hair
-                    for i, x in enumerate(np.linspace(-1, 1, 8)):
-                        end = .97 - .05*abs(x) + .03*(i % 2)
-                        pts = [V(x*.165, hc + .04, -.115 - .055*(1 - x*x))]
-                        for t in np.linspace(0, end, 9):
-                            pts.append(along(back, t) + V(x*loose_width(style, t), 0, .040*x*x))
-                        thick = np.interp(np.linspace(0, 1, 10), [0, .1, .5, .90, 1], [.050, .036, .038, .039, .013])
-                        for j in range(9):
-                            d = smin(d, cap(p, pts[j], pts[j + 1], thick[j], thick[j + 1]), k=.016)
+                d = smin(d, straight_fall(p, self.hair), k=.036)
                 for s in (1, -1):
                     d = smin(d, cap(p, (s*.205, 1.265, -.02), (s*.206, 1.145, .041), .040, .036), k=.02)
                 return d
@@ -669,16 +743,7 @@ class Person:
                 for s in (1, -1):
                     d = smin(d, cap(p, (s*.03, hc + .205, .110), (s*.170, hc + .085, .105), .036, .022), k=.02)
                     d = smin(d, cap(p, (s*.16, hc + .02, -.10), (0, hc - .10, -.205), .055, .046), k=.04)
-                back = self.hair
-                count = 17
-                for i in range(count):
-                    t = i/(count - 1)*.88
-                    side = (-1)**i
-                    a_, b_ = along(back, t), along(back, t + .075)
-                    r = .061 - .018*t
-                    d = smin(d, cap(p, a_ + V(side*r*.95, .012, 0), b_ + V(-side*r*.35, 0, -.006), r*.88, r*.62), k=.008)
-                end = along(back, .95)
-                return smin(d, cap(p, end, end + V(0, -.085, .002), .035, .008), k=.01)
+                return smin(d, smin(*strands(p), k=.006), k=.014)
             if style == "mane":
                 # Curls all the way down, wide at the shoulders.
                 d = shell(p, .014, .085)
@@ -718,12 +783,16 @@ class Person:
             lowest = self.hair[-1][1] - .10
             def long_hair(p):
                 return smin(hair_fn(p), front_locks(p), k=.018)
-            self.add(long_hair, (-.33, lowest, -.56), (.33, hc + .37, .30), .0095, hair, ["head"] + self.hair_bones + ["chest"], .6, self.weigh_hair)
+            colour = straight_colour(hair, self.hair) if style == 'waist' else hair
+            if strands:
+                colour = braid_colour
+            self.add(long_hair, (-.33, lowest, -.56), (.33, hc + .37, .30), .0095, colour, ["head"] + self.hair_bones + ["chest"], .6, self.weigh_hair)
         else:
             self.add(hair_fn, (-.33, hc - .36, -.44), (.33, hc + .37, .30), .0095, hair, ["head"], .75)
         if style == "braid":
             knot = along(self.hair, .955)
-            self.add(lambda p: ell(p, knot, (.050, .020, .042)), knot - .06, knot + .06, .0055, srgb(o["accent"]), [self.hair_bones[-1]], .4)
+            tie = V(.034, .015, .029)
+            self.add(lambda p: ell(p, knot, tie), knot - .06, knot + .06, .0055, srgb(o["accent"]), [self.hair_bones[-1]], .4)
         if style == "two_buns":
             def bands(p):
                 out = []
@@ -2035,7 +2104,6 @@ CAST = [
         'skin': '#f3d2ad',
         'hair': '#1d1b22',
         'style': 'waist',
-        'single_taper': True,
         'helmet_style': 'bob',
         'shape': 'slim',
         'glasses': 'square',
@@ -2239,7 +2307,7 @@ ANIMAL_PREVIEW = [
          pattern='vest', bottom='#3d465b', nose=1.05, smile=1.3, seed=14,
          boot='warmers', boots='#49342d', warmers='#f2dfbc'),
     dict(name='Shiori', sex='f', animal='fox', skin='#eaba98', hair='#e1e6f1',
-         tail_colour='#fffdf8', tail_tip='#ccd6ee', style='waist', single_taper=True,
+         tail_colour='#fffdf8', tail_tip='#ccd6ee', style='waist',
          shape='slim', iris='#49519b', eyeliner='#372b42', shirt='#b6364e',
          pattern='checks', accent='#f7bab6', bottom='#35324e', belt='#512941',
          boot='warmers', boots='#822d45', warmers='#fff5ec', smile=1.15),
@@ -2268,7 +2336,7 @@ ANIMAL_PREVIEW = [
          pattern='stripes', accent='#5a60b8', bottom='#28324f', belt='#353359',
          boot='warmers', boots='#344482', warmers='#bed6fc', smile=1.25, seed=27),
     dict(name='Kaede', sex='f', animal='fox', skin='#f5d2b3', hair='#893718',
-         tail_colour='#bb4f1d', tail_tip='#fff0d6', style='waist', single_taper=True,
+         tail_colour='#bb4f1d', tail_tip='#fff0d6', style='waist',
          shape='slim', iris='#9a4a23', glasses='square', frame='#263c4d',
          shirt='#e5f0d7', pattern='vest', accent='#2f7259', bottom='#3d3b47', belt='#5c3820',
          boot='warmers', boots='#3a5347', warmers='#cfebd6', smile=.85, smirk=.3, seed=11),
@@ -2419,11 +2487,9 @@ def write_eyes(folder, residents):
     (folder / 'eyes.gd').write_text('\n'.join(lines) + '\n}\n', encoding='utf-8')
 
 
-def main():
-    folder = Path(sys.argv[1] if len(sys.argv) > 1 else "residents")
+def resident_tasks(folder):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "crowd").mkdir(exist_ok=True)
-    wanted = [name.lower() for name in sys.argv[2:]]
     tasks = []
     for look, style in zip(CAST, STYLES):
         for suffix in ("", "_suit"):
@@ -2444,7 +2510,7 @@ def main():
         tasks.append((winter, style, "", triangles, folder / "village" / f"{stem}.glb"))
         if look['name'] in ('Lotte', 'Anouk'):
             short = dict(winter, fitted_jacket=True, hem_of_coat=.54, cover='pompom',
-                         front_fur=look['name'] == 'Anouk', single_taper=look['name'] == 'Anouk')
+                         front_fur=look['name'] == 'Anouk')
             tasks.append((short, style, '', triangles, folder / 'village' / f'{stem}_short.glb'))
         if look['name'] == 'Imani':
             tasks.append(({**winter, 'front_fur': True}, style, "", triangles, folder / 'village' / f'{stem}_fur.glb'))
@@ -2459,6 +2525,13 @@ def main():
         for suffix, outfit in coats:
             file = animal_folder / f'{stem}_winter{suffix}.glb'
             tasks.append((outfit, style, '', 16000, file))
+    return tasks
+
+
+def main():
+    folder = Path(sys.argv[1] if len(sys.argv) > 1 else "residents")
+    wanted = [name.lower() for name in sys.argv[2:]]
+    tasks = resident_tasks(folder)
     # Include special guests, and keep everyone's eyes even when rebuilding just one model.
     residents = {}
     for look, *_ in tasks:

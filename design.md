@@ -1230,8 +1230,8 @@ These are observations from looking at the generated residents. Unless marked **
 |---|---|
 | **Eyes.** The eyes stayed open, giving everyone a fixed stare. | **Implemented:** residents blink independently of one another and of their body animations. |
 | **Women’s hair, seen from the front.** The face needed more framing. | **Implemented:** long side locks fall over the shoulders and follow the chest. They are slimmer with tied hair and tucked into high winter collars. |
-| **Loose long hair.** It got thinner all the way down. | **Implemented:** straight hair fans out to the ends. Waves and curls widen first, then taper. |
-| **Braids.** They looked thin next to the large head. | **Implemented:** a thicker braid with fewer, larger crossings and a wider tie. |
+| **Loose long hair.** It got thinner all the way down. | **Implemented:** full-length straight hair widens to mid-thigh, then tapers to a central lock at mid-calf. Waves and curls widen first, then taper. |
+| **Braids.** The first thickening pass looked bulky and the crossings resembled beads. | **Implemented:** Ada’s approved tapered weave uses three interlaced strands, 21 crossings, subtle colour variation, a smaller tie and an uneven tuft. It retains fullness at the nape and narrows toward the tie. |
 | **Ponytails.** They needed more volume along their length. | **Implemented:** the ponytail widens below the tie, then tapers gradually towards the tip. |
 | **Heads and faces.** The cheeks, jaw and mouth lacked definition. | **Implemented:** flatter cheeks, a clearer jawline, a shaped chin and separate upper and lower lip contours. The large round crown stays. |
 | **Lower belly.** The torso bulged forwards just above where the legs start. The original thighs were right. | **Implemented:** flatten only the front of the lower torso between the hip joints and waist, together with the clothing and belt. Keep the original thighs, hip width and rear profile. Leave bulky winter coats alone. |
@@ -1252,15 +1252,21 @@ These are observations from looking at the generated residents. Unless marked **
 
 ##### Character review — second pass
 
-**Review priorities.** The following observations and requested changes supersede the first-pass shape and length rules where they differ. Lin’s new silhouette is approved. The fox wardrobe and hair changes are ready for review.
+**Review priorities.** The following observations and requested changes supersede the first-pass shape and length rules where they differ. Lin’s approved layered style now applies to all matching outfits. The fox wardrobe and hair changes are ready for review.
 
-| Observation | Requested result | Proposed first check |
+| Observation | Requested result | Implementation |
 |---|---|---|
-| **Straight hair, starting with Lin.** From behind, the long hair reads as separate ropes. The generator builds eight rounded locks with staggered tips. | One continuous, gently widening mass, broadest at mid-thigh, then tapering smoothly to one centred lock at mid-calf. Keep the fringe and front side locks. | Replace the parallel tubes with one smooth cross-section along the existing hair chain. Use shallow surface variation rather than deep grooves. Check Lin first, then everyone sharing the straight style. Keep waves, curls, braids and ponytails distinct. |
+| **Straight hair, starting with Lin.** The original eight separate locks looked like ropes. The smooth replacement kept the desired outline but looked like a fin in motion. | Keep the expanding, tapering silhouette, fringe and front side locks. Make individual locks visible without separating them into tubes. | **Implemented (H1):** shallow grooves, uneven tips and highlights break up the smooth surface. Waves, curls, braids and ponytails are unchanged. |
 | **Fox hair length.** Fox hairstyles were shortened to avoid the tail. | Use the same full lengths as ordinary residents with the corresponding styles, including the revised straight style. Minor hair and tail overlap is acceptable. | **Implemented:** the fox-only shortening offsets are removed, without changing the helmet rule. |
 | **Fox leg warmers.** The visible cuffs should come up to the knees and look fluffier. | Knee-high cuffs with 1.5 times the current fur length in both seasons. Preserve visible boots and the ankle taper. | **Implemented for foxes only:** a turned-up cuff with 112.5 mm peak pile instead of 75 mm. The inner edge and ankle remain shorter for clearance. |
 
-**Approved straight hair.** The `single_taper` option builds one continuous shape along seven hair bones. Its widest section is at mid-thigh (about 390 mm above the soles) and the single tip ends at mid-calf (about 177 mm). The proportions follow the rig. Keep the original fringe, front locks and helmet bob. Shiori, Kaede and Anouk in her short coat share this shape; other ordinary residents retain their previous hair for now.
+**Approved straight hair (H1).** The `waist` style uses nine overlapping locks on one continuous mesh. The full-length version follows seven hair bones, widens to mid-thigh (about 390 mm above the soles) and tapers to its longest lock at mid-calf (about 177 mm). Mina’s shorter cut uses the same pattern on four bones. The fringe, front locks and helmet bob are unchanged.
+
+**Rollout and verification.** After approval on Lin, the style was applied to all 19 matching outfits across nine characters: Lin, Priya, Elsa, Judy, Anouk, Freya, Shiori, Kaede and Mina. Regenerating Lin reproduced the approved model byte for byte. All 19 models retained their 13 animation clips. The hair bone chains and mesh positions were checked, and all six targeted Godot regression tests passed.
+
+**Deferred: independent strand animation.** The layered shape and shading addressed the fin-like appearance without separate motion for each lock. Keep the shared spring chain unless further playtesting shows a need for independent movement.
+
+**Braided hair rollout.** The tapered weave is the default for all 20 braided outfits across Ada, Tess, Vera, Noor, Greta, Carmen, Sakura, Hana and Saki. The width reduction relative to the thick braid increases from about 15% at the nape to 35% near the tie. Front locks, hair chains and helmet buns are unchanged. Regenerating Ada matched the approved preview byte for byte.
 
 **How to check a change.** Reproduce the issue in the relevant parade or in play. Compare the same pose and camera angle before and after, then watch the character walk and turn. Check other outfits that share the style, including helmets, winter collars, hats, ears and tails where applicable. Keep the helmet clearance rule above. Review one change at a time.
 
