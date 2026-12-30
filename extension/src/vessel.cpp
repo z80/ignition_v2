@@ -1758,6 +1758,7 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_afterburner"), &IgnVessel::get_afterburner);
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "afterburner"), "set_afterburner", "get_afterburner");
 	ClassDB::bind_method(D_METHOD("set_turn", "value"), &IgnVessel::set_turn);
+	ClassDB::bind_method(D_METHOD("set_jet_turn", "value"), &IgnVessel::set_jet_turn);
 	ClassDB::bind_method(D_METHOD("get_turn"), &IgnVessel::get_turn);
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3, "turn"), "set_turn", "get_turn");
 	ClassDB::bind_method(D_METHOD("set_hold", "value"), &IgnVessel::set_hold);

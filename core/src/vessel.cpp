@@ -374,7 +374,21 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 			}
 		}
 	}
-	const Vec3 torque = wanted_torque(controls, m, w, strength + by_gas);
+	Vec3 torque = wanted_torque(controls, m, w, strength + by_gas);
+	constexpr double approach = 4200.0, transition = 8000.0, travel = 14000.0; // Pa
+	if (controls.jet_stick && controls.turn.x != 0.0 && out.pressure > approach) {
+		// Direct elevator authority on a hard pull, even with ATT. Blend out of the
+		// normal servo near centre and at approach speeds; leave the other axes alone.
+		const double stick = std::clamp(controls.turn.x, -1.0, 1.0);
+		const double excess = out.pressure - approach;
+		const double weight = controls.hold == Controls::Hold::Off ? 1.0 : std::abs(stick);
+		const double blend = std::min(excess / transition, 1.0) * weight;
+		// Speed times pitch rate approximates normal acceleration in a steady pull.
+		// Soften sustained turns, never the input that reverses one. Not a hard g cap.
+		const double pull = spin.x * stick > 0.0 ? fast * spin.x / (9.0 * standard_gravity) : 0.0;
+		const double manual = stick * travel / (travel + excess) / (1.0 + pull * pull);
+		torque.x += blend * (manual * (strength.x + by_gas.x) - torque.x);
+	}
 	const auto share = [](double wanted, double strong) { return strong > 0.0 ? std::clamp(wanted / strong, -1.0, 1.0) : 0.0; };
 	const Vec3 part_of(share(torque.x, strength.x), share(torque.y, strength.y), share(torque.z, strength.z));
 

@@ -190,17 +190,19 @@ func _process(delta: float) -> void:
 	if vessel.has_control_surfaces:
 		turn.x = -turn.x
 		turn.y = -turn.y
-	if vessel.jet_cockpit and vessel.aircraft:
-		# Shorter stick travel as the air loads build. Leave trim and slow approaches alone.
-		var pressure: float = vessel.instruments.get("air_pressure", 0.0)
-		turn *= clampf(4200.0 / maxf(pressure, 1.0), 0.12, 1.0)
 	if turn != Vector3.ZERO:
 		if vessel.warp_index > 0:
 			vessel.stop_warp()
 		# The hands of the player come first, and nothing turns the nose back afterwards.
 		autopilot = false
 		aim = Aim.NONE
-	core.turn = turn
+	if vessel.jet_cockpit and vessel.aircraft:
+		# The core schedules manual pitch each physics step. Keep the lateral limits.
+		var pressure: float = vessel.instruments.get("air_pressure", 0.0)
+		var lateral := clampf(4200.0 / maxf(pressure, 1.0), 0.12, 1.0)
+		core.set_jet_turn(Vector3(turn.x, turn.y * lateral, turn.z * lateral))
+	else:
+		core.turn = turn
 	vessel.brakes = Input.is_action_pressed(&"wheel_brake")
 	if autopilot:
 		_fly_by_itself(delta)

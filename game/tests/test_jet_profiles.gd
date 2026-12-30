@@ -130,7 +130,7 @@ func _profile(title: StringName, core: IgnVessel, height: float, boosted: bool) 
 		var pitch := asin(clampf(at.nose.dot(up), -1.0, 1.0))
 		var slope := asin(clampf(at.vertical_speed / maxf(at.surface_speed, 1), -1.0, 1.0))
 		var desired := clampf((height - at.height) * 0.0006, -0.04, 0.04)
-		# Same input envelope as the jet cockpit. No control over position, velocity or yaw.
+		# Fixed A8.2e reference envelope, not the manual jet stick. No control over position, velocity or yaw.
 		var limit := clampf(4200.0 / maxf(at.air_pressure, 1), 0.12, 1.0)
 		var elevator := trim.y + 3.0 * (desired + trim.x - pitch) + 1.5 * (desired - slope)
 		var axes := Basis(at.turn)
@@ -153,3 +153,86 @@ func _profile(title: StringName, core: IgnVessel, height: float, boosted: bool) 
 	check(peak > 293.15 and at.reheat == boosted, "%s: thermal and engine models active" % label)
 	check(at.mach > 0.7 and at.total_fuel < initial, "%s: accelerates on fuel" % label)
 	return {"final": at.mach, "used": initial - at.total_fuel}
+
+
+# A8.3a. Start in level trim rotated into a dive or bank. Hold the actual pitch
+# action; no attitude reset, bank correction or further trimming after entry.
+func test_jet_manual_pitch() -> void:
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
+	var elevation := world.get_height_of(Vector3.ZERO)
+	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
+		var plane := _design(title).build()
+		plane.world = world
+		tree.root.add_child(plane)
+		plane.set_process(false)
+		plane.set_physics_process(false)
+		plane.gear_up = true
+		plane._update_shape()
+		while not plane.core.is_shape_ready():
+			await tree.process_frame
+		var pilot := Pilot.new()
+		pilot.vessel = plane
+		pilot.active = true
+		var initial := plane.core
+		world.place(&"home", Villages.PAD.x, Villages.PAD.y, 1500.0 - elevation)
+		for att in [false, true]:
+			pilot.holds = att
+			var label := "%s, ATT %s" % [title, att]
+			for speed: float in [238.0, 340.0]:
+				plane.core = initial.copy()
+				var dive := _pull(pilot, speed, 15, 0)
+				check(dive.loss < 130 and dive.vertical >= 0, "%s: recover at %d m/s" % [label, speed])
+			plane.core = initial.copy()
+			var steep := _pull(pilot, 340, 30, 0)
+			check(steep.loss < 500 and steep.vertical >= 0, "%s: steeper dive" % label)
+			plane.core = initial.copy()
+			var turn := _pull(pilot, 340, 0, 60)
+			check(turn.heading > 11 and turn.loss < 0, "%s: bank and pull" % label)
+			plane.core = initial.copy()
+			var gentle := _pull(pilot, 340, 0, 60, 0.5)
+			check(gentle.heading > 1 and gentle.heading < turn.heading, "%s: partial pitch" % label)
+			plane.core = initial.copy()
+			var data := plane.core.write()
+			for part in data.parts:
+				part.fuel *= 0.25
+			plane.core.read(data)
+			var fast := _pull(pilot, 459, 15, 0)
+			check(fast.loss < 180 and fast.vertical >= 0, "%s: supersonic, light" % label)
+		plane.core = initial
+		pilot.free()
+		plane.free()
+
+
+func _pull(pilot: Pilot, speed: float, dive: int, bank: int, input := 1.0) -> Dictionary:
+	var plane := pilot.vessel
+	var core := plane.core
+	core.activate_stage()
+	core.throttle = 1.0
+	core.afterburner = true
+	core.hold = IgnVessel.HOLD_OFF
+	var radius := world.get_body_def().radius_km * 1000.0 + 1500.0
+	var trim := _trim(core, speed, radius)
+	var path := Basis(Vector3.LEFT, Vector3.BACK, Vector3.UP) * Basis(Vector3.RIGHT, -deg_to_rad(dive))
+	var axes := path * Basis(Vector3.UP, deg_to_rad(bank)) * Basis(Vector3.RIGHT, trim.x)
+	core.from_body(world, Transform3D(axes, -(axes * core.get_center_of_mass())), path.y * speed, Vector3.RIGHT * speed / radius)
+	core.get_push(world, 0.0)
+	plane.instruments = core.get_instruments(world)
+	var peak := 0.0
+	var alive := true
+	Input.action_press(&"pitch_up", input)
+	for tick in (12 if dive > 0 else 2) * HZ:
+		if tick % 2 == 0:
+			pilot._process(2.0 / HZ)
+		alive = core.fly(world, 1.0 / HZ, true)
+		plane.instruments = core.get_instruments(world)
+		peak = maxf(peak, plane.instruments.load)
+		if not alive or plane.instruments.ground_height <= 0 or (dive > 0 and plane.instruments.vertical_speed >= 0):
+			break
+	Input.action_release(&"pitch_up")
+	var at := plane.instruments
+	var heading := rad_to_deg(atan2(at.surface_direction.dot(at.east), -at.surface_direction.dot(at.north)))
+	check(alive and at.ground_height > 0 and peak < 10, "clear of terrain without excessive load")
+	pilot._process(2.0 / HZ)
+	check(core.turn == Vector3.ZERO, "release returns pitch to neutral")
+	check(core.hold == (IgnVessel.HOLD_ATTITUDE if pilot.holds else IgnVessel.HOLD_OFF), "ATT switch retained")
+	return {"loss": 1500.0 - at.height, "heading": absf(heading), "vertical": at.vertical_speed}

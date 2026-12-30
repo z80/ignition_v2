@@ -43,7 +43,14 @@ public:
 	double get_throttle() const { return controls.throttle; }
 	void set_afterburner(bool value) { controls.afterburner = value; }
 	bool get_afterburner() const { return controls.afterburner; }
-	void set_turn(const godot::Vector3 &value) { controls.turn = { value.x, value.y, value.z }; }
+	void set_turn(const godot::Vector3 &value) {
+		controls.turn = { value.x, value.y, value.z };
+		controls.jet_stick = false;
+	}
+	void set_jet_turn(const godot::Vector3 &value) {
+		set_turn(value);
+		controls.jet_stick = true;
+	}
 	godot::Vector3 get_turn() const { return godot::Vector3(controls.turn.x, controls.turn.y, controls.turn.z); }
 	void set_hold(int value) { controls.hold = static_cast<ign::Controls::Hold>(value); }
 	int get_hold() const { return static_cast<int>(controls.hold); }

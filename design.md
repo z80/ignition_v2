@@ -867,7 +867,7 @@ The hangar regression with a tapered main pair, rectangular tail pair and single
 |---|---|
 | A8.1 | **Implemented:** aircraft use local +Z at the top of the ball, rockets retain -Z. The horizon, velocity, retrograde, guidance, vessel target and surface destination use the same frame. Checked level flight, pitch, bank and inversion; no change to steering or physics. |
 | A8.2 | **A8.2a–e complete:** nacelle geometry, connection-aware openings, effective resistance, thermal shielding and comparative flight testing. Longer-run handling issues are tracked separately in A8.3. |
-| A8.3 | Reassess manual pitch, roll and yaw separately across speed, altitude and fuel load. Check jet pressure limiting, trim and restoring moments; investigate the propeller aircraft separately. Retain stalls and natural turning inertia while ensuring useful control for recovery. |
+| A8.3 | **A8.3a implemented:** manual jet pitch. Next: lateral control, ATT, propeller handling and extended regression tests. Retain stalls and natural turning inertia. |
 | A8.4 | Add flight-envelope regression tests using the player input path, not just direct core commands. Cover level acceleration, banked turns, rudder response, stall recovery and pull-outs from 10–15° descents with measured altitude loss. Retain takeoff, landing and rocket checks. |
 
 **Why this order.** At 1,500 m, gear up and full throttle, the initial force comparison found the Ravens close to zero net forward force near Mach 0.7 dry and 0.84 boosted. Removing the engine-stack meshes only from a diagnostic wind calculation greatly reduced frontal resistance. These are observations, not target speeds. Isolate the cause before tuning handling: a drag correction changes the flight envelope. The existing jet takeoff tests bypass the manual pressure limiter.
@@ -978,7 +978,23 @@ Both Ravens passed Mach 1 dry and entered the adjustable spike’s operating ran
 
 **Limits and follow-up.** Timed speeds are not top speeds. At 1,500 m the initial full-fuel estimates of the first level-flight thrust/drag balance under boost were Mach 1.072, 1.375 and 1.427 respectively. Separate extended runs lasted 140 s at 3,000 m and 240 s at 5,000 m. At 5,000 m both Raven and the fixed-cone Raven developed growing bank and sideslip oscillations, then lost height and speed, with fuel remaining and no overheat. Under boost, Raven peaked near Mach 1.344 at 112 s and exceeded 5 m altitude error at 120 s. Raven Mk II remained within 2 m of its assigned altitude. Do not treat the unstable runs as sustainable level-flight speeds.
 
-**A8.3 remains separate.** Reproduce the high-altitude oscillation and distinguish the aircraft’s coupled yaw/roll dynamics from test-pilot feedback and the manual pressure limiter. Include long runs, especially beyond two minutes, and cover the reported dive recovery and yaw issues before deciding on any tuning.
+##### A8.3a — manual jet pitch (implemented)
+
+**Cause.** The common pressure multiplier reduced all three axes to 12% travel above 35 kPa. With ATT on this small pitch input also reduced the requested angular rate before the controller calculated torque. At Mach 1 and 1,500 m, Peregrine could still be diving after 12 seconds of full pull. Simply doubling all inputs produced peaks around 25 g in the recovery grid.
+
+**Change.** Only manual jet controls opt into the new pitch law. Keep the normal response through 4.2 kPa; over the next 8 kPa blend towards direct, pressure-limited pitch torque. At 14 kPa above the threshold the direct command uses half travel before rate damping. As pitch rate builds in the commanded direction, soften the command using airspeed times pitch rate (a steady-turn acceleration estimate, not a measured load or a hard 9 g limit). Do not damp a reversal this way. ATT retains more of its servo response near stick centre; a full high-speed pull has the same pitch authority in either mode. Releasing the stick leaves ATT available as before. No changes to trim, surface stops, lift, stall, thrust, or lateral limits. The A8.2e test pilot keeps its original envelope for comparison.
+
+**Verification.** Full fuel, reheat, gear up, Mach 1 at 1,500 m ASL. From level trim rotated into a 15° descent, hold pitch-up immediately until vertical speed becomes nonnegative. For bank tests start at 60° bank in level flight and pull for two seconds without correcting bank. Measure change of ground track, not nose direction; this is not a sustained level turn.
+
+| Aircraft | Height lost before, ATT off / on | After, either mode | Track change before, ATT off / on | After, ATT off / on |
+|---|---:|---:|---:|---:|
+| Peregrine | 244 m / still descending at 1,270 m lost | 112 m | 6.9° / 2.0° | 12.8° / 12.7° |
+| Raven | 138 m / 483 m | 96 m | 10.8° / 4.1° | 14.8° / 14.8° |
+| Raven Mk II | 153 m / 564 m | 103 m | 10.0° / 3.7° | 14.1° / 13.8° |
+
+All 72 original 10°/15° dives per mode recovered (previously 69 off and 23 on). The expanded 864-dive sweep included 30° descents, Mach 0.5–1.35, 150–5,000 m ASL and full/quarter tanks. Peak resultant load was 9.93 g. At 150 m ASL only two of 72 steep dives recovered. These are simulated airborne starts without reaction delay, not minimum safe altitudes. `test_jet_manual_pitch` keeps representative dives, banked pulls, partial input and release in regression coverage.
+
+**Remaining A8.3:** (b) roll and yaw; (c) ATT response and stabilization; (d) Skylark trim and control authority; (e) extended handling regression, including the Raven oscillation above. Separate aircraft dynamics from test-pilot feedback and run beyond two minutes.
 
 **Later:** Structural failure (A7.2) remains deferred. Wing fuel storage, engine groups and spaceplanes remain future work.
 
