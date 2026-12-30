@@ -509,6 +509,66 @@ func test_parade_coats() -> void:
 	parade.free()
 
 
+## Walking along a street: a nearby snowman in the horizontal field of view, not behind a house.
+func _sees_snowman(layout: Dictionary, items: Array[Dictionary], eye: Vector2, forward: Vector2) -> bool:
+	var half_fov := atan(tan(deg_to_rad(65.0) / 2.0) * 16.0 / 9.0)
+	for item in items:
+		var offset: Vector2 = item["at"] - eye
+		if item["kind"] == &"christmas_tree" or offset.length() > 35.0 or absf(forward.angle_to(offset)) > half_fov:
+			continue
+		var clear := true
+		for house: Dictionary in layout["houses"]:
+			var half: Vector2 = house["half"]
+			var start := (eye - (house["at"] as Vector2)).rotated(house["turn"])
+			var finish := start + offset.rotated(house["turn"])
+			var extent := Vector3(half.x, 1.0, half.y)
+			var bounds := AABB(-extent, 2.0 * extent)
+			if bounds.intersects_segment(Vector3(start.x, 0, start.y), Vector3(finish.x, 0, finish.y)) != null:
+				clear = false
+				break
+		if clear:
+			return true
+	return false
+
+
+func test_winter_scenery() -> void:
+	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
+	var tested := 0
+	var views := 0
+	var seen := 0
+	var counts: Array[int] = []
+	for entry: Dictionary in home.terrain.get_villages(home.radius_km):
+		if absf(entry["latitude"]) <= Village.COLD:
+			continue
+		var layout := IgnTerrainDef.get_village_plan(entry["size"], entry["seed"])
+		var original := layout.duplicate(true)
+		var snow := Settlement.get_snow(entry["latitude"])
+		var items := Village._winter_places(layout, snow)
+		var trees := items.filter(func(item: Dictionary) -> bool: return item["kind"] == &"christmas_tree")
+		check_equal(trees.size(), 1, "tree for seed %d" % entry["seed"])
+		var count := items.size() - trees.size()
+		if snow >= 0.3:
+			counts.append(count)
+			for way: PackedVector2Array in layout["ways"]:
+				if way.size() <= 2:
+					continue
+				for k in way.size() - 1:
+					var eye := way[k].lerp(way[k + 1], 0.5)
+					if eye.length() > layout["built"]:
+						continue
+					for end: Vector2 in [way[k], way[k + 1]]:
+						views += 1
+						seen += int(_sees_snowman(layout, items, eye, eye.direction_to(end)))
+		else:
+			check_equal(count, 0, "no snowmen without snow")
+		check_equal(items, Village._winter_places(layout, snow), "same scenery on return")
+		check_equal(layout, original, "villagers still see the original plan")
+		tested += 1
+	check(tested > 0, "checked cold villages")
+	print("Snowmen: %s to %s across %d villages; %d of %d street views" % [counts.min(), counts.max(), counts.size(), seen, views])
+	check(views > 0 and seen >= 0.9 * views, "most views along streets include a snowman")
+
+
 func test_winter_clothes() -> void:
 	for who in Figure.VILLAGERS:
 		for is_cold: bool in [false, true]:
@@ -530,6 +590,16 @@ func test_winter_clothes() -> void:
 	camera.make_current()
 	await _wait(func() -> bool: return people.village != null and people.village.is_cold and people._undressed.is_empty(), 1200)
 	check(people.village != null and people.village.is_cold and people.village.snow > 0.3, "cold and snowy")
+	await _wait(func() -> bool: return people.village._steps.is_empty(), 10)
+	var trees := 0
+	var snowmen := 0
+	for child in people.village.get_children():
+		if child is MultiMeshInstance3D:
+			match child.multimesh.mesh.resource_name:
+				"christmas_tree": trees += child.multimesh.instance_count
+				"snowman", "snowman_cap": snowmen += child.multimesh.instance_count
+	check_equal(trees, 1, "one decorated tree in the square")
+	check(snowmen >= 12, "snowmen throughout the village")
 	check(people.people.all(func(one: Spectator) -> bool: return one._wears_winter), "everybody has put on a coat")
 	var cold := people.cold_phrases.get_lines(&"waving")
 	var heard := 0

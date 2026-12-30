@@ -15,6 +15,7 @@ const TREES: Array[StringName] = [&"broad_tree_1", &"broad_tree_2"]
 const SPRUCES: Array[StringName] = [&"spruce_1", &"spruce_2"] ## Where it is cold.
 const BUSHES: Array[StringName] = [&"bush_1", &"bush_2"]
 const HUB := Vector3(0.0, 10.3, 3.0) ## Of the sails.
+const PROP_RADII := {&"tree": 2.3, &"fence": 1.05, &"bench": 0.95, &"cart": 1.6, &"lamp": 0.35}
 
 ## What a village may be called.
 const NAMES: Array[String] = [
@@ -48,6 +49,8 @@ func _ready() -> void:
 	super()
 	_build_houses()
 	_steps = [_build_things, _build_lights]
+	if is_cold:
+		_steps.append(_build_winter)
 
 
 func _process(delta: float) -> void:
@@ -141,6 +144,97 @@ func _build_things() -> void:
 			_add_group(load(NATURE + kind + ".res"), groups[kind], load(NATURE + look + ".tres"))
 		else:
 			_add_group(_model(kind), groups[kind], LOOK)
+
+
+## Scenery only. Keep the shared plan, the villagers' routes and the physics world unchanged.
+func _build_winter() -> void:
+	var groups: Dictionary[StringName, Array] = {}
+	for item: Dictionary in _winter_places(plan, snow):
+		var at: Vector2 = item["at"]
+		var place := Transform3D(item["basis"], Vector3(at.x, get_ground(at.x, at.y), at.y))
+		groups.get_or_add(item["kind"], []).append([place, item["colors"]])
+	for kind: StringName in groups:
+		var group := _add_group(_model(kind), groups[kind], LOOK)
+		if kind == &"christmas_tree":
+			# Keep LOOK on the ornaments and the separate needle material on the boughs.
+			group.material_override = null
+		group.visibility_range_end = 900.0 if kind == &"christmas_tree" else 250.0
+
+
+static func _winter_places(layout: Dictionary, cover: float) -> Array[Dictionary]:
+	var items: Array[Dictionary] = []
+	var chance := RandomNumberGenerator.new()
+	chance.seed = layout["things"][0]["seed"] # The well.
+	# Between benches, outside the 3 m walking ring around the well.
+	var first := chance.randf() * TAU
+	for k in 48:
+		var at := Vector2.from_angle(first + TAU * k / 48.0) * (float(layout["square"]) - 2.1)
+		if _room_for(layout, at, 2.05):
+			var turn := Basis(Vector3.UP, chance.randf_range(-0.45, 0.45))
+			items.append({"kind": &"christmas_tree", "at": at, "basis": turn, "colors": get_colors(chance)})
+			break
+	if cover < 0.3:
+		return items
+	# A few on the rim of the square, away from the benches and the walking ring.
+	for k in 12:
+		var out := Vector2.from_angle(first + TAU * k / 12.0)
+		_try_snowman(layout, items, chance, out * float(layout["square"]), -out)
+	# Follow the streets, not the two-point paths to individual doors. Stagger
+	# the two verges and retry nearby when a gate, lamp or crossing is in the way.
+	for way: PackedVector2Array in layout["ways"]:
+		if way.size() <= 2:
+			continue
+		for side: float in [-1.0, 1.0]:
+			var distance := chance.randf_range(2.0, 11.0)
+			for k in way.size() - 1:
+				var length := way[k].distance_to(way[k + 1])
+				var along := way[k].direction_to(way[k + 1])
+				var across := along.orthogonal() * side
+				while distance < length:
+					var spot := way[k] + along * distance
+					distance += chance.randf_range(11.0, 16.0)
+					if spot.length() > layout["built"] or spot.length() < layout["square"]:
+						continue
+					for shift: float in [0.0, 2.7, -2.7]:
+						var at := spot + along * shift + across * chance.randf_range(3.2, 5.1)
+						if _try_snowman(layout, items, chance, at, -across):
+							break
+				distance -= length
+	return items
+
+
+static func _try_snowman(layout: Dictionary, items: Array[Dictionary], chance: RandomNumberGenerator, at: Vector2, facing: Vector2) -> bool:
+	if at.length() < float(layout["square"]) - 0.1:
+		return false
+	for other in items:
+		if at.distance_to(other["at"]) < 6.0:
+			return false
+	if not _room_for(layout, at, 0.95):
+		return false
+	var turn := Basis(Vector3.UP, atan2(facing.x, facing.y) + chance.randf_range(-0.65, 0.65))
+	var size := chance.randf_range(0.76, 1.05)
+	var kind := &"snowman" if chance.randf() < 0.5 else &"snowman_cap"
+	items.append({"kind": kind, "at": at, "basis": turn.scaled(Vector3.ONE * size), "colors": get_colors(chance)})
+	return true
+
+
+static func _room_for(layout: Dictionary, at: Vector2, radius: float) -> bool:
+	for thing: Dictionary in layout["things"]:
+		var room: float = PROP_RADII.get(THINGS[thing["kind"]], 0.8)
+		if at.distance_to(thing["at"]) < radius + room:
+			return false
+	for house: Dictionary in layout["houses"]:
+		var gap := (at - (house["at"] as Vector2)).rotated(house["turn"]).abs() - (house["half"] as Vector2)
+		if gap.max(Vector2.ZERO).length() < radius + 0.5:
+			return false
+	# The main street is 1.9 m each side of its centre, lanes 1.4 m, paths narrower.
+	for index in layout["ways"].size():
+		var way: PackedVector2Array = layout["ways"][index]
+		var width := 1.9 if index == 0 else 1.4
+		for k in way.size() - 1:
+			if at.distance_to(Geometry2D.get_closest_point_to_segment(at, way[k], way[k + 1])) < width + radius:
+				return false
+	return true
 
 
 ## From farther away a lamp or a window is smaller than a point of the screen. Each gets a point of light then.

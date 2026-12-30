@@ -115,8 +115,16 @@ void fragment() {
 	} else if (paint == 14) {
 		float pipes = 0.75 + 0.25 * abs(fract(UV.x / 0.3) - 0.5) * 2.0;
 		glows = vec3(1.0, 0.86, 0.62) * 26.0 * sunshine * mix(1.0, pipes, close) * smoothstep(60.8, 62.6, UV.y) * smoothstep(70.2, 68.4, UV.y);
+	} else if (paint == 15) {
+		// Small coloured bulbs twinkle independently; the star stays steady.
+		float pulse = number > 0.0 ? 0.8 + 0.2 * sin(TIME * 2.2 + number + own.w * 6.28) : 1.0;
+		glows = color * (number > 0.0 ? 6.5 : 9.0) * pulse * smoothstep(0.08, 0.5, dark) * light;
+		rough = 0.2;
+	} else if (paint == 16) {
+		rough = 0.16;
+		shine = 0.85;
 	}
-	if (snow > 0.0 && paint != 4 && paint != 6 && paint != 12 && paint != 14) {
+	if (snow > 0.0 && paint != 4 && paint != 6 && paint != 12 && paint < 14) {
 		// It lies on everything that is not too steep, thin at the edges.
 		float lies = smoothstep(0.42, 0.62, up + 0.22 * (noise(place * 0.8) - 0.5) + 0.10 * (noise(place * 4.0) - 0.5)) * smoothstep(0.05, 0.4, snow);
 		color = mix(color, vec3(0.80, 0.83, 0.88) * (0.94 + 0.08 * spots), lies);

@@ -4,10 +4,10 @@ extends SceneTree
 ##
 ##     godot --headless --path game --script <full path>/tools/village/make_village.gd
 ##
-## The door looks to +Z, Y is up, the ground is at 0; foundations reach below it. Every mesh has one surface with the
+## The door looks to +Z, Y is up, the ground is at 0; foundations reach below it. The first surface uses the
 ## material house.tres. UV: m, for tiles and planks. UV2.x: one of [enum Paint]. UV2.y: random, for windows.
 
-enum Paint {PLAIN, WALL, TILES, PLANKS, PANE, STONE, LAMP, ACCENT, HAY, STRIPES, METAL, CONCRETE, RED_LIGHT, SOLAR, RECEIVER}
+enum Paint {PLAIN, WALL, TILES, PLANKS, PANE, STONE, LAMP, ACCENT, HAY, STRIPES, METAL, CONCRETE, RED_LIGHT, SOLAR, RECEIVER, BULB, BAUBLE}
 
 const FOLDER := "res://world/villages/models/"
 const WHITE := Color(0.93, 0.92, 0.88)
@@ -23,11 +23,22 @@ const CONCRETE := Color(0.70, 0.69, 0.66)
 const RED := Color(0.75, 0.12, 0.08)
 
 var _tool: SurfaceTool
+var _needles: SurfaceTool
 var _windows := 0
 
 
 func _init() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(FOLDER))
+	if "snowmen" not in OS.get_cmdline_user_args():
+		_store("christmas_tree", _christmas_tree)
+	if "tree" in OS.get_cmdline_user_args():
+		quit()
+		return
+	_store("snowman", _snowman.bind(false))
+	_store("snowman_cap", _snowman.bind(true))
+	if "winter" in OS.get_cmdline_user_args() or "snowmen" in OS.get_cmdline_user_args():
+		quit()
+		return
 	_store("cottage", _cottage)
 	_store("long", _long)
 	_store("tall", _tall)
@@ -77,9 +88,19 @@ func _store(name: String, build: Callable) -> void:
 	_tool.generate_tangents()
 	var mesh := _tool.commit()
 	mesh.surface_set_material(0, load("res://world/villages/house.tres"))
+	var triangles := mesh.surface_get_array_index_len(0) / 3
+	if _needles:
+		var foliage := ShaderMaterial.new()
+		foliage.shader = load("res://addons/ignition/shaders/christmas_spruce.gdshader")
+		foliage.set_shader_parameter(&"leaves", load("res://world/nature/leaves.png"))
+		_needles.set_material(foliage)
+		_needles.index()
+		_needles.commit(mesh)
+		triangles += mesh.surface_get_array_index_len(1) / 3
+		_needles = null
 	mesh.resource_name = name
 	ResourceSaver.save(mesh, FOLDER + name + ".res", ResourceSaver.FLAG_COMPRESS)
-	print("%s: %d triangles, %s" % [name, mesh.surface_get_array_index_len(0) / 3, mesh.get_aabb()])
+	print("%s: %d triangles, %s" % [name, triangles, mesh.get_aabb()])
 
 
 # --- Simple forms
@@ -135,7 +156,8 @@ func _turned(at: Vector3, outline: Array, sides: int, paint: Paint, color := Col
 						list.remove_at(1)
 					elif high[0] < 0.001:
 						list.remove_at(3)
-			_face(points.map(func(p: Vector3) -> Vector3: return at + turn * p), uv, paint, color, 0.0, normals)
+			var phase := 1.0 + fposmod(at.dot(Vector3(1.37, 3.1, 0.72)), TAU) if paint == Paint.BULB else 0.0
+			_face(points.map(func(p: Vector3) -> Vector3: return at + turn * p), uv, paint, color, phase, normals)
 	if closed and outline[-1][0] > 0.001:
 		var top: Array = []
 		var flat: Array = []
@@ -399,6 +421,155 @@ func _sails() -> void:
 
 
 # --- Small things
+
+func _ball(at: Vector3, radius: float, paint: Paint, color: Color, sides := 8) -> void:
+	var profile := []
+	var steps := sides / 2
+	for k in steps + 1:
+		var angle := PI * k / steps
+		profile.append([radius * sin(angle), -radius * cos(angle)])
+	_turned(at, profile, sides, paint, color)
+
+
+func _twig(a: Vector3, b: Vector3, radius: float) -> void:
+	_turned(a, [[radius, 0.0], [radius * 0.8, a.distance_to(b)]], 6, Paint.PLAIN, WOOD, Basis(Quaternion(Vector3.UP, a.direction_to(b))))
+
+
+## Lumps follow the surface across the seam. Keep the front under the coal and carrot smooth.
+func _snowball(at: Vector3, radius: float, number: int, squash: float) -> void:
+	var noise := FastNoiseLite.new()
+	noise.seed = number
+	noise.frequency = 1.55
+	noise.fractal_octaves = 2
+	var sphere := SphereMesh.new()
+	sphere.radial_segments = 24
+	sphere.rings = 13
+	var data := sphere.get_mesh_arrays()
+	var indices: PackedInt32Array = data[Mesh.ARRAY_INDEX]
+	var points: PackedVector3Array = []
+	var normals: Dictionary[Vector3, Vector3] = {}
+	for direction: Vector3 in data[Mesh.ARRAY_NORMAL]:
+		var n := direction.snapped(Vector3.ONE * 0.00001)
+		var free := 1.0 if at.y < 0.5 else 1.0 - smoothstep(0.55, 0.82, n.z)
+		var p := n * radius * (1.0 + 0.135 * free * noise.get_noise_3dv(n))
+		p.y *= squash
+		points.append(p)
+		normals[p] = Vector3.ZERO
+	# Average adjacent face normals so the dents catch light without sharp edges.
+	for k in range(0, indices.size(), 3):
+		var a := points[indices[k]]
+		var b := points[indices[k + 1]]
+		var c := points[indices[k + 2]]
+		var normal := (c - a).cross(b - a)
+		for p: Vector3 in [a, b, c]:
+			normals[p] += normal
+	for index in indices:
+		var p := points[index]
+		_tool.set_color(Color(0.94, 0.97, 1.0))
+		_tool.set_normal(normals[p].normalized())
+		_tool.set_uv(Vector2(p.x, p.y))
+		_tool.set_uv2(Vector2(Paint.PLAIN, 0.0))
+		_tool.add_vertex(at + p)
+
+
+func _snowman(cap: bool) -> void:
+	var lean := 0.034 if cap else -0.029
+	var head := Vector3(lean, 1.32, 0.025)
+	var number := 47 if cap else 12
+	_snowball(Vector3(-lean, 0.32, 0.0), 0.46, number, 0.90)
+	_snowball(Vector3.UP * 0.90, 0.34, number + 1, 1.0)
+	_snowball(head, 0.255, number + 2, 0.97)
+	for side: float in [-1.0, 1.0]:
+		_ball(head + Vector3(side * 0.09, 0.055, 0.226), 0.033, Paint.PLAIN, DARK)
+		var elbow := Vector3(side * 0.52, 1.02, 0.0)
+		var tip := Vector3(side * 0.78, 1.09 if cap and side < 0.0 else 1.31, 0.05)
+		_twig(Vector3(side * 0.26, 0.94, 0.0), elbow, 0.031)
+		_twig(elbow, tip, 0.025)
+		_twig(elbow.lerp(tip, 0.57), tip + Vector3(0.08 * side, -0.14, 0.0), 0.016)
+	for k in range(-2, 3):
+		_ball(head + Vector3(k * 0.054, -0.11 + 0.009 * k * k, 0.224 - 0.003 * k * k), 0.019, Paint.PLAIN, DARK)
+	_turned(head + Vector3.BACK * 0.21, [[0.057, 0.0], [0.041, 0.13], [0.007, 0.26]], 10, Paint.PLAIN, Color(1.0, 0.42, 0.045), Basis(Vector3.RIGHT, 1.49))
+	for y: float in [-0.13, 0.0, 0.13]:
+		_ball(Vector3(0.0, 0.90 + y, sqrt(0.34 * 0.34 - y * y)), 0.034, Paint.PLAIN, DARK)
+	_turned(Vector3.UP * 1.1, [[0.24, -0.02], [0.30, 0.01], [0.27, 0.12], [0.19, 0.13]], 20, Paint.ACCENT)
+	_box(Vector3(-0.16, 0.97, 0.29), Vector3(0.13, 0.41, 0.06), Paint.ACCENT, WHITE, Basis(Vector3.RIGHT, -0.19))
+	var hat := head + Vector3.UP * 0.12
+	var tilt := Basis(Vector3.BACK, -0.16 if cap else 0.13)
+	if cap:
+		_turned(hat, [[0.25, 0.0], [0.24, 0.08], [0.18, 0.18], [0.05, 0.24]], 18, Paint.ACCENT, WHITE, tilt)
+		_turned(hat, [[0.26, -0.035], [0.26, 0.04]], 18, Paint.PLAIN, WHITE, tilt)
+		_ball(hat + tilt * Vector3.UP * 0.26, 0.085, Paint.PLAIN, WHITE, 14)
+	else:
+		_turned(hat, [[0.0, 0.0], [0.32, 0.0], [0.32, 0.035], [0.205, 0.035], [0.22, 0.30]], 20, Paint.PLAIN, DARK, tilt)
+		_turned(hat, [[0.21, 0.04], [0.213, 0.11]], 20, Paint.ACCENT, WHITE, tilt)
+
+
+## A pair of crossed sprays per bough, using the same spruce twig as the wild trees.
+func _spray(start: Vector3, end: Vector3, width: Vector3, tint: float) -> void:
+	var points := [start - width, end - width, end + width, start + width]
+	var uv := [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
+	var crown := start - Vector3.UP * start.distance_to(end) * 0.65
+	for i: int in [0, 1, 2, 0, 2, 3]:
+		_needles.set_normal((points[i] - crown).normalized())
+		_needles.set_uv(uv[i])
+		_needles.set_color(Color(tint, tint, tint))
+		_needles.add_vertex(points[i])
+
+
+func _christmas_tree() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2512
+	var gold := Color(1.0, 0.76, 0.24)
+	var colors := [Color(1.0, 0.15, 0.12), gold, Color(0.28, 0.67, 1.0), Color(1.0, 0.94, 0.72)]
+	_turned(Vector3.ZERO, [[0.19, -0.4], [0.13, 2.1], [0.025, 8.18]], 14, Paint.PLANKS, WOOD)
+	_needles = SurfaceTool.new()
+	_needles.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var tips: Array[Vector3] = []
+	# Older limbs droop, the new growth points up. Stagger the forks around the stem.
+	for k in 270:
+		var t := k / 270.0
+		var start := Vector3.UP * (1.18 + 6.64 * t + rng.randf_range(-0.12, 0.12))
+		var angle := k * 2.4 + rng.randf_range(-0.29, 0.29)
+		var out := Vector3(sin(angle), 0.0, cos(angle))
+		var reach: float = (0.13 + 1.77 * pow(1.0 - t, 0.82)) * rng.randf_range(0.75, 1.0)
+		var rise := lerpf(-0.48, 0.27, t) + rng.randf_range(-0.19, 0.19)
+		var tip := start + out * reach + Vector3.UP * rise
+		var side := out.cross(Vector3.UP)
+		var half := start.distance_to(tip) * rng.randf_range(0.29, 0.42)
+		var tint := rng.randf_range(0.66, 0.99)
+		for roll: float in [-0.62, 0.62]:
+			var width := side.rotated(start.direction_to(tip), roll) * half
+			_spray(start, tip, width, tint)
+		if reach > 0.31:
+			tips.append(start.lerp(tip, rng.randf_range(0.87, 0.98)))
+	# Choose real tips without replacement. Leave a gap between neighbouring decorations.
+	var occupied: Array[Vector3] = []
+	var bulbs := 0
+	var baubles := 0
+	while not tips.is_empty() and (bulbs < 60 or baubles < 44):
+		var tip: Vector3 = tips.pop_at(rng.randi_range(0, tips.size() - 1))
+		if occupied.any(func(p: Vector3) -> bool: return tip.distance_to(p) < 0.39):
+			continue
+		occupied.append(tip)
+		var color: Color = colors[rng.randi_range(0, colors.size() - 1)]
+		if bulbs < 60 and (baubles >= 44 or rng.randf() < 0.57):
+			_ball(tip, 0.056, Paint.BULB, color)
+			bulbs += 1
+		else:
+			var drop := rng.randf_range(0.10, 0.17)
+			_turned(tip - Vector3.UP * drop, [[0.022, 0.0], [0.008, drop]], 6, Paint.BAUBLE, gold)
+			_ball(tip - Vector3.UP * (drop + 0.085), 0.104, Paint.BAUBLE, color, 10)
+			baubles += 1
+	print("Tree: %d bulbs, %d baubles" % [bulbs, baubles])
+	# Faceted five-point star, with a raised centre on both sides.
+	var center := Vector3.UP * 8.24
+	for k in 10:
+		var a := center + Vector3.UP.rotated(Vector3.BACK, TAU * k / 10) * (0.52 if k % 2 == 0 else 0.24)
+		var b := center + Vector3.UP.rotated(Vector3.BACK, TAU * (k + 1) / 10) * (0.24 if k % 2 == 0 else 0.52)
+		var uv := [Vector2.ZERO, Vector2.RIGHT, Vector2.UP]
+		_face([a, b, center + Vector3.BACK * 0.19], uv, Paint.BULB, gold)
+		_face([b, a, center + Vector3.FORWARD * 0.19], uv, Paint.BULB, gold)
+
 
 func _lamp() -> void:
 	_turned(Vector3(0.0, -0.3, 0.0), [[0.14, 0.0], [0.13, 0.55], [0.05, 0.7], [0.045, 3.0]], 8, Paint.PLAIN, IRON)
