@@ -227,8 +227,8 @@ func _update_shape() -> void:
 		var models := part.get_own("MeshInstance3D")
 		air_show.register_part(part, models)
 		for model: MeshInstance3D in models:
-			if not part is WingPart and not model.has_meta(&"rotor") and not part.has_meta(&"inlet_drag"):
-				faces.append_array(place * part._relative(model) * model.mesh.get_faces())
+			if not part is WingPart:
+				faces.append_array(place * part._relative(model) * part.wind_faces_of(model))
 			model.material_overlay = null
 		part_ends[part_name] = faces.size()
 	aircraft = cockpit and not landing_gear.is_empty()

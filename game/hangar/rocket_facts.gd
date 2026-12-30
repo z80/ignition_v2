@@ -32,10 +32,9 @@ func read(new_design: VesselDesign, nodes: Array[RocketPart]) -> void:
 		list.append(about)
 		if nodes[k] is WingPart:
 			faces.append_array(part.at * (nodes[k] as WingPart).wind_faces)
-		elif not nodes[k].has_meta(&"inlet_drag"):
+		else:
 			for model: MeshInstance3D in nodes[k].get_own("MeshInstance3D"):
-				if not model.has_meta(&"rotor"):
-					faces.append_array(part.at * nodes[k]._relative(model) * model.mesh.get_faces())
+				faces.append_array(part.at * nodes[k]._relative(model) * nodes[k].wind_faces_of(model))
 		part_ends[nodes[k].name] = faces.size()
 	core.set_parts(list)
 	if not faces.is_empty():

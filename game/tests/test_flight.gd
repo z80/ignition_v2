@@ -1141,6 +1141,43 @@ func test_jet_landing() -> void:
 	check(landed and vessel.is_resting, "stopped")
 
 
+## Sample the actual flight wind table, without flying the craft or consuming fuel.
+func test_nacelle_axial_resistance() -> void:
+	world.place(&"home", scene.PAD.x, scene.PAD.y, 1500.0 - world.get_height_of(Vector3.ZERO))
+	var pose := Transform3D(Basis(Vector3.RIGHT, Vector3.FORWARD, Vector3.UP), Vector3.ZERO)
+	for craft: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
+		var plane := ReadyMade.get_design(craft).build()
+		plane.world = world
+		tree.root.add_child(plane)
+		plane.set_process(false)
+		plane.set_physics_process(false)
+		plane.gear_up = true
+		plane._update_shape()
+		while not plane.core.is_shape_ready():
+			await tree.process_frame
+		plane.core.activate_stage()
+		plane.core.throttle = 1.0
+		plane.core.afterburner = true
+		plane.core.hold = IgnVessel.HOLD_OFF
+		plane.core.from_body(world, pose, Vector3.FORWARD * 238.0, Vector3.ZERO)
+		var force := plane.core.get_push(world, 0.0)[0]
+		var data := plane.core.get_instruments(world)
+		var resistance: float = data.jet_thrust - force.dot(Vector3.FORWARD)
+		check(data.reheat and data.jet_thrust > 40000, "%s has powered jets" % craft)
+		# Broad bounds catch either a blocked bore or a missing exterior, not a speed target.
+		var area: float = resistance / data.air_pressure
+		check(area > 0.4 and area < 1.25, "%s: %.3f m² effective axial area" % [craft, area])
+		var side_forces: Array[float] = []
+		for side: float in [-1.0, 1.0]:
+			var flow := Vector3.FORWARD.rotated(Vector3.UP, deg_to_rad(10.0 * side))
+			plane.core.from_body(world, pose, flow * 238.0, Vector3.ZERO)
+			var lateral := plane.core.get_push(world, 0.0)[0].x
+			check(lateral * flow.x < 0.0, "resists sideslip")
+			side_forces.append(lateral)
+		check_near(side_forces[0], -side_forces[1], 0.02 * absf(side_forces[0]), "symmetric response")
+		plane.free()
+
+
 func test_raven_takeoff() -> void:
 	await _takeoff_raven(ReadyMade.get_design(&"Raven"))
 

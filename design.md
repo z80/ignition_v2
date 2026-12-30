@@ -872,6 +872,34 @@ The hangar regression with a tapered main pair, rectangular tail pair and single
 
 **Why this order.** At 1,500 m, gear up and full throttle, the initial force comparison found the Ravens close to zero net forward force near Mach 0.7 dry and 0.84 boosted. Removing the engine-stack meshes only from a diagnostic wind calculation greatly reduced frontal resistance. These are observations, not target speeds. Isolate the cause before tuning handling: a drag correction changes the flight envelope. The existing jet takeoff tests bypass the manual pressure limiter.
 
+##### A8.2 — nacelle drag: findings and decisions
+
+**Measured before the fix.** Godot force samples, 1,500 m above sea level, gear stowed, full throttle. The first table is head-on resistance at Mach 0.7 and zero angle of attack. Each row removes more of the engine-stack triangles from the wind calculation only. The last row is a diagnostic, not a proposed model.
+
+| Wind geometry | Peregrine | Raven | Raven Mk II |
+|---|---:|---:|---:|
+| Original | 10.76 kN | 55.74 kN | 55.09 kN |
+| Turbojet front caps removed | 10.76 kN | 44.50 kN | 44.03 kN |
+| Also omit recessed disks, bores and mating caps | 11.16 kN | 29.22 kN | 29.34 kN |
+| Also omit flat lips, keeping exterior petals and jackets | 11.08 kN | 17.52 kN | 16.86 kN |
+| Entire stack omitted | 11.65 kN | 14.09 kN | 13.90 kN |
+
+**Cause.** The dedicated intake model excludes its visual triangles. On the twin jets this exposed the next part’s solid cap to the wind grid: together the two turbojets presented 1.753 m² on Raven and 1.734 m² on Raven Mk II head-on. Peregrine’s fuselage shields its single turbojet. Opening just the cap leaves the recessed turbine face and flat annular ends in the flow. The grid presses on the first surface and pulls at the last, irrespective of triangle winding. Hiding the whole stack would also discard real side forces and moments.
+
+**Decision and scope.** Keep the visual meshes and contact hulls. Derive the wind mesh from the same part profiles and use it in both the hangar and flight. Keep the existing separate intake resistance. Do not change thrust, recovery, fuel use, boost, Mach factor, lift, stall or controls to compensate. No named-aircraft exceptions.
+
+| Step | Scope |
+|---|---|
+| A8.2a | **Implemented:** the hangar and flight use cached exterior faces from the turbojet and afterburner profiles, including mirrored petals and jacket. Caps, bores and flat lips are absent from the wind mesh, not the visual mesh. Collision hulls are unchanged. |
+| A8.2b | Make openings depend on valid axial connections, including detached, misaligned, reversed and directly or independently supplied installations. Re-evaluate on assembly changes. |
+| A8.2c | Assess effective inlet, outlet and rim resistance without charging for internal surfaces twice. |
+| A8.2d | Verify hangar and flight consistency, wind exposure for heating, shielding and changes after separation. |
+| A8.2e | Fly comparative dry and boosted profiles with gear retracted, including player-built aircraft. Verify transonic acceleration and record regression coverage before A8.3. |
+
+The diagnostic exterior-only geometry changed **net forward force** at Mach 1 with afterburners from +12.1 to +10.8 kN (Peregrine), −104.4 to +41.9 kN (Raven) and −101.3 to +44.9 kN (Raven Mk II). These samples balance vertical force and pitch moment independently at each speed. They are not attained speeds or an end-to-end flight test.
+
+**A8.2a verification.** The production wind meshes reproduced the exterior-only samples above. At Mach 0.7 and 10° sideslip, Raven and Raven Mk II still opposed the slip with 72.0 and 77.6 kN of total lateral force, respectively. In a separate short flight-core check starting at Mach 0.70 and 1,500 m, gear stowed and afterburners active, a scripted pitch/bank controller limited to the manual input envelope crossed Mach 1 in 10.09 s (Peregrine), 5.75 s (Raven) and 5.58 s (Raven Mk II). Both Ravens went on to Mach 1.20 while climbing slightly. This is not a maximum-speed measurement or a test of manual handling. Openings still apply to the part in isolation until A8.2b. The exposure table sees the new exterior faces; detailed heating and shielding checks remain in A8.2d.
+
 **Later:** Structural failure (A7.2) remains deferred. Wing fuel storage, engine groups and spaceplanes remain future work.
 
 ### 6.10 Map, manoeuvres and transfers

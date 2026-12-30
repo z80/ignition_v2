@@ -188,6 +188,13 @@ func describe(place: Transform3D) -> Dictionary:
 	return out
 
 
+## In model coordinates. Parts with open flow passages can supply a different aerodynamic skin.
+func wind_faces_of(model: MeshInstance3D) -> PackedVector3Array:
+	if model.has_meta(&"rotor") or has_meta(&"inlet_drag"):
+		return PackedVector3Array()
+	return model.mesh.get_faces()
+
+
 ## Meshes or shapes of this part, also those that a module moves, but not those of parts attached to it.
 func get_own(type: String) -> Array[Node3D]:
 	var found: Array[Node3D] = []

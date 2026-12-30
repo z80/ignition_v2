@@ -8,6 +8,8 @@ enum Finish { SKIN, BORE, PETALS, SCOOP, DUCT }
 
 const AIRFRAME := preload("res://parts/models/airframe.gd")
 const PAINT := preload("res://parts/models/jet_airframe.gdshader")
+## In both exhaust profiles station 4 is the outside edge of the flat exit lip.
+const OUTER_LIP := 4
 
 # Y, radius, additional canopy height. Leave the keel circular for the nose gear.
 const NOSE := [
@@ -49,6 +51,7 @@ const INTAKE := [
 
 static var _spikes: Dictionary[int, ArrayMesh] = {}
 static var _skins: Dictionary[int, ArrayMesh] = {}
+static var _jackets: Dictionary[int, PackedVector3Array] = {}
 static var _hulls: Dictionary[int, ConvexPolygonShape3D] = {}
 static var _intakes: Dictionary[int, ConvexPolygonShape3D] = {}
 
@@ -65,6 +68,14 @@ func describe(place: Transform3D) -> Dictionary:
 func set_intake_mach(mach: float) -> void:
 	if form == Form.ADJUSTABLE:
 		$Spike.position.y = -0.56 * smoothstep(1.2, 3.2, mach)
+
+
+func wind_faces_of(model: MeshInstance3D) -> PackedVector3Array:
+	if model == $Model and _jackets.has(form):
+		var jacket := _jackets[form]
+		# Pressure projection is two-sided. Mirror the points like the visual mesh.
+		return Transform3D(FLIP, Vector3.ZERO) * jacket if reflected else jacket
+	return super(model)
 
 
 func _notification(what: int) -> void:
@@ -111,6 +122,9 @@ func _build_skin() -> void:
 					stations.append(Vector3(0.73, 0.195, 0))
 				_build_spike()
 	var exhaust := form == Form.TURBOJET or form == Form.AFTERBURNER
+	var jacket := SurfaceTool.new() if exhaust else null
+	if jacket:
+		jacket.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var contacts := PackedVector3Array()
 	var previous := PackedVector3Array()
 	for k in stations.size():
@@ -142,7 +156,13 @@ func _build_skin() -> void:
 		else:
 			surface.set_smooth_group(2 + finish)
 			AIRFRAME._join(surface, previous, ring)
+			# Reuse the exterior rings, including the relief between the petals.
+			# Neither disk, the bore nor the flat annulus belongs in the wind mesh.
+			if jacket and k > OUTER_LIP:
+				AIRFRAME._join(jacket, previous, ring)
 		previous = ring
+	if jacket:
+		_jackets[form] = jacket.commit().get_faces()
 	AIRFRAME._cap(surface, previous, Vector3.UP * previous[0].y, false)
 	if form > Form.STANDARD:
 		contacts.append(Vector3.UP * height)

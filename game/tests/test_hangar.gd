@@ -1242,6 +1242,58 @@ func test_a73_shield_and_capsule() -> void:
 	Actions.activate(Actions.Set.MAP)
 
 
+## The case is solid from the side, but the turbine face and exhaust are not plugs.
+func test_nacelle_wind_geometry() -> void:
+	for id: StringName in [&"turbojet", &"afterburner"]:
+		var part := PartCatalogue.make(id)
+		var model: MeshInstance3D = part.get_node("Model")
+		var hull: CollisionShape3D = part.get_node("Collision")
+		var visual := model.mesh.get_faces()
+		var wind := part.wind_faces_of(model)
+		check(not wind.is_empty() and wind.size() < visual.size(), "%s has a separate jacket" % id)
+		var closest := INF
+		var plugs := 0
+		for k in range(0, wind.size(), 3):
+			var a := wind[k]
+			var b := wind[k + 1]
+			var c := wind[k + 2]
+			closest = minf(closest, Vector2(a.x, a.z).length())
+			if is_equal_approx(a.y, b.y) and is_equal_approx(b.y, c.y):
+				plugs += 1
+		check(closest > 0.45, "%s leaves the bore open" % id)
+		check_equal(plugs, 0, "no flat end disks or annuli")
+		check(model.mesh.get_faces() == visual and hull.shape is ConvexPolygonShape3D, "still drawn and solid")
+		part.reflect_part()
+		check_equal(part.wind_faces_of(model), Transform3D(RocketPart.FLIP, Vector3.ZERO) * wind, "mirrored aerodynamic skin")
+		part.free()
+
+
+func test_nacelle_hangar_matches_flight() -> void:
+	var design := ReadyMade.get_design(&"Raven")
+	var root := Node3D.new()
+	var parts := design.build_parts(root)
+	var facts := RocketFacts.new()
+	facts.read(design, parts)
+	var plane := design.build()
+	tree.root.add_child(plane)
+	while not facts.core.is_shape_ready() or not plane.core.is_shape_ready():
+		await tree.process_frame
+	for direction: Vector3 in [Vector3.DOWN, Vector3.RIGHT, Vector3.LEFT]:
+		var expected := facts.core.get_exposed_areas(direction)
+		var actual := plane.core.get_exposed_areas(direction)
+		var motors := 0.0
+		for part in design.parts:
+			if part.id in [&"turbojet", &"afterburner"]:
+				check_near(actual[part.name], expected[part.name], 0.01, "same exposure in hangar and flight")
+				motors += actual[part.name]
+			if part.id == &"intake_adjustable":
+				check_equal(actual[part.name], 0.0, "intakes still use their own drag law")
+		if direction != Vector3.DOWN:
+			check(motors > 0.5, "housing still exposed to crossflow")
+	plane.free()
+	root.free()
+
+
 func test_a73_aircraft_exposure() -> void:
 	var design := ReadyMade.get_design(&"Raven Mk II")
 	var plane := design.build()
