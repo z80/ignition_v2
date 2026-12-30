@@ -2,9 +2,9 @@ shader_type canvas_item;
 // The ball in the cockpit: the middle is where the nose points.
 
 uniform sampler2D picture : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-// Right, back, nose of the vessel, each as east, up, north.
+// Right, top and centre of the ball, each as east, up, north.
 uniform vec3 right = vec3(1.0, 0.0, 0.0);
-uniform vec3 back = vec3(0.0, 1.0, 0.0);
+uniform vec3 ball_up = vec3(0.0, 1.0, 0.0);
 uniform vec3 nose = vec3(0.0, 0.0, 1.0);
 
 void fragment() {
@@ -14,7 +14,7 @@ void fragment() {
 		discard;
 	}
 	float z = sqrt(max(1.0 - r * r, 0.0));
-	vec3 d = right * p.x + back * p.y + nose * z;
+	vec3 d = right * p.x + ball_up * p.y + nose * z;
 	float heading = atan(d.x, d.z) / TAU;
 	float height = asin(clamp(d.y, -1.0, 1.0)) / PI;
 	vec3 color = textureLod(picture, vec2(heading, 0.5 - height), 0.6).rgb;

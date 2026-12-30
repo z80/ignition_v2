@@ -861,6 +861,17 @@ The hangar regression with a tapered main pair, rectangular tail pair and single
 - `FirstFlight` exposes an **Incandescence** gradient in linear colour from 0 to 1000 °C. The exaggerated ramp starts at 80 °C and saturates at yellow-white. Stored glow depends only on temperature. A separate wind-facing accent uses incoming aerodynamic power averaged over the part skin, not net temperature change or the plasma strength.
 - The two shields opt into cosmetic ablation. Intense direct heating drives the rim and downstream particles; a cumulative cosmetic dose leaves irregular marks in shield coordinates. Saves retain `scorch` on the part; old saves start clean. There is no ablator inventory, mass loss, erosion, change to heat capacity or reduction in protection.
 
+**A8 — aircraft instruments, aerodynamics and handling (agreed plan).** Performance must come from the parts, their placement and the resulting forces. Do not set speed limits, thrust bonuses or steering multipliers by aircraft name. Use the ready-made aircraft as test cases, not as special cases in the simulation.
+
+| Step | Scope and acceptance checks |
+|---|---|
+| A8.1 | **Implemented:** aircraft use local +Z at the top of the ball, rockets retain -Z. The horizon, velocity, retrograde, guidance, vessel target and surface destination use the same frame. Checked level flight, pitch, bank and inversion; no change to steering or physics. |
+| A8.2 | Investigate excessive nacelle drag on Raven and Raven Mk II. Check the connected intake, turbojet and afterburner as a flow path, including internal faces and exhaust. Preserve external and sideways drag. Compare dry and boosted level flight with Peregrine and user-built layouts before changing any engine curves. |
+| A8.3 | Reassess manual pitch, roll and yaw separately across speed, altitude and fuel load. Check jet pressure limiting, trim and restoring moments; investigate the propeller aircraft separately. Retain stalls and natural turning inertia while ensuring useful control for recovery. |
+| A8.4 | Add flight-envelope regression tests using the player input path, not just direct core commands. Cover level acceleration, banked turns, rudder response, stall recovery and pull-outs from 10–15° descents with measured altitude loss. Retain takeoff, landing and rocket checks. |
+
+**Why this order.** At 1,500 m, gear up and full throttle, the initial force comparison found the Ravens close to zero net forward force near Mach 0.7 dry and 0.84 boosted. Removing the engine-stack meshes only from a diagnostic wind calculation greatly reduced frontal resistance. These are observations, not target speeds. Isolate the cause before tuning handling: a drag correction changes the flight envelope. The existing jet takeoff tests bypass the manual pressure limiter.
+
 **Later:** Structural failure (A7.2) remains deferred. Wing fuel storage, engine groups and spaceplanes remain future work.
 
 ### 6.10 Map, manoeuvres and transfers
@@ -1880,6 +1891,7 @@ Practices that make this reliable:
 | 32 | Radiation | **A dose for everybody; at the limit home, glowing blue.** No storms for now; glow and ticks only at the base |
 | 33 | Who sits where | **The player decides, always.** Nothing moves people by itself, not even the autopilot |
 | 34 | Surface navigation | **Implemented, N1–N4 (section 6.10).** H selects or clears home. K opens the shared catalogue of bases, discoveries and personal waypoints. *Show on map* inspects a place without selecting it. Surface guidance stays independent of vessel targeting and autopilot. |
+| 35 | Aircraft performance | **Parts and design determine performance.** No artificial speeds or per-aircraft exceptions. Diagnose drag before tuning handling (A8, section 6.9). |
 
 Still open, none of them blocks M0:
 

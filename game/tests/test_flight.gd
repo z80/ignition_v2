@@ -749,6 +749,43 @@ func test_the_middle_of_the_map() -> void:
 	map.toggle()
 
 
+## Aircraft have +Z above the cabin. The horizon and every directional marker share the frame.
+func test_aircraft_navball() -> void:
+	for craft: StringName in [&"Skylark", &"Peregrine", &"Raven", &"Raven Mk II"]:
+		scene.design = ReadyMade.get_design(craft)
+		scene.start_again()
+		var i := vessel.instruments
+		var frame := FlightHud.ball_frame(i.turn, vessel.aircraft)
+		check(frame.y.dot(i.up) > 0.999, "%s: sky at the top on the runway" % craft)
+		check(frame.x.dot(i.east) > 0.999, "%s: east to the right facing north" % craft)
+		check(frame.z.dot(i.north) > 0.999, "%s: nose points north" % craft)
+		var level := Basis(i.turn)
+		var forward := level.y
+		for pitch: float in [-15.0, 15.0]:
+			var turn := level * Basis(Vector3.RIGHT, deg_to_rad(pitch))
+			var tilted := FlightHud.ball_frame(Quaternion(turn), vessel.aircraft)
+			var mark := FlightHud.ball_marker(tilted, forward)
+			check_near(mark.y, sin(deg_to_rad(pitch)), 0.0001, "level marker drops when the nose rises")
+			check_near(mark.z, cos(deg_to_rad(pitch)), 0.0001, "forward hemisphere")
+			check(FlightHud.ball_marker(tilted, -forward).z < 0.0, "aft marker stays behind")
+		for bank: float in [-35.0, 35.0, 180.0]:
+			var turn := level * Basis(Vector3.UP, deg_to_rad(bank))
+			var rolled := FlightHud.ball_frame(Quaternion(turn), vessel.aircraft)
+			var east := FlightHud.ball_marker(rolled, level.x)
+			check_near(east.y, -sin(deg_to_rad(bank)), 0.0001, "horizon rises on the lowered wing")
+			check_near(rolled.y.dot(level.z), cos(deg_to_rad(bank)), 0.0001, "sky follows bank through inversion")
+			check(FlightHud.ball_marker(rolled, forward).is_equal_approx(Vector3.BACK), "nose stays centred")
+	# Compare with the original rocket projection at a nontrivial attitude.
+	scene.design = ReadyMade.get_design(&"Sparrow")
+	scene.start_again()
+	var rotation := Quaternion.from_euler(Vector3(0.34, -0.81, 1.16))
+	var rocket := FlightHud.ball_frame(rotation, vessel.aircraft)
+	check(rocket.y.is_equal_approx(rotation * Vector3.FORWARD), "rocket still has -Z at the top")
+	var direction := Vector3(0.2, 0.6, -0.3).normalized()
+	var old := rotation.inverse() * direction
+	check(FlightHud.ball_marker(rocket, direction).is_equal_approx(Vector3(old.x, old.z, old.y)), "rocket marks unchanged")
+
+
 ## Mount the long side towards the tower, so a clearance based on the root alone fails.
 func test_wing_clearance_and_launch() -> void:
 	scene.enter_hangar()

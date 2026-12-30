@@ -432,19 +432,32 @@ func _draw_plan(s: float, right: float) -> void:
 		row += 26 * s
 
 
+## World directions at the right, top and centre of the ball. Aircraft have +Z
+## above the cabin, rockets use -Z. This is a display frame, not a steering rotation.
+static func ball_frame(turn: Quaternion, aircraft: bool) -> Basis:
+	var axes := Basis(turn)
+	return Basis(axes.x, axes.z if aircraft else -axes.z, axes.y)
+
+
+## X and Y on the screen (down is positive), Z towards the nose.
+static func ball_marker(frame: Basis, direction: Vector3) -> Vector3:
+	var local := frame.transposed() * direction
+	return Vector3(local.x, -local.y, local.z)
+
+
 func _draw_ball(s: float, i: Dictionary) -> void:
 	var radius := 105.0 * s
 	var center := Vector2(size.x * 0.5, size.y - radius - 34 * s)
 	_ball.position = center - Vector2.ONE * radius
 	_ball.size = Vector2.ONE * radius * 2.0
-	var turn: Quaternion = i["turn"]
+	var frame := ball_frame(i["turn"], pilot.vessel.aircraft)
 	var up: Vector3 = i["up"]
 	var north: Vector3 = i["north"]
 	var east: Vector3 = i["east"]
 	var horizon := func(v: Vector3) -> Vector3: return Vector3(v.dot(east), v.dot(up), v.dot(north))
-	_ball.material.set_shader_parameter("right", horizon.call(turn * Vector3.RIGHT))
-	_ball.material.set_shader_parameter("back", horizon.call(turn * Vector3.FORWARD))
-	_ball.material.set_shader_parameter("nose", horizon.call(turn * Vector3.UP))
+	_ball.material.set_shader_parameter("right", horizon.call(frame.x))
+	_ball.material.set_shader_parameter("ball_up", horizon.call(frame.y))
+	_ball.material.set_shader_parameter("nose", horizon.call(frame.z))
 	draw_arc(center, radius + 3 * s, 0.0, TAU, 72, Color(0.12, 0.14, 0.17), 7 * s, true)
 
 	var in_air: bool = i["height"] < pilot.vessel._top_of_air()
@@ -457,10 +470,10 @@ func _draw_ball(s: float, i: Dictionary) -> void:
 		var v: Vector3 = mark[0]
 		if v == Vector3.ZERO:
 			continue
-		var local := turn.inverse() * v
-		if local.y < 0.05:
+		var local := ball_marker(frame, v)
+		if local.z < 0.05:
 			continue
-		var at := center + Vector2(local.x, local.z) * radius
+		var at := center + Vector2(local.x, local.y) * radius
 		var r := 11.0 * s
 		match mark[2]:
 			0:
@@ -480,10 +493,10 @@ func _draw_ball(s: float, i: Dictionary) -> void:
 				draw_arc(at, r * 1.7, 0.0, TAU, 32, Color(0, 0, 0, 0.5), 6.5 * s, true)
 				draw_arc(at, r * 1.7, 0.0, TAU, 32, mark[1], 4.0 * s, true)
 	if surface_direction != Vector3.ZERO:
-		var course := turn.inverse() * surface_direction
-		var offset := Vector2(course.x, course.z)
+		var course := ball_marker(frame, surface_direction)
+		var offset := Vector2(course.x, course.y)
 		# An aft course stays at the rim rather than vanishing when flying away.
-		if course.y < 0.0:
+		if course.z < 0.0:
 			offset = Vector2.DOWN if offset.is_zero_approx() else offset.normalized()
 		SurfaceNavigation.flag(self, center + offset * (radius - 10 * s), s * 0.84)
 	# Where the nose points.
