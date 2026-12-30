@@ -866,7 +866,7 @@ The hangar regression with a tapered main pair, rectangular tail pair and single
 | Step | Scope and acceptance checks |
 |---|---|
 | A8.1 | **Implemented:** aircraft use local +Z at the top of the ball, rockets retain -Z. The horizon, velocity, retrograde, guidance, vessel target and surface destination use the same frame. Checked level flight, pitch, bank and inversion; no change to steering or physics. |
-| A8.2 | Investigate excessive nacelle drag on Raven and Raven Mk II. Check the connected intake, turbojet and afterburner as a flow path, including internal faces and exhaust. Preserve external and sideways drag. Compare dry and boosted level flight with Peregrine and user-built layouts before changing any engine curves. |
+| A8.2 | **A8.2a–c implemented:** separate wind geometry, connection-aware openings and effective resistance. Heating, shielding and comparative flight checks remain in A8.2d–e. |
 | A8.3 | Reassess manual pitch, roll and yaw separately across speed, altitude and fuel load. Check jet pressure limiting, trim and restoring moments; investigate the propeller aircraft separately. Retain stalls and natural turning inertia while ensuring useful control for recovery. |
 | A8.4 | Add flight-envelope regression tests using the player input path, not just direct core commands. Cover level acceleration, banked turns, rudder response, stall recovery and pull-outs from 10–15° descents with measured altitude loss. Retain takeoff, landing and rocket checks. |
 
@@ -886,19 +886,59 @@ The hangar regression with a tapered main pair, rectangular tail pair and single
 
 **Cause.** The dedicated intake model excludes its visual triangles. On the twin jets this exposed the next part’s solid cap to the wind grid: together the two turbojets presented 1.753 m² on Raven and 1.734 m² on Raven Mk II head-on. Peregrine’s fuselage shields its single turbojet. Opening just the cap leaves the recessed turbine face and flat annular ends in the flow. The grid presses on the first surface and pulls at the last, irrespective of triangle winding. Hiding the whole stack would also discard real side forces and moments.
 
-**Decision and scope.** Keep the visual meshes and contact hulls. Derive the wind mesh from the same part profiles and use it in both the hangar and flight. Keep the existing separate intake resistance. Do not change thrust, recovery, fuel use, boost, Mach factor, lift, stall or controls to compensate. No named-aircraft exceptions.
+**Decision and scope.** Keep the visual meshes and contact hulls. Derive the wind mesh from the same part profiles and use it in both the hangar and flight. Model intake resistance separately from the wind mesh. Do not change thrust, recovery, fuel use, boost, Mach factor, lift, stall or controls to compensate. No named-aircraft exceptions.
 
 | Step | Scope |
 |---|---|
 | A8.2a | **Implemented:** the hangar and flight use cached exterior faces from the turbojet and afterburner profiles, including mirrored petals and jacket. Caps, bores and flat lips are absent from the wind mesh, not the visual mesh. Collision hulls are unchanged. |
-| A8.2b | Make openings depend on valid axial connections, including detached, misaligned, reversed and directly or independently supplied installations. Re-evaluate on assembly changes. |
-| A8.2c | Assess effective inlet, outlet and rim resistance without charging for internal surfaces twice. |
+| A8.2b | **Implemented:** resolve open mounting faces from the current part tree, socket positions, axes and docked-ship membership. Shared air supply is not a hole through the engine face. |
+| A8.2c | **Implemented:** charge effective inlet and rim losses per open intake, and outlet and rim losses once at the terminal nozzle of each turbojet. |
 | A8.2d | Verify hangar and flight consistency, wind exposure for heating, shielding and changes after separation. |
 | A8.2e | Fly comparative dry and boosted profiles with gear retracted, including player-built aircraft. Verify transonic acceleration and record regression coverage before A8.3. |
 
 The diagnostic exterior-only geometry changed **net forward force** at Mach 1 with afterburners from +12.1 to +10.8 kN (Peregrine), −104.4 to +41.9 kN (Raven) and −101.3 to +44.9 kN (Raven Mk II). These samples balance vertical force and pitch moment independently at each speed. They are not attained speeds or an end-to-end flight test.
 
-**A8.2a verification.** The production wind meshes reproduced the exterior-only samples above. At Mach 0.7 and 10° sideslip, Raven and Raven Mk II still opposed the slip with 72.0 and 77.6 kN of total lateral force, respectively. In a separate short flight-core check starting at Mach 0.70 and 1,500 m, gear stowed and afterburners active, a scripted pitch/bank controller limited to the manual input envelope crossed Mach 1 in 10.09 s (Peregrine), 5.75 s (Raven) and 5.58 s (Raven Mk II). Both Ravens went on to Mach 1.20 while climbing slightly. This is not a maximum-speed measurement or a test of manual handling. Openings still apply to the part in isolation until A8.2b. The exposure table sees the new exterior faces; detailed heating and shielding checks remain in A8.2d.
+**A8.2a verification.** The production wind meshes reproduced the exterior-only samples above. At Mach 0.7 and 10° sideslip, Raven and Raven Mk II still opposed the slip with 72.0 and 77.6 kN of total lateral force, respectively. In a separate short flight-core check starting at Mach 0.70 and 1,500 m, gear stowed and afterburners active, a scripted pitch/bank controller limited to the manual input envelope crossed Mach 1 in 10.09 s (Peregrine), 5.75 s (Raven) and 5.58 s (Raven Mk II). Both Ravens went on to Mach 1.20 while climbing slightly. This is not a maximum-speed measurement or a test of manual handling. These A8.2a results predate connection checks and opening losses. The exposure table sees the new exterior faces; detailed heating and shielding checks remain in A8.2d.
+
+**A8.2b — which faces are open.** `Vessel::intake_owner`, `open_intake` and `exhaust_extension` inspect the current assembly, not the original blueprint or the scene-node hierarchy. A direct joint must be within the same docked member, the two axes must have a dot product greater than 0.999, and the axial socket centres must be less than 0.05 m apart. These are assembly tolerances, not criteria for the engine to be running.
+
+| Installation | Treatment in the wind model |
+|---|---|
+| Direct intake on the jet nose, either parent order | Open the motor front. Omit the intake skin and spike from the pressure mesh; account for the duct separately. |
+| Separate wall intake with a jet on the same member | Keep shared supply and analytical intake resistance. Do not open an unrelated motor front. |
+| Turbojet without a direct intake | Restore the front disk, which the fuselage can shield. Keep the exterior jacket and open nozzle. The existing integral supply rule still applies when no intake is fitted. |
+| Invalid direct intake joint or intake without a jet on its member | Use the solid visual mesh, without a second analytical intake charge. A failed direct joint does not become a shared intake. |
+| Aligned afterburner attached as a child at the jet’s aft socket | Use the exterior jacket. Move the terminal outlet to the extension, whether reheat is on or off. |
+| Detached, reversed or misaligned afterburner | Use its solid mesh. No reheat or separate outlet credit; the jet retains its own nozzle. |
+
+`IgnVessel.get_open_nacelles()` gives the hangar and flight the same set of part names when building the wind mesh. Changes in assembly require a fresh lookup and shape rebuild. The open jacket remains cached separately from the capped version, so one instance cannot alter another. Rendering and collision geometry do not change.
+
+**A8.2c — resistance at the openings.** The part profile supplies the inner mouth radius \(r\) and outer lip radius \(R\). For local unit airflow \(\hat f\), part axis \(\hat a\), and housing radius \(b\), let \(c=|\hat f\cdot\hat a|\). The effective drag area is
+
+\[
+A_{\rm eff}=\pi\left[\left(C r^2+0.08(R^2-r^2)\right)c^2 + S\right],
+\qquad S=\begin{cases}0.5 b^2(1-c)&\text{intake},\\0&\text{outlet}.\end{cases}
+\]
+
+The force is \(q\,f_{\rm Mach}\,A_{\rm eff}\,\hat f\), using the existing dynamic pressure and Mach correction. Apply it at the intake centre or terminal exit plane so it also contributes a moment about the centre of mass. Only intakes get a separate side term: the engine and extension jackets already contribute crossflow resistance. These coefficients are game approximations, not a calculation of internal nozzle flow or measured engine data.
+
+| Opening | Mouth radius (m) | Outer lip radius (m) | Coefficient \(C\) |
+|---|---:|---:|---:|
+| Standard intake | 0.47 | 0.54 | 0.035 |
+| Fixed cone | 0.50 | 0.53 | 0.041 |
+| Adjustable cone | 0.50 | 0.53 | 0.048 |
+| Bare turbojet outlet | 0.410 | 0.462 | 0.020 |
+| Afterburner outlet | 0.430 | 0.478 | 0.020 |
+
+**A8.2b–c verification.** Head-on Godot samples at Mach 0.70, 1,500 m, gear up, zero angle of attack and full afterburner. The change from A8.2a includes both the connection rules and the revised opening losses. The earlier acceleration times must not be treated as measurements of this revision.
+
+| Aircraft | A8.2a resistance | A8.2b–c resistance | Boosted thrust |
+|---|---:|---:|---:|
+| Peregrine | 11.08 kN | 11.54 kN | 43.75 kN |
+| Raven | 17.52 kN | 18.08 kN | 81.67 kN |
+| Raven Mk II | 16.86 kN | 17.42 kN | 81.67 kN |
+
+Targeted checks covered both intake parent orders, shared supply, bad joints, separation, docked-member isolation, nozzle selection with reheat on and off, crossflow, vacuum, mirrored geometry and hangar/flight exposure. Detailed thermal validation and full flight-envelope comparisons remain separate tasks.
 
 **Later:** Structural failure (A7.2) remains deferred. Wing fuel storage, engine groups and spaceplanes remain future work.
 

@@ -546,6 +546,81 @@ TEST_CASE("aircraft: intake supply, direct priority, bypass and drag") {
 	CHECK(v.inlet(4, 0).adjustable == 0.5);
 }
 
+TEST_CASE("aircraft: nacelle openings follow the physical joint, not shared supply") {
+	Vessel v = jet_plane();
+	VesselPart intake;
+	intake.intake = VesselPart::Adjustable;
+	intake.parent = 1;
+	intake.center = { 0, 0, 0 };
+	v.parts.push_back(intake);
+	CHECK(v.open_intake(3));
+	CHECK(v.intake_owner(3) == 1);
+	CHECK(v.exhaust_extension(1) == 2);
+	SUBCASE("same socket, opposite tree order") {
+		v.parts[3].parent = 0;
+		v.parts[1].parent = 3;
+		CHECK(v.intake_owner(3) == 1);
+		CHECK(v.open_intake(3));
+	}
+	SUBCASE("remote wall mount supplies air without opening a motor face") {
+		v.parts[3].parent = 0;
+		v.parts[3].center.x = 1.5;
+		CHECK(v.intake_owner(3) == -1);
+		CHECK(v.open_intake(3));
+		CHECK(v.inlet(1, 0).supply == 1);
+	}
+	SUBCASE("bad axial connections are not converted to remote inlets") {
+		SUBCASE("gap") { v.parts[3].center.y += 0.06; }
+		SUBCASE("offset") { v.parts[3].center.z += 0.06; }
+		SUBCASE("reversed") { v.parts[3].turn = Quat::from_axis_angle({ 1, 0, 0 }, pi); }
+		CHECK_FALSE(v.open_intake(3));
+		CHECK(v.intake_owner(3) == -1);
+		CHECK(v.inlet(1, 0).supply == 0);
+	}
+	SUBCASE("docked member cannot provide the duct or extension") {
+		v.parts[3].member = v.parts[2].member = 2;
+		CHECK_FALSE(v.open_intake(3));
+		CHECK(v.intake_owner(3) == -1);
+		CHECK(v.exhaust_extension(1) == -1);
+	}
+}
+
+TEST_CASE("aircraft: nacelle drag charges one inlet, one terminal outlet and their rims") {
+	Vessel v = jet_plane();
+	VesselPart intake;
+	intake.parent = 1;
+	intake.intake = VesselPart::Adjustable;
+	intake.mouth_radius = 0.50;
+	intake.lip_radius = 0.53;
+	intake.radius = 0.60;
+	v.parts.push_back(intake);
+	v.parts[1].mouth_radius = 0.41;
+	v.parts[1].lip_radius = 0.462;
+	v.parts[2].mouth_radius = 0.43;
+	v.parts[2].lip_radius = 0.478;
+	const double inlet = 0.048 * 0.50 * 0.50 + 0.08 * (0.53 * 0.53 - 0.50 * 0.50);
+	const double outlet = 0.020 * 0.43 * 0.43 + 0.08 * (0.478 * 0.478 - 0.43 * 0.43);
+	const double bare = 0.020 * 0.41 * 0.41 + 0.08 * (0.462 * 0.462 - 0.41 * 0.41);
+	Controls input = stick();
+	input.throttle = 1;
+	for (bool boost : { false, true }) {
+		input.afterburner = boost;
+		for (double mach : { 0.5, 1.0 }) {
+			v.flight.motion.v = { 0, air.sound * mach, 0 };
+			const auto f = v.forces(air, input, v.mass(), 0);
+			CHECK(f.push.y - f.force.y == doctest::Approx(f.pressure * mach_factor(mach) * pi * (inlet + outlet)));
+		}
+	}
+	v.parts[2].parent = 0;
+	v.flight.motion.v = { 0, 100, 0 };
+	const auto dry = v.forces(air, input, v.mass(), 0);
+	CHECK(dry.push.y - dry.force.y == doctest::Approx(dry.pressure * pi * (inlet + bare)));
+	v.flight.motion.v = { 100, 0, 0 };
+	const auto side = v.forces(air, input, v.mass(), 0);
+	CHECK(-side.force.x == doctest::Approx(side.pressure * pi * 0.5 * 0.60 * 0.60));
+	CHECK(v.forces({}, input, v.mass(), 0).force.length() == 0.0);
+}
+
 TEST_CASE("aircraft: turbojet burns dry or reheated fuel through one fixed nozzle") {
 	Vessel v = jet_plane();
 	v.parts[1].gimbal = 0.3;

@@ -197,6 +197,7 @@ func _update_shape() -> void:
 			child.queue_free()
 	var faces := PackedVector3Array()
 	var part_ends := {}
+	var openings := core.get_open_nacelles()
 	has_control_surfaces = false
 	landing_gear.clear()
 	wheels_down = 0
@@ -228,7 +229,7 @@ func _update_shape() -> void:
 		air_show.register_part(part, models)
 		for model: MeshInstance3D in models:
 			if not part is WingPart:
-				faces.append_array(place * part._relative(model) * part.wind_faces_of(model))
+				faces.append_array(place * part._relative(model) * part.wind_faces_of(model, openings.has(part_name)))
 			model.material_overlay = null
 		part_ends[part_name] = faces.size()
 	aircraft = cockpit and not landing_gear.is_empty()

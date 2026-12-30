@@ -10,6 +10,8 @@ const AIRFRAME := preload("res://parts/models/airframe.gd")
 const PAINT := preload("res://parts/models/jet_airframe.gdshader")
 ## In both exhaust profiles station 4 is the outside edge of the flat exit lip.
 const OUTER_LIP := 4
+const DUCT_MOUTH := Vector2(0.50, 0.53) # Inner and outer radii of the rolled intake rim.
+const STANDARD_MOUTH := Vector2(0.47, 0.54)
 
 # Y, radius, additional canopy height. Leave the keel circular for the nose gear.
 const NOSE := [
@@ -52,6 +54,7 @@ const INTAKE := [
 static var _spikes: Dictionary[int, ArrayMesh] = {}
 static var _skins: Dictionary[int, ArrayMesh] = {}
 static var _jackets: Dictionary[int, PackedVector3Array] = {}
+static var _motor_front := PackedVector3Array()
 static var _hulls: Dictionary[int, ConvexPolygonShape3D] = {}
 static var _intakes: Dictionary[int, ConvexPolygonShape3D] = {}
 
@@ -62,6 +65,13 @@ func describe(place: Transform3D) -> Dictionary:
 		part["afterburner"] = true
 	if form >= Form.STANDARD:
 		part["intake"] = form - Form.STANDARD + 1
+		var opening := STANDARD_MOUTH if form == Form.STANDARD else DUCT_MOUTH
+		part["mouth_radius"] = opening.x
+		part["lip_radius"] = opening.y
+	elif form in [Form.TURBOJET, Form.AFTERBURNER]:
+		var profile := NOZZLE if form == Form.TURBOJET else EXTENSION
+		part["mouth_radius"] = profile[OUTER_LIP - 1].y
+		part["lip_radius"] = profile[OUTER_LIP].y
 	return part
 
 
@@ -70,12 +80,21 @@ func set_intake_mach(mach: float) -> void:
 		$Spike.position.y = -0.56 * smoothstep(1.2, 3.2, mach)
 
 
-func wind_faces_of(model: MeshInstance3D) -> PackedVector3Array:
+func wind_faces_of(model: MeshInstance3D, open_joint := false) -> PackedVector3Array:
+	if form >= Form.STANDARD:
+		# Active ducts already have analytical drag. A disconnected intake is a solid part.
+		return PackedVector3Array() if open_joint else model.mesh.get_faces()
+	if form == Form.AFTERBURNER and not open_joint:
+		return model.mesh.get_faces()
 	if model == $Model and _jackets.has(form):
 		var jacket := _jackets[form]
+		if form == Form.TURBOJET and not open_joint:
+			# Shared air is not an axial opening. A fuselage ahead will shield this face.
+			jacket = jacket.duplicate()
+			jacket.append_array(_motor_front)
 		# Pressure projection is two-sided. Mirror the points like the visual mesh.
 		return Transform3D(FLIP, Vector3.ZERO) * jacket if reflected else jacket
-	return super(model)
+	return super(model, open_joint)
 
 
 func _notification(what: int) -> void:
@@ -110,11 +129,11 @@ func _build_skin() -> void:
 			# Lip rolls back to a dark recessed compressor face. Cone translates independently.
 			var lip := 0.98 if form == Form.STANDARD else 1.08
 			stations = [Vector3(0, radius, 0), Vector3(0.48, radius, 0), Vector3(lip - 0.11, 0.56, 0),
-				Vector3(lip, 0.53, 0), Vector3(lip - 0.02, 0.50, 0), Vector3(0.13, 0.46, 0)]
+				Vector3(lip, DUCT_MOUTH.y, 0), Vector3(lip - 0.02, DUCT_MOUTH.x, 0), Vector3(0.13, 0.46, 0)]
 			if form == Form.STANDARD:
-				stations[3] = Vector3(lip - 0.02, 0.54, 0)
+				stations[3] = Vector3(lip - 0.02, STANDARD_MOUTH.y, 0)
 				stations.insert(4, Vector3(lip, 0.51, 0))
-				stations[5] = Vector3(lip - 0.04, 0.47, 0)
+				stations[5] = Vector3(lip - 0.04, STANDARD_MOUTH.x, 0)
 			else:
 				if form == Form.ADJUSTABLE:
 					# Fixed guide overlaps the moving collar throughout its 0.56 m stroke.
@@ -163,6 +182,11 @@ func _build_skin() -> void:
 		previous = ring
 	if jacket:
 		_jackets[form] = jacket.commit().get_faces()
+	if form == Form.TURBOJET:
+		var front := SurfaceTool.new()
+		front.begin(Mesh.PRIMITIVE_TRIANGLES)
+		AIRFRAME._cap(front, previous, Vector3.UP * previous[0].y, false)
+		_motor_front = front.commit().get_faces()
 	AIRFRAME._cap(surface, previous, Vector3.UP * previous[0].y, false)
 	if form > Form.STANDARD:
 		contacts.append(Vector3.UP * height)

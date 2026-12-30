@@ -30,19 +30,23 @@ func read(new_design: VesselDesign, nodes: Array[RocketPart]) -> void:
 		about["parent"] = part.parent
 		about["stage"] = part.stage
 		list.append(about)
-		if nodes[k] is WingPart:
-			faces.append_array(part.at * (nodes[k] as WingPart).wind_faces)
-		else:
-			for model: MeshInstance3D in nodes[k].get_own("MeshInstance3D"):
-				faces.append_array(part.at * nodes[k]._relative(model) * nodes[k].wind_faces_of(model))
-		part_ends[nodes[k].name] = faces.size()
 	core.set_parts(list)
-	if not faces.is_empty():
-		core.set_shape(faces, nodes.any(func(node: RocketPart) -> bool: return node is WingPart), part_ends)
 	var names := design.get_ship_names()
 	landers.clear()
 	for one: Dictionary in core.name_ships(1, 2) if not list.is_empty() else []:
 		_read_lander(one, names)
+	var openings := core.get_open_nacelles()
+	for k in nodes.size():
+		var part := design.parts[k]
+		if nodes[k] is WingPart:
+			faces.append_array(part.at * (nodes[k] as WingPart).wind_faces)
+		else:
+			for model: MeshInstance3D in nodes[k].get_own("MeshInstance3D"):
+				var skin := nodes[k].wind_faces_of(model, openings.has(nodes[k].name))
+				faces.append_array(part.at * nodes[k]._relative(model) * skin)
+		part_ends[nodes[k].name] = faces.size()
+	if not faces.is_empty():
+		core.set_shape(faces, nodes.any(func(node: RocketPart) -> bool: return node is WingPart), part_ends)
 	mass = core.get_mass() if not list.is_empty() else 0.0
 	price = design.get_price()
 	stages = core.get_stages().filter(func(stage: Dictionary) -> bool: return stage["duration"] > 0.0) if not list.is_empty() else []

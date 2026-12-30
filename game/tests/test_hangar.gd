@@ -1249,7 +1249,9 @@ func test_nacelle_wind_geometry() -> void:
 		var model: MeshInstance3D = part.get_node("Model")
 		var hull: CollisionShape3D = part.get_node("Collision")
 		var visual := model.mesh.get_faces()
-		var wind := part.wind_faces_of(model)
+		var wind := part.wind_faces_of(model, true)
+		check(part.wind_faces_of(model, false).size() > wind.size(), "unconnected part regains its front face")
+		check_equal(part.wind_faces_of(model, true), wind, "closed and open assemblies do not share mutations")
 		check(not wind.is_empty() and wind.size() < visual.size(), "%s has a separate jacket" % id)
 		var closest := INF
 		var plugs := 0
@@ -1264,7 +1266,7 @@ func test_nacelle_wind_geometry() -> void:
 		check_equal(plugs, 0, "no flat end disks or annuli")
 		check(model.mesh.get_faces() == visual and hull.shape is ConvexPolygonShape3D, "still drawn and solid")
 		part.reflect_part()
-		check_equal(part.wind_faces_of(model), Transform3D(RocketPart.FLIP, Vector3.ZERO) * wind, "mirrored aerodynamic skin")
+		check_equal(part.wind_faces_of(model, true), Transform3D(RocketPart.FLIP, Vector3.ZERO) * wind, "mirrored aerodynamic skin")
 		part.free()
 
 
