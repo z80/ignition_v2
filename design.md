@@ -1614,6 +1614,10 @@ The autopilot follows the same rule: when it goes down with the lander, the play
 | At the base | **[** and **]**, a click on a face, or **F** in front of somebody |
 | Keys in flight | Only people on board. Other crews: mission control |
 
+**Crew portraits.** `Figure.get_face` loads each portrait on first use and keeps a reference for the session. Removing a card from *People* after a drop must not release the texture before the hangar draws the occupied seat. This previously left a white square in place of Nina’s face.
+
+**Regression coverage.** `test_crew_portraits_survive_card_removal` checks that every astronaut and volunteer retains the same portrait after the card is freed. `test_volunteer_seat_portrait` drops Nina into a Sparrow capsule and a Peregrine cockpit. It checks seat assignment and texture lifetime even headlessly; with a display it also checks the rendered portrait for the white-square regression.
+
 **When a ship comes apart** (`_divide_people`), everybody stays in his half. A half with places is a ship with engines, stages and a number of its own; the player
 goes along with his (`_go_along`), and the autopilot stays with the other one. Nobody is asked or moved: it may be on purpose, for a space
 station, or a pilot who lands the lower stage. The list of stages shows the faces of those who would go, and a small key beside the stage that comes next. *Later:* an autopilot that brings a stage back to the base.

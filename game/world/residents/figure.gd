@@ -83,10 +83,17 @@ static func get_villager_path(who: String, is_cold: bool, coat := "") -> String:
 	return FOLDER + "village/" + who.to_lower() + _outfit_suffix(who, is_cold, coat) + ".glb"
 
 
-## A portrait. Null: there is none of him.
+# Draw commands use the texture after _draw returns. Keep it alive even when
+# seating a volunteer removes the last crew card that held their portrait.
+static var _faces: Dictionary[String, Texture2D] = {}
+
+
+## A portrait, or null if the resident has none.
 static func get_face(who: String) -> Texture2D:
-	var path := FOLDER + "faces/%s.png" % who.to_lower()
-	return load(path) if ResourceLoader.exists(path) else null
+	if not _faces.has(who):
+		var path := FOLDER + "faces/%s.png" % who.to_lower()
+		_faces[who] = load(path) if ResourceLoader.exists(path) else null
+	return _faces[who]
 
 
 static func get_player(figure: Node3D) -> AnimationPlayer:

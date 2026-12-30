@@ -512,6 +512,64 @@ func test_whatever_is_taken_off_goes_back() -> void:
 	Actions.activate(Actions.Set.MAP)
 
 
+func test_crew_portraits_survive_card_removal() -> void:
+	var portraits: Dictionary[String, WeakRef] = {}
+	for who in Agency.get_everybody():
+		var card := TextureRect.new()
+		card.texture = Figure.get_face(who)
+		check(card.texture != null, "%s: portrait available" % who)
+		if card.texture:
+			portraits[who] = weakref(card.texture)
+		card.free()
+	await tree.process_frame
+	for who in portraits:
+		var texture: Texture2D = portraits[who].get_ref()
+		check(texture != null, "%s: portrait survives card removal" % who)
+		check(Figure.get_face(who) == texture, "%s: seat reuses the same texture" % who)
+
+
+## A volunteer's card disappears after the drop. The seat still needs a live portrait.
+func test_volunteer_seat_portrait() -> void:
+	var hall := Hangar.new()
+	tree.root.add_child(hall)
+	var desk := hall.desk
+	hall.screen.get_candidates = func(_count: int, seated: Array) -> Array[String]:
+		return [] as Array[String] if "Nina" in seated else ["Nina"] as Array[String]
+	for craft: StringName in [&"Sparrow", &"Peregrine"]:
+		hall.open(ReadyMade.get_design(craft))
+		hall.screen._show_category(BuildScreen.PEOPLE)
+		for i in 60:
+			desk._process(0.05)
+			hall.camera._process(0.05)
+		await tree.process_frame
+		var portrait: WeakRef = weakref(Figure.get_face("Nina"))
+		desk.take_person("Nina")
+		desk.press_at(Vector2(100, 300))
+		desk.release(desk.get_seats()[0].at)
+		for i in 5:
+			await tree.process_frame
+		check_equal(desk.get_seats()[0].who, "Nina", "%s: seated" % craft)
+		check(hall.screen._shelf.get_child_count() == 0, "%s: card removed" % craft)
+		check(portrait.get_ref() != null, "%s: portrait survives the card" % craft)
+		if DisplayServer.get_name() != "headless":
+			await RenderingServer.frame_post_draw
+			var frame := tree.root.get_texture().get_image()
+			var scale := Vector2(frame.get_size()) / tree.root.get_visible_rect().size
+			var centre := Vector2i(desk.get_seats()[0].at * scale)
+			# Sample the portrait interior, not just the bridge of Nina's glasses.
+			var radius := maxi(2, roundi(BuildDesk.FACE * 0.28 * frame.get_height() / 900.0))
+			var warm := 0
+			for y in range(-radius, radius):
+				for x in range(-radius, radius):
+					var pixel := frame.get_pixelv(centre + Vector2i(x, y))
+					if pixel.r > pixel.b + 0.08:
+						warm += 1
+			check(warm > radius * radius * 0.4, "%s: portrait instead of white square" % craft)
+		hall.close()
+	hall.free()
+	Actions.activate(Actions.Set.MAP)
+
+
 ## Faces instead of parts: one person in one place, and the list is always full.
 func test_people_get_their_places() -> void:
 	var before_ := tree.root.size
