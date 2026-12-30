@@ -195,12 +195,49 @@ def loose_width(style, t):
     return .180 + .036*np.sin(np.pi*t) + .010*t
 
 
+def straight_landmarks():
+    """Heights of maximum spread and the single tip, from the shared standing rig."""
+    hip, knee, ankle = (BONES[name][1][1] for name in ('thighL', 'shinL', 'footL'))
+    return (hip + knee)/2, (knee + ankle)/2
+
+
+def straight_fall(p, path):
+    """One curved cross-section, not a row of tubes. Its width follows the leg landmarks."""
+    x, y, z = np.moveaxis(p, -1, 0)
+    widest, tip = straight_landmarks()
+    nape = path[0][1]
+    spread = np.clip((nape - y)/(nape - widest), 0, 1)
+    taper = np.clip((y - tip)/(widest - tip), 0, 1)
+    fullness = np.sin(taper*np.pi/2)**1.28
+    width = (.183 + .060*spread**2*(3 - 2*spread))*(.036 + .964*fullness)
+    thickness = (.048 + .007*spread)*(.17 + .83*fullness)
+
+    # Round the back across the shoulders, with faint variations that fade into the tip.
+    # Smooth slopes across evenly spaced joints avoid horizontal ridges on the sheet.
+    depths = np.array([joint[2] for joint in path] + [path[-1][2]])
+    depths = np.r_[depths[0] + .013, depths]
+    at = np.clip((nape - y)*(len(path) - 1)/(nape - tip) + 1, 0, len(path))
+    index = at.astype(int)
+    t = at - index
+    slopes = np.gradient(depths)
+    centre = depths[index] + (depths[index+1] - depths[index])*t*t*(3 - 2*t)
+    centre += t*(1 - t)*((1 - t)*slopes[index] - t*slopes[index+1])
+    across = np.clip(x/width, -1, 1)
+    curve = (.055 - .029*spread)*across**2
+    grain = .0014*np.cos(12*across + 2*spread) + .0008*np.sin(21*across - spread)
+    depth = z - centre - fullness*(curve + grain)
+    section = (np.hypot(x/width, depth/thickness) - 1)*thickness
+    return smax(section, np.maximum(tip - y, y - 1.265), k=.012)
+
+
 def hair_path(o):
     """The joints from top to bottom, or nothing for short hair."""
     style = o["style"]
     if style not in HAIR_ENDS:
         return []
     end = HAIR_ENDS[style] + o.get("hair_length", (sum(map(ord, o["name"])) % 5 - 2)*.012)
+    if style == 'waist' and o.get('single_taper'):
+        _, end = straight_landmarks()
     top = {"braid": 1.09, "ponytail": 1.34}.get(style, 1.10)
     count = max(4, round((top - end)/.125))
 
@@ -587,15 +624,18 @@ class Person:
                 d = shell(p, .026, .105, -.02)
                 for x in np.linspace(-.13, .13, 6):
                     d = smin(d, cap(p, (x*.7, hc + .215, .09), (x, hc + .125 - abs(x)*.12, .200 - x*x*2.2), .034, .020), k=.012)
-                back = self.hair
-                for i, x in enumerate(np.linspace(-1, 1, 8)):
-                    end = .97 - .05*abs(x) + .03*(i % 2)
-                    pts = [V(x*.165, hc + .04, -.115 - .055*(1 - x*x))]
-                    for t in np.linspace(0, end, 9):
-                        pts.append(along(back, t) + V(x*loose_width(style, t), 0, .040*x*x))
-                    thick = np.interp(np.linspace(0, 1, 10), [0, .1, .5, .90, 1], [.050, .036, .038, .039, .013])
-                    for j in range(9):
-                        d = smin(d, cap(p, pts[j], pts[j + 1], thick[j], thick[j + 1]), k=.016)
+                if o.get('single_taper'):
+                    d = smin(d, straight_fall(p, self.hair), k=.036)
+                else:
+                    back = self.hair
+                    for i, x in enumerate(np.linspace(-1, 1, 8)):
+                        end = .97 - .05*abs(x) + .03*(i % 2)
+                        pts = [V(x*.165, hc + .04, -.115 - .055*(1 - x*x))]
+                        for t in np.linspace(0, end, 9):
+                            pts.append(along(back, t) + V(x*loose_width(style, t), 0, .040*x*x))
+                        thick = np.interp(np.linspace(0, 1, 10), [0, .1, .5, .90, 1], [.050, .036, .038, .039, .013])
+                        for j in range(9):
+                            d = smin(d, cap(p, pts[j], pts[j + 1], thick[j], thick[j + 1]), k=.016)
                 for s in (1, -1):
                     d = smin(d, cap(p, (s*.205, 1.265, -.02), (s*.206, 1.145, .041), .040, .036), k=.02)
                 return d
@@ -1972,6 +2012,7 @@ CAST = [
         'skin': '#f3d2ad',
         'hair': '#1d1b22',
         'style': 'waist',
+        'single_taper': True,
         'helmet_style': 'bob',
         'shape': 'slim',
         'glasses': 'square',

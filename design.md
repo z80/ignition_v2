@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 39**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 40**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N4: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -1045,6 +1045,20 @@ These are observations from looking at the generated residents. Unless marked **
 
 **Blinking.** The generator writes eye position, size, lid height, skin colour, iris colour and gaze to `world/residents/eyes.gd`. `blink.gd` attaches two thin shells to the head. Within 25 m, `blink.gdshader` draws the irises, pupils, highlights and eyelids per pixel so even the simpler crowd models have round, sharp eyes. Beyond that distance the original vertex colours take over. Portraits use the detailed eyes with blinking disabled. Both eyes close together in 75 ms, stay shut for 45 ms and reopen in 130 ms. The next blink follows after 2 to 5.5 seconds. All 55 residents blink, including the monument guest. The generator takes their names from the full list of models, with one fit per person across all outfits, even when rebuilding a single model.
 
+##### Character review — second pass (planning)
+
+**Review priorities.** The following observations and requested changes supersede the first-pass shape and length rules where they differ. Only Lin’s everyday hairstyle is at the trial stage. All other models remain unchanged.
+
+| Observation | Requested result | Proposed first check |
+|---|---|---|
+| **Straight hair, starting with Lin.** From behind, the long hair reads as separate ropes. The generator builds eight rounded locks with staggered tips. | One continuous, gently widening mass, broadest at mid-thigh, then tapering smoothly to one centred lock at mid-calf. Keep the fringe and front side locks. | Replace the parallel tubes with one smooth cross-section along the existing hair chain. Use shallow surface variation rather than deep grooves. Check Lin first, then everyone sharing the straight style. Keep waves, curls, braids and ponytails distinct. |
+| **Fox hair length.** Fox hairstyles were shortened to avoid the tail. | Use the same full lengths as ordinary residents with the corresponding styles, including the revised straight style. Minor hair and tail overlap is acceptable. | Remove the fox-only shortening offsets. Check summer and winter looks from behind and in motion. Do not relax the helmet rule. |
+| **Fox leg warmers.** The visible cuffs should come up to the knees and look fluffier. | Knee-high cuffs with 1.5 times the current fur length in both seasons. Preserve visible boots and the ankle taper. | Compare the visible cuff with the knee during a stride. The current rounded mesh already extends above the knee joint, so tune the cuff profile and fur distribution rather than raising the whole mesh. Increase maximum pile from 75 to 112.5 mm. Keep the change fox-only. |
+
+**Lin’s trial, awaiting visual review.** The `single_taper` option builds one continuous shape along seven hair bones. Its widest section is at mid-thigh (about 390 mm above the soles) and the single tip ends at mid-calf (about 177 mm). The proportions follow the rig. Keep the original fringe, front locks and helmet bob. Do not extend the change to other characters before review.
+
+**How to check a change.** Reproduce the issue in the relevant parade or in play. Compare the same pose and camera angle before and after, then watch the character walk and turn. Check other outfits that share the style, including helmets, winter collars, hats, ears and tails where applicable. Keep the helmet clearance rule above. Review one change at a time.
+
 ##### Spectators
 
 ![Watching a launch](docs/images/spectators.jpg)
@@ -1865,7 +1879,7 @@ Practices that make this reliable:
 | 31 | Launch pad | **Empty**, until the player brings a rocket. Only the main menu shows one |
 | 32 | Radiation | **A dose for everybody; at the limit home, glowing blue.** No storms for now; glow and ticks only at the base |
 | 33 | Who sits where | **The player decides, always.** Nothing moves people by itself, not even the autopilot |
-| 34 | Surface navigation | **Independent of vessel targeting.** One home base point, a cyan square on a stick, and distance and bearing only for the selected destination. The window can pause simulation (section 6.10). |
+| 34 | Surface navigation | **Implemented, N1–N4 (section 6.10).** H selects or clears home. K opens the shared catalogue of bases, discoveries and personal waypoints. *Show on map* inspects a place without selecting it. Surface guidance stays independent of vessel targeting and autopilot. |
 
 Still open, none of them blocks M0:
 
