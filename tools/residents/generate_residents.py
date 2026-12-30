@@ -247,9 +247,17 @@ def hair_path(o):
     out = []
     for y in np.linspace(top, end, count + 1):
         z = depth(HAIR_SKIRT if o.get("skirt") and not o.get("winter") else HAIR_BACK, y)
-        if o.get("winter"):
+        if o.get("winter") and not (o.get('animal') == 'fox' and not o.get('fur', True)):
             fitted = o.get("long") or o.get("fitted_jacket")
-            z = min(z, depth(HAIR_LONG_COAT if fitted else HAIR_COAT, y))  # Outside of the fur.
+            # Short jackets have the same collar as long coats, but no flared skirt below.
+            if o.get('fitted_jacket') and o.get('single_taper') and not o.get('animal'):
+                # Clear the fur roll at the waist and fall straight below it.
+                z = min(z, depth(HAIR_LONG_COAT, max(y, .58)), -.275)
+            elif fitted and o.get('animal') == 'fox':
+                over_collar = np.clip((y - .57)/.24, 0, 1)
+                z += over_collar*(min(z, depth(HAIR_LONG_COAT, y)) - z)
+            else:
+                z = min(z, depth(HAIR_LONG_COAT if fitted else HAIR_COAT, y))  # Outside of the fur.
         if style == "braid":
             z -= .024 + .012*np.clip((1.09 - y)/.2, 0, 1)
         elif style == "ponytail":
@@ -318,7 +326,10 @@ class Person:
             tilt = np.radians(self.animal['tilt'])
             cs, sn = np.cos(tilt), np.sin(tilt)
             # The ears emerge above the rolled rim of the full-sized knit cap.
-            self.ear_base = V(.293, 1.452, .032) if o.get('cover') == 'pompom' else EAR_BASE
+            self.ear_base = {
+                'pompom': V(.293, 1.452, .032),
+                'round': V(.325, 1.693, .127),
+            }.get(o.get('cover'), EAR_BASE)
             tip = self.ear_base + .308*V(.285*sx*cs + sy*sn, sy*cs - .285*sx*sn, .065*sz)
             for side in (-1, 1):
                 name = 'earL' if side > 0 else 'earR'
@@ -1046,6 +1057,8 @@ class Person:
         if kind in ("thick", "warmers"):
             low_, high_ = (.195, .235) if kind == "thick" else (.110, .262)
             animal_fit = kind == "warmers" and o.get("animal")
+            fox_fit = animal_fit == 'fox'
+            knee = BONES['shinL'][1][1]
             if animal_fit:
                 low_, high_ = .155, .258
 
@@ -1057,6 +1070,12 @@ class Person:
                     for y in np.arange(low_, high_, .034):
                         r = .076 + .11*(y - low_) if animal_fit else radius
                         rings.append(cap(p, (side*x, y, -.004), (side*x, y + .012, -.004), r))
+                if fox_fit:
+                    # The fur drapes downwards. Lift the turn-up to keep the knee covered.
+                    across = np.abs(p[..., 0]) - x
+                    cuff = np.hypot(across, p[..., 2] + .004) - .099
+                    roll = smax(cuff, np.abs(p[..., 1] - knee) - .050, k=.028)
+                    return smax(smin(*rings, roll, k=.018), p[..., 1] - knee - .050, k=.016) - .003*lumps(p, 1.5)
                 return smin(*rings, k=.02) - .004*lumps(p, 1.5)
 
             def warmer_fur(v):
@@ -1064,6 +1083,10 @@ class Person:
                 if animal_fit:
                     # Leave the boots visible and keep the tips above the soles.
                     length *= np.clip((v[:, 1] - .070)/.095, .10, 1)
+                if fox_fit:
+                    # Longer pile on the outside, short on the turned edge and above the shoes.
+                    length *= 1.5*np.clip((v[:, 1] - .070)/.105, .35, 1)
+                    length *= np.clip((knee + .060 - v[:, 1])/.042, .16, 1)
                 return length
 
             colour = srgb(o.get("warmers", o.get("trim", "#e9e2d4")))
@@ -2207,7 +2230,7 @@ def animation_clips(look, style, vertices):
 # Not part of CAST, CROWD or VILLAGERS. Only the private preview requests these names.
 ANIMAL_PREVIEW = [
     dict(name='Pippa', sex='f', animal='fox', skin='#f2bf98', hair='#c55b25',
-         style='waves', hair_length=.16,  # Waist-length waves, clear of the tail root.
+         style='waves',
          shape='slim', iris='#307969', shirt='#fff1d5', pattern='stripes', accent='#288b82',
          bottom='#245967', belt='#803e2b', smile=1.1,
          boot='warmers', boots='#286665', warmers='#cdeae2'),
@@ -2216,17 +2239,17 @@ ANIMAL_PREVIEW = [
          pattern='vest', bottom='#3d465b', nose=1.05, smile=1.3, seed=14,
          boot='warmers', boots='#49342d', warmers='#f2dfbc'),
     dict(name='Shiori', sex='f', animal='fox', skin='#eaba98', hair='#e1e6f1',
-         tail_colour='#fffdf8', tail_tip='#ccd6ee', style='waist', hair_length=.33,
+         tail_colour='#fffdf8', tail_tip='#ccd6ee', style='waist', single_taper=True,
          shape='slim', iris='#49519b', eyeliner='#372b42', shirt='#b6364e',
          pattern='checks', accent='#f7bab6', bottom='#35324e', belt='#512941',
          boot='warmers', boots='#822d45', warmers='#fff5ec', smile=1.15),
     dict(name='Aoi', sex='f', animal='fox', skin='#b77a52', hair='#6db6e5',
-         tail_colour='#85cffa', tail_tip='#effaff', style='ponytail', hair_length=.24,
+         tail_colour='#85cffa', tail_tip='#effaff', style='ponytail',
          shape='hourglass', iris='#24486d', glasses='round', frame='#203b64',
          shirt='#ffdb70', dungarees=True, accent='#f6b83b', bottom='#285481', belt='#243858',
          boot='warmers', boots='#20456c', warmers='#bcddff', smile=1.3),
     dict(name='Sakura', sex='f', animal='fox', skin='#f5d0b6', hair='#e685a9',
-         tail_colour='#f795be', tail_tip='#fff0f6', style='braid', hair_length=.47,
+         tail_colour='#f795be', tail_tip='#fff0f6', style='braid',
          shape='curvy', iris='#744367', eyeliner='#56253c', shirt='#ffecdc',
          pattern='vest', accent='#903d6e', bottom='#573858', belt='#502941',
          boot='warmers', boots='#6a3251', warmers='#ffcadb', smile=1.2),
@@ -2235,42 +2258,42 @@ ANIMAL_PREVIEW = [
          shirt='#367875', pattern='stripes', accent='#fcdf9b', bottom='#313955',
          boot='warmers', boots='#28364b', warmers='#dbe8ec', smile=1.15),
     dict(name='Hana', sex='f', animal='fox', skin='#e6ac83', hair='#ba5024',
-         tail_colour='#e47430', tail_tip='#fff4d4', style='braid', hair_length=.49,
+         tail_colour='#e47430', tail_tip='#fff4d4', style='braid',
          shape='hourglass', iris='#517d46', glasses='round', frame='#712d29',
          shirt='#f5d665', pattern='checks', accent='#dc6729', bottom='#3c5542', belt='#754129',
          boot='warmers', boots='#773821', warmers='#ffdfa0', smile=1.3, seed=35),
     dict(name='Rin', sex='f', animal='fox', skin='#8f5639', hair='#7eafdc',
-         tail_colour='#8dccfa', tail_tip='#f0faff', style='curls', hair_length=.14,
+         tail_colour='#8dccfa', tail_tip='#f0faff', style='curls',
          shape='curvy', iris='#465693', eyeliner='#291635', shirt='#f0f8ff',
          pattern='stripes', accent='#5a60b8', bottom='#28324f', belt='#353359',
          boot='warmers', boots='#344482', warmers='#bed6fc', smile=1.25, seed=27),
     dict(name='Kaede', sex='f', animal='fox', skin='#f5d2b3', hair='#893718',
-         tail_colour='#bb4f1d', tail_tip='#fff0d6', style='waist', hair_length=.34,
+         tail_colour='#bb4f1d', tail_tip='#fff0d6', style='waist', single_taper=True,
          shape='slim', iris='#9a4a23', glasses='square', frame='#263c4d',
          shirt='#e5f0d7', pattern='vest', accent='#2f7259', bottom='#3d3b47', belt='#5c3820',
          boot='warmers', boots='#3a5347', warmers='#cfebd6', smile=.85, smirk=.3, seed=11),
     dict(name='Hina', sex='f', animal='fox', skin='#f2bd98', hair='#eba4b9',
-         tail_colour='#ffa3bf', tail_tip='#fff6e6', style='ponytail', hair_length=.25,
+         tail_colour='#ffa3bf', tail_tip='#fff6e6', style='ponytail',
          shape='slim', iris='#58869a', shirt='#ed7557', dungarees=True,
          accent='#d03453', bottom='#485984', belt='#473053',
          boot='warmers', boots='#9b375b', warmers='#ffe0d8', smile=1.4, seed=15),
     dict(name='Nao', sex='f', animal='fox', skin='#b97852', hair='#dfebf5',
-         tail_colour='#fffdfd', tail_tip='#bdcde4', style='waves', hair_length=.18,
+         tail_colour='#fffdfd', tail_tip='#bdcde4', style='waves',
          shape='curvy', iris='#19837d', glasses='cat', frame='#26505d',
          shirt='#295570', pattern='checks', accent='#63bdc0', bottom='#233344', belt='#1c2831',
          boot='warmers', boots='#24506c', warmers='#ecfaff', smile=.98, seed=43),
     dict(name='Saki', sex='f', animal='fox', skin='#f3c7a8', hair='#5f92c7',
-         tail_colour='#88c9fe', tail_tip='#e2f0ff', style='braid', hair_length=.46,
+         tail_colour='#88c9fe', tail_tip='#e2f0ff', style='braid',
          shape='hourglass', iris='#477e88', eyeliner='#242339',
          shirt='#fcf1cb', pattern='vest', accent='#c74647', bottom='#3d4367', belt='#622832',
          boot='warmers', boots='#383959', warmers='#d9eaff', smile=1.18, seed=19),
     dict(name='Koharu', sex='f', animal='fox', skin='#d99a6e', hair='#e88337',
-         tail_colour='#f38d42', tail_tip='#fff0d2', style='ponytail', hair_length=.27,
+         tail_colour='#f38d42', tail_tip='#fff0d2', style='ponytail',
          shape='hourglass', iris='#467657', glasses='round', frame='#633d29',
          shirt='#1e826f', pattern='stripes', accent='#f4c960', bottom='#344746', belt='#70553a',
          boot='warmers', boots='#364e40', warmers='#ffe4bf', smile=1.25, seed=24),
     dict(name='Sumire', sex='f', animal='fox', skin='#693c2b', hair='#c96590',
-         tail_colour='#f493b9', tail_tip='#ffeaf9', style='curls', hair_length=.12,
+         tail_colour='#f493b9', tail_tip='#ffeaf9', style='curls',
          shape='slim', iris='#804a70', glasses='cat', frame='#ffd288',
          shirt='#efd8ff', dungarees=True, accent='#ef97bd', bottom='#553e75', belt='#443046',
          boot='warmers', boots='#612f55', warmers='#efd6ff', smile=1.12, seed=39),
@@ -2328,6 +2351,32 @@ ANIMAL_WINTER = {
     'Bram': dict(coat_colour='#22645b', hat_colour='#25494c', trim='#c4d3d2',
                  scarf='#d68837', mittens='#334455'),
 }
+
+
+# The original quilted slot stays stable in the village rotation and on disk.
+FOX_FUR_HATS = {'Pippa': 'pompom', 'Sakura': 'round'}
+
+
+def fox_coats(winter):
+    """Keep each resident's signature outfit and add the other two cuts in her palette."""
+    original = ('quilted' if not winter.get('fur', True) else
+                'trimmed' if winter.get('front_fur') else 'buttoned')
+    yield '', winter
+    for cut in ('quilted', 'buttoned', 'trimmed'):
+        if cut == original:
+            continue
+        outfit = {key: value for key, value in winter.items()
+                  if key not in ('collar', 'front_fur', 'fitted_jacket', 'scarf', 'flare', 'fur')}
+        if cut == 'quilted' and winter['name'] in FOX_FUR_HATS:
+            outfit.update(fur=True, cover=FOX_FUR_HATS[winter['name']], hem_of_coat=.455,
+                          flare=.055, collar=winter['trim'], hat_colour=winter['coat_colour'])
+        elif cut == 'quilted':
+            outfit.update(fur=False, cover='earband', hem_of_coat=.475, flare=.035,
+                          scarf=winter['accent'])
+        else:
+            outfit.update(cover='pompom', fitted_jacket=True, hem_of_coat=.545,
+                          front_fur=cut == 'trimmed', collar=winter['trim'])
+        yield '_' + cut, outfit
 
 
 def animate_animal(clips, species):
@@ -2393,6 +2442,10 @@ def main():
         triangles = 9000 if look["sex"] == "f" else 6500
         stem = look['name'].lower() + '_winter'
         tasks.append((winter, style, "", triangles, folder / "village" / f"{stem}.glb"))
+        if look['name'] in ('Lotte', 'Anouk'):
+            short = dict(winter, fitted_jacket=True, hem_of_coat=.54, cover='pompom',
+                         front_fur=look['name'] == 'Anouk', single_taper=look['name'] == 'Anouk')
+            tasks.append((short, style, '', triangles, folder / 'village' / f'{stem}_short.glb'))
         if look['name'] == 'Imani':
             tasks.append(({**winter, 'front_fur': True}, style, "", triangles, folder / 'village' / f'{stem}_fur.glb'))
     for look in ANIMAL_PREVIEW:
@@ -2400,8 +2453,11 @@ def main():
         animal_folder.mkdir(exist_ok=True)
         style = STYLES[1 if look['sex'] == 'f' else 0]
         winter = {**look, 'winter': True, 'cover': 'earband', **ANIMAL_WINTER[look['name']]}
-        for outfit, suffix in [(look, ''), (winter, '_winter')]:
-            file = animal_folder / f"{look['name'].lower()}{suffix}.glb"
+        stem = look['name'].lower()
+        tasks.append((look, style, '', 16000, animal_folder / f'{stem}.glb'))
+        coats = fox_coats(winter) if look['animal'] == 'fox' and look['sex'] == 'f' else [('', winter)]
+        for suffix, outfit in coats:
+            file = animal_folder / f'{stem}_winter{suffix}.glb'
             tasks.append((outfit, style, '', 16000, file))
     # Include special guests, and keep everyone's eyes even when rebuilding just one model.
     residents = {}

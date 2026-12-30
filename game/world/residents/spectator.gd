@@ -36,7 +36,7 @@ var glows := false: ## After too much radiation: everybody else keeps away from 
 var _figure: Node3D
 var _appearance := "" ## A different model does not change who speaks, walks or reacts.
 var _wears_winter := false
-var _front_fur := false
+var _coat := ""
 var _clips: AnimationPlayer
 var _skin: MeshInstance3D
 var _dirt: StandardMaterial3D
@@ -62,13 +62,13 @@ var _applause := 0 ## Counts the rounds of it during a launch.
 var _own := RandomNumberGenerator.new()
 
 
-func setup(new_who: String, new_crowd: Crowd, number: int, suited := false, winter := false, front_fur := false) -> void:
+func setup(new_who: String, new_crowd: Crowd, number: int, suited := false, winter := false, coat := "") -> void:
 	who = new_who
 	name = who
 	crowd = new_crowd
 	_own.seed = 77 + number * 13
 	_steady = _own.randf_range(0.85, 1.2)
-	_put_on(winter, suited, front_fur)
+	_put_on(winter, suited, coat)
 	position = _find_way()
 	_facing = _to_sight()
 	_wait = _own.randf_range(0.0, 6.0)
@@ -76,11 +76,11 @@ func setup(new_who: String, new_crowd: Crowd, number: int, suited := false, wint
 	_clips.advance(_own.randf() * 3.0)
 
 
-func _put_on(is_cold: bool, suited := false, front_fur := false, appearance := "") -> void:
+func _put_on(is_cold: bool, suited := false, coat := "", appearance := "") -> void:
 	_wears_winter = is_cold
-	_front_fur = front_fur
+	_coat = coat
 	_appearance = appearance
-	_figure = Figure.make(who if appearance.is_empty() else appearance, suited, false, is_cold, front_fur)
+	_figure = Figure.make(who if appearance.is_empty() else appearance, suited, false, is_cold, coat)
 	add_child(_figure)
 	Figure.ignore_motion_of(_figure, crowd)
 	_clips = Figure.get_player(_figure)
@@ -90,14 +90,14 @@ func _put_on(is_cold: bool, suited := false, front_fur := false, appearance := "
 
 
 ## Other clothes, for another climate.
-func dress(is_cold: bool, front_fur := false, appearance := "") -> void:
-	if is_cold == _wears_winter and front_fur == _front_fur and appearance == _appearance:
+func dress(is_cold: bool, coat := "", appearance := "") -> void:
+	if is_cold == _wears_winter and coat == _coat and appearance == _appearance:
 		return
 	var clip := _clips.current_animation
 	var progress := _clips.current_animation_position / _clips.current_animation_length if _clips.is_playing() else 0.0
 	var tempo := _clips.speed_scale
 	_figure.free()
-	_put_on(is_cold, false, front_fur, appearance)
+	_put_on(is_cold, false, coat, appearance)
 	if is_hurt:
 		Injuries.put_on(_figure)
 	if glows:

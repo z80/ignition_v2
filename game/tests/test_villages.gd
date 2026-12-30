@@ -448,8 +448,12 @@ func test_fox_village_appearance() -> void:
 	check_equal(appearances.size(), 14, "every villager has a distinct fox appearance")
 	people.winter_everywhere = true
 	await _wait(func() -> bool: return people._undressed.is_empty(), 60)
+	var cuts := {}
 	for person in people.people:
-		check_equal(person._figure.scene_file_path, summer[person.who] + "_winter.glb", "same fox in winter clothes")
+		check(person._figure.scene_file_path.begins_with(summer[person.who] + "_winter"), "same fox in winter clothes")
+		cuts[person._coat] = cuts.get(person._coat, 0) + 1
+	for cut: String in Figure.FOX_CUTS:
+		check_equal(cuts.get(cut, 0), 4, "four of each winter coat: " + cut)
 	people.winter_everywhere = false
 	people.fox_enabled = false
 	await _wait(func() -> bool: return not people._wearing_foxes, 10)
@@ -461,7 +465,7 @@ func test_fox_village_appearance() -> void:
 func test_animal_preview_is_separate() -> void:
 	var preview := preload("res://world/residents/fox_preview.tscn").instantiate()
 	tree.root.add_child(preview)
-	check_equal(preview.people.size(), 28, "fourteen fox residents in both seasons by default")
+	check_equal(preview.people.size(), 52, "fourteen fox residents with all available coats")
 	for person: Spectator in preview.people:
 		check_equal(Figure.ANIMAL_PREVIEW[person.who], "fox", "only foxes at first")
 	var toggle := preview.get_node("HUD/Bar/FoxesOnly") as CheckButton
@@ -480,9 +484,9 @@ func test_animal_preview_is_separate() -> void:
 				if walk.track_get_path(track).get_concatenated_subnames() == bone:
 					animated = true
 			check(animated, "walk animates " + bone)
-	check_equal(paths.size(), 36, "all fox, cat and wolf residents in both seasons")
+	check_equal(paths.size(), 60, "all fox, cat and wolf residents in both seasons")
 	toggle.button_pressed = true
-	check_equal(preview.people.size(), 28, "return to foxes alone")
+	check_equal(preview.people.size(), 52, "return to foxes alone")
 	preview.free()
 
 
@@ -492,7 +496,10 @@ func test_parade_coats() -> void:
 	var paths := {}
 	for person in parade.people:
 		paths[person._figure.scene_file_path] = true
-	check_equal(paths.size(), 88, "every parade outfit has its own model")
+	check_equal(paths.size(), 90, "every parade outfit has its own model")
+	for who: String in ["Lotte", "Anouk"]:
+		check(paths.has(Figure.get_villager_path(who, true, "short")), "short coat for " + who)
+		check(paths.has(Figure.get_villager_path(who, true)), "original coat kept for " + who)
 	var everyday: int = parade.people.find(parade.find("Imani"))
 	parade._select(everyday)
 	for path: String in ["imani_winter.glb", "imani_winter_fur.glb", "imani.glb"]:

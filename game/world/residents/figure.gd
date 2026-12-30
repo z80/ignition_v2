@@ -11,8 +11,16 @@ const CROWD: Array[String] = ["Nina", "Karl", "Tess", "Omar", "Zoe", "Finn", "Pr
 const VILLAGERS: Array[String] = ["Greta", "Jasper", "Lotte", "Gus", "Imani", "Pablo", "Anouk", "Otis", "Wilma", "Samir", "Carmen", "Nils", "Freya", "Toni"]
 ## So many of the crowd, from the beginning of the list, have a space suit too.
 const VOLUNTEERS := 12
-## Residents with a second winter coat in addition to the buttoned one.
-const FRONT_FUR: Array[String] = ["Imani"]
+## First entry is the original model (no suffix). The others have named alternatives.
+const COATS := {
+	"Imani": ["buttoned", "fur"], "Lotte": ["fluffy", "short"], "Anouk": ["fluffy", "short"],
+}
+const FOX_CUTS := ["quilted", "buttoned", "trimmed"]
+const FOX_ORIGINAL := {
+	"Pippa": "trimmed", "Sakura": "trimmed", "Rin": "trimmed", "Saki": "trimmed",
+	"Shiori": "buttoned", "Hana": "buttoned", "Nao": "buttoned", "Sumire": "buttoned",
+	"Aoi": "quilted", "Kaede": "quilted", "Hina": "quilted", "Koharu": "quilted",
+}
 ## Animal models. Only foxes can be selected for villages; cats and wolves are preview-only.
 const ANIMAL_PREVIEW := {
 	"Pippa": "fox", "Shiori": "fox", "Aoi": "fox", "Sakura": "fox",
@@ -30,14 +38,14 @@ const PREVIEW_NAMES := {
 
 ## `who`: name of a resident, for example "Ada". `is_hurt`: see [Injuries].
 ## `is_cold`: in a coat, a hat and boots, if he has some.
-static func make(who: String, needs_suit: bool, is_hurt := false, is_cold := false, front_fur := false) -> Node3D:
+static func make(who: String, needs_suit: bool, is_hurt := false, is_cold := false, coat := "") -> Node3D:
 	var path := FOLDER + who.to_lower() + ("_suit.glb" if needs_suit else ".glb")
 	if who in CROWD:
 		path = FOLDER + "crowd/" + who.to_lower() + ("_suit.glb" if needs_suit else ".glb")
 	elif who in VILLAGERS:
-		path = get_villager_path(who, is_cold, front_fur)
+		path = get_villager_path(who, is_cold, coat)
 	elif who in ANIMAL_PREVIEW:
-		path = FOLDER + "%s/%s%s.glb" % [ANIMAL_PREVIEW[who], who.to_lower(), "_winter" if is_cold else ""]
+		path = FOLDER + "%s/%s%s.glb" % [ANIMAL_PREVIEW[who], who.to_lower(), _outfit_suffix(who, is_cold, coat)]
 	if not ResourceLoader.exists(path):
 		who = "Lin"
 		path = FOLDER + ("lin_suit.glb" if needs_suit else "lin.glb")
@@ -58,10 +66,21 @@ static func make(who: String, needs_suit: bool, is_hurt := false, is_cold := fal
 	return out
 
 
-static func get_villager_path(who: String, is_cold: bool, front_fur := false) -> String:
-	if is_cold and front_fur and who in FRONT_FUR:
-		return FOLDER + "village/" + who.to_lower() + "_winter_fur.glb"
-	return FOLDER + "village/" + who.to_lower() + ("_winter.glb" if is_cold else ".glb")
+static func winter_options(who: String) -> Array:
+	if who in FOX_ORIGINAL:
+		return FOX_CUTS
+	return COATS.get(who, [""])
+
+
+static func _outfit_suffix(who: String, cold: bool, coat: String) -> String:
+	if not cold:
+		return ""
+	var original: String = FOX_ORIGINAL.get(who, winter_options(who)[0])
+	return "_winter" if coat.is_empty() or coat == original else "_winter_" + coat
+
+
+static func get_villager_path(who: String, is_cold: bool, coat := "") -> String:
+	return FOLDER + "village/" + who.to_lower() + _outfit_suffix(who, is_cold, coat) + ".glb"
 
 
 ## A portrait. Null: there is none of him.

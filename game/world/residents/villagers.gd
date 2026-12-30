@@ -107,8 +107,18 @@ func _choose_fox_villages() -> void:
 func _dress(person: Spectator) -> void:
 	var cold := village.is_cold or winter_everywhere
 	var model := _fox_models[person.get_index() % _fox_models.size()] if _wearing_foxes else ""
-	var front_fur := not _wearing_foxes and cold and person.who in Figure.FRONT_FUR and (hash(village.latitude) & 1) == 1
-	person.dress(cold, front_fur, model)
+	var coat := ""
+	if cold:
+		var village_seed: int = villages.entries[_village_number]["seed"]
+		if model in Figure.FOX_ORIGINAL:
+			# Rotate all three groups together: four women in each cut, stable on revisits.
+			var first := Figure.FOX_CUTS.find(Figure.FOX_ORIGINAL[model])
+			coat = Figure.FOX_CUTS[posmod(first + village_seed, Figure.FOX_CUTS.size())]
+		elif model.is_empty() and person.who in Figure.COATS:
+			var options := Figure.winter_options(person.who)
+			var pick := hash(village.latitude) if person.who == "Imani" else hash([village_seed, person.who])
+			coat = options[posmod(pick, options.size())]
+	person.dress(cold, coat, model)
 
 
 func _process(delta: float) -> void:
@@ -127,9 +137,8 @@ func _process(delta: float) -> void:
 			# In time, so that the picture does not stop when somebody needs them.
 			_has_coats = true
 			for someone in people:
-				ResourceLoader.load_threaded_request(Figure.get_villager_path(someone.who, true))
-				if someone.who in Figure.FRONT_FUR:
-					ResourceLoader.load_threaded_request(Figure.get_villager_path(someone.who, true, true))
+				for coat: String in Figure.winter_options(someone.who):
+					ResourceLoader.load_threaded_request(Figure.get_villager_path(someone.who, true, coat))
 	if is_instance_valid(village):
 		global_transform = village.global_transform
 		var use_foxes := fox_enabled and _fox_villages.has(_village_number)
@@ -147,9 +156,8 @@ func _process(delta: float) -> void:
 func _exit_tree() -> void:
 	if _has_coats:
 		for someone in people:
-			ResourceLoader.load_threaded_get(Figure.get_villager_path(someone.who, true))
-			if someone.who in Figure.FRONT_FUR:
-				ResourceLoader.load_threaded_get(Figure.get_villager_path(someone.who, true, true))
+			for coat: String in Figure.winter_options(someone.who):
+				ResourceLoader.load_threaded_get(Figure.get_villager_path(someone.who, true, coat))
 
 
 func _move_to(new_village: Village) -> void:

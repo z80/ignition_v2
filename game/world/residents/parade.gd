@@ -44,14 +44,11 @@ func _populate(foxes_only: bool) -> void:
 		if foxes_only and Figure.ANIMAL_PREVIEW[who] != "fox":
 			continue
 		_add_variant(who)
-		if animal_preview:
-			_add_variant(who, false, true)
+		if animal_preview or who in Figure.VILLAGERS:
+			for coat: String in Figure.winter_options(who):
+				_add_variant(who, false, true, coat)
 		elif who in Agency.PEOPLE or who in Figure.CROWD.slice(0, Figure.VOLUNTEERS):
 			_add_variant(who, true)
-		elif who in Figure.VILLAGERS:
-			_add_variant(who, false, true)
-			if who in Figure.FRONT_FUR:
-				_add_variant(who, false, true, true)
 	_roster.set_item_text(0, "All %d variants" % people.size())
 	# Give the first walkers a head start instead of waiting for every initial idle.
 	for tick in 30:
@@ -62,24 +59,26 @@ func _populate(foxes_only: bool) -> void:
 	_select(-1)
 
 
-func _add_variant(who: String, suited := false, winter := false, front_fur := false) -> void:
+func _add_variant(who: String, suited := false, winter := false, coat := "") -> void:
 	var person := Spectator.new()
 	$People.add_child(person)
-	person.setup(who, self, people.size(), suited, winter, front_fur)
+	person.setup(who, self, people.size(), suited, winter, coat)
 	var outfit := "Flight suit" if suited else ("Winter" if winter else "Everyday")
-	if winter and who in Figure.FRONT_FUR:
-		outfit = "Winter · Fur front" if front_fur else "Winter · Buttons"
 	var title := Spectators.GUEST_NAME if who == Spectators.GUEST else who
 	if animal_preview:
 		title = "%s · %s" % [String(Figure.ANIMAL_PREVIEW[who]).capitalize(), Figure.PREVIEW_NAMES.get(who, who)]
 		outfit = "Winter" if winter else "Summer"
+	if not coat.is_empty():
+		outfit = "Winter · " + String({"short": "Short coat", "fur": "Fur front"}.get(coat, coat.capitalize()))
+	if coat == "quilted" and who in ["Pippa", "Sakura"]:
+		outfit = "Winter · Fur coat"
 	_roster.add_item("%s  /  %s" % [title, outfit])
 	people.append(person)
 
 
 func find_free_place(rng: RandomNumberGenerator, _now: Vector3) -> Vector3:
 	if animal_preview:
-		return Vector3(rng.randf_range(-4.0, 4.0), 0, rng.randf_range(-2.6, 2.6))
+		return Vector3(rng.randf_range(-7.0, 7.0), 0, rng.randf_range(-4.5, 4.5))
 	return Vector3(rng.randf_range(-LIMIT.x, LIMIT.x), 0, rng.randf_range(-LIMIT.z, LIMIT.z))
 
 
@@ -112,7 +111,7 @@ func _select(index: int) -> void:
 		_target = Vector3(0, 0.7, 0)
 		_pitch = deg_to_rad(22 if animal_preview else 41)
 		_yaw = 0.0
-		_distance = 10.5 if animal_preview else 28.0
+		_distance = 16.0 if animal_preview else 28.0
 	elif _selected < 0:
 		_pitch = deg_to_rad(8)
 		_yaw = 0.0

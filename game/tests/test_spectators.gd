@@ -51,11 +51,11 @@ func test_blinking() -> void:
 	for who: String in Agency.PEOPLE + Figure.CROWD + Figure.VILLAGERS + [Spectators.GUEST]:
 		var villager := who in Figure.VILLAGERS
 		var has_suit := who in Agency.PEOPLE or who in Figure.CROWD.slice(0, Figure.VOLUNTEERS)
-		var outfits := 2 if villager or has_suit else 1
-		if who in Figure.FRONT_FUR:
-			outfits += 1
+		var coats := Figure.winter_options(who)
+		var outfits := 1 + coats.size() if villager else (2 if has_suit else 1)
 		for alternate in outfits:
-			var figure := Figure.make(who, alternate == 1 and has_suit, false, alternate > 0 and villager, alternate == 2)
+			var coat: String = coats[alternate - 1] if alternate > 0 and villager else ""
+			var figure := Figure.make(who, alternate == 1 and has_suit, false, alternate > 0 and villager, coat)
 			var lids := figure.find_child("Blink", true, false) as Figure.Blink
 			check(lids != null, "%s has eyelids in outfit %d" % [who, alternate])
 			if lids:
