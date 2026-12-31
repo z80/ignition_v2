@@ -1070,6 +1070,79 @@ func test_modular_intake_parts() -> void:
 	legacy.free()
 
 
+## A11.8: single centreline mounts and linked side pairs use the same part.
+func test_heavy_scoop_geometry() -> void:
+	var info := PartCatalogue.get_info(&"intake_heavy")
+	check(info.category == RocketPart.Category.ENGINES and info.goes_on_walls, "SI-4 wall entry")
+	check(info.points.is_empty() and not info.dual_mount(), "no axial sockets")
+	var small := PartCatalogue.get_info(&"intake_side")
+	check_equal(info.dry_mass, 2 * small.dry_mass, "mass of two SI-1s")
+	check_equal(info.price, 2 * small.price, "price of two SI-1s")
+	var scoop := PartCatalogue.make(info.id)
+	var model: MeshInstance3D = scoop.get_node("Model")
+	var bounds := model.get_aabb()
+	check_near(bounds.size.y, info.height, 0.001, "fairing length")
+	check_near(bounds.size.z, 2.0 * info.radius, 0.001, "lip width")
+	var hull: ConvexPolygonShape3D = scoop.get_node("Collision").shape
+	var gap := INF
+	var seat := INF
+	var chin := 0.0
+	for p in hull.points:
+		var offset := Vector2(0.6 + info.wall_distance + p.x, p.z).length() - 0.6
+		if p.y > 1.3:
+			gap = minf(gap, offset)
+		if p.y < 0.2:
+			seat = minf(seat, offset)
+		chin = maxf(chin, p.x + info.wall_distance)
+	check(seat < 0.0, "aft saddle intersects the host skin")
+	check_near(gap, 0.045, 0.001, "roof clears fuselage at the mouth")
+	check_near(chin, 0.477, 0.001, "lower lip envelope")
+	var arrays := model.mesh.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var finishes: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+	var throat := INF
+	for i in vertices.size():
+		if roundi(finishes[i].x) == 4: # Duct, not the outside fairing.
+			throat = minf(throat, vertices[i].y)
+	check(bounds.end.y - throat > 0.6, "deep recessed duct")
+	scoop.free()
+
+
+func test_heavy_scoop_mount() -> void:
+	var desk := BuildDesk.new()
+	tree.root.add_child(desk)
+	var design := VesselDesign.new()
+	design.horizontal = true
+	design.add(&"jet_cockpit", -1, Transform3D.IDENTITY)
+	var body := design.attach(&"jet_fuselage_clean", &"Top", 0, &"Bottom")
+	design.put_around(&"nose_gear", 0, 1, -PI / 2, 1.05)
+	var first := design.parts.size()
+	for angle: float in [-PI / 2, PI / 2, 0.0]:
+		desk.set_design(design.duplicate())
+		desk.take_new(&"intake_heavy")
+		desk.put_on_wall(body, angle, 3.95, 0.6)
+		var count := 2 if angle == 0.0 else 1
+		check_equal(desk.get_targets().size(), count, "no duplicate on the centreline")
+		check_equal(desk.get_problem(), "", "clear of cockpit and nose gear")
+		if not desk.place():
+			check(false, "SI-4 placement")
+			continue
+		var saved := VesselDesign.from_dictionary(JSON.parse_string(JSON.stringify(desk.design.to_dictionary())))
+		check_equal(saved.get_twins(first).size(), count, "saved mount count")
+		check(saved.find_loose().is_empty() and saved.find_conflicts().is_empty(), "clean reload")
+		var part := saved.parts[first]
+		check(part.id == &"intake_heavy" and part.parent == body, "saved tank attachment")
+		var at := saved.parts[body].at.affine_inverse() * part.at
+		check(at.basis.y.is_equal_approx(Vector3.UP), "lip faces forward")
+		check_near(at.origin.y, 3.95, 0.0001, "saved station")
+		if count == 2:
+			var peer := saved.parts[first + 1]
+			check(peer.reflected and peer.at.is_equal_approx(VesselDesign.mirror_at(part.at)), "mirrored scoop")
+		desk.remove_part(first)
+		check_equal(desk.design.parts.size(), first, "remove scoop without removing host")
+	desk.free()
+
+
 func test_modular_intake_mount() -> void:
 	var fleet: Array = JSON.parse_string(FileAccess.get_file_as_string("res://tests/a10_jets.json"))
 	var design := VesselDesign.from_dictionary(fleet[0])

@@ -32,7 +32,28 @@ void fragment() {
 	float rough = 0.44;
 	float metal = 0.095;
 	vec3 paint = IVORY;
-	if (form == 7) {
+	if (form == 9) {
+		// SI-4: follow the raked lip; original UVs keep the trim symmetric.
+		float station = y + 0.23 * (across + 0.115);
+		if (finish == 4) {
+			float depth = smoothstep(0.92, 1.53, station);
+			paint = mix(INK * 0.24, GRAPHITE * 0.83, depth * depth);
+			paint += ALLOY * 0.06 * band(station - 1.34, 0.005);
+			rough = 0.72;
+		} else if (finish == 3) {
+			paint = ALLOY;
+			metal = 0.78;
+			rough = 0.24;
+		} else {
+			float edge = smoothstep(0.28, 1.17, y);
+			float sweep = across + 0.15 - 0.24 * edge;
+			paint = mix(IVORY, GRAPHITE, band(sweep, 0.045 * edge));
+			paint = mix(paint, ORANGE, band(sweep - 0.025 * edge, 0.031 * edge));
+			paint *= 1.0 - 0.32 * band(station - 0.98, 0.004);
+			paint = mix(paint, GRAPHITE, smoothstep(1.402, 1.407, station));
+			paint = mix(paint, ORANGE, band(station - 1.449, 0.027));
+		}
+	} else if (form == 7) {
 		paint = mix(GRAPHITE, ALLOY, 0.28 + 0.32 * smoothstep(0.7, 1.75, y));
 		paint = mix(paint, ORANGE, band(y - 1.16, 0.015));
 		paint = mix(paint, ALLOY, fill(r - 0.034));

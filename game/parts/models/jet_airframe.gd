@@ -3,7 +3,7 @@ extends "res://parts/rocket_part.gd"
 ## One indexed skin per part, including the recesses. UV is the original side elevation
 ## even after reflection; UV2 selects finishes without adding surfaces to the wind mesh.
 
-enum Form { COCKPIT, FUSELAGE, TURBOJET, AFTERBURNER, STANDARD, FIXED, ADJUSTABLE, CLEAN, SIDE }
+enum Form { COCKPIT, FUSELAGE, TURBOJET, AFTERBURNER, STANDARD, FIXED, ADJUSTABLE, CLEAN, SIDE, HEAVY }
 enum Finish { SKIN, BORE, PETALS, SCOOP, DUCT }
 
 const AIRFRAME := preload("res://parts/models/airframe.gd")
@@ -49,6 +49,30 @@ const INTAKE := [
 	Vector4(5.475, 0.135, 0.174, 0.275), Vector4(5.49, 0.143, 0.153, 0.249),
 	Vector4(5.465, 0.15, 0.133, 0.23), Vector4(5.29, 0.134, 0.111, 0.195),
 ]
+
+# SI-4 stations: forward distance from the tail of the fairing, half-width,
+# inboard and outboard offsets from the wall tangent. Return aft through the
+# rolled lip to a recessed throat. +X is away from the host, +Z across it.
+const CHIN := [
+	Vector4(0.000, 0.105, -0.060, -0.006),
+	Vector4(0.145, 0.180, -0.068, 0.024),
+	Vector4(0.350, 0.261, -0.082, 0.100),
+	Vector4(0.605, 0.340, -0.092, 0.244),
+	Vector4(0.875, 0.392, -0.080, 0.367),
+	Vector4(1.100, 0.422, -0.035, 0.435),
+	Vector4(1.270, 0.436, 0.040, 0.465),
+	Vector4(1.435, 0.440, 0.045, 0.477),
+	Vector4(1.515, 0.439, 0.046, 0.476),
+	Vector4(1.542, 0.432, 0.052, 0.470),
+	Vector4(1.550, 0.419, 0.065, 0.458),
+	Vector4(1.542, 0.406, 0.078, 0.445),
+	Vector4(1.510, 0.397, 0.087, 0.435),
+	Vector4(1.380, 0.385, 0.090, 0.422),
+	Vector4(1.140, 0.355, 0.060, 0.374),
+	Vector4(0.910, 0.303, 0.019, 0.284),
+]
+const CHIN_LIP := 10
+const CHIN_THROAT := 12
 
 @export var form := Form.COCKPIT
 
@@ -140,6 +164,9 @@ func _notification(what: int) -> void:
 func _build_skin() -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	if form == Form.HEAVY:
+		_build_chin(surface)
+		return
 	if form == Form.SIDE:
 		# The SI-1 uses the same loft and paint as the integral right scoop.
 		# Move it into wall-local coordinates before mirroring or caching it.
@@ -257,6 +284,44 @@ func _finish_skin(surface: SurfaceTool, origin := Vector3.ZERO) -> void:
 	surface.generate_normals()
 	surface.index()
 	_skins[form] = surface.commit()
+
+
+func _build_chin(surface: SurfaceTool) -> void:
+	var previous := PackedVector3Array()
+	var contacts := PackedVector3Array()
+	for k in CHIN.size():
+		var section: Vector4 = CHIN[k]
+		var ring := PackedVector3Array()
+		for i in 48:
+			var angle := TAU * i / 48.0
+			var v := sin(angle)
+			# Flat roof with radiused corners above a deep elliptical chin.
+			var depth := 0.24 + 0.76 * v if v >= 0 else 0.24 * pow(1.0 + v, 3.0)
+			var z := section.y * cos(angle)
+			var x := lerpf(section.z, section.w, depth)
+			# Conform the rear saddle to the tank. The front stands clear.
+			var curve := sqrt(SCOOP_SKIN_RADIUS * SCOOP_SKIN_RADIUS - z * z) - SCOOP_SKIN_RADIUS
+			x += curve * (1.0 - smoothstep(0.55, 1.27, section.x)) * (1.0 - depth)
+			var y := section.x - 0.10 * depth * smoothstep(0.90, 1.42, section.x)
+			var p := Vector3(x - wall_distance, y, z)
+			ring.append(p)
+			if k <= CHIN_LIP and i % 3 == 0:
+				contacts.append(p)
+		var finish := Finish.SKIN
+		if k >= CHIN_THROAT:
+			finish = Finish.DUCT
+		elif k >= CHIN_LIP - 1:
+			finish = Finish.SCOOP
+		surface.set_uv2(Vector2(finish, 0))
+		if k == 0 or k == CHIN.size() - 1:
+			var center := (ring[12] + ring[36]) * 0.5
+			AIRFRAME._cap(surface, ring, center, k == 0)
+		if not previous.is_empty():
+			surface.set_smooth_group(2 + finish)
+			AIRFRAME._join(surface, previous, ring)
+		previous = ring
+	_hulls[form] = _hull(contacts)
+	_finish_skin(surface)
 
 
 func _build_spike() -> void:

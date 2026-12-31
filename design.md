@@ -1323,7 +1323,7 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 
 `test_stock_airbrake_fit` sweeps the panel hulls against the other parts’ collision shapes in 1° steps, checks the aft chute exit paths and measures panel clearance above a flat runway at 5° nose up with fully compressed main struts. This is not a guarantee on uneven terrain or at higher pitch. `test_stock_airbrake_trim` checks power-off trim at 120 m/s and 300 m with gear up. The centre of mass stayed ahead of the main axle at full, quarter and empty tanks. Runway figures are from scripted boosted departures on the 500 m strip, not minimum takeoff distances. All three also completed the two-stop test; the test pilot eases off during the twins’ initial climb to keep the hop low. A10.6 will compare braking performance on the fitted jets.
 
-**A11 — modular jet air intakes (complete through A11.7; optional variants deferred).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. A10.6–7 remain separate; the A11.0 snapshot preserves the pre-conversion control group.
+**A11 — modular jet air intakes (complete through A11.8; SI-4 engine integration next).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. A10.6–7 remain separate; the A11.0 snapshot preserves the pre-conversion control group.
 
 | Stage | Work and acceptance checks |
 |---|---|
@@ -1336,7 +1336,13 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 | A11.5 | **Complete:** mirrored SI-1s on Peregrine and only the existing nacelle cones on both Ravens. Checked fit, trim, control authority and runway operation. Skylark unchanged. |
 | A11.6 | **Complete:** matched drag and powered flights, Peregrine intake-only and tail comparisons, and left/right scoop failures. Retained the current tuning. |
 | A11.7 | **Complete:** verified name-only saves, custom jets, damaged in-flight reloads, takeoff, approaches, braking and reboarding. Published comparisons and updated both guides. |
-| A11.x | **Optional later variants.** SI-2 supersonic ramp, SI-3 recessed duct and SI-4 heavy scoop. Only SI-1 is in the initial scope. |
+| A11.8 | **Complete:** SI-4 heavy scoop geometry, recessed duct, collision hull and Engines catalogue entry. Verified centreline and mirrored wall placements and blueprint reload. |
+| A11.9 | **SI-4 engine integration.** Supply one full unit using the standard recovery curve. Derive inlet, rim and crossflow losses, separate heat exposure, and test loss of the only intake, mixed supply and reload. |
+| A11.10 | **Chin-intake Peregrine.** Replace the SI-1 pair on a separate experimental layout with one SI-4 behind the nose gear. Preserve stock Peregrine as the control. Check fit, balance and gear travel. |
+| A11.11 | **Compare and balance.** Repeat the A11.6 matched profiles. Check pitch under power, flare and compressed-gear clearance, small-rock and rough-field landings, and power loss. Measure rather than assume a drag advantage. |
+| A11.12 | **SI-2 supersonic ramp.** Add a swept wall intake with a compression ramp. Start at 22 kg and half a unit. Compare low-speed losses and high-Mach recovery against paired SI-1s. |
+| A11.13 | **SI-3 recessed duct.** Add a shallow wall intake. Start at 8 kg and a quarter unit. Verify seating, exposure, low drag and supply from multiple ducts. |
+| A11.14 | **Regressions and guides.** Repeat hangar, save, staging, damage, flight and landing checks across all variants and mixed installations. Publish the trade-offs and update both guides. |
 
 **Sizing assumptions for testing.** Start with a 245 kg dry fuselage and 15 kg per SI-1. This preserves Peregrine’s original 275 kg combined dry mass but moves some mass to the scoops. Each Raven would shed 30 kg. Verify balance rather than assuming the centre of mass stays fixed.
 
@@ -1503,7 +1509,21 @@ Separate boosted Mach 1 rudder pulses from trimmed flight turned the damaged jet
 
 All 15 approaches ended parked on three wheels, followed by automatic repacking. Touchdown speeds differed, so these are examples rather than a controlled measure of chute efficiency. Each jet also completed a boosted departure, a go-around and a two-stop runway trial. After reboarding, each rolled at least 50 m with no more than 0.01° reported heading change. These checks do not establish clearance on arbitrary rough terrain or replace the separate A10.6–7 airbrake work.
 
-**Verification.** All 130 simulation core tests passed. The 51 selected Godot tests passed with 9,942 checks and no reported script errors. These were headless game regressions, not an exported-build test. See the [building guide](docs/building.md#jet-intake-regression-checks) for repeatable checks and the [flying guide](docs/playing.md#jet-intakes) for setup, warnings and landing examples. The optional A11.x variants remain outside this milestone.
+**Verification.** All 130 simulation core tests passed. The 51 selected Godot tests passed with 9,942 checks and no reported script errors. These were headless game regressions, not an exported-build test. See the [building guide](docs/building.md#jet-intake-regression-checks) for repeatable checks and the [flying guide](docs/playing.md#jet-intakes) for setup, warnings and landing examples. The additional variants below extend this milestone without changing its reference fleet.
+
+##### A11.8–A11.14 — additional intake variants
+
+Keep wall mounting and automatic air sharing. A single SI-4 should match a pair of SI-1s in mass and capacity while leaving the flanks clear. The trade-off is loss of all intake air if the sole scoop fails, plus reduced clearance when belly-mounted. Side, dorsal and mirrored layouts are also valid. No new controls or manual plumbing. Masses and prices are provisional until flight balancing.
+
+##### A11.8 — SI-4 heavy scoop (complete)
+
+![SI-4 heavy scoop and underside fit on the clean jet body](docs/images/si4-heavy-scoop.jpg)
+
+**Hangar → Engines.** The SI-4 (`intake_heavy`) is a wall-only part, not an axial nacelle. The 1.55 m fairing has a broad 0.88 m D-shaped opening, a rolled metal lip, a dark recessed duct and a saddle that blends into the clean jet tank. The mass of 30 kg and catalogue price of 80 match two SI-1s. A single convex hull follows the external envelope.
+
+**Fit check.** Mount 3.95 m forward of the clean tank’s aft end. On a belly or dorsal centreline, Mirror places one part. On the flank it places a linked pair. The mouth roof clears the tank by 45 mm and the lower lip extends 477 mm beyond the wall tangent. The cockpit, nose gear and tank fixture passed the hangar conflict check. Blueprint reload retained station, orientation, attachment and mirror links.
+
+This is a fit preview: no engine supply until A11.9. The pictured body is not a new stock design. Full aircraft fit, gear compression and rough-field clearance remain for A11.10–11.
 
 ### 6.10 Map, manoeuvres and transfers
 
