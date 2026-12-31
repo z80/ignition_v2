@@ -2200,7 +2200,7 @@ WINTER = {
     "Pablo": dict(coat_colour="#4c5a3a", cover="hood", boots="#3a2a20", mittens="#8c5a22", bottom="#4a3a2a", trim="#c9b08a", hem_of_coat=.31),
     "Samir": dict(coat_colour="#2f5f8f", cover="pompom", hat_colour="#e0a23a", boots="#5a3a22", mittens="#e0a23a", scarf="#e0a23a", bottom="#3b3f4c", trim="#efe9dc"),
     "Gus": dict(coat_colour="#d98a2b", cover="hood", boots="#2a2a30", mittens="#2f3d52", bottom="#2f3d52", trim="#efe6d2"),
-    "Nils": dict(coat_colour="#5d6672", fur=True, cover="flaps", hat_colour="#3b414a", boot="fur", boots="#3b414a", mittens="#7a99b8", bottom="#2b3038", trim="#c9d0d8", hem_of_coat=.34, flare=.045),
+    "Nils": dict(coat_colour="#5d6672", cover="pompom", hat_colour="#3b414a", boots="#3b414a", mittens="#7a99b8", scarf="#7a99b8", bottom="#2b3038", trim="#c9d0d8"),
     "Otis": dict(coat_colour="#3f6f6a", cover="hood", boots="#2a2a30", mittens="#c0503a", bottom="#33383f", trim="#d8d0c0", hem_of_coat=.33),
     "Toni": dict(coat_colour="#6d3f6f", cover="hood", boots="#4a2f1e", mittens="#efe7d3", bottom="#3a3440", trim="#e6dccb"),
 }
