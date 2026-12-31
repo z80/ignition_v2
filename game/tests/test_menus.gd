@@ -194,10 +194,14 @@ func test_key_is_captured_and_conflicts_are_shown() -> void:
 
 func test_picture_and_sound_follow_the_settings() -> void:
 	check_equal(Graphics.get_preset(), 2, "begins with high quality")
+	check(world.clouds, "high begins with simple clouds")
 	Graphics.set_preset(0)
 	check_equal(Graphics.get_preset(), 0, "low")
+	check(not world.clouds, "low skips clouds")
 	check(tree.root.scaling_3d_scale < 0.75, "fewer pixels")
 	check(world.things_reach < 0.5 and world.pixels_per_cell > 15.0, "and a simpler planet")
+	Graphics.set_preset(1)
+	check(world.clouds, "medium restores simple clouds")
 	Settings.set_value("graphics", "shadows", 2)
 	check_equal(Graphics.get_preset(), -1, "mixed by the player")
 	Graphics.set_preset(2)
@@ -208,6 +212,25 @@ func test_picture_and_sound_follow_the_settings() -> void:
 	for tab in SettingsPage.TABS.size():
 		menu._settings.show_tab(tab)
 		check(menu._settings._lines.get_child_count() > 4, "page %d is filled" % tab)
+
+
+func test_clouds_alone_survive_restart() -> void:
+	Settings.set_value("graphics", "clouds", 0)
+	check(not world.clouds, "clear sky immediately")
+	check_equal(world.pixels_per_cell, 30.0, "changing clouds preserves scene terrain detail")
+	check_equal(Graphics.get_preset(), -1, "custom even if only clouds changed")
+	check_equal(Settings.get_value("graphics", "landscape"), 2, "landscape unchanged")
+	check_equal(Settings.get_value("graphics", "plants"), 2, "plants unchanged")
+	scene.free()
+	Settings.load_file()
+	scene = preload("res://ignition.tscn").instantiate()
+	world = scene.get_node("World")
+	player = scene.get_node("Player")
+	tree.root.add_child(scene)
+	check(not world.clouds, "Off restored on a new world with default landscape and plants")
+	Settings.set_value("graphics", "clouds", 1)
+	check(world.clouds, "Simple immediately")
+	check_equal(Graphics.get_preset(), 2, "matches High again")
 
 
 func test_shutdown_silences_music_and_effects() -> void:

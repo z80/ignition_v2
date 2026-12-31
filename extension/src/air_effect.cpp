@@ -226,6 +226,11 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 			color(p.air.haze, p.air.layer_height * 0.001);
 			color(p.air.haze_absorption, p.air.layer_width * 0.001);
 			color(p.air.layer, glare);
+			// Three std140 rows, packing the layer parameters into the spare components.
+			const Basis pattern = p.cloud_height_km > 0.0 ? p.to_cloud * to_view.transposed() : Basis();
+			four(pattern[0].x, pattern[0].y, pattern[0].z, p.cloud_height_km);
+			four(pattern[1].x, pattern[1].y, pattern[1].z, p.cloud_size_km);
+			four(pattern[2].x, pattern[2].y, pattern[2].z, p.cloud_seed);
 			const PackedByteArray bytes = values.to_byte_array();
 			if (used == buffers.size()) {
 				buffers.push_back(device->uniform_buffer_create(bytes.size()));

@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 46**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 48**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -544,9 +544,44 @@ The top row is the old formula, the others are the CPU prototype.
 
 Stars and distant planets disappear behind a bright sky, the sun does not.
 
-Still missing: clouds, shadows of mountains over long distances, and moonlight.
+Earth now has a first layer of moving clouds (W1 below). Still missing: shadows of mountains over long distances and moonlight.
 
 **Flames and smoke** have no depth. The air effect would treat them as if they were as far away as the sky behind them, and hide them. A second small effect, `IgnAirBefore`, therefore keeps the picture from before they are drawn, and they are added again after the air. Both belong into the compositor of a scene.
+
+#### W. Weather and clouds on Earth (W1 implemented, W2–W6 proposed)
+
+**First aim:** give the clear sky some life. From the launch pad, see patches of blue between moving white clouds. After launch, look back down at the same cloud banks over the coast. From the Moon, see the larger formations on the sunlit side of Earth. Keep the navigation map clear.
+
+**Decided: clouds do not follow the landscape.** Give each layer a height above sea level. A low bank can meet a hillside, cover a village or leave a summit in sunshine above it. Do not query terrain elevations, raise the layer or cut holes around mountains. When drawing, stop at the depth of the first solid surface: cloud in front of a ridge is visible, cloud behind it is not. This does not require detailed fog or a volumetric renderer in W1.
+
+**W1 as built.** `IgnAirDef` holds the height above sea level, characteristic size, eastward speed at the equator and seed. Zero height means no clouds. The small Earth (`home`) uses 1.6 km, 5 km, 9 m/s and seed 17; real-size Earth (`earth`) uses 2.1 km, 14 km, 13 m/s and seed 31. The Moon and Mars are unchanged. For W2, try broader banks at 2–4 km and thin streaks at 6–9 km on the small Earth.
+
+![Clouds off and on at the pad, at sunset and from orbit](docs/images/clouds_w1.jpg)
+
+**W1 checks.** In Godot 4.8, compared the launch pad, coast, ridges, sunset and orbit with clouds off and on. Flew the camera from the pad to 60 km and inspected the same banks on both sides of the 35 km atmosphere boundary. Advancing the clock 90 seconds moved the clouds; setting it back reproduced the same sky pixels. Also checked orbit over real-size Earth.
+
+**Initial GPU measurements.** RTX 4070, Forward+, 1920 × 1080 at full scale. Compared whole-viewport GPU time with Simple and Off, using four blocks per setting of 48 frames each after warm-up. Differences between the medians of the block medians: about 0.2 ms looking up, 0.4 ms towards the horizon at the launch site, 0.3 ms in orbit. These are estimates, not isolated shader timings. Frame times varied, especially looking up. Weaker cards still need testing.
+
+**Where the clouds are:**
+
+- Use a seed and coordinates fixed to the rotating planet. Combine broad clear and cloudy regions with smaller groups and irregular edges. W1 drifts as a whole. In W2 let coverage change slowly and layers drift at different speeds.
+- Derive drift from the world clock, not the time since the game started. Pausing, loading, changing vessels, moving the origin and switching reference frames must not move the clouds unexpectedly. Time warp advances the weather without simulating every intervening second.
+- All quality levels draw the same formations at the same time. Weather is visual only: no changes to flight, wind forces, power generation or mission rules. No individual clouds to save.
+
+**How to draw them.** In `IgnWorldView`, pass the planet's orientation and the drift of each layer to `IgnAirEffect`. Intersect the line of sight with spherical layers, not a flat plane or a picture on the sky. Find the crossings explicitly: the existing air samples can miss a thin layer seen from orbit. Use the existing sunlight tables at cloud height and keep the haze between the eye and the cloud. Preserve the treatment of nearby flames and smoke by `IgnAirBefore`, and check the sea separately.
+
+| Step | Visible result and check |
+|---|---|
+| **W1. First clouds (done)** | One moving layer, visible from below and above. Switch between Off and Simple. Follow a formation from the pad to orbit and check that a ridge hides only what is behind it. |
+| W2. Layers and light | Add layers, changing coverage, shaded bases and warm edges at sunset. Soften the passage through a layer; try a low coastal bank with peaks above it. |
+| W3. Moving shadows | Sample the same coverage towards the sun from land and sea. Reduce direct light, not skylight. Check that nearby vessels, people and buildings agree with the ground. |
+| W4. Volumetric trial | Near the camera, sample density through the thickness of a cloud, with self-shadowing. Blend into cheaper layers in the distance and from orbit. Compare an aircraft crossing and a rocket ascent with W2 before deciding whether to keep it. |
+| W5. Cost and defaults | Skip empty stretches and stop when the view is opaque. Try half resolution for the expensive part. Choose the levels and presets from measurements and pictures. |
+| W6. Optional later work | Consider local fog, rain, snow, storms and weather on other planets separately. None is needed for the Earth cloud layers. |
+
+**Picture → Clouds** (`graphics/clouds`, section 6.13). Off skips cloud shading; Simple draws one sheet. Low selects Off; Medium and High select Simple. The player can change Clouds alone, immediately and across restarts. The sheet fades near the eye: it has no interior or ground shadows. Later, consider Medium for several layers and shadows and High for nearby volumes only if W4 justifies them.
+
+**How to judge it.** Compare fixed views at the same world time with clouds off and on: the pad at noon, sunset and night, a coastal ridge, a flight through the layer, orbit and Earth from the Moon. Repeat on real-size Earth. Check for jumps during time warp and after reloading. At fixed render scale, measure the extra GPU time over Off at 1080p on the RTX 4070 and a weaker card, including a view filled with clouds. Trial budgets on the 4070: under 0.5 ms for Simple, 1.5 ms for Medium and 4 ms for High. These are targets, not measured costs; the 1.5 ms above is for air alone.
 
 ### 6.6 Terrain: a sphere plus SDF objects
 
@@ -1958,7 +1993,7 @@ Main menu
 ├─ Settings
 │  ├─ Controls            section 6.12
 │  ├─ Graphics            quality presets, resolution, window mode, frame limit,
-│  │                      view distance, shadows, sky and terrain quality
+│  │                      view distance, shadows, sky, clouds and terrain quality
 │  ├─ Sound               master, music, engines, effects, interface; mute in background
 │  ├─ Game                assistance, autosave, units, language
 │  └─ Accessibility       text size, colours, camera shake, hold or switch
@@ -1984,7 +2019,7 @@ Pause menu
 **As built** (`game/menu`, `game/ignition.tscn`):
 
 - The main menu is a state of the game scene, not a scene of its own: behind it stands the real launch pad early in the morning, so a new game begins without loading. `world/first_flight.tscn` alone skips the menu.
-- Settings: controls with two keys for each action, conflicts in red, reset; five volumes; three quality levels, or sharpness, edges, shadows, landscape and plants one by one; full screen, frame limit; guide, automatic saving, mouse, size of all texts, camera shake, hold or switch for running.
+- Settings: controls with two keys for each action, conflicts in red, reset; five volumes; three quality levels, or sharpness, edges, shadows, clouds, landscape and plants one by one; full screen, frame limit; guide, automatic saving, mouse, size of all texts, camera shake, hold or switch for running.
 - `Graphics` and `Sound` are autoloads that turn settings into a picture and into volumes. Every sound names one of four buses: music, engines, effects, interface.
 - The full-screen switch uses the resolution of the desktop; *sharpness* replaces a list of resolutions, so the 15-second question is not needed.
 - Two quiet pieces of music, one for the main menu and one for space, are generated by `tools/music.py`.
@@ -2554,6 +2589,8 @@ Learned so far:
 
 **Done when:** the camera moves from the ground to orbit to the moon without jitter, holes or visible switching, the terrain budget is met, and **you like how it looks**.
 
+**Weather on Earth** (section 6.5): W1 is complete. W2–W6 are follow-ups, not conditions for M1. Measure the cost before committing to nearby volumes.
+
 ### M2. First flight
 
 - Vessel as one body: engine, fuel, staging, drag, reaction wheels, stabilisation.
@@ -2689,6 +2726,7 @@ Practices that make this reliable:
 | 35 | Aircraft performance | **Parts and design determine performance.** No artificial speeds or per-aircraft exceptions. Diagnose drag before tuning handling (A8, section 6.9). |
 | 36 | Olympus Mons | **Regular giant cone, 7 km high and 40 km across.** A strong skyline from the surface takes precedence over real proportions. One summit crater (section 6.6, R1). |
 | 37 | Mars exploration | **Players discover the terrain themselves.** No built-in landmark markers, selectable destinations or automatic discovery entries for Martian features. Personal waypoints remain available. |
+| 38 | Clouds and terrain | **Independent of terrain.** Set cloud heights above sea level. Hills and mountains may intersect the layer; scene depth determines what is visible (section 6.5, W). |
 
 Still open, none of them blocks M0:
 

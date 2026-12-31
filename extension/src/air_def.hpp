@@ -25,6 +25,12 @@ class IgnAirDef : public godot::Resource {
 	IGN_PROPERTY(double, layer_height_km, 8.75)
 	IGN_PROPERTY(double, layer_width_km, 5.25)
 
+	// Optional visual layer. Not part of the air tables or flight physics.
+	IGN_PROPERTY(double, cloud_height_km, 0.0) // Zero disables clouds.
+	IGN_PROPERTY(double, cloud_size_km, 5.0)
+	IGN_PROPERTY(double, cloud_speed, 9.0) // Eastward at the equator, m/s.
+	IGN_PROPERTY(int, cloud_seed, 1)
+
 public:
 	ign::Air to_core(double radius) const;
 

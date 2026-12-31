@@ -145,6 +145,7 @@ func _show_picture() -> void:
 	_slider("Sharpness", "graphics", "render_scale", 0.5, 1.0, 0.05, _percent, "Size of the picture that is calculated. Less is much faster and a little softer.")
 	_choice("Smooth edges", "graphics", "smoothing", [["Little", 0], ["Medium", 1], ["Much", 2]])
 	_choice("Shadows", "graphics", "shadows", [["Simple", 0], ["Medium", 1], ["Fine", 2]])
+	_choice("Clouds", "graphics", "clouds", [["Off", 0], ["Simple", 1]], "Moving clouds on Earth. Off keeps the clear sky.")
 	_choice("Landscape", "graphics", "landscape", [["Coarse", 0], ["Medium", 1], ["Fine", 2]])
 	_choice("Plants and stones", "graphics", "plants", [["Near", 0], ["Medium", 1], ["Far", 2]])
 	_switch("Full screen", "graphics", "fullscreen")

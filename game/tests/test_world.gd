@@ -43,6 +43,16 @@ func test_one_step_on_the_real_earth() -> void:
 	check_near(world.get_height() - before, 1.0, 1.0e-4, "millimetres add up on a planet of 6371 km")
 
 
+func test_cloud_layers_only_on_earth() -> void:
+	for system: IgnSystemDef in [HOME, REAL]:
+		for body: IgnBodyDef in system.bodies:
+			if body.id == &"home" or body.id == &"earth":
+				check(body.air.cloud_height_km > 0.0 and body.air.cloud_height_km < body.air.thickness_km, "layer inside Earth's air")
+				check(body.air.cloud_size_km > 0.0 and body.air.cloud_speed != 0.0, "moving formations")
+			else:
+				check(body.air == null or body.air.cloud_height_km == 0.0, "no clouds on " + String(body.id))
+
+
 func test_day_and_night() -> void:
 	world.place(&"home", 0.0, 0.0, 1.7)
 	var highest := -90.0

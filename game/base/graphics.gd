@@ -1,16 +1,16 @@
 extends Node
 ## Turns the settings of the player into a picture. Autoload [code]Graphics[/code].
 ##
-## What belongs to a planet (landscape, plants) is applied by the scene that shows it.
+## What belongs to a planet (clouds, landscape, plants) is applied by the scene that shows it.
 
 signal picture_taken(path: String)
 
 const LEVELS := ["Low", "Medium", "High"]
 ## Everything that a quality level sets at once.
 const PRESETS := [
-	{"render_scale": 0.7, "smoothing": 0, "shadows": 0, "landscape": 0, "plants": 0},
-	{"render_scale": 0.85, "smoothing": 1, "shadows": 1, "landscape": 1, "plants": 1},
-	{"render_scale": 1.0, "smoothing": 2, "shadows": 2, "landscape": 2, "plants": 2},
+	{"render_scale": 0.7, "smoothing": 0, "shadows": 0, "clouds": 0, "landscape": 0, "plants": 0},
+	{"render_scale": 0.85, "smoothing": 1, "shadows": 1, "clouds": 1, "landscape": 1, "plants": 1},
+	{"render_scale": 1.0, "smoothing": 2, "shadows": 2, "clouds": 1, "landscape": 2, "plants": 2},
 ]
 const PIXELS_PER_CELL := [16.0, 11.0, 8.0]
 const THINGS_REACH := [0.45, 0.7, 1.0]
@@ -89,6 +89,10 @@ func apply() -> void:
 
 
 ## For the planet of a scene.
-func apply_to_world(world: IgnWorldView) -> void:
-	world.pixels_per_cell = PIXELS_PER_CELL[Settings.get_value("graphics", "landscape")]
-	world.things_reach = THINGS_REACH[Settings.get_value("graphics", "plants")]
+func apply_to_world(world: IgnWorldView, key := "") -> void:
+	if key == "" or key == "clouds":
+		world.clouds = Settings.get_value("graphics", "clouds") != 0
+	if key == "" or key == "landscape":
+		world.pixels_per_cell = PIXELS_PER_CELL[Settings.get_value("graphics", "landscape")]
+	if key == "" or key == "plants":
+		world.things_reach = THINGS_REACH[Settings.get_value("graphics", "plants")]

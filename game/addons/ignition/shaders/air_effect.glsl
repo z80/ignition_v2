@@ -21,6 +21,9 @@ layout(set = 0, binding = 4, std140) uniform Values {
 	vec4 haze_layer_height;
 	vec4 absorption_layer_width;
 	vec4 layer_glare; // How much a bright sky hides the stars behind it.
+	vec4 cloud_x; // View to drifting pattern, row 0; height in km (0: off).
+	vec4 cloud_y; // Row 1; characteristic size in km.
+	vec4 cloud_z; // Row 2; pattern seed.
 } v;
 
 // The picture before flames and smoke, if there is an IgnAirBefore. They have no depth, so they
@@ -29,6 +32,83 @@ layout(set = 0, binding = 5, rgba16f) uniform restrict image2D before;
 layout(set = 0, binding = 6) uniform sampler2D before_depth;
 
 #include "air.gdshaderinc"
+#include "noise.gdshaderinc"
+
+// A 3D field sampled on a sphere has no seam at the date line or poles. Filter out
+// fine detail when a pixel covers a large area, especially along the horizon.
+float cloud_cover(vec3 point, float footprint) {
+	vec3 p = point / v.cloud_y.w + random_way(ivec3(int(v.cloud_z.w), 3, 7)) * 41.0;
+	vec3 region = p * 0.075;
+	vec3 bend = vec3(noise(region), noise(region.yzx + 8.0), noise(region.zxy - 2.0));
+	float field = 0.78 * (noise(region * 0.43 + bend) - 0.5);
+	// Stretch patches along latitude bands, bending them into larger banks.
+	p += 4.0 * bend;
+	p.y *= 1.55;
+	float weight = 0.69;
+	float width = footprint / v.cloud_y.w;
+	for (int octave = 0; octave < 7; octave++) {
+		if (width >= 1.2) {
+			break;
+		}
+		field += weight * (1.0 - smoothstep(0.3, 1.2, width)) * (noise(p) - 0.5);
+		p = p.yzx * 2.07 + vec3(2.7, 13.4, -3.1);
+		width *= 2.07;
+		weight *= 0.64;
+	}
+	return field;
+}
+
+// Composite the sheet in depth order. Only the light arriving from behind it is
+// obscured. The foreground haze is the same air as in the clear view.
+void cloud_crossing(Air air, vec3 direction, float t, float end, inout vec3 light, inout vec3 pass) {
+	if (t <= 0.0 || t >= end) {
+		return;
+	}
+	float height = v.cloud_x.w;
+	vec3 hit = v.up_height.xyz * (air.radius + v.up_height.w) + direction * t;
+	vec3 normal = normalize(hit);
+	vec3 point = vec3(dot(v.cloud_x.xyz, hit), dot(v.cloud_y.xyz, hit), dot(v.cloud_z.xyz, hit));
+	float slope = dot(normal, direction);
+	float footprint = 2.0 * t / (abs(v.projection.y) * v.depth_size.w * max(abs(slope), 0.08));
+	float field = cloud_cover(point, footprint);
+	float alpha = smoothstep(-0.045, 0.19, field) * 0.965;
+	// Fade at the eye and soften the line where the sheet meets a hillside.
+	alpha *= smoothstep(0.0, 0.09, t) * smoothstep(0.0, 0.025, end - t);
+	if (alpha <= 0.0) {
+		return;
+	}
+	float sun_up = dot(normal, v.to_sun.xyz);
+	vec3 direct = air_sunlight(air, sunlight, height, sun_up);
+	vec3 ambient = textureLod(scattered, vec2(sun_up * 0.5 + 0.5, height / air.thickness), 0.0).rgb;
+	float thickness = smoothstep(0.0, 0.35, field);
+	float top = 1.0 - smoothstep(-0.08, 0.08, slope);
+	float shade = mix(0.65 - 0.43 * thickness, 0.54 + 0.21 * thickness, top);
+	float rim = pow(max(dot(direction, v.to_sun.xyz), 0.0), 12.0) * (1.0 - thickness);
+	vec3 cloud = ambient * 0.65 + direct * (shade + rim) * (0.32 + 0.68 * max(sun_up, 0.0)) / AIR_PI;
+	vec3 haze, through;
+	air_look(air, sunlight, scattered, v.up_height.w, v.up_height.xyz, direction, v.to_sun.xyz, t, 8, haze, through);
+	light = mix(light, haze + through * cloud, alpha);
+	pass *= 1.0 - alpha;
+}
+
+void add_clouds(Air air, vec3 direction, float end, inout vec3 light, inout vec3 pass) {
+	float eye = air.radius + v.up_height.w;
+	float radius = air.radius + v.cloud_x.w;
+	float b = eye * dot(v.up_height.xyz, direction);
+	float c = (v.up_height.w - v.cloud_x.w) * (eye + radius);
+	// The cross product keeps the discriminant accurate from the Moon.
+	vec3 sideways = eye * cross(v.up_height.xyz, direction);
+	float d = radius * radius - dot(sideways, sideways);
+	if (d <= 0.0) {
+		return;
+	}
+	float root = sqrt(d);
+	// Stable roots close to the sheet. Both can be visible at the limb.
+	float far_hit = b > 0.0 ? -c / (b + root) : root - b;
+	float near_hit = b < 0.0 ? c / (root - b) : -b - root;
+	cloud_crossing(air, direction, far_hit, end, light, pass);
+	cloud_crossing(air, direction, near_hit, end, light, pass);
+}
 
 void main() {
 	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
@@ -62,6 +142,9 @@ void main() {
 
 	vec3 light, pass;
 	air_look(air, sunlight, scattered, v.up_height.w, v.up_height.xyz, ray / ray_length, v.to_sun.xyz, end, int(v.light.w), light, pass);
+	if (v.cloud_x.w > 0.0) {
+		add_clouds(air, ray / ray_length, end, light, pass);
+	}
 	light *= v.light.rgb;
 
 	vec4 color = imageLoad(picture, pixel);

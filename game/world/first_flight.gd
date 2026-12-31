@@ -194,8 +194,11 @@ func _ready() -> void:
 	Saves.register(&"flight", 2, _write, _read, {1: _upgrade})
 	Settings.changed.connect(_on_setting)
 	Graphics.picture_taken.connect(func(path: String) -> void: _say("Picture saved: " + path, 3.0))
+	# Keep scene-specific terrain detail when the player hasn't changed those settings.
 	if Settings.get_value("graphics", "landscape") != 2 or Settings.get_value("graphics", "plants") != 2:
 		Graphics.apply_to_world(world)
+	else:
+		Graphics.apply_to_world(world, "clouds")
 	_begin_days = world.time_days
 	if shows_menu:
 		show_main_menu()
@@ -220,9 +223,9 @@ func _exit_tree() -> void:
 	get_tree().paused = false
 
 
-func _on_setting(section: String, _key: String) -> void:
+func _on_setting(section: String, key: String) -> void:
 	if section == "graphics":
-		Graphics.apply_to_world(world)
+		Graphics.apply_to_world(world, key)
 
 
 # --- Menus

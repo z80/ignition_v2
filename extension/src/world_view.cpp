@@ -68,6 +68,13 @@ void IgnWorldView::definition_changed() {
 	update_configuration_warnings();
 }
 
+void IgnWorldView::set_clouds(bool value) {
+	if (clouds != value) {
+		clouds = value;
+		refresh();
+	}
+}
+
 void IgnWorldView::set_air_effect(const Ref<IgnAirEffect> &value) {
 	air_effect = value;
 	refresh();
@@ -156,6 +163,7 @@ void IgnWorldView::rebuild() {
 			d.material->set_shader_parameter("seed", i * 13.7);
 			if (def->get_air().is_valid()) {
 				d.has_air = true;
+				d.atmosphere = def->get_air();
 				d.air_density = def->get_air()->get_density();
 				d.air.air = def->get_air()->to_core(b.radius);
 				// The tables take a moment; keep them if this air did not change.
@@ -975,11 +983,12 @@ void IgnWorldView::refresh() {
 		if (d.sea) {
 			d.sea->set_transform(sphere);
 		}
+		const Basis to_body = to_basis((from_fixed * core.orientation(i, time)).conjugate());
 		for (const Ref<ShaderMaterial> &material : { d.material, d.ground_material, d.sea_material }) {
 			if (material.is_valid()) {
 				material->set_shader_parameter("origin_up", to_godot(up));
 				material->set_shader_parameter("origin_height", height);
-				material->set_shader_parameter("to_body", to_basis((from_fixed * core.orientation(i, time)).conjugate()));
+				material->set_shader_parameter("to_body", to_body);
 				material->set_shader_parameter("to_sun", to_godot(to_sun));
 				material->set_shader_parameter("strength", Vector3(1, 1, 1) * strength);
 			}
@@ -990,6 +999,16 @@ void IgnWorldView::refresh() {
 			d.air.to_sun = to_sun;
 			d.air.strength = Color(strength, strength, strength);
 			if (radius > 5e-4 * height) { // Otherwise smaller than a pixel.
+				d.air.cloud_height_km = 0.0;
+				const double layer = d.atmosphere->get_cloud_height_km();
+				if (clouds && layer > 0.0 && layer < d.atmosphere->get_thickness_km()) {
+					// Reduce the angle before converting to float, even after years of time warp.
+					const double drift = time * d.atmosphere->get_cloud_speed() / (radius + layer * 1000.0);
+					d.air.to_cloud = Basis(Vector3(0, 1, 0), -std::fmod(drift, 2.0 * ign::pi)) * to_body;
+					d.air.cloud_height_km = layer;
+					d.air.cloud_size_km = std::max(0.1, d.atmosphere->get_cloud_size_km());
+					d.air.cloud_seed = d.atmosphere->get_cloud_seed();
+				}
 				airs.push_back({ height, d.air });
 			}
 		}
@@ -1174,6 +1193,7 @@ void IgnWorldView::_bind_methods() {
 	IGN_BIND(IgnWorldView, Variant::FLOAT, time_days, PROPERTY_HINT_RANGE, "-100000,100000,0.0001,suffix:days");
 	IGN_BIND(IgnWorldView, Variant::FLOAT, time_warp, PROPERTY_HINT_RANGE, "0,10000000,1,exp,or_greater,suffix:x");
 	ADD_GROUP("Drawing", "");
+	IGN_BIND(IgnWorldView, Variant::BOOL, clouds, PROPERTY_HINT_NONE, "");
 	IGN_BIND(IgnWorldView, Variant::OBJECT, air_effect, PROPERTY_HINT_RESOURCE_TYPE, "IgnAirEffect");
 	IGN_BIND(IgnWorldView, Variant::OBJECT, sky, PROPERTY_HINT_RESOURCE_TYPE, "ShaderMaterial");
 	IGN_BIND(IgnWorldView, Variant::OBJECT, environment, PROPERTY_HINT_RESOURCE_TYPE, "Environment");

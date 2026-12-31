@@ -42,6 +42,7 @@ var _last_up := Vector3.UP
 
 func _ready() -> void:
 	Actions.activate(Actions.Set.SPACE_WALK)
+	Graphics.apply_to_world(world, "clouds")
 	world.origin_moved.connect(_on_origin_moved)
 	go_to(PLACES[0])
 

@@ -14,6 +14,10 @@
 [ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/stones.tres" id="thing_stones"]
 
 [sub_resource type="IgnAirDef" id="earth_air"]
+cloud_height_km = 2.1
+cloud_size_km = 14.0
+cloud_speed = 13.0
+cloud_seed = 31
 thickness_km = 100.0
 gas = Vector3(5.802, 13.558, 33.1)
 gas_height_km = 8.0

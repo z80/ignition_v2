@@ -42,6 +42,8 @@ public:
 	void set_altitude(double value);
 	double get_altitude() const { return altitude; }
 
+	void set_clouds(bool value);
+	bool get_clouds() const { return clouds; }
 	void set_air_effect(const godot::Ref<IgnAirEffect> &value);
 	godot::Ref<IgnAirEffect> get_air_effect() const { return air_effect; }
 	void set_sky(const godot::Ref<godot::ShaderMaterial> &value);
@@ -158,6 +160,7 @@ private:
 		godot::Ref<godot::ShaderMaterial> material;
 		bool has_air = false;
 		double air_density = 0.0;
+		godot::Ref<IgnAirDef> atmosphere;
 		AirForDrawing air;
 		ign::AirTables tables;
 		godot::MeshInstance3D *sea = nullptr;
@@ -189,6 +192,7 @@ private:
 	double time_warp = 0.0;
 	godot::StringName body = "home";
 	double latitude = 10.0, longitude = 0.0, altitude = 1.7;
+	bool clouds = true;
 	godot::Ref<IgnAirEffect> air_effect;
 	godot::Ref<godot::ShaderMaterial> sky;
 	godot::Ref<godot::Environment> environment;

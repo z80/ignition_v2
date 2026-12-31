@@ -12,7 +12,7 @@ config_version=5
 
 config/name="Ignition"
 config/description="Build rockets, fly them, land somewhere else."
-config/version="0.3.1"
+config/version="0.3.2"
 run/main_scene="res://ignition.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 boot_splash/bg_color=Color(0.1, 0.11, 0.14, 1)
