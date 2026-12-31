@@ -507,9 +507,21 @@ func test_villager_hair_and_hats() -> void:
 				var b := skeleton.get_bone_global_rest(skeleton.find_bone("hair%d" % last)).origin
 				check(2 * b.y - a.y < 0.60, label + ": hair extends below the waist")
 			var knit := who == "Freya" or outfit == "short" or who in Figure.FOX_ORIGINAL
-			if cold and knit and not (who == "Sakura" and outfit == "quilted"):
+			if cold:
 				var fur: MeshInstance3D = figure.find_child("Fur", true, false)
-				check(fur != null and fur.mesh.get_aabb().end.y > 1.90, label + ": full-size pompom")
+				# Check the coat itself, not fur on the cuffs, boots, tail or hat.
+				var coat_fur := false
+				if fur:
+					var surface := fur.mesh.surface_get_arrays(0)
+					var points: PackedVector3Array = surface[Mesh.ARRAY_VERTEX]
+					for index in surface[Mesh.ARRAY_INDEX]:
+						var p := points[index]
+						if absf(p.x) < 0.09 and p.z > 0.11 and p.y > 0.08 and p.y < 0.63:
+							coat_fur = true
+							break
+				check(coat_fur, label + ": full fur or fur-trimmed coat")
+				if knit and not (who == "Sakura" and outfit == "quilted"):
+					check(fur != null and fur.mesh.get_aabb().end.y > 1.90, label + ": full-size pompom")
 			figure.free()
 
 

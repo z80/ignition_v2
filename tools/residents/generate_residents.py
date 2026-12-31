@@ -1395,7 +1395,7 @@ class Person:
         else:
             # Knitted, with a pompom.
             wool = srgb(o.get("hat_colour", o["accent"]))
-            # A quilted coat still gets the full-size women's hat.
+            # Hat size is independent of the coat cut.
             big, lean, out_ = (1.42, .46, 1.05) if fem else (1.0, .30, 1.0)
             middle = V(0, hc + .130, -.028) + (V(0, .004, -.046) if fem else 0)
 
@@ -2404,7 +2404,7 @@ ANIMAL_WINTER = {
     'Shiori': dict(coat_colour='#b53751', hat_colour='#a92647', trim='#fff0e7', collar='#fff0e7',
                    cover='pompom', fitted_jacket=True, hem_of_coat=.52, mittens='#942a47'),
     'Aoi': dict(coat_colour='#3065a4', hat_colour='#264772', trim='#bbdeff',
-                fur=False, hem_of_coat=.475, flare=.035, scarf='#ffc450', mittens='#214673'),
+                mittens='#214673'),
     'Sakura': dict(coat_colour='#ce608a', hat_colour='#a64777', trim='#ffcadb', collar='#ffcadb',
                    cover='pompom', fitted_jacket=True, hem_of_coat=.55, front_fur=True, mittens='#a64777'),
     'Haru': dict(coat_colour='#387672', hat_colour='#193e51', trim='#dbe8ec',
@@ -2414,15 +2414,15 @@ ANIMAL_WINTER = {
     'Rin': dict(coat_colour='#5862b4', hat_colour='#485092', trim='#bed6fc', collar='#bed6fc',
                 cover='pompom', fitted_jacket=True, hem_of_coat=.535, front_fur=True, mittens='#464b91'),
     'Kaede': dict(coat_colour='#316e53', hat_colour='#29563f', trim='#cfebd6',
-                  fur=False, hem_of_coat=.47, flare=.04, scarf='#f3b243', mittens='#204833'),
+                  mittens='#204833'),
     'Hina': dict(coat_colour='#ca5673', hat_colour='#9b375b', trim='#ffe0d8',
-                 fur=False, hem_of_coat=.48, flare=.035, scarf='#ffdea0', mittens='#863653'),
+                 mittens='#863653'),
     'Nao': dict(coat_colour='#527b99', hat_colour='#365a73', trim='#ecfaff', collar='#ecfaff',
                 cover='pompom', fitted_jacket=True, hem_of_coat=.53, mittens='#29465c'),
     'Saki': dict(coat_colour='#bd4956', hat_colour='#9b2c47', trim='#d9eaff', collar='#d9eaff',
                  cover='pompom', fitted_jacket=True, hem_of_coat=.54, front_fur=True, mittens='#88263f'),
     'Koharu': dict(coat_colour='#d29230', hat_colour='#bc6627', trim='#ffe4bf',
-                   fur=False, hem_of_coat=.46, flare=.035, scarf='#236558', mittens='#763521'),
+                   mittens='#763521'),
     'Sumire': dict(coat_colour='#7e559d', hat_colour='#674589', trim='#efd6ff', collar='#efd6ff',
                    cover='pompom', fitted_jacket=True, hem_of_coat=.535, mittens='#462966'),
     'Mina': dict(coat_colour='#c84962', hat_colour='#aa344d', trim='#ffe5cb', collar='#ffe5cb',
@@ -2436,30 +2436,25 @@ ANIMAL_WINTER = {
 }
 
 
-# The original quilted slot stays stable in the village rotation and on disk.
-FOX_FUR_HATS = {'Pippa': 'pompom', 'Sakura': 'round'}
-
-
 def fox_coats(winter):
-    """Keep each resident's signature outfit and add the other two cuts in her palette."""
-    original = ('quilted' if not winter.get('fur', True) else
+    """Keep the legacy 'quilted' key for the full fur coat in the rotation and on disk."""
+    original = ('quilted' if not winter.get('fitted_jacket') else
                 'trimmed' if winter.get('front_fur') else 'buttoned')
-    yield '', winter
     for cut in ('quilted', 'buttoned', 'trimmed'):
-        if cut == original:
-            continue
-        outfit = {key: value for key, value in winter.items()
-                  if key not in ('collar', 'front_fur', 'fitted_jacket', 'scarf', 'flare', 'fur')}
-        if cut == 'quilted' and winter['name'] in FOX_FUR_HATS:
-            outfit.update(fur=True, cover=FOX_FUR_HATS[winter['name']], hem_of_coat=.455,
-                          flare=.055, collar=winter['trim'], hat_colour=winter['coat_colour'])
-        elif cut == 'quilted':
-            outfit.update(fur=False, cover='pompom', hem_of_coat=.475, flare=.035,
-                          scarf=winter['accent'])
+        outfit = winter.copy()
+        if cut == 'quilted':
+            outfit.pop('fitted_jacket', None)
+            outfit.pop('front_fur', None)
+            outfit.update(fur=True, hem_of_coat=.455, flare=.055, collar=winter['trim'])
+            if winter['name'] in ('Pippa', 'Sakura'):
+                outfit['hat_colour'] = winter['coat_colour']
+            if winter['name'] == 'Sakura':
+                outfit['cover'] = 'round'
         else:
-            outfit.update(cover='pompom', fitted_jacket=True, hem_of_coat=.545,
+            hem = winter['hem_of_coat'] if cut == original else .545
+            outfit.update(cover='pompom', fitted_jacket=True, hem_of_coat=hem,
                           front_fur=cut == 'trimmed', collar=winter['trim'])
-        yield '_' + cut, outfit
+        yield '' if cut == original else '_' + cut, outfit
 
 
 def animate_animal(clips, species):

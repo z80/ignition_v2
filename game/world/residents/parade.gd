@@ -70,7 +70,7 @@ func _add_variant(who: String, suited := false, winter := false, coat := "") -> 
 		outfit = "Winter" if winter else "Summer"
 	if not coat.is_empty():
 		outfit = "Winter · " + String({"short": "Short coat", "fur": "Fur front"}.get(coat, coat.capitalize()))
-	if coat == "quilted" and who in ["Pippa", "Sakura"]:
+	if coat == "quilted":
 		outfit = "Winter · Fur coat"
 	_roster.add_item("%s  /  %s" % [title, outfit])
 	people.append(person)
