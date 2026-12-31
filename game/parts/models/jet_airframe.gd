@@ -3,7 +3,7 @@ extends "res://parts/rocket_part.gd"
 ## One indexed skin per part, including the recesses. UV is the original side elevation
 ## even after reflection; UV2 selects finishes without adding surfaces to the wind mesh.
 
-enum Form { COCKPIT, FUSELAGE, TURBOJET, AFTERBURNER, STANDARD, FIXED, ADJUSTABLE }
+enum Form { COCKPIT, FUSELAGE, TURBOJET, AFTERBURNER, STANDARD, FIXED, ADJUSTABLE, CLEAN, SIDE }
 enum Finish { SKIN, BORE, PETALS, SCOOP, DUCT }
 
 const AIRFRAME := preload("res://parts/models/airframe.gd")
@@ -42,6 +42,7 @@ const EXTENSION := [
 
 # Y, stand-off from the circular skin, half width, half height. Roll the leading
 # edge into the duct; the rake makes the upper, inboard corner lead the lower one.
+const SCOOP_SKIN_RADIUS := 0.6
 const INTAKE := [
 	Vector4(4.70, -0.055, 0.05, 0.14), Vector4(4.93, 0.015, 0.087, 0.20),
 	Vector4(5.19, 0.095, 0.15, 0.262), Vector4(5.40, 0.13, 0.177, 0.28),
@@ -60,11 +61,15 @@ static var _hulls: Dictionary[int, ConvexPolygonShape3D] = {}
 static var _intakes: Dictionary[int, ConvexPolygonShape3D] = {}
 
 
+func _is_axial_intake() -> bool:
+	return form in [Form.STANDARD, Form.FIXED, Form.ADJUSTABLE]
+
+
 func describe(place: Transform3D) -> Dictionary:
 	var part := super.describe(place)
 	if form == Form.AFTERBURNER:
 		part["afterburner"] = true
-	if form >= Form.STANDARD:
+	if _is_axial_intake():
 		part["intake"] = form - Form.STANDARD + 1
 		var opening := STANDARD_MOUTH if form == Form.STANDARD else DUCT_MOUTH
 		part["mouth_radius"] = opening.x
@@ -82,7 +87,7 @@ func set_intake_mach(mach: float) -> void:
 
 
 func wind_faces_of(model: MeshInstance3D, open_joint := false) -> PackedVector3Array:
-	if form >= Form.STANDARD:
+	if _is_axial_intake():
 		# Active ducts already have analytical drag. A disconnected intake is a solid part.
 		return PackedVector3Array() if open_joint else model.mesh.get_faces()
 	if form == Form.AFTERBURNER and not open_joint:
@@ -110,26 +115,33 @@ func thermal_faces(open_joint: bool) -> PackedVector3Array:
 func _notification(what: int) -> void:
 	if what != NOTIFICATION_SCENE_INSTANTIATED:
 		return
-	if form >= Form.STANDARD:
+	if _is_axial_intake():
 		set_meta(&"inlet_drag", true)
 	if not _skins.has(form):
 		_build_skin()
 	$Model.mesh = _skins[form]
-	if form > Form.STANDARD:
+	if form in [Form.FIXED, Form.ADJUSTABLE]:
 		$Spike.mesh = _spikes[form]
 	if form == Form.FUSELAGE:
 		$LeftIntake.shape = _intakes[-1]
 		$RightIntake.shape = _intakes[1]
-	else:
+	elif form != Form.CLEAN:
 		$Collision.shape = _hulls[form]
 
 
 func _build_skin() -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	if form == Form.SIDE:
+		# The SI-1 uses the same loft and paint as the integral right scoop.
+		# Move it into wall-local coordinates before mirroring or caching it.
+		var origin := Vector3(SCOOP_SKIN_RADIUS + wall_distance, INTAKE[0].x, 0)
+		_hulls[form] = _build_intake(surface, 1, origin)
+		_finish_skin(surface, origin)
+		return
 	var stations := NOSE
 	match form:
-		Form.FUSELAGE:
+		Form.FUSELAGE, Form.CLEAN:
 			stations = [Vector3(0, radius, 0), Vector3(height, radius, 0)]
 		Form.TURBOJET:
 			stations = NOZZLE
@@ -151,7 +163,7 @@ func _build_skin() -> void:
 					stations.append(Vector3(0.73, 0.195, 0))
 				_build_spike()
 	var exhaust := form == Form.TURBOJET or form == Form.AFTERBURNER
-	var thermal := SurfaceTool.new() if exhaust or form >= Form.STANDARD else null
+	var thermal := SurfaceTool.new() if exhaust or _is_axial_intake() else null
 	if thermal:
 		thermal.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var jacket := SurfaceTool.new() if exhaust else null
@@ -175,7 +187,7 @@ func _build_skin() -> void:
 			if i % 3 == 0 and (r > 0.0 or i == 0):
 				contacts.append(Vector3(station.y * sin(angle), p.y, station.y * cos(angle)) if exhaust else p)
 		var finish := Finish.SKIN
-		if form >= Form.STANDARD and k >= (6 if form == Form.STANDARD else 5):
+		if _is_axial_intake() and k >= (6 if form == Form.STANDARD else 5):
 			finish = Finish.BORE
 		if exhaust:
 			if k <= 3:
@@ -197,14 +209,14 @@ func _build_skin() -> void:
 				AIRFRAME._join(jacket, previous, ring)
 			# For heat only, trace the real recesses to their end faces. A ray
 			# through the duct must not heat a second part behind the compressor.
-			if (exhaust and k <= OUTER_LIP) or form >= Form.STANDARD:
+			if (exhaust and k <= OUTER_LIP) or _is_axial_intake():
 				AIRFRAME._join(thermal, previous, ring)
 		previous = ring
 	if thermal:
-		if form >= Form.STANDARD:
+		if _is_axial_intake():
 			AIRFRAME._cap(thermal, previous, Vector3.UP * previous[0].y, false)
 		var heat_faces := thermal.commit().get_faces()
-		if form > Form.STANDARD:
+		if form in [Form.FIXED, Form.ADJUSTABLE]:
 			# Use the extended spike for this cached envelope, independent of preview Mach.
 			heat_faces.append_array(_spikes[form].get_faces())
 		_heat_skins[form] = heat_faces
@@ -216,16 +228,22 @@ func _build_skin() -> void:
 		AIRFRAME._cap(front, previous, Vector3.UP * previous[0].y, false)
 		_motor_front = front.commit().get_faces()
 	AIRFRAME._cap(surface, previous, Vector3.UP * previous[0].y, false)
-	if form > Form.STANDARD:
+	if form in [Form.FIXED, Form.ADJUSTABLE]:
 		contacts.append(Vector3.UP * height)
 	if form == Form.FUSELAGE:
-		_build_intake(surface, -1)
-		_build_intake(surface, 1)
-	else:
+		_intakes[-1] = _build_intake(surface, -1)
+		_intakes[1] = _build_intake(surface, 1)
+	elif form != Form.CLEAN:
 		_hulls[form] = _hull(contacts)
+	_finish_skin(surface)
+
+
+func _finish_skin(surface: SurfaceTool, origin := Vector3.ZERO) -> void:
 	var paint := ShaderMaterial.new()
 	paint.shader = PAINT
-	paint.set_shader_parameter("form", form)
+	paint.set_shader_parameter("form", Form.FUSELAGE if form in [Form.CLEAN, Form.SIDE] else form)
+	if form == Form.SIDE:
+		paint.set_shader_parameter("scoop_origin", Vector2(origin.x, origin.y))
 	surface.set_material(paint)
 	surface.generate_normals()
 	surface.index()
@@ -256,7 +274,8 @@ func _build_spike() -> void:
 	_spikes[form] = surface.commit()
 
 
-func _build_intake(surface: SurfaceTool, side: int) -> void:
+func _build_intake(surface: SurfaceTool, side: int, origin := Vector3.ZERO) -> ConvexPolygonShape3D:
+	var skin_radius := SCOOP_SKIN_RADIUS if form == Form.SIDE else radius
 	var contacts := PackedVector3Array()
 	var previous := PackedVector3Array()
 	for k in INTAKE.size():
@@ -268,20 +287,23 @@ func _build_intake(surface: SurfaceTool, side: int) -> void:
 			var u := side * signf(sin(angle)) * pow(absf(sin(angle)), 0.68)
 			var v := signf(cos(angle)) * pow(absf(cos(angle)), 0.68)
 			var z := -0.105 + v * station.w
-			var x := sqrt(radius * radius - z * z) + station.y + u * station.z
+			var x := sqrt(skin_radius * skin_radius - z * z) + station.y + u * station.z
 			var y := station.x + (0.064 * v - 0.05 * u) * smoothstep(4.7, 5.4, station.x)
-			var p := Vector3(side * x, y, z)
+			var p := Vector3(side * x, y, z) - origin
 			ring.append(p)
 			if k <= 5 and i % 2 == 0:
 				contacts.append(p)
 		var finish := Finish.SCOOP if k <= 5 else Finish.DUCT
 		surface.set_uv2(Vector2(finish, 0))
+		if form == Form.SIDE and k == 0:
+			# Close the aft seam even when the scoop is viewed off the aircraft.
+			AIRFRAME._cap(surface, ring, Vector3(skin_radius + station.y, station.x, -0.105) - origin, true)
 		surface.set_smooth_group(2 + finish)
 		if not previous.is_empty():
 			AIRFRAME._join(surface, previous, ring)
 		previous = ring
-	AIRFRAME._cap(surface, previous, Vector3(side * 0.72, 5.29, -0.105), false)
-	_intakes[side] = _hull(contacts)
+	AIRFRAME._cap(surface, previous, Vector3(side * 0.72, 5.29, -0.105) - origin, false)
+	return _hull(contacts)
 
 
 static func _hull(points: PackedVector3Array) -> ConvexPolygonShape3D:

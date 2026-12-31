@@ -1033,6 +1033,102 @@ func test_horizontal_mirror_branches() -> void:
 	desk.free()
 
 
+## A11.1: saved aircraft keep their integral scoops. New body and wall parts
+## must reproduce the same installation without sharing collision ownership.
+func test_modular_intake_parts() -> void:
+	var legacy := PartCatalogue.make(&"jet_fuselage")
+	var clean := PartCatalogue.make(&"jet_fuselage_clean")
+	var body := PartCatalogue.get_info(&"jet_fuselage_clean")
+	var side := PartCatalogue.get_info(&"intake_side")
+	check(body.has_walls and body.fuel == 650.0 and body.dry_mass == 245.0, "clean tank")
+	check(body.height == 5.6 and body.radius == 0.6, "unchanged body envelope")
+	check(side.goes_on_walls and side.points.is_empty() and side.dry_mass == 15.0, "SI-1 wall only")
+	check_equal(body.dry_mass + 2 * side.dry_mass, legacy.dry_mass, "pair restores dry mass")
+	check_equal(body.price + 2 * side.price, legacy.price, "pair restores cost")
+	for socket in ["Top", "Bottom"]:
+		check(clean.get_node(socket).transform == legacy.get_node(socket).transform, socket + " unchanged")
+	check_equal(legacy.get_own("CollisionShape3D").size(), 3, "old body retains both scoop hulls")
+	check_equal(clean.get_own("CollisionShape3D").size(), 1, "no invisible scoop hulls")
+	var cylinder: CylinderShape3D = clean.get_node("Collision").shape
+	check_near(cylinder.radius, body.radius, 0.00001, "clean collision radius")
+	check_near(cylinder.height, body.height, 0.00001, "clean collision length")
+	var skin := clean.wind_faces_of(clean.get_node("Model"))
+	var original := legacy.wind_faces_of(legacy.get_node("Model"))
+	check(not skin.is_empty() and original.size() > skin.size(), "wind mesh omits both scoops")
+	var extent := 0.0
+	for point in skin:
+		extent = maxf(extent, Vector2(point.x, point.z).length())
+	# Compare the mesh with the original cylinder at render precision,
+	# excluding its appended scoops, and check the nominal radius separately.
+	var cylinder_error := 0.0
+	for i in skin.size():
+		cylinder_error = maxf(cylinder_error, skin[i].distance_to(original[i]))
+	print("A11.1 clean radius %.8f m, max difference from legacy cylinder %.8f m" % [extent, cylinder_error])
+	check_near(cylinder_error, 0.0, 0.00001, "unchanged original cylindrical wind surface")
+	check_near(extent, body.radius, 0.0001, "nothing outside the cylinder")
+	clean.free()
+	legacy.free()
+
+
+func test_modular_intake_mount() -> void:
+	var fleet: Array = JSON.parse_string(FileAccess.get_file_as_string("res://tests/a10_jets.json"))
+	var design := VesselDesign.from_dictionary(fleet[0])
+	var body := 1
+	design.parts[body].id = &"jet_fuselage_clean"
+	var desk := BuildDesk.new()
+	tree.root.add_child(desk)
+	desk.set_design(design)
+	var first := design.parts.size()
+	desk.take_new(&"intake_side")
+	desk.put_on_wall(body, 0.0, 4.70, 0.6)
+	check_equal(desk.get_problem(), "", "SI-1 clears cockpit and wing roots")
+	if not desk.place():
+		check(false, "SI-1 pair can be installed")
+		desk.free()
+		return
+	var saved := VesselDesign.from_dictionary(JSON.parse_string(JSON.stringify(desk.design.to_dictionary())))
+	check_equal(saved.get_twins(first).size(), 2, "linked pair survives reload")
+	check(saved.find_loose().is_empty(), "sockets and wall attachments valid")
+	var root := Node3D.new()
+	var nodes := saved.build_parts(root)
+	var legacy := PartCatalogue.make(&"jet_fuselage")
+	for i in [first, first + 1]:
+		var part := saved.parts[i]
+		var scoop := nodes[i]
+		check(part.id == &"intake_side" and part.parent == body, "separate child of tank")
+		check(part.reflected == (i != first), "opposite handedness")
+		var at := saved.parts[body].at.affine_inverse() * part.at
+		var hull: ConvexPolygonShape3D = scoop.get_node("Collision").shape
+		var old: ConvexPolygonShape3D = legacy.get_node("RightIntake" if i == first else "LeftIntake").shape
+		check_equal(hull.points.size(), old.points.size(), "same contact samples")
+		var error := 0.0
+		for point in at * hull.points:
+			var nearest := INF
+			for target in old.points:
+				nearest = minf(nearest, point.distance_to(target))
+			error = maxf(error, nearest)
+		check(error < 0.00001, "SI-1 matches original contact hull on each side")
+		var faces: PackedVector3Array = scoop.get_node("Model").mesh.get_faces()
+		var bounds := AABB(at * faces[0], Vector3.ZERO)
+		for point in at * faces:
+			bounds = bounds.expand(point)
+		check_near(bounds.position.y, 4.70, 0.0001, "aft seam flush with mounting station")
+		check(bounds.end.y > 5.55 and bounds.end.y < 5.6, "lip clears the cockpit")
+	legacy.free()
+	root.free()
+	desk.remove_part(first)
+	check_equal(desk.design.parts.size(), first, "remove both without removing body")
+	desk.toggle_mirror()
+	for angle in [0.0, PI]:
+		desk.take_new(&"intake_side")
+		desk.put_on_wall(body, angle, 4.70, 0.6)
+		check(desk.place(), "place independently")
+	desk.remove_part(first)
+	check_equal(desk.design.parts.size(), first + 1, "remove only one unlinked scoop")
+	check(desk.design.parts[-1].id == &"intake_side", "second scoop retained")
+	desk.free()
+
+
 ## A10.1: the aircraft's forward axis is +Y. A rotated segment must not
 ## introduce a second twist at its aft socket or lose its clocking on reload.
 func test_airbrake_segments() -> void:

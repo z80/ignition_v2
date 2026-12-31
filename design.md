@@ -1323,13 +1323,13 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 
 `test_stock_airbrake_fit` sweeps the panel hulls against the other parts’ collision shapes in 1° steps, checks the aft chute exit paths and measures panel clearance above a flat runway at 5° nose up with fully compressed main struts. This is not a guarantee on uneven terrain or at higher pitch. `test_stock_airbrake_trim` checks power-off trim at 120 m/s and 300 m with gear up. The centre of mass stayed ahead of the main axle at full, quarter and empty tanks. Runway figures are from scripted boosted departures on the 500 m strip, not minimum takeoff distances. All three also completed the two-stop test; the test pilot eases off during the twins’ initial climb to keep the hop low. A10.6 will compare braking performance on the fitted jets.
 
-**A11 — modular jet air intakes (planned after A10.7).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. Finish airbrake balancing and combined landing tests before changing the stock airframes.
+**A11 — modular jet air intakes (complete through A11.1b; fractional supply next).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. Finish airbrake balancing and combined landing tests before changing the stock airframes.
 
 | Stage | Work and acceptance checks |
 |---|---|
-| A11.0 | **Flight baseline.** Record drag, acceleration, fuel use, trim and speed for all three A10 jets at matched altitude, fuel load, gear, brake and throttle settings. Retain these designs for repeatable comparisons. |
-| A11.1a | **Clean jet fuselage.** Remove the integral scoops from the visible mesh, collision shapes and wind geometry. Keep the 5.6 m length, 1.2 m diameter, 650 kg fuel capacity, stack sockets and wall mounts. Preserve legacy assemblies and their air supply. |
-| A11.1b | **SI-1 standard side intake.** Extract one rounded scoop with a recessed duct, orange trim and its own collision hull. Check flush wall placement, mirroring, independent removal and blueprint reload. |
+| A11.0 | **Complete:** saved all three A10.5 blueprints and measured head-on drag, trim, acceleration, speed and fuel use. See matched conditions below. |
+| A11.1a | **Complete:** clean jet fuselage with cylindrical skin, wind mesh and collision shape. Preserved sockets, wall mounting and the original integral-scoop part for existing aircraft. |
+| A11.1b | **Complete:** SI-1 wall scoop with recessed duct, orange lip trim and independent convex hull. Verified mirrored installation, independent removal and blueprint reload. |
 | A11.2 | **Fractional air supply.** Give each intake a capacity. Test direct connections, shared supply, mixed intake types, engine shutdown, insufficient and excess capacity, separation and docking. |
 | A11.3 | **Drag, heating and intake loss.** Use A8.2 analytical inlet and crossflow resistance at each scoop, with separate thermal exposure. Check mirrored moments, asymmetric loss and restored solid drag on disconnected parts. Never charge both solid frontal drag and inlet loss. |
 | A11.4 | **Hangar and flight feedback.** Show jet demand, intake capacity and supply percentage in the hangar. Preview mixed recovery curves at the selected Mach. Warn about insufficient supply in flight only when relevant. No new keys or manual duct routing. |
@@ -1345,6 +1345,41 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 - Give a valid direct axial intake priority for its own running jet. Share available wall capacity proportionally among remaining running jets on the same vessel member. Never share air across a docking joint or count an intake twice.
 - At the same flight conditions, one SI-1 gives a single jet half the standard pair’s available thrust. A second restores full supply; additional scoops add mass and drag, not extra power. Two SI-1s shared by two jets give each half supply. Losing the last intake leaves no sustained jet thrust.
 - **Compatibility:** confine the A6 integral-supply fallback to legacy designs. Preserve their original geometry and behaviour through a legacy configuration or explicit migration. Removing the last intake from a new build must never activate that fallback, including after save/load.
+
+##### A11.0 — pre-intake flight baseline (complete)
+
+`test_modular_intake_baseline` loads the three saved A10.5 blueprints from `res://tests/a10_jets.json` rather than rebuilding the latest stock designs. All retain the integral scoops, fitted airbrakes and chutes. Start over the home launch site at 1,500 m above sea level with 650 kg fuel, gear up, wheels released, panels closed and chutes packed. A10.6–7 remain open. Rerun this control group alongside the A11.6 jets under the same physics; record any intervening changes separately.
+
+**Head-on resistance.** Sample the whole aircraft with zero thrust, level nose, neutral controls and horizontal airflow at 238 and 408 m/s. No time passes. These are drag measurements, not the power required for level flight or the drag of the scoops alone.
+
+| Jet | Full mass (kg) | Mach 0.70 drag (kN) | Mach 1.20 drag (kN) |
+|---|---:|---:|---:|
+| Peregrine | 2,443.49 | 12.009 | 71.103 |
+| Raven | 3,386.51 | 17.606 | 99.038 |
+| Raven Mk II | 3,386.26 | 17.606 | 99.044 |
+
+**Powered level flight.** Start each run independently at Mach 0.70 in pitch trim. Fly the A8.2e test pilot for 60 s at 120 Hz, full throttle, with afterburner off (dry) or on (boost). Acceleration is the mean change in surface speed per second over the first 5 s. Final speed is not a top-speed estimate.
+
+| Jet | Power | Entry pitch (°) | Pitch input | Accel. (m/s²) | Mach 1 (s) | Speed at 60 s (m/s) | Final Mach | Fuel used (kg) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Peregrine | Dry | −0.225 | 0.0273 | 6.292 | Not reached | 315.44 | 0.928 | 58.80 |
+| Peregrine | Boost | −0.226 | 0.0245 | 11.998 | 12.21 | 356.67 | 1.049 | 150.80 |
+| Raven | Dry | −1.112 | 0.0327 | 10.275 | 16.53 | 348.77 | 1.026 | 118.54 |
+| Raven | Boost | −1.093 | 0.0332 | 17.807 | 6.02 | 466.91 | 1.373 | 324.13 |
+| Raven Mk II | Dry | −1.078 | 0.0431 | 10.377 | 15.17 | 352.82 | 1.038 | 119.26 |
+| Raven Mk II | Boost | −1.063 | 0.0427 | 17.979 | 5.92 | 478.19 | 1.406 | 325.38 |
+
+All six runs finished without impact, overheating or fuel exhaustion. Maximum altitude error was 1.17 m. The Ravens have almost identical head-on resistance but different trimmed acceleration. Compare each new jet with its own reference, not with the other variant. The regression allows 1% for drag, acceleration, final speed and fuel burn, 0.03° for entry pitch and 0.05 kg for mass.
+
+##### A11.1a–b — clean jet fuselage and SI-1 (complete)
+
+![Clean fuselage, separate SI-1 and experimental fits on Peregrine and Raven](docs/images/modular-intakes.jpg)
+
+**Hangar → Tanks.** The clean jet fuselage (`jet_fuselage_clean`) is 5.6 m long and 1.2 m in diameter. It holds 650 kg of fuel and weighs 245 kg empty. The cylindrical wind surface matches the original body vertex for vertex, without either scoop. The existing `jet_fuselage` ID still supplies its integral scoops, collision shapes and original mass. No blueprint migration or stock substitution is needed at this stage.
+
+**Hangar → Engines.** The 15 kg SI-1 (`intake_side`) mounts on a wall, not a stack socket. For the original Peregrine fit, enable Mirror and place the right scoop 4.70 m forward of the clean tank’s aft socket, on the horizontal side centreline. Both contact hulls match the integral pair. The tank and two scoops together retain the original 275 kg dry mass and price of 390. Mirrored parts move and come off together; place with Mirror off for independent removal.
+
+**Scope.** The installed views are fit checks, not new stock aircraft. The SI-1 currently contributes mass, collision and ordinary mesh resistance. It does not yet supply air. A11.2 replaces the general integral-air fallback for new builds; A11.3 handles open-scoop drag and heating. The A11.0 reference fleet reproduced all six powered runs with the original parts.
 
 ### 6.10 Map, manoeuvres and transfers
 

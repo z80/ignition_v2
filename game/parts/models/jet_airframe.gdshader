@@ -1,6 +1,7 @@
 shader_type spatial;
 
 uniform int form = 0; // Cockpit, tank, turbojet, extension.
+uniform vec2 scoop_origin = vec2(0.0); // SI-1 local coordinates back to the original paint stations.
 varying float across;
 
 const vec3 IVORY = vec3(0.80, 0.81, 0.78);
@@ -69,6 +70,8 @@ void fragment() {
 		rough = 0.33;
 	} else if (finish == 3 || finish == 4) {
 		// Follow the canted intake plane around the lip and into the shadowed duct.
+		x = abs(across + scoop_origin.x);
+		y += scoop_origin.y;
 		float lip = y - 0.24 * (z + 0.105) + 0.29 * (x - sqrt(max(0.0, 0.36 - z*z)) - 0.135);
 		paint = mix(GRAPHITE, INK, smoothstep(5.0, 5.43, lip));
 		paint = mix(paint, ORANGE, band(lip - 5.39, 0.025));

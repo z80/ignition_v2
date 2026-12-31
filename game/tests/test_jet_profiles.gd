@@ -123,6 +123,8 @@ func _profile(title: StringName, core: IgnVessel, height: float, boosted: bool) 
 	core.hold = IgnVessel.HOLD_OFF
 	var radius := world.get_body_def().radius_km * 1000.0 + height
 	var trim := _trim(core, START_SPEED, radius)
+	var entry := trim
+	var accel := 0.0
 	var at := core.get_instruments(world)
 	var initial: float = at.total_fuel
 	var label := "%s at %d m, boost %s" % [title, height, boosted]
@@ -147,6 +149,8 @@ func _profile(title: StringName, core: IgnVessel, height: float, boosted: bool) 
 			break
 		deviation = maxf(deviation, absf(at.height - height))
 		clearance = minf(clearance, at.ground_height)
+		if step == 5 * HZ:
+			accel = (at.surface_speed - START_SPEED) / 5.0
 		if crossing < 0.0 and at.mach >= 1.0:
 			crossing = float(step) / HZ
 			check(absf(at.vertical_speed) < 2.0, "%s: not a dive at Mach 1" % label)
@@ -156,7 +160,9 @@ func _profile(title: StringName, core: IgnVessel, height: float, boosted: bool) 
 	check(deviation < 5.0 and clearance > 1000.0, "%s: level and clear of terrain" % label)
 	check(peak > 293.15 and at.reheat == boosted, "%s: thermal and engine models active" % label)
 	check(at.mach > 0.7 and at.total_fuel < initial, "%s: accelerates on fuel" % label)
-	return {"final": at.mach, "used": initial - at.total_fuel}
+	return {"final": at.mach, "used": initial - at.total_fuel, "fuel": initial,
+		"speed": at.surface_speed, "pitch": rad_to_deg(entry.x), "stick": entry.y,
+		"accel": accel, "crossing": crossing, "deviation": deviation}
 
 
 # A8.3a. Start in level trim rotated into a dive or bank. Hold the actual pitch
@@ -233,7 +239,12 @@ func _pull(pilot: Pilot, speed: float, dive: int, bank: int, input := 1.0) -> Di
 
 
 func _gear_up_plane(title: StringName, panels := true) -> Vessel:
-	var plane := (_design(title) if panels else ReadyMade.get_design(title, true, false)).build()
+	var design := _design(title) if panels else ReadyMade.get_design(title, true, false)
+	return await _prepare_gear_up(design)
+
+
+func _prepare_gear_up(design: VesselDesign) -> Vessel:
+	var plane := design.build()
 	plane.world = world
 	tree.root.add_child(plane)
 	plane.set_process(false)
@@ -436,6 +447,82 @@ func _check_airbrake_pose(part: RocketPart, extension: float) -> void:
 
 
 ## A10.5: trim the new stock aircraft at three tank levels.
+## A11.0: saved A10.5 blueprints, independent of future ReadyMade changes.
+func test_modular_intake_baseline() -> void:
+	const HEIGHT := 1500.0
+	# Static: mass (kg), Mach 0.70 and 1.20 drag (kN).
+	# Flights: entry pitch (deg), 5 s mean acceleration (m/s²), 60 s speed (m/s) and fuel used (kg).
+	const REFERENCE := {
+		&"Peregrine": {
+			"airframe": Vector3(2443.489, 12.0086, 71.1034),
+			"dry": Vector4(-0.2247, 6.2920, 315.4444, 58.804),
+			"boost": Vector4(-0.2264, 11.9984, 356.6734, 150.798)},
+		&"Raven": {
+			"airframe": Vector3(3386.509, 17.6058, 99.0380),
+			"dry": Vector4(-1.1124, 10.2749, 348.7690, 118.537),
+			"boost": Vector4(-1.0930, 17.8068, 466.9062, 324.127)},
+		&"Raven Mk II": {
+			"airframe": Vector3(3386.255, 17.6062, 99.0440),
+			"dry": Vector4(-1.0780, 10.3773, 352.8181, 119.263),
+			"boost": Vector4(-1.0627, 17.9786, 478.1892, 325.378)},
+	}
+	var designs: Array = JSON.parse_string(FileAccess.get_file_as_string("res://tests/a10_jets.json"))
+	check_equal(designs.size(), 3, "A10 reference fleet")
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, HEIGHT - world.get_height_of(Vector3.ZERO))
+	for index in designs.size():
+		var design := VesselDesign.from_dictionary(designs[index])
+		check(design != null, "A10 blueprint loads")
+		if design == null:
+			continue
+		var title: StringName = design.title
+		check_equal(title, CRAFT[index], "A10 reference aircraft")
+		var reference: Dictionary = REFERENCE[title]
+		var plane := await _prepare_gear_up(design)
+		check(plane.gear_up and not plane.brakes, title + ": gear stowed and brakes released")
+		check_equal(plane.airbrake_extension(), 0.0, title + ": panels closed")
+		check_equal(plane.brake_chute_status().brake_chute_state, BrakeChuteModule.State.READY, title + ": packed")
+		var mass := plane.core.get_mass()
+		var low := _axial_drag_kn(plane.core.copy(), START_SPEED, HEIGHT)
+		var high := _axial_drag_kn(plane.core.copy(), 408.0, HEIGHT)
+		var airframe: Vector3 = reference.airframe
+		check_near(mass, airframe.x, 0.05, title + ": full mass")
+		check_near(low, airframe.y, airframe.y * 0.01, title + ": Mach 0.70 drag")
+		check_near(high, airframe.z, airframe.z * 0.01, title + ": Mach 1.20 drag")
+		print("A11.0 %s mass %.3f kg, drag %.4f / %.4f kN" % [title, mass, low, high])
+		for boosted in [false, true]:
+			var run := _profile(title, plane.core.copy(), HEIGHT, boosted)
+			check_near(run.fuel, 650.0, 0.01, title + ": full tank")
+			var expected: Vector4 = reference.boost if boosted else reference.dry
+			var label := "%s %s" % [title, "boost" if boosted else "dry"]
+			check_near(run.pitch, expected.x, 0.03, label + ": trim pitch")
+			check_near(run.accel, expected.y, expected.y * 0.01, label + ": acceleration")
+			check_near(run.speed, expected.z, expected.z * 0.01, label + ": speed")
+			check_near(run.used, expected.w, expected.w * 0.01, label + ": fuel used")
+			var crossing := "%.3f s" % run.crossing if run.crossing >= 0.0 else "not reached"
+			print("A11.0 %s: pitch %.4f deg, stick %.5f, first 5 s %.4f m/s², Mach 1 %s, " % [
+				label, run.pitch, run.stick, run.accel, crossing],
+				"final %.4f m/s M%.5f, used %.3f kg, height error %.3f m" % [
+				run.speed, run.final, run.used, run.deviation])
+		plane.free()
+
+
+# Fixed attitude, neutral surfaces and no thrust. Do not infer inlet resistance
+# from the acceleration of two aircraft with potentially different masses.
+func _axial_drag_kn(core: IgnVessel, speed: float, height: float) -> float:
+	core.activate_stage()
+	core.hold = IgnVessel.HOLD_OFF
+	core.throttle = 0.0
+	core.afterburner = false
+	var radius := world.get_body_def().radius_km * 1000.0 + height
+	var drag := -_forces(core, speed, 0.0, 0.0, radius).x
+	var at := core.get_instruments(world)
+	check_near(at.height, height, 0.1, "matched altitude")
+	check_near(at.mach, speed / 340.0, 0.001, "matched Mach")
+	check_near(at.jet_thrust, 0.0, 0.01, "unpowered drag sample")
+	return drag / 1000.0
+
+
 func test_stock_airbrake_trim() -> void:
 	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
 	var elevation := world.get_height_of(Vector3.ZERO)
