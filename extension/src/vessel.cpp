@@ -93,6 +93,8 @@ ign::VesselPart to_part(const Dictionary &d) {
 	p.chute_at = vector("chute_at");
 	p.chute_armed = d.get("chute_armed", false);
 	p.chute_open = number("chute_open", 0.0);
+	p.brake_chute.area = std::max(0.0, number("brake_chute_area", 0.0));
+	p.brake_chute.at = vector("brake_chute_at");
 	return p;
 }
 
@@ -114,6 +116,10 @@ Dictionary from_part(const ign::VesselPart &p) {
 	d["afterburner"] = p.afterburner;
 	d["chute_armed"] = p.chute_armed;
 	d["chute_open"] = p.chute_open;
+	if (p.brake_chute.area > 0.0) {
+		d["brake_chute_state"] = int(p.brake_chute.state);
+		d["brake_chute_progress"] = p.brake_chute.progress;
+	}
 	d["gas"] = p.gas;
 	d["member"] = p.member;
 	d["kept_stage"] = p.kept_stage;
@@ -726,6 +732,9 @@ void IgnVessel::begin_rest(IgnWorldView *world) {
 	const ign::Quat body = world->system_core().orientation(vessel.flight.reference, vessel.flight.time).conjugate();
 	rest_place = body * vessel.flight.motion.r;
 	rest_turn = (body * vessel.q).normalized();
+	for (auto &part : vessel.parts) {
+		part.brake_chute.begin_repack();
+	}
 	hot = 0.0;
 	vessel.momentum = ign::Vec3();
 }
@@ -764,6 +773,7 @@ void IgnVessel::keep(IgnWorldView *world) {
 	last = ign::Vessel::Forces();
 	for (auto &p : vessel.parts) {
 		p.burns = p.reheat = false;
+		p.brake_chute.step(elapsed);
 	}
 }
 
@@ -1050,6 +1060,9 @@ Dictionary IgnVessel::get_part_state(const StringName &name) const {
 		const ign::VesselPart &p = vessel.parts[i];
 		if (p.name == wanted) {
 			Dictionary d = from_part(p);
+			if (p.brake_chute.area > 0.0) {
+				d["brake_chute_open"] = p.brake_chute.inflation();
+			}
 			d["mass"] = p.dry_mass + p.fuel + p.gas;
 			d["heating_rate"] = p.heating_rate;
 			d["aero_flux"] = p.aero_flux;
@@ -1243,6 +1256,7 @@ Dictionary IgnVessel::test_aircraft(const Vector3 &turn, double fuel) {
 		part.fuel *= std::clamp(fuel, 0.0, 1.0);
 		part.running = false;
 		part.wheel_torque = part.chute_open = 0.0;
+		part.brake_chute = {};
 		for (auto &fin : part.fins) {
 			if (fin.role == ign::Fin::Automatic) {
 				fin.steer = 0.0;
@@ -1699,6 +1713,12 @@ void IgnVessel::read(const Dictionary &d) {
 				part.burns = part.reheat = false;
 				part.chute_armed = saved.get("chute_armed", false);
 				part.chute_open = saved.get("chute_open", 0.0);
+				if (part.brake_chute.area > 0.0) {
+					using Brake = ign::BrakeChute;
+					const int state = saved.get("brake_chute_state", 0);
+					part.brake_chute.state = state >= Brake::Ready && state <= Brake::Repacking ? Brake::State(state) : Brake::Ready;
+					part.brake_chute.progress = std::clamp(double(saved.get("brake_chute_progress", 0.0)), 0.0, 1.0);
+				}
 				part.gas = saved.get("gas", p.gas);
 				part.member = saved.get("member", 0);
 				part.kept_stage = saved.get("kept_stage", -1);
@@ -1777,6 +1797,7 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_push", "world", "delta"), &IgnVessel::get_push);
 	ClassDB::bind_method(D_METHOD("get_stage"), &IgnVessel::get_stage);
 	ClassDB::bind_method(D_METHOD("activate_stage"), &IgnVessel::activate_stage);
+	ClassDB::bind_method(D_METHOD("set_brake_chutes", "deploy"), &IgnVessel::set_brake_chutes);
 	ClassDB::bind_method(D_METHOD("overheated"), &IgnVessel::overheated);
 	ClassDB::bind_method(D_METHOD("fracture", "lost", "preferred"), &IgnVessel::fracture);
 	ClassDB::bind_method(D_METHOD("get_part_names"), &IgnVessel::get_part_names);

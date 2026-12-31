@@ -772,4 +772,89 @@ TEST_CASE("aircraft: docking transforms and reindexes the turbojet and its exten
 	CHECK(host.has_reheat(1));
 }
 
+TEST_CASE("aircraft: brake chute extraction, inflation, abort and reuse are independent of stages") {
+	Vessel v;
+	VesselPart body;
+	body.dry_mass = 2000;
+	body.center = Vec3(0.3, 2, 0);
+	v.parts.push_back(body);
+	CHECK_FALSE(v.set_brake_chutes(true));
+	auto &b = v.parts[0].brake_chute;
+	b.area = 6;
+	b.at = body.center + Vec3(0.4, -3, 0.7);
+	v.flight.motion.v = Vec3(0, 50, 0);
+	const auto sample = [&]() { return v.forces(air, stick(), v.mass(), 1.0 / 120); };
+	CHECK(v.current_stage() == -1);
+	CHECK(sample().force.length() == 0);
+	CHECK(v.set_brake_chutes(true));
+	v.consume(air, stick(), 0.2);
+	CHECK(sample().force.length() == 0);
+	v.consume(air, stick(), 0.4);
+	CHECK_FALSE(v.set_brake_chutes(true));
+	CHECK(b.inflation() == doctest::Approx(0.5));
+	const double full = 0.5 * air.density * 50 * 50 * b.area;
+	CHECK(sample().force.y == doctest::Approx(-full * 0.25));
+	for (int i = 0; i < 48; ++i) {
+		v.consume(air, stick(), 1.0 / 120);
+	}
+	CHECK(b.state == BrakeChute::Open);
+	const auto f = sample();
+	CHECK(f.force.y == doctest::Approx(-full));
+	CHECK(f.torque.x == doctest::Approx(0.7 * full));
+	CHECK(f.torque.z == doctest::Approx(-0.4 * full));
+	CHECK_FALSE(v.parts[0].chute_armed);
+	CHECK(v.parts[0].chute_open == 0);
+	CHECK(v.set_brake_chutes(false));
+	CHECK(sample().force.length() == 0);
+	v.consume(air, stick(), 10);
+	CHECK_FALSE(v.set_brake_chutes(true));
+	b.begin_repack();
+	b.step(0.5);
+	b.begin_repack(); // Placing a resting vessel again must not reset the clock.
+	CHECK_FALSE(v.set_brake_chutes(true));
+	b.step(0.5);
+	CHECK(v.set_brake_chutes(true));
+	CHECK(v.set_brake_chutes(false)); // Abort during extraction too.
+}
+
+TEST_CASE("aircraft: brake chutes see local wind, sum mirrored pulls and dissipate energy") {
+	Vessel v;
+	VesselPart p;
+	p.dry_mass = 1000;
+	p.brake_chute.area = 10;
+	for (double side : { -1.0, 1.0 }) {
+		p.brake_chute.at = Vec3(side, 0, 0);
+		v.parts.push_back(p);
+	}
+	REQUIRE(v.set_brake_chutes(true));
+	v.consume(air, stick(), 1.0);
+	AirState local = air;
+	local.velocity = Vec3(0, 20, 0);
+	v.flight.motion.v = Vec3(0, 60, 0);
+	auto sample = [&]() { return v.forces(local, stick(), v.mass(), 0.01); };
+	CHECK(sample().force.y == doctest::Approx(-19600.0));
+	CHECK(sample().torque.length() == 0);
+	local.density *= 0.5;
+	CHECK(sample().force.y == doctest::Approx(-9800.0));
+	local.density = 0;
+	CHECK(sample().force.length() == 0);
+	local.density = air.density;
+	local.underwater = true;
+	CHECK(sample().force.length() == 0);
+	local.underwater = false;
+	v.flight.motion.v = local.velocity;
+	v.set_spin(Vec3(0, 0, 2));
+	CHECK(sample().force.length() == 0);
+	CHECK(sample().torque.z == doctest::Approx(-49));
+	v.set_spin(Vec3(0, 2, 0));
+	CHECK(sample().torque.y == doctest::Approx(-49));
+	v.set_spin(Vec3(2, 0, 0));
+	CHECK(sample().torque.length() == 0); // Spin around the two outlets sees no wind.
+	v.set_spin({});
+	v.flight.motion.v = Vec3(0, 60, 0);
+	const double dt = 10.0;
+	const auto limited = v.forces(local, stick(), v.mass(), dt);
+	CHECK(40.0 + limited.force.y * dt / v.mass().mass == doctest::Approx(0.0));
+}
+
 } // namespace

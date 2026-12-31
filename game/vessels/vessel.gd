@@ -555,6 +555,8 @@ func chute_is_closed() -> bool:
 		var about := core.get_part_state(part_name)
 		if about.get("chute_open", 0.0) > 0.0 or about.get("chute_armed", false):
 			return false
+		if about.get("brake_chute_state") in [BrakeChuteModule.State.OPENING, BrakeChuteModule.State.OPEN]:
+			return false
 	return true
 
 

@@ -307,6 +307,49 @@ VesselPart::Output VesselPart::engine_output(const AirState &air, double forward
 	return { std::max(full * exhaust, 0.0) * throttle, full * throttle };
 }
 
+double BrakeChute::inflation() const {
+	if (state == Open) {
+		return 1.0;
+	}
+	// Extract the bag for 0.2 s, then ease the canopy radius out over 0.8 s.
+	const double t = state == Opening ? std::clamp((progress - 0.2) / 0.8, 0.0, 1.0) : 0.0;
+	return t * t * (3.0 - 2.0 * t);
+}
+
+void BrakeChute::step(double dt) {
+	if ((state != Opening && state != Repacking) || dt <= 0.0) {
+		return;
+	}
+	progress += dt; // Both sequences take one second, independent of frame rate.
+	if (progress >= 1.0 - 1e-10) {
+		state = state == Opening ? Open : Ready;
+		progress = state == Open ? 1.0 : 0.0;
+	}
+}
+
+void BrakeChute::begin_repack() {
+	if (state == Opening || state == Open || state == Spent) {
+		state = Repacking;
+		progress = 0.0;
+	}
+}
+
+bool Vessel::set_brake_chutes(bool deploy) {
+	bool changed = false;
+	for (VesselPart &p : parts) {
+		BrakeChute &b = p.brake_chute;
+		if (b.area <= 0.0) {
+			continue;
+		}
+		if (deploy ? b.state == BrakeChute::Ready : (b.state == BrakeChute::Opening || b.state == BrakeChute::Open)) {
+			b.state = deploy ? BrakeChute::Opening : BrakeChute::Spent;
+			b.progress = 0.0;
+			changed = true;
+		}
+	}
+	return changed;
+}
+
 Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, const MassProperties &m, double dt) {
 	Forces out;
 	const Quat to_vessel = q.conjugate();
@@ -429,9 +472,33 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 		out.torque += (at - m.center).cross(force);
 	};
 	double wheels = 0.0;
+	Vec3 brake_force, brake_torque;
+	double brake_power = 0.0;
 	for (const VesselPart &p : parts) {
 		out.torque += part_of * p.wheel_torque;
 		wheels += p.wheel_torque;
+		// A moving tether can see flow even at zero centre-of-mass airspeed.
+		// Unlike recovery chutes there is no spin servo or reduced moment arm.
+		const BrakeChute &b = p.brake_chute;
+		if (b.area > 0.0 && air.density > 0.0 && !air.underwater) {
+			const double radius = b.inflation();
+			if (radius > 0.0) {
+				const Vec3 local = speed + spin.cross(b.at - m.center);
+				const double drag = 0.5 * air.density * b.area * radius * radius * local.length();
+				const Vec3 pull = local * -drag;
+				brake_force += pull;
+				brake_torque += (b.at - m.center).cross(pull);
+				brake_power -= local.dot(pull);
+			}
+		}
+	}
+	if (brake_power > 0.0) {
+		// Limit only an oversized impulse (light debris or many chutes). Stop at
+		// the minimum kinetic energy along the combined linear/angular impulse.
+		const double rate = brake_force.length_squared() / std::max(m.mass, 1e-9) + brake_torque.dot(m.inertia.inverse() * brake_torque);
+		const double scale = dt * rate > brake_power ? brake_power / (dt * rate) : 1.0;
+		out.force += brake_force * scale;
+		out.torque += brake_torque * scale;
 	}
 	jets_open.clear();
 	if (uses_gas) {
@@ -636,6 +703,7 @@ void Vessel::consume(const AirState &air, const Controls &controls, double dt) {
 				parts[tank].fuel = parts[tank].fuel < 1e-6 ? 0.0 : parts[tank].fuel;
 			}
 		}
+		p.brake_chute.step(dt);
 		if (p.chute > 0.0 && p.chute_armed) {
 			// Opens by itself when it is safe: in dense air, slow enough, not too high.
 			const double fast = (flight.motion.v - air.velocity).length();
@@ -1119,6 +1187,7 @@ void Vessel::move_axes(const Quat &turn, const Vec3 &at) {
 			way(jet.push);
 		}
 		place(p.chute_at);
+		place(p.brake_chute.at);
 		place(p.port_at);
 		way(p.port_axis);
 	}

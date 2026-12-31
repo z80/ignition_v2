@@ -151,6 +151,7 @@ public:
 	int get_stage() const { return vessel.current_stage(); }
 	// Returns what falls off, as vessels of their own.
 	godot::Array activate_stage();
+	bool set_brake_chutes(bool deploy) { return vessel.set_brake_chutes(deploy); }
 	bool overheated() const { return vessel.overheated(); }
 	godot::Array fracture(const godot::PackedStringArray &lost, const godot::StringName &preferred);
 	godot::PackedStringArray get_part_names() const;

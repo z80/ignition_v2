@@ -1,11 +1,12 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://parts/models/brake_housing.gd" id="housing"]
+[ext_resource type="Script" path="res://parts/modules/brake_chute_module.gd" id="brake"]
 
 [node name="BrakeChutePod" type="Node3D"]
 script = ExtResource("housing")
 title = "Brake chute pod"
-description = "Wall-mounted housing. Leave a clear path aft of the hatch. Housing only; no braking yet."
+description = "Wall-mounted housing. Leave a clear path aft of the hatch. Brake chute controls not yet available."
 category = 5
 price = 95.0
 dry_mass = 25.0
@@ -17,5 +18,9 @@ wall_distance = 0.025
 [node name="Model" type="MeshInstance3D" parent="."]
 
 [node name="Hatch" type="MeshInstance3D" parent="."]
+
+[node name="BrakeChute" type="Node3D" parent="."]
+script = ExtResource("brake")
+drag_area = 6.0
 
 [node name="Collision" type="CollisionShape3D" parent="."]

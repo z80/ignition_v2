@@ -1069,14 +1069,14 @@ All 72 original 10°/15° dives per mode recovered (previously 69 off and 23 on)
 
 **Later:** Structural failure (A7.2) remains deferred. Wing fuel storage, engine groups and spaceplanes remain future work.
 
-**A9 — reusable aircraft braking parachutes (baseline and housings complete; deployment planned).** Planned controls: press **C** to deploy all fitted brake chutes on final approach or during rollout. Hold **B** independently for wheel brakes. At `Vessel.State.RESTING`, the same condition that lets the pilot get out, the chutes automatically repack for the next landing. The pilot need not leave the aircraft or return to the hangar.
+**A9 — reusable aircraft braking parachutes (physics complete through A9.2; visuals and controls planned).** Planned controls: press **C** to deploy all fitted brake chutes on final approach or during rollout. Hold **B** independently for wheel brakes. At `Vessel.State.RESTING`, the same condition that lets the pilot get out, the chutes automatically repack for the next landing. The pilot need not leave the aircraft or return to the hangar.
 
 | Step | Scope and acceptance checks |
 |---|---|
 | A9.0 | **Complete:** six coast and wheel-brake runs from 50 m/s with three wheels loaded. See the measured baseline below. |
 | A9.1a | **Complete:** wall-mounted brake chute pod with a separate rear hatch. Checked the fin and exhaust clearance on Peregrine's upper shoulder. |
 | A9.1b | **Complete:** brake chute tail cone with a recessed circular hatch. Fits both Ravens' existing forward socket and retains the plain cone's 1.20 m length and 1.20 m base diameter. The lighter plain cone remains available. |
-| A9.2 | **Shared physics.** Both parts use `BrakeChuteModule`, independent of staging and spacecraft recovery chutes. Ramp up drag with inflation. Use local air-relative velocity and density, apply the pull at each tether attachment and let the resulting torque act on the aircraft. No drag in vacuum or artificial attitude correction. |
+| A9.2 | **Complete:** shared `BrakeChuteModule`, local tether drag and torque, timed inflation, abort lockout and automatic repacking. Test commands only until A9.4. Initial rollout results below; balancing remains open. |
 | A9.3a | **Canopy and lines.** Share an orange-and-white, vented round canopy with visible seams, suspension lines and a central tether. Use procedural geometry rather than simulated cloth or rope joints. |
 | A9.3b | **Animation.** Open the hatch, extend the tether and inflate the canopy in step with the drag. Trail with the airflow, sag as the aircraft slows, then collapse, retract and close the hatch at rest. Aim for about one second each for deployment and repacking. |
 | A9.4 | **Controls, HUD and saves.** Make **C** remappable. Allow manual deployment while moving in sufficient air, subject to a safe dynamic-pressure limit. Show why a command is blocked. A second press retracts the chutes for a go-around; they cannot deploy again until repacked at rest. Show status only when fitted. Preserve deployment and reuse state across save/load. |
@@ -1118,8 +1118,25 @@ All three braked runs fit the original runway. For the much longer coasts, the t
 
 - **Landing → Brake chute pod** (`brake_chute_pod`): 25 kg, 0.90 m long, 0.32 m diameter. Two shoes hold the shell 25 mm off the wall. On Peregrine the vertical fin occupies the rear centreline. In the fit test the hatch is 0.25 m forward of the fuselage's aft end, 30° off the top towards the right shoulder (60° wall angle). The afterburner stays attached.
 - **Air → Brake chute tail cone** (`brake_chute_tail`): 50 kg complete, replacing the 20 kg plain cone. The same `Top` socket seats on the fuselage `Bottom` with no change in position. On both Ravens the hatch is on the centreline between the engines.
-- Both parts have a closed convex collision hull, a recessed storage well and a separate `Hatch` mesh whose origin marks the outlet. Local −Y points aft. They contribute mass and stowed wind geometry, not a recovery stage or deployed braking force. The pictures show test fits, not a change to stock aircraft (A9.5).
+- Both parts have a closed convex collision hull, a recessed storage well and a separate `Hatch` mesh whose origin marks the outlet. Local −Y points aft. The housing contributes mass and wind geometry, not a recovery stage. The pictures show test fits, not a change to stock aircraft (A9.5).
 - `test_brake_chute_housings` and `test_brake_chute_fit` check dimensions, mass, sockets, saved-design round trips, hangar conflicts, afterburner connections and aft exposure. The flight collision check probes a 4 m cylinder starting 40 mm behind the closed hatch (radius 120 mm for the pod, 200 mm for the cone). This checks the initial exit path, not an inflated canopy or exhaust plume.
+
+##### A9.2 — shared brake chute physics (complete)
+
+`IgnVessel.set_brake_chutes(true)` starts all ready packs. This is the low-level command; the player key and deployment envelope belong to A9.4. Staging never opens a brake chute. Each pack extracts for 0.2 s, then smoothly increases its radius fraction from zero to one over 0.8 s. The part state exposes `brake_chute_state`, `brake_chute_progress` and `brake_chute_open` (radius fraction). A `false` command cuts the pull immediately and leaves the pack spent. Entering `RESTING` starts a one-second repack for used chutes, including aborted deployments. Core snapshots preserve state and progress; the full player save/load workflow remains for A9.4.
+
+Each attachment sees the air-relative motion of the mass centre plus the local velocity from spin. Drag opposes this motion and scales with air density, squared speed and squared radius fraction, using 6 m² per pod and 10 m² per cone. The full lever arm acts about the current mass centre. There is no recovery-chute spin damping, vacuum drag or underwater pull. An oversized combined linear and angular impulse is limited so drag alone cannot add kinetic energy.
+
+**First measurements, not final balance.** `test_brake_chute_rollout` repeats the A9.0 gate at 50 m/s with identical hardware in each pair. Wheel braking starts at the gate in both runs. The second run also commands deployment then, including the full inflation delay. No steering or ATT. Distances are to `RESTING`.
+
+| Test installation | Wheels only | Wheels + chute | Reduction | Max lateral drift with chute |
+|---|---:|---:|---:|---:|
+| Peregrine, right shoulder | 243.23 m | 196.71 m | 19.1% | 6.581 m |
+| Peregrine, mirrored shoulders | 243.28 m | 170.45 m | 29.9% | 0.025 m |
+| Raven, centreline cone | 233.28 m | 183.28 m | 21.4% | 0.078 m |
+| Raven Mk II, centreline cone | 231.11 m | 182.17 m | 21.2% | 0.035 m |
+
+**Decision for A9.3–6:** avoid the unbalanced single shoulder pull on stock Peregrine. The mirrored pair tracks straight, but two full canopies need separation; check the deployment paths before choosing that installation. None of the initial fits meets the 100–150 m and 35% targets. Keep these measurements for tuning rather than applying an aircraft-specific correction. `test_brake_chute_in_flight` checks extraction, partial inflation, abort, snapshot restore and one second of free flight, not a complete airborne approach.
 
 ### 6.10 Map, manoeuvres and transfers
 

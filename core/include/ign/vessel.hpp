@@ -38,6 +38,17 @@ struct Jet {
 
 struct AirState;
 
+// Aircraft only. Timed locally on each part, independent of recovery stages.
+struct BrakeChute {
+	double area = 0.0; // Fully inflated effective drag area, m². Zero if not fitted.
+	Vec3 at; // Tether outlet, vessel axes.
+	enum State { Ready, Opening, Open, Spent, Repacking } state = Ready;
+	double progress = 0.0; // 0..1 through extraction/inflation or repacking.
+	double inflation() const;
+	void step(double dt);
+	void begin_repack();
+};
+
 struct VesselPart {
 	std::string name;
 	Quat turn; // Its own axes to those of the vessel.
@@ -106,6 +117,7 @@ struct VesselPart {
 	Vec3 chute_at;
 	bool chute_armed = false;
 	double chute_open = 0.0; // 0 to 1
+	BrakeChute brake_chute;
 };
 
 struct AirState {
@@ -138,6 +150,8 @@ public:
 	Quat q; // Axes of the vessel to those of the flight.
 	Vec3 momentum; // Spin, in the axes of the flight.
 
+	// Explicit commands: retraction spends the pack until the vessel comes to rest.
+	bool set_brake_chutes(bool deploy);
 	MassProperties mass() const;
 	Vec3 spin() const; // rad/s, axes of the flight.
 	void set_spin(const Vec3 &w);

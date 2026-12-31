@@ -37,6 +37,7 @@ func _notification(what: int) -> void:
 	var axis := Vector3.RIGHT * radius if pod else Vector3.ZERO
 	$Model.position = axis
 	$Hatch.position = axis
+	$BrakeChute.position = axis
 	$Collision.position = axis
 	$Model.mesh = _shells[pod]
 	$Hatch.mesh = _doors[pod]

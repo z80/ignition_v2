@@ -324,10 +324,62 @@ func _lateral(pilot: Pilot, height: float, speed: float, action: StringName, amo
 	return result
 
 
+## The air and ground paths must agree on the pack's clock, including aborts.
+func test_brake_chute_in_flight() -> void:
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 1000.0)
+	var design := ReadyMade.get_design(&"Raven")
+	design.remove([2])
+	var tail := design.attach(&"brake_chute_tail", &"Top", 1, &"Bottom")
+	var part := design.parts[tail].name
+	var plane := design.build()
+	plane.world = world
+	world.add_child(plane)
+	plane.set_process(false)
+	plane.set_physics_process(false)
+	while not plane.core.is_shape_ready():
+		await tree.process_frame
+	var axes := Basis(Vector3.RIGHT, Vector3.FORWARD, Vector3.UP)
+	var pose := Transform3D(axes, Vector3.ZERO)
+	var core := plane.core
+	core.hold = IgnVessel.HOLD_OFF
+	core.from_body(world, pose, Vector3.FORWARD * 60.0, Vector3.ZERO)
+	core.activate_stage()
+	core.throttle = 0.0
+	check(plane.chute_is_closed(), "staging does not open the brake chute")
+	var plain := core.copy()
+	check(core.set_brake_chutes(true) and not plane.chute_is_closed(), "explicit airborne deployment")
+	check(core.fly(world, 0.2), "extract bag")
+	check_near(core.get_part_state(part).brake_chute_open, 0.0, 0.0001, "no initial drag area")
+	check(core.fly(world, 0.4), "inflate in free flight")
+	var saved := core.write()
+	check_near(core.get_part_state(part).brake_chute_open, 0.5, 0.0001, "half radius after 0.6 s")
+	check(core.set_brake_chutes(false) and plane.chute_is_closed(), "go-around removes drag")
+	check(not core.set_brake_chutes(true), "no midair reuse")
+	var spent := core.write()
+	core.read(saved)
+	check_near(core.get_part_state(part).brake_chute_open, 0.5, 0.0001, "partial inflation restored")
+	check(core.fly(world, 0.4) and plain.fly(world, 1.0), "matched one-second glide")
+	var state := core.get_part_state(part)
+	check(state.brake_chute_state == BrakeChuteModule.State.OPEN and state.brake_chute_open == 1.0, "fully open")
+	check(not state.chute_armed and state.chute_open == 0.0, "no recovery chute state")
+	check(core.get_ground_velocity(world).length() < plain.get_ground_velocity(world).length() - 0.5, "slower than stowed")
+	core.read(spent)
+	check(not core.set_brake_chutes(true), "restoring a spent pack does not refill it")
+	plane.free()
+
+
 ## A9.0: measure unpowered rollout at the home airfield. The game runway is
 ## too short for a coast. Repeat its centre 400 m and widen only the test slab
 ## so the aircraft can drift without steering or running onto the grass.
 func test_jet_rollout() -> void:
+	await _compare_rollouts(false)
+
+
+func test_brake_chute_rollout() -> void:
+	await _compare_rollouts(true)
+
+
+func _compare_rollouts(fitted: bool) -> void:
 	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.24)
 	var strip := preload("res://world/runway.gd").new()
 	strip.position.x = 80.0
@@ -353,18 +405,46 @@ func test_jet_rollout() -> void:
 	Engine.physics_ticks_per_second = HZ * 16
 	Engine.time_scale = 16.0
 	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
-		var braked := await _rollout(title, strip.position + strip.START, true)
-		var coast := await _rollout(title, strip.position + strip.START, false)
-		check(coast > braked and braked > 0.0, "%s: wheel brakes shorten the roll" % title)
+		var design := ReadyMade.get_design(title)
+		var start: Vector3 = strip.position + strip.START
+		if fitted:
+			# A9.1 fit fixtures, not changes to the stock aircraft.
+			if title == &"Peregrine":
+				# Test one shoulder first, then cancel its yaw with a mirrored pair.
+				var right := design.put_around(&"brake_chute_pod", 1, 1, deg_to_rad(60), 0.25)[0]
+				design.order_stages()
+				var single := await _rollout(design, start, true)
+				var pulled := await _rollout(design, start, true, true)
+				check(pulled > 0.0 and pulled < single, "single pod shortens the roll")
+				var left := design.add(&"brake_chute_pod", 1, VesselDesign.mirror_at(design.parts[right].at))
+				design.parts[left].reflected = true
+				design.link_mirror(right, left, 1)
+				check(design.find_conflicts().is_empty(), "paired pods fit beside the fin")
+			else:
+				design.remove([2])
+				design.attach(&"brake_chute_tail", &"Top", 1, &"Bottom")
+			design.order_stages()
+		var braked := await _rollout(design, start, true)
+		if fitted:
+			var both := await _rollout(design, start, true, true)
+			check(both > 0.0 and both < braked, "%s: deploying the chute shortens the roll" % title)
+		else:
+			var coast := await _rollout(design, start, false)
+			check(coast > braked and braked > 0.0, "%s: wheel brakes shorten the roll" % title)
 	Engine.physics_ticks_per_second = old_rate
 	Engine.time_scale = old_scale
 
 
-func _rollout(title: StringName, origin: Vector3, brake: bool) -> float:
-	var label := "%s %s" % [title, "brakes" if brake else "coast"]
-	var plane := ReadyMade.get_design(title).build()
+func _rollout(design: VesselDesign, origin: Vector3, brake: bool, deploy := false) -> float:
+	var label := "%s %s" % [design.title, "brakes" if brake else "coast"]
+	if deploy:
+		label += " + chute"
+	var plane := design.build()
 	plane.world = world
 	world.add_child(plane)
+	var packs := plane.find_children("*", "BrakeChuteModule", true, false)
+	if not packs.is_empty():
+		label += " (%d fitted)" % packs.size()
 	plane.set_process(false)
 	while not plane.core.is_shape_ready():
 		await tree.process_frame
@@ -391,6 +471,8 @@ func _rollout(title: StringName, origin: Vector3, brake: bool) -> float:
 	check_near(speed, 50.0, 0.01, label + ": entry speed after suspension settles")
 	check(plane.wheels_down == 3, label + ": all wheels loaded at entry")
 	plane.brakes = brake
+	if deploy:
+		check(plane.core.set_brake_chutes(true), label + ": deploy at measurement gate")
 
 	# Report a single-tick peak and a rolling quarter-second peak separately.
 	const WINDOW := HZ / 4
@@ -422,10 +504,24 @@ func _rollout(title: StringName, origin: Vector3, brake: bool) -> float:
 			# Translate only along the strip; retain lateral drift, pose and velocities.
 			plane.global_position.z += 400.0
 			offset += 400.0
-	print("A9.0 %s: %.2f m, RESTING %.2f s, peak %.2f m/s², 250 ms %.2f m/s², lateral %.3f m" % [
+	print("Rollout %s: %.2f m, RESTING %.2f s, peak %.2f m/s², 250 ms %.2f m/s², lateral %.3f m" % [
 		label, distance, elapsed, peak, sustained, drift])
 	check(not plane._waits and grounded, label + ": uninterrupted ground roll")
 	check(plane.is_resting and plane.wheels_down == 3, label + ": parked on all wheels")
-	check(not brake or (offset == 0.0 and drift < 1.0), label + ": brakes stop within the original strip")
+	if brake:
+		if deploy and packs.size() == 1 and packs[0].get_parent().goes_on_walls:
+			# Diagnostic, not a stock fit: an unopposed off-axis pull should turn the jet.
+			check(offset == 0.0 and drift > 1.0 and drift < 10.0, label + ": asymmetric yaw on strip")
+		else:
+			check(offset == 0.0 and drift < 1.0, label + ": stable tracking within original strip")
+	if deploy and plane.is_resting:
+		for pack in packs:
+			var state := plane.core.get_part_state(pack.get_parent().name)
+			check(state.brake_chute_state == BrakeChuteModule.State.REPACKING, label + ": stop starts repack")
+		check(not plane.core.set_brake_chutes(true), label + ": cannot interrupt repack")
+		# The track clock is frozen during the benchmark. Advance parked time explicitly.
+		world.time_days += 1.1 / 86400.0
+		plane.core.keep(world)
+		check(plane.core.set_brake_chutes(true), label + ": same pack available again")
 	plane.free()
 	return distance
