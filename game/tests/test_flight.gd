@@ -930,6 +930,89 @@ func test_skylark_steering_and_brakes() -> void:
 	check(wash.get_wind(near).is_zero_approx(), "stopped propeller makes no wind")
 
 
+## One fixed field stone under a loaded wheel. Isolate it from terrain slopes
+## using the runway and the same convex mesh and friction as SurfaceView.
+func test_skylark_small_rock() -> void:
+	await _roll_over_stone(&"Skylark", 30.0, 0.18, 18.0, 0)
+
+
+func test_skylark_nose_small_rock() -> void:
+	await _roll_over_stone(&"Skylark", 30.0, 0.18, 18.0, 2)
+
+
+func test_peregrine_small_rock() -> void:
+	await _roll_over_stone(&"Peregrine", 50.0, 0.14, 27.0, 1)
+
+
+func _roll_over_stone(craft: StringName, speed: float, height: float, distance: float, index: int) -> void:
+	scene.design = ReadyMade.get_design(craft)
+	scene.start_again()
+	var strip: Node3D = scene._strip
+	for i in 12:
+		await tree.physics_frame
+	vessel.core.is_shape_ready()
+	scene.pilot.set_process(false)
+	var wheel := vessel.landing_gear[index]
+	check(wheel.nose == (index == 2), "expected nose or main wheel")
+	var hub := strip.to_local(wheel.global_transform * Vector3(wheel.axle))
+	var mesh: Mesh = preload("res://world/nature/stone_1.res")
+	var hull := mesh.create_convex_shape(true, true)
+	var top := Vector3.ZERO
+	for point in hull.points:
+		if point.y > top.y:
+			top = point
+	# Centre the highest vertex on the wheel track at the specified exposure.
+	var scale := height / top.y
+	hull.points = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * scale), Vector3.ZERO) * hull.points
+	var stone := StaticBody3D.new()
+	stone.physics_material_override = PhysicsMaterial.new()
+	stone.physics_material_override.friction = 0.8
+	var collision := CollisionShape3D.new()
+	collision.shape = hull
+	stone.add_child(collision)
+	var target := Vector3(hub.x, height, hub.z - distance)
+	stone.position = target - top * scale
+	strip.add_child(stone)
+
+	var forward := -strip.global_basis.z
+	vessel.core.from_body(world, vessel.global_transform, forward * speed, Vector3.ZERO)
+	vessel._change_state(Vessel.State.TOUCHING)
+	var last := vessel.linear_velocity
+	var peak := 0.0
+	var loaded := false
+	var initial_hub := 0.0
+	var initial_center := 0.0
+	var wheel_rise := 0.0
+	var body_rise := 0.0
+	var settled := 0
+	for i in 450:
+		await tree.physics_frame
+		if vessel.state == Vessel.State.DESTROYED:
+			break
+		hub = strip.to_local(wheel.global_transform * Vector3(wheel.axle))
+		var center := strip.to_local(vessel.to_global(vessel.center_of_mass))
+		var passed := target.z - hub.z
+		if passed < -2.0:
+			loaded = vessel.wheels_down == 3 and vessel.linear_velocity.dot(forward) > speed * 0.95
+			initial_hub = hub.y
+			initial_center = center.y
+		else:
+			peak = maxf(peak, vessel.linear_velocity.distance_to(last))
+			wheel_rise = maxf(wheel_rise, hub.y - initial_hub)
+			body_rise = maxf(body_rise, center.y - initial_center)
+		last = vessel.linear_velocity
+		settled = settled + 1 if passed > 22.0 and vessel.wheels_down == 3 else 0
+		if settled >= 12:
+			break
+	var report := "%s gear %d: peak %.2f m/s, hub rise %.2f m, centre rise %.2f m" % [
+		craft, index, peak, wheel_rise, body_rise]
+	print(report)
+	check(loaded, "entered at speed on three wheels")
+	check(vessel.state != Vessel.State.DESTROYED and settled >= 12, "rolled clear and settled: " + report)
+	check(peak < 5.0 and body_rise < 0.35, "limited jolt and airframe bounce: " + report)
+	check(wheel_rise > 0.02 and wheel_rise < (0.35 if craft == &"Skylark" and index == 0 else 1.0), "wheel clears rock: " + report)
+
+
 ## A test pilot, not a flight mode. Use only normalised controls, throttle and brakes.
 ## Runway coordinates: positive X to the west, positive Z to the south. Left pattern
 ## over low ground, two 290 m turns connected by the downwind leg, final from south.

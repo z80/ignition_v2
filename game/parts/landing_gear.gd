@@ -1,7 +1,7 @@
 @tool
 extends RocketPart
 ## Fixed tricycle gear. The axle is aligned with the fuselage even on a splayed leg.
-## The small solid hub is a bump stop; the tyre contacts the ground by ray.
+## The solid wedge is a bump stop; the tyre contacts the ground by ray.
 
 const TYRE := 0.24
 const STROKE := 0.155
@@ -14,6 +14,7 @@ var frame := Basis.IDENTITY
 var roller: Node3D
 var touching := false
 static var _meshes := {}
+static var _skid: ConvexPolygonShape3D
 
 
 func _notification(what: int) -> void:
@@ -40,8 +41,38 @@ func _notification(what: int) -> void:
 		var pin := _cylinder(roller, 0.016, 0.17, 0, dark)
 		pin.position.y = side * 0.11
 	$Hub.position = axle
-	frame = Basis(Vector3.UP, -PI / 2 if nose else -PI / 4)
+	_set_frame(Basis(Vector3.UP, -PI / 2 if nose else -PI / 4))
+
+
+## A narrow skid at the old hub's lowest point, 5 mm beyond full stroke.
+## The lower face climbs small obstructions; the steeper tip meets taller ones.
+## Extrude the side profile across the tyre, in aircraft axes (+Y forward, +Z up).
+static func _bump_stop() -> ConvexPolygonShape3D:
+	var floor_z := STROKE - TYRE + 0.005
+	var front := Vector2(0.04, floor_z)
+	var knee := front + Vector2(1, tan(deg_to_rad(3.5))) * 0.95
+	var tip := knee + Vector2(1, tan(deg_to_rad(7.0))) * 0.36
+	var rear := Vector2(-front.x, floor_z)
+	var back := rear + Vector2(-1, tan(deg_to_rad(25.0))) * 0.18
+	var profile := [back, rear, front, knee, tip, Vector2(back.x, tip.y)]
+	var points := PackedVector3Array()
+	for side in [-0.08, 0.08]:
+		for p: Vector2 in profile:
+			points.append(Vector3(side, p.x, p.y))
+	var hull := ConvexPolygonShape3D.new()
+	hull.points = points
+	return hull
+
+
+func _set_frame(axes: Basis) -> void:
+	frame = axes
 	roller.basis = frame
+	# Mounting a mirrored part may have reflected its convex hull. Both wheels
+	# need the same upright, forward-facing profile, independent of leg splay.
+	if not _skid:
+		_skid = _bump_stop()
+	$Hub.shape = _skid
+	$Hub.basis = frame
 
 
 func _cylinder(parent: Node3D, r: float, length: float, x: float, tint: Color) -> MeshInstance3D:
@@ -67,8 +98,7 @@ func _cylinder(parent: Node3D, r: float, length: float, x: float, tint: Color) -
 
 
 func align_axle(place: Transform3D) -> void:
-	frame = place.basis.inverse()
-	roller.basis = frame
+	_set_frame(place.basis.inverse())
 
 
 func describe(place: Transform3D) -> Dictionary:

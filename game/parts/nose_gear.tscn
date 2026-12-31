@@ -2,9 +2,6 @@
 
 [ext_resource type="Script" path="res://parts/landing_gear.gd" id="gear"]
 
-[sub_resource type="SphereShape3D" id="hub"]
-radius = 0.08
-
 [node name="NoseGear" type="Node3D"]
 script = ExtResource("gear")
 title = "Steerable nose gear"
@@ -18,4 +15,3 @@ goes_on_walls = true
 nose = true
 
 [node name="Hub" type="CollisionShape3D" parent="."]
-shape = SubResource("hub")
