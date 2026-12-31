@@ -36,6 +36,23 @@ Open the folder `game` in Godot. F5 starts the game with its main menu, F6 the o
 | `uv run scons` | Builds the extension; an open editor takes it over |
 | `uv run scons target=template_release` | Extension for exported games |
 
+## Jet intake regression checks
+
+Build the debug extension first. From the repository root, use the Godot console executable configured above to run the focused checks. In PowerShell:
+
+```powershell
+$godot = Get-Content .\godot.local -First 1
+& $godot --headless --path game res://tests/run_tests.tscn -- modular_intake stock_intake_fit jet_intake_preview brake_chute_legacy_saves
+```
+
+Read the output for script errors as well as the final pass count. The test runner matches substrings in test names. `modular_intake` covers geometry, the hangar and flight displays, loss of either scoop, in-flight reloads and the matched flight comparisons. Add `brake_chute_approaches`, `brake_chute_field`, `brake_chute_go_around`, `brake_chute_stop_and_go` and `jet_restart_after_reboarding` for longer runway trials.
+
+- New stock designs come from `game/hangar/ready_made.gd`. Keep the original `jet_fuselage` ID and its integral scoops available for saved aircraft. Only `jet_fuselage_clean` requires separate intake hardware.
+- Preserve `game/tests/a10_jets.json` as the pre-conversion control group. The tests load those saved layouts and the current stock designs under the **same** engine and wind model. Do not regenerate the reference from new stock when tuning parts.
+- Intake type, capacity and thermal limits come from the part definitions. The flight save restores surviving part identities and state. Check both the in-flight vessel and the separate launch blueprint after a failure. Reloading the flight must not recreate a lost scoop.
+
+See [the flight comparisons](../design.md#a116--matched-flight-testing-and-balance-complete) and the [player guide](playing.md#jet-intakes).
+
 ## Exporting
 
 *Project, Export, Windows Desktop, Export Project*, without *Export With Debug*. The extension for exported games is

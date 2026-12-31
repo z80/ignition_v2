@@ -1144,6 +1144,12 @@ func test_brake_chute_legacy_saves() -> void:
 		var old := {"vessel": {"name": String(title)}}
 		var upgraded := VesselDesign.from_dictionary(scene._upgrade(old).design)
 		check_equal(upgraded.to_dictionary(), scene.design.to_dictionary(), title + ": name-only save stays unchanged")
+		check_equal(upgraded.parts[1].id, &"jet_fuselage", title + ": original integral body")
+		var saved_jet := vessel.write()
+		saved_jet.erase("design")
+		scene._read(scene._upgrade({"vessel": saved_jet, "in_vessel": true, "time_days": saved.time_days}))
+		check_equal(vessel.core.get_part_names().size(), upgraded.parts.size(), title + ": old flight retains its parts")
+		check_equal(vessel.design.to_dictionary(), upgraded.to_dictionary(), title + ": old flight retains its blueprint")
 		check(not vessel.has_airbrakes(), title + ": no retrofit on a pre-A9 save")
 		scene.design = ReadyMade.get_design(title, true, false)
 		scene.start_again()
@@ -1152,6 +1158,77 @@ func test_brake_chute_legacy_saves() -> void:
 		check(not vessel.has_airbrakes() and not vessel.brake_chute_status().is_empty(), title + ": saved A9 design keeps chutes only")
 		check(ReadyMade.get_design(title).parts.any(func(part: VesselDesign.Part) -> bool:
 			return part.id in [&"brake_chute_pod", &"brake_chute_tail"]), "new stock design still equipped")
+
+
+## A11.7: round-trip the game scene, not just a copy of the flight core.
+## The saved vessel's surviving parts may differ from its launch blueprint.
+func test_modular_intake_flight_reload() -> void:
+	var fleet: Array = JSON.parse_string(FileAccess.get_file_as_string("res://tests/a10_jets.json"))
+	var legacy := VesselDesign.from_dictionary(fleet[0])
+	legacy.title = "Custom integral jet"
+	_start_intake_flight(legacy)
+	_check_intake_reload("legacy", 1.0)
+	check_equal(vessel.design.parts[1].id, &"jet_fuselage", "saved integral body, not new stock")
+	var custom := ReadyMade.get_design(&"Raven Mk II")
+	custom.title = "Mixed cones"
+	var cone := custom.parts.find_custom(func(p: VesselDesign.Part) -> bool: return p.id == &"intake_adjustable")
+	custom.parts[cone].id = &"intake_fixed"
+	_start_intake_flight(VesselDesign.from_dictionary(JSON.parse_string(JSON.stringify(custom.to_dictionary()))))
+	_check_intake_reload("mixed", 1.0)
+	check_equal(vessel.design.parts[cone].id, &"intake_fixed", "custom cone retained")
+	check_equal(vessel.design.title, custom.title, "custom title retained")
+	_start_intake_flight(ReadyMade.get_design(&"Peregrine"))
+	var names: Array[StringName] = []
+	for part in vessel.design.parts:
+		if part.id == &"intake_side":
+			names.append(StringName(part.name))
+	check_equal(names.size(), 2, "fresh paired scoops")
+	_check_intake_reload("paired", 1.0)
+	for i in names.size():
+		var snapshot := vessel.core.write()
+		for part: Dictionary in snapshot.parts:
+			if part.name == String(names[i]):
+				part.temperature = vessel.core.get_part_state(names[i]).failure_temperature + 1.0
+		vessel.core.read(snapshot)
+		vessel._break_hot_parts()
+		_check_intake_reload("lost %d" % (i + 1), 0.5 if i == 0 else 0.0)
+		for j in names.size():
+			check_equal(vessel.core.get_part_names().has(String(names[j])), j > i, "only surviving scoops restored")
+			check_equal(vessel.core.get_open_nacelles().has(names[j]), j > i, "only surviving ducts open")
+		check_equal(scene.design.parts.filter(func(p: VesselDesign.Part) -> bool: return p.id == &"intake_side").size(), 2,
+			"damage does not rewrite the launch blueprint")
+
+
+func _start_intake_flight(design: VesselDesign) -> void:
+	scene._empty_world()
+	scene.design = design
+	scene.start_again()
+	var pose := vessel.global_transform
+	pose.origin += pose.basis.z * 1500.0
+	vessel.core.from_body(world, pose, pose.basis.y * 238.0, Vector3.ZERO)
+	vessel._change_state(Vessel.State.FLYING)
+	vessel.core.activate_stage()
+	vessel.core.throttle = 0.75
+	vessel.gear_up = true
+	vessel._update_shape()
+	vessel._update_instruments()
+
+
+func _check_intake_reload(label: String, supply: float) -> void:
+	vessel.core.get_push(world, 0.0)
+	var before := vessel.core.get_instruments(world)
+	var names := vessel.core.get_part_names()
+	check_near(before.air_supply, supply, 0.0001, label + ": supply before reload")
+	_reload_chute_flight()
+	check(vessel.state == Vessel.State.FLYING and vessel.gear_up, label + ": resumed in flight")
+	check_equal(vessel.core.get_part_names(), names, label + ": saved part identities")
+	vessel.core.get_push(world, 0.0)
+	var restored := vessel.core.get_instruments(world)
+	check_near(restored.air_supply, supply, 0.0001, label + ": supply after reload")
+	check_near(restored.jet_thrust, before.jet_thrust, 0.1, label + ": thrust preserved")
+	check_equal(restored.jet_thrust > 0, supply > 0, label + ": needs air to run")
+	check_near(restored.total_fuel, before.total_fuel, 0.001, label + ": fuel preserved")
+	check_equal(FlightHud.intake_line(restored), FlightHud.intake_line(before), label + ": warning restored")
 
 
 func _start_airbrake_trial() -> void:
@@ -1707,7 +1784,7 @@ func test_jet_restart_after_reboarding() -> void:
 	var rate := Engine.physics_ticks_per_second
 	Engine.physics_ticks_per_second = rate * 4
 	Engine.time_scale = 4.0
-	for title: StringName in [&"Peregrine", &"Raven"]:
+	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
 		_start_chute_trials(title)
 		_jet_key(&"stage")
 		_jet_key(&"throttle_cut")

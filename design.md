@@ -1323,7 +1323,7 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 
 `test_stock_airbrake_fit` sweeps the panel hulls against the other parts’ collision shapes in 1° steps, checks the aft chute exit paths and measures panel clearance above a flat runway at 5° nose up with fully compressed main struts. This is not a guarantee on uneven terrain or at higher pitch. `test_stock_airbrake_trim` checks power-off trim at 120 m/s and 300 m with gear up. The centre of mass stayed ahead of the main axle at full, quarter and empty tanks. Runway figures are from scripted boosted departures on the 500 m strip, not minimum takeoff distances. All three also completed the two-stop test; the test pilot eases off during the twins’ initial climb to keep the hop low. A10.6 will compare braking performance on the fitted jets.
 
-**A11 — modular jet air intakes (complete through A11.6; final regressions and documentation next).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. A10.6–7 remain separate; the A11.0 snapshot preserves the pre-conversion control group.
+**A11 — modular jet air intakes (complete through A11.7; optional variants deferred).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. A10.6–7 remain separate; the A11.0 snapshot preserves the pre-conversion control group.
 
 | Stage | Work and acceptance checks |
 |---|---|
@@ -1335,7 +1335,7 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 | A11.4 | **Complete:** stage demand, capacity, supply and Mach-dependent recovery. Pilot warnings follow intake loss under power. No extra controls. |
 | A11.5 | **Complete:** mirrored SI-1s on Peregrine and only the existing nacelle cones on both Ravens. Checked fit, trim, control authority and runway operation. Skylark unchanged. |
 | A11.6 | **Complete:** matched drag and powered flights, Peregrine intake-only and tail comparisons, and left/right scoop failures. Retained the current tuning. |
-| A11.7 | **Regression and documentation.** Verify old name-only saves, custom blueprints and in-flight reloads. Repeat takeoff, approach, combined braking and reboarding checks. Publish comparisons and update the building and flying guides. |
+| A11.7 | **Complete:** verified name-only saves, custom jets, damaged in-flight reloads, takeoff, approaches, braking and reboarding. Published comparisons and updated both guides. |
 | A11.x | **Optional later variants.** SI-2 supersonic ramp, SI-3 recessed duct and SI-4 heavy scoop. Only SI-1 is in the initial scope. |
 
 **Sizing assumptions for testing.** Start with a 245 kg dry fuselage and 15 kg per SI-1. This preserves Peregrine’s original 275 kg combined dry mass but moves some mass to the scoops. Each Raven would shed 30 kg. Verify balance rather than assuming the centre of mass stays fixed.
@@ -1488,6 +1488,22 @@ At 340 m/s the original 16° rudder travel no longer met the manual track-change
 Separate boosted Mach 1 rudder pulses from trimmed flight turned the damaged jet both ways. Peak sideslip stayed below 2.83° and bank magnitude below 4.65°. Right scoop lost, right rudder gave a 0.437° track change, slightly below the intact 0.45° target. The intact jet still passes that test. Accept the slight reduction rather than increasing healthy rudder authority. The damaged jet could not sustain Mach 1 dry; no emergency landing claim is made.
 
 **Balance decision.** Keep the current inlet losses, recovery curves, engine ratings and controls. All three jets accelerate faster, but the twins retain a clear advantage over Peregrine. Fuel burned over the faster 60 s runs rose by 2.5–8.0%, below the 15% regression guard. This is not a comparison at equal cruise speed.
+
+##### A11.7 — final regression and compatibility (complete)
+
+**Save compatibility.** The scene-level tests upgrade name-only flights for all three jets and restore the original part identities, including the integral fuselage. A9 chute-only saves keep their old layouts. In-flight round trips cover a renamed integral Peregrine, a custom Raven Mk II with one fixed and one adjustable cone, and a current Peregrine with two, one or no surviving SI-1s. The tests serialize and restore the game scene in memory, checking fuel, thrust, gear, intake supply, HUD warnings and surviving open ducts. Reloading a damaged flight does not restore lost scoops or modify the undamaged launch blueprint. Older custom jets that never had a physical intake or integral tank still require a retrofit.
+
+**Landing regression.** Start short final at 60 m/s. Deploy the chute below 4.5 m or at first wheel contact, then hold B after contact for wheel brakes and airbrakes. Distances below are metres from first contact to parking, not from chute deployment. Repeat the early deployment after reboarding and the touchdown deployment after reloading. The field lane is 34 m off the runway on level airfield soil.
+
+| Jet | Before contact | At contact | Reboarded | Reloaded | Field, early |
+|---|---:|---:|---:|---:|---:|
+| Peregrine | 121.99 | 161.16 | 121.22 | 161.12 | 116.76 |
+| Raven | 129.35 | 150.50 | 126.82 | 150.14 | 123.70 |
+| Raven Mk II | 129.99 | 149.64 | 126.55 | 149.39 | 124.74 |
+
+All 15 approaches ended parked on three wheels, followed by automatic repacking. Touchdown speeds differed, so these are examples rather than a controlled measure of chute efficiency. Each jet also completed a boosted departure, a go-around and a two-stop runway trial. After reboarding, each rolled at least 50 m with no more than 0.01° reported heading change. These checks do not establish clearance on arbitrary rough terrain or replace the separate A10.6–7 airbrake work.
+
+**Verification.** All 130 simulation core tests passed. The 51 selected Godot tests passed with 9,942 checks and no reported script errors. These were headless game regressions, not an exported-build test. See the [building guide](docs/building.md#jet-intake-regression-checks) for repeatable checks and the [flying guide](docs/playing.md#jet-intakes) for setup, warnings and landing examples. The optional A11.x variants remain outside this milestone.
 
 ### 6.10 Map, manoeuvres and transfers
 

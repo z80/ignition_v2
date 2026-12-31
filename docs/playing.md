@@ -123,6 +123,8 @@ This is one test at 40 m/s in sea-level air and 5° angle of attack, without eng
 
 **Compare power in the hangar.** Under **Stages**, compare **Dry** (afterburner off) with **Boost** (on). Both start at full throttle at rest in sea-level air. **Thrust / weight** compares engine push with the aircraft's weight; **Fuel flow** is kilograms used each second. Drag **Fuel** in the wind tunnel to preview how lighter tanks raise thrust / weight but shorten endurance. Empty tanks give no thrust. This doesn't change launch fuel or predict range in flight.
 
+### Jet intakes
+
 **Choose an intake.** Under **Engines**, mount the SI-1 on a tank wall. The circular intakes fit either a wall or the free front socket of a turbojet. For a nacelle, put the turbojet on the wall first, then snap the intake to its nose. On the new Peregrine, remove the mirrored SI-1 pair before trying a single adjustable intake on top of the fuselage just behind the cockpit. No ductwork is needed.
 
 | Intake | Mass | Price | Static power | Mach cutoff |
@@ -134,19 +136,21 @@ This is one test at 40 m/s in sea-level air and 5° angle of attack, without eng
 
 ![Stock jet intake installations: Peregrine, Raven and Raven Mk II](images/intake-stock.jpg)
 
-**Stock jets.** Peregrine uses two mirrored SI-1s just behind the cockpit. Raven and Raven Mk II each use one adjustable cone per engine and no fuselage scoops. Open a new ready-made jet to try these layouts; existing saved aircraft keep their original parts.
+**Stock jets.** Peregrine uses two mirrored SI-1s just behind the cockpit. Raven and Raven Mk II each use one adjustable cone per engine and no fuselage scoops. Open a new ready-made jet to try these layouts; existing saved aircraft keep their original parts. The photo shows the intake layout before the Peregrine fin and chute pods moved aft.
 
 **Clean jet fuselage:** fit two SI-1s per turbojet using Mirror, or one full intake per jet. Losing one scoop from a single jet’s pair halves thrust and fuel flow. Losing both stops thrust. Extra scoops add mass and drag, not more power. Nose-mounted intakes serve only their own engines. The remaining running jets share the wall intakes, never across docking ports.
 
-The original **Jet fuselage** still has built-in scoops. Installing any separate intake replaces that supply. A Mach cutoff is not a guaranteed top speed.
+The original **Jet fuselage** still has built-in scoops. Installing any separate intake replaces that supply. If an older custom jet has neither this fuselage nor any intake hardware, fit an intake before flying. A Mach cutoff is not a guaranteed top speed.
 
 In **Stages → Jet preview**, drag **Mach** and altitude to compare power and endurance without changing the wind tunnel or launch conditions. Check **Capacity** against **Demand**: each running jet needs one unit. **Recovery** shows how much power the intakes deliver at that Mach before altitude and boost are applied. It can rise above 1.00× as speed builds. **Intake cutoff** means the inlets have reached their speed limit, not that parts are missing.
 
-Under power, the flight panel shows **Intake air · LOW** with the remaining supply percentage or **NO SUPPLY** if none remains. The warning clears when you cut throttle or have full supply again.
+Under power, the flight panel shows **Intake air · LOW** with the remaining supply percentage or **NO SUPPLY** if none remains. The warning clears when you cut throttle or have full supply again. Cutting power hides the warning; it does not repair a lost intake. Saving and reloading the flight preserves the damage, not just the original blueprint.
+
+**If a scoop fails:** with one SI-1 left, Peregrine can still turn and fly level in the tested conditions, but it cannot sustain Mach 1 on dry thrust. Leave more room to accelerate and line up early. With no air supply the jet cannot produce thrust. Keep the airbrakes and chute stowed until the landing area is within gliding reach.
 
 Watch the adjustable spike slide aft between Mach 1.2 and 3.2. Bypass works automatically; **J** still controls only the afterburner.
 
-**Build your own jet.** Start with the *Jet cockpit* in *Cabins*, add the *Jet fuselage* from *Tanks* and mount the *Turbojet* from *Engines* at the rear. The *Afterburner* snaps onto the nozzle and is optional. It gives 55% more thrust but uses 2.4 times as much fuel. Use the same landing gear and control roles as on Skylark. The *Swept wing* in *Air* has a thin, sharp section: drag its front tip for leading-edge sweep and its rear tip for tip chord. Recheck balance when adding or removing the afterburner.
+**Build your own jet.** Start with the *Jet cockpit* in *Cabins*, add the *Clean jet fuselage* from *Tanks* and mount the *Turbojet* from *Engines* at the rear. Enable **Mirror** and fit an SI-1 on the side just behind the cockpit, ahead of the wing roots. Confirm **100%** supply in Stages. The *Afterburner* snaps onto the nozzle and is optional. It gives 55% more thrust but uses 2.4 times as much fuel. Use the same landing gear and control roles as on Skylark. The *Swept wing* in *Air* has a thin, sharp section: drag its front tip for leading-edge sweep and its rear tip for tip chord. Recheck balance when adding or removing the afterburner.
 
 **Fit brake chutes.** With a centreline engine, keep the exhaust clear. Use *Landing → Brake chute pod* and mirror a pair on the upper sides of the fuselage, clear of the fin. A lone side pod pulls the aircraft off course. With twin engines and a free centreline tail, replace the plain cone with *Air → Brake chute tail cone*. Leave a clear path behind each hatch.
 
@@ -251,7 +255,17 @@ says so, wait for the highest point, and burn again until the orbit is round.
 
 **Chute won't open?** Check the HUD. **TOO FAST** means slow down first; the limit depends on air density and is about 90 m/s at sea level. **TOO SLOW** means airspeed is below 5 m/s. **THIN AIR** means the air is not dense enough. A blocked attempt doesn't use the pack.
 
-**How much room?** Measured from 50 m/s with all three wheels on the level runway, including opening time:
+**How much room?** In the current stock jets, starting short final at 60 m/s and holding **B** from touchdown, the following distances were measured **from first wheel contact to a stop**. The early deployment runs used **C** just before touchdown, not high on approach.
+
+| Jet | Deploy at touchdown | Deploy just before touchdown |
+|---|---:|---:|
+| Peregrine | 161 m | 122 m |
+| Raven | 151 m | 129 m |
+| Raven Mk II | 150 m | 130 m |
+
+Touchdown speeds varied. Leave extra room for the flare and unexpected bounces. Off the runway, look for a flat, clear stretch. A chute cannot protect the gear from large rocks or a hard touchdown. [Test conditions and repeat landings](../design.md#a117--final-regression-and-compatibility-complete).
+
+**Older jets without airbrakes.** For comparison, these A9 measurements started at 50 m/s with all three wheels already on the level runway, including chute opening time:
 
 | Stock jet | Wheels only | Chute only | Both together |
 |---|---:|---:|---:|
@@ -259,7 +273,7 @@ says so, wait for the highest point, and burn again until the orbit is round.
 | Raven | 233 m | 455 m | 145 m |
 | Raven Mk II | 231 m | 453 m | 145 m |
 
-These are ground rolls, not runway-length guarantees. Touching down faster or braking late needs more space. In the short-final tests at 60 m/s, deploying at contact took about 157–162 m on the ground; deploying just before contact took about 124–130 m. Off the runway, look for a flat, clear stretch. The chute shortens the roll but won’t protect the gear from large rocks or a hard touchdown. [Test conditions and full results](../design.md#a96--flight-tests-and-braking-balance-complete).
+These older ground rolls do not predict how much runway the new jets need. [A9 test conditions and full results](../design.md#a96--flight-tests-and-braking-balance-complete).
 
 ### Launch, landing, and home again
 
