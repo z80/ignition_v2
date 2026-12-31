@@ -1323,7 +1323,7 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 
 `test_stock_airbrake_fit` sweeps the panel hulls against the other parts’ collision shapes in 1° steps, checks the aft chute exit paths and measures panel clearance above a flat runway at 5° nose up with fully compressed main struts. This is not a guarantee on uneven terrain or at higher pitch. `test_stock_airbrake_trim` checks power-off trim at 120 m/s and 300 m with gear up. The centre of mass stayed ahead of the main axle at full, quarter and empty tanks. Runway figures are from scripted boosted departures on the 500 m strip, not minimum takeoff distances. All three also completed the two-stop test; the test pilot eases off during the twins’ initial climb to keep the hop low. A10.6 will compare braking performance on the fitted jets.
 
-**A11 — modular jet air intakes (complete through A11.13; regressions and guides next).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. A10.6–7 remain separate; the A11.0 snapshot preserves the pre-conversion control group.
+**A11 — modular jet air intakes (complete through A11.14).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. A10.6–7 remain separate; the A11.0 snapshot preserves the pre-conversion control group.
 
 | Stage | Work and acceptance checks |
 |---|---|
@@ -1342,7 +1342,7 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 | A11.11 | **Complete:** matched both Peregrines, tested powered handling, simulated SI-4 loss, and checked full compression, flare, stone crossings and field landings. Retained current tuning. |
 | A11.12 | **Complete:** SI-2 automatic supersonic ramp, 22 kg and half a unit per scoop. Compared paired SI-1 and SI-2 installations, verified recovery through Mach 3, damage and reload. |
 | A11.13 | **Complete:** SI-3 recessed wall duct, 8 kg and a quarter unit each. Verified four-duct fit, lower drag, heating, mixed supply and sequential losses through reload. |
-| A11.14 | **Regressions and guides.** Repeat hangar, save, staging, damage, flight and landing checks across all variants and mixed installations. Publish the trade-offs and update both guides. |
+| A11.14 | **Complete:** verified staging, damage, saves and landings for SI-1 through SI-4 and a mixed SI-2/SI-3 installation. Published the comparisons and updated both guides. |
 
 **Sizing assumptions for testing.** Start with a 245 kg dry fuselage and 15 kg per SI-1. This preserves Peregrine’s original 275 kg combined dry mass but moves some mass to the scoops. Each Raven would shed 30 kg. Verify balance rather than assuming the centre of mass stays fixed.
 
@@ -1625,6 +1625,34 @@ That is about **2.5% less whole-aircraft drag** at each sample. The SI-3 uses th
 
 **Regression:** 34 aircraft core tests and 25 selected Godot tests passed (5,410 Godot checks). Coverage includes the snapped fit, mirrored thermal geometry, mixed and excess capacity, hangar and flight thrust agreement, drag, heat and sequential loss.
 
+
+##### A11.14 — final regressions and guides (complete)
+
+**Installation choice.** Each row supplies one turbojet. Use SI-1 for general flight, SI-2 for higher Mach, SI-3 for low drag and smaller losses per failure, or SI-4 to keep the sides clear. The last row mixes one dorsal SI-2 at the 4.40 m station with two SI-3s 30° below the sides at 4.60 m. These are test fits, not new stock aircraft. Raven and Raven Mk II still use only their dedicated cones.
+
+| Peregrine fit | Intake mass | Price | Static dry / boost (kN) | Supply after one loss | Mach cutoff |
+|---|---:|---:|---:|---|---:|
+| Two SI-1s | 30 kg | 80 | 40.00 / 62.00 | 50% | 2.2 |
+| Two SI-2s | 44 kg | 170 | 37.60 / 58.28 | 50% | 3.0 |
+| Four SI-3s | 32 kg | 100 | 40.00 / 62.00 | 75% | 1.6 |
+| One SI-4 (Mk II) | 30 kg | 80 | 40.00 / 62.00 | 0% | 2.2 |
+| SI-2 and two SI-3s | 38 kg | 135 | 38.80 / 60.14 | 50% without ramp; 75% without one duct | 1.6 for ducts, 3.0 for ramp |
+
+**Staging and damage.** Separate a branch carrying each wall intake type in turn. Check that the detached branch is unpowered with a closed inlet, and the retained engine sees only the remaining supply, dry thrust and boosted fuel flow. In flight, overheat the two recessed ducts and then the ramp on the mixed jet. Supply falls to 75%, 50% and zero. Round-trip the game scene after every failure, checking surviving parts, supply, thrust, fuel and HUD state. The separate launch design keeps its original hardware.
+
+**Landing after reload.** Reload each intact jet under power with the wheels up, then cut throttle, lower the wheels and set up the same 60 m/s short final. Deploy the chute at first wheel contact and brake to rest. These are separate approach trials, not continuous flights from takeoff. Rollout is measured from touchdown to parking.
+
+| Fit | Touchdown (m/s) | Sink (m/s) | Rollout (m) | Peak lateral drift (m) |
+|---|---:|---:|---:|---:|
+| SI-1 | 57.52 | 2.85 | 164.77 | 0.02 |
+| SI-2 | 57.64 | 3.01 | 165.03 | 0.05 |
+| SI-3 | 57.58 | 2.90 | 164.80 | 0.02 |
+| SI-4 | 57.54 | 2.84 | 165.05 | 0.05 |
+| Mixed | 57.60 | 2.96 | 164.65 | 0.04 |
+
+All five parked on three wheels and repacked. The small rollout differences do not establish a braking advantage. The separate field test initially failed on the Mk II: the first trial left a stone on the persistent runway scene, where the next ground ray could hit it. Remove the fixture after each trial. Three consecutive repeats and the combined rerun confirmed nose-tyre contact with a single 14 cm stone and successful parking for both Peregrines. No changes to aircraft, collision thresholds or flight tuning.
+
+**Verification.** All 134 simulation core tests passed. The initial headless aircraft run passed 70 of 71 tests, with the field-stone failure above. After isolating the fixture, the 10-test landing and reload run passed all 551 checks, including both new tests and the previously failing case. This covers 73 distinct Godot tests across runs, not a single clean rerun of the whole suite. No exported build was tested. See the [player guide](docs/playing.md#jet-intakes) for installation choices and the [building guide](docs/building.md#jet-intake-regression-checks) for the regression commands.
 
 ### 6.10 Map, manoeuvres and transfers
 

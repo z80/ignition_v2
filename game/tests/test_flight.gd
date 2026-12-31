@@ -1193,23 +1193,57 @@ func test_modular_intake_flight_reload() -> void:
 	_check_duct_loss_and_reload(ReadyMade.get_design(&"Peregrine"), &"intake_side", 2)
 
 
+## A11.14: identical airframes, with no new stock designs. The mixed jet
+## uses a dorsal ramp and a lower pair of quarter-unit ducts.
+func _intake_peregrine(layout: String) -> VesselDesign:
+	var design := ReadyMade.get_design(&"Peregrine Mk II" if layout == "SI-4" else &"Peregrine")
+	if layout not in ["SI-1", "SI-4"]:
+		var side := design.parts.find_custom(func(p: VesselDesign.Part) -> bool: return p.id == &"intake_side")
+		design.remove(design.get_twins(side))
+		if layout == "SI-2":
+			ReadyMade._pair(design, 1, &"intake_ramp", deg_to_rad(30), 4.40, {})
+		else:
+			ReadyMade._pair(design, 1, &"intake_recessed", deg_to_rad(-30), 4.60, {})
+			if layout == "SI-3":
+				ReadyMade._pair(design, 1, &"intake_recessed", deg_to_rad(30), 4.60, {})
+			else:
+				design.put_around(&"intake_ramp", 1, 1, PI / 2, 4.40)
+		design.order_stages()
+	return VesselDesign.from_dictionary(JSON.parse_string(JSON.stringify(design.to_dictionary())))
+
+
 func test_ramp_intake_flight_reload() -> void:
-	var design := ReadyMade.get_design(&"Peregrine")
-	var side := design.parts.find_custom(func(p: VesselDesign.Part) -> bool: return p.id == &"intake_side")
-	design.remove(design.get_twins(side))
-	ReadyMade._pair(design, 1, &"intake_ramp", deg_to_rad(30), 4.40, {})
-	design.order_stages()
-	_check_duct_loss_and_reload(design, &"intake_ramp", 2)
+	_check_duct_loss_and_reload(_intake_peregrine("SI-2"), &"intake_ramp", 2)
 
 
 func test_recessed_intake_flight_reload() -> void:
-	var design := ReadyMade.get_design(&"Peregrine")
-	var side := design.parts.find_custom(func(p: VesselDesign.Part) -> bool: return p.id == &"intake_side")
-	design.remove(design.get_twins(side))
-	for angle in [30, -30]:
-		ReadyMade._pair(design, 1, &"intake_recessed", deg_to_rad(angle), 4.60, {})
-	design.order_stages()
-	_check_duct_loss_and_reload(design, &"intake_recessed", 4)
+	_check_duct_loss_and_reload(_intake_peregrine("SI-3"), &"intake_recessed", 4)
+
+
+func test_mixed_intake_flight_reload() -> void:
+	var design := _intake_peregrine("mixed")
+	_start_intake_flight(design)
+	_check_intake_reload("mixed", 1.0)
+	# Removing different kinds must debit their own capacity, not a part count.
+	var lost := 0
+	for part in design.parts:
+		if part.id not in [&"intake_recessed", &"intake_ramp"]:
+			continue
+		var name := StringName(part.name)
+		_fail_hot_duct(name)
+		lost += 1
+		_check_intake_reload("mixed loss %d" % lost, [0.75, 0.50, 0.0][lost - 1])
+		check(not vessel.core.get_open_nacelles().has(name), "failed duct stays closed after reload")
+	check_equal(lost, 3, "both recessed ducts and the ramp tested")
+
+
+func _fail_hot_duct(name: StringName) -> void:
+	var snapshot := vessel.core.write()
+	for part: Dictionary in snapshot.parts:
+		if part.name == String(name):
+			part.temperature = vessel.core.get_part_state(name).failure_temperature + 1.0
+	vessel.core.read(snapshot)
+	vessel._break_hot_parts()
 
 
 func _check_duct_loss_and_reload(design: VesselDesign, intake: StringName, count: int) -> void:
@@ -1221,12 +1255,7 @@ func _check_duct_loss_and_reload(design: VesselDesign, intake: StringName, count
 	check_equal(names.size(), count, "all wall ducts installed")
 	_check_intake_reload("all ducts", 1.0)
 	for i in names.size():
-		var snapshot := vessel.core.write()
-		for part: Dictionary in snapshot.parts:
-			if part.name == String(names[i]):
-				part.temperature = vessel.core.get_part_state(names[i]).failure_temperature + 1.0
-		vessel.core.read(snapshot)
-		vessel._break_hot_parts()
+		_fail_hot_duct(names[i])
 		_check_intake_reload("lost %d" % (i + 1), float(count - i - 1) / count)
 		for j in names.size():
 			check_equal(vessel.core.get_part_names().has(String(names[j])), j > i, "only surviving scoops restored")
@@ -1242,13 +1271,8 @@ func test_heavy_scoop_loss_and_reload() -> void:
 	var name := StringName(design.parts[index].name)
 	_start_intake_flight(design)
 	_check_intake_reload("SI-4", 1.0)
-	var snapshot := vessel.core.write()
-	for part: Dictionary in snapshot.parts:
-		if part.name == String(name):
-			part.temperature = vessel.core.get_part_state(name).failure_temperature + 1.0
-	vessel.core.read(snapshot)
 	var mass := vessel.core.get_mass()
-	vessel._break_hot_parts()
+	_fail_hot_duct(name)
 	check_near(mass - vessel.core.get_mass(), 30.0, 0.01, "only the SI-4 lost")
 	_check_intake_reload("lost SI-4", 0.0)
 	check(not vessel.core.get_part_names().has(String(name)), "no scoop after reload")
@@ -1572,6 +1596,34 @@ func _start_chute_trials(title: StringName) -> void:
 	scene.pilot.set_process(false)
 
 
+## Compare the same touchdown deployment after a powered flight reload.
+func test_intake_variant_landings() -> void:
+	var rate := Engine.physics_ticks_per_second
+	Engine.physics_ticks_per_second = rate * 4
+	Engine.time_scale = 4.0
+	for layout: String in ["SI-1", "SI-2", "SI-3", "SI-4", "mixed"]:
+		var design := _intake_peregrine(layout)
+		var root := Node3D.new()
+		var facts := RocketFacts.new()
+		facts.read(design, design.build_parts(root))
+		check(facts.is_ready() and design.find_conflicts().is_empty(), layout + ": hangar ready")
+		var stage: Dictionary = facts.stages[0]
+		var static_power: float = {"SI-2": 37600.0, "mixed": 38800.0}.get(layout, 40000.0)
+		check_equal(stage.intake_capacity, 1.0, layout + ": no excess")
+		check_near(stage.thrust_ground, static_power, 0.01, layout + ": dry thrust")
+		check_near(stage.boosted.thrust_ground, static_power * 1.55, 0.01, layout + ": boosted thrust")
+		root.free()
+		_start_intake_flight(design)
+		_check_intake_reload(layout, 1.0)
+		scene.pilot.set_process(false)
+		vessel.core.throttle = 0.0
+		vessel.gear_up = false
+		vessel._update_shape()
+		await _chute_final("A11.14 " + layout, false)
+	Engine.time_scale = 1.0
+	Engine.physics_ticks_per_second = rate
+
+
 ## A9.6: each pass starts on the same short final; only the approach setup
 ## places the aircraft. From there to parking, use flight and wheel physics.
 func test_brake_chute_approaches() -> void:
@@ -1766,6 +1818,11 @@ func _chute_final(pass_name: String, airborne: bool, lane := 0.0, rocky := false
 			vessel.core.turn.x = clampf(flare + (target - pitch) * 3 - (vy + 1.7) * 0.08, -1, 1)
 	print("Final %s: %.2f m/s, sink %.2f m/s, rollout %.2f m, lateral %.2f m, state %s" % [
 		label, speed, sink, contact.z - pos.z, drift, vessel.state])
+	# The runway survives _empty_world(). Never let the ground ray for the
+	# next aircraft place its stone on top of this one.
+	var cleared_stone := crossed and pos.z < stone.position.z - 8.0
+	if stone:
+		stone.free()
 	var parked := touched and vessel.is_resting and vessel.wheels_down == 3
 	check(parked and deployed, label + ": parked on three wheels")
 	if not parked:
@@ -1774,7 +1831,7 @@ func _chute_final(pass_name: String, airborne: bool, lane := 0.0, rocky := false
 	check(absf(pos.z) < 245 and drift < 14, label + ": stopped within the chosen lane")
 	if rocky:
 		print(label, ": nose tyre hit ", crossed, " at ", stone_speed, " m/s")
-		check(crossed and pos.z < stone.position.z - 8.0, label + ": crossed stone on rollout")
+		check(cleared_stone, label + ": crossed stone on rollout")
 	if lane != 0.0:
 		check(absf(lane) - drift > 17.0 + 5.0, label + ": all wheels outside the runway")
 	check(vessel.brake_chute_status().brake_chute_state == BrakeChuteModule.State.REPACKING, label + ": auto-repack")

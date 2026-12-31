@@ -543,6 +543,42 @@ TEST_CASE("aircraft: fractional side intakes meter thrust, reheat and fuel until
 	CHECK_FALSE(v.parts[1].burns);
 }
 
+TEST_CASE("aircraft: staging drops only the wall ducts on the separated branch") {
+	for (auto kind : { VesselPart::Side, VesselPart::Ramp, VesselPart::Recessed, VesselPart::Heavy }) {
+		CAPTURE(kind);
+		Vessel v = jet_plane();
+		v.parts[0].integral_intakes = false;
+		VesselPart splitter;
+		splitter.parent = 0;
+		splitter.splits = true;
+		splitter.dry_mass = 10;
+		splitter.stage = 1;
+		v.parts.push_back(splitter);
+		VesselPart duct;
+		duct.intake = kind;
+		duct.dry_mass = 8;
+		duct.parent = 3;
+		v.parts.push_back(duct);
+		// Complete the unit on the retained airframe using quarter ducts.
+		const double remaining = 1.0 - duct.intake_capacity();
+		duct.intake = VesselPart::Recessed;
+		duct.parent = 0;
+		for (int i = 0; i < 4 * remaining; ++i) {
+			v.parts.push_back(duct);
+		}
+		CHECK(v.inlet(1, 0).supply == 1.0);
+		const auto dropped = v.activate_stage();
+		REQUIRE(dropped.size() == 1);
+		REQUIRE(dropped[0].parts.size() == 2);
+		CHECK(dropped[0].parts[1].intake == kind);
+		CHECK_FALSE(dropped[0].open_intake(1));
+		CHECK(v.inlet(1, 0).supply == remaining);
+		CHECK(v.stages()[0].intake_capacity == remaining);
+		CHECK(v.stages()[0].thrust_ground == doctest::Approx(40000 * remaining));
+		CHECK(v.engine_output(1, air, 0, 1, true).flow == doctest::Approx(3 * remaining));
+	}
+}
+
 TEST_CASE("aircraft: intake feedback separates capacity, recovery and power availability") {
 	Vessel v = jet_plane();
 	CHECK(v.stages()[0].integral);

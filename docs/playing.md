@@ -127,15 +127,17 @@ This is one test at 40 m/s in sea-level air and 5° angle of attack, without eng
 
 **Choose an intake.** Under **Engines**, mount the SI-1, SI-2, SI-3 or SI-4 on a tank wall. The circular intakes fit either a wall or the free front socket of a turbojet. For a nacelle, put the turbojet on the wall first, then snap the intake to its nose. On the new Peregrine, remove the mirrored SI-1 pair before trying a single adjustable intake on top of the fuselage just behind the cockpit. No ductwork is needed.
 
-| Intake | Mass | Price | Static power | Mach cutoff |
-|---|---:|---:|---:|---:|
-| SI-1 side intake | 15 kg | 40 | 50% per scoop | 2.2 |
-| SI-2 supersonic ramp | 22 kg | 85 | 47% per scoop | 3.0 |
-| SI-3 recessed duct | 8 kg | 25 | 25% per duct | 1.6 |
-| SI-4 heavy scoop | 30 kg | 80 | 100% | 2.2 |
-| Standard intake | 45 kg | 100 | 100% | 2.2 |
-| Fixed shock cone | 75 kg | 220 | 95% | 2.8 |
-| Adjustable cone | 160 kg | 650 | 90% | 3.6 |
+**Size for one running jet.** Each row shows a complete installation supplying one unit. Mass and price are totals for the listed parts. Power is at sea level and rest, before afterburner. Full air supply does not always mean full static power.
+
+| Installation | Mass | Price | Static power | Mach cutoff | Choose it for |
+|---|---:|---:|---:|---:|---|
+| Two SI-1 side intakes | 30 kg | 80 | 100% | 2.2 | General use; one survivor still gives half supply |
+| Two SI-2 supersonic ramps | 44 kg | 170 | 94% | 3.0 | Better thrust than SI-1 by Mach 1.3 |
+| Four SI-3 recessed ducts | 32 kg | 100 | 100% | 1.6 | Low drag; three survivors still give 75% supply |
+| One SI-4 heavy scoop | 30 kg | 80 | 100% | 2.2 | Clear fuselage sides; no backup if it fails |
+| One standard intake | 45 kg | 100 | 100% | 2.2 | Simple circular inlet |
+| One fixed shock cone | 75 kg | 220 | 95% | 2.8 | Higher cutoff than the standard inlet |
+| One adjustable cone | 160 kg | 650 | 90% | 3.6 | Highest cutoff and automatic bypass |
 
 ![Stock jet intake installations: Peregrine, Raven and Raven Mk II](images/intake-stock.jpg)
 
@@ -153,7 +155,9 @@ To try them on Peregrine, remove the SI-1 pair. Turn on **Mirror** and place the
 
 **SI-4 heavy scoop:** one SI-4 replaces two SI-1s at the same mass, cost and rated power. Mount it on the centreline behind the nose wheel to keep the sides free. Check ground clearance before landing off the runway. Losing the only SI-4 stops thrust; a pair of SI-1s offers redundancy.
 
-**Clean jet fuselage:** each turbojet needs two SI-1s or SI-2s, four SI-3s or one full intake. Losing one scoop from a single jet’s pair halves thrust and fuel flow. Losing both stops thrust. Extra scoops add mass and drag, not more power. Nose-mounted intakes serve only their own engines. The remaining running jets share the wall intakes, never across docking ports.
+**Sharing and mixing.** A nose intake belongs to its own jet. Other running jets on the same craft share the wall supply; air never crosses docking ports. Each SI-1 or SI-2 supplies half a unit, each SI-3 a quarter and each SI-4 a full unit. Extra capacity adds mass and drag without multiplying power. Different types blend their recovery according to capacity, so the whole installation does not inherit the fastest part’s performance.
+
+**Try a mixed fit.** Remove Peregrine’s side scoops. With Mirror on, place two SI-3s at the 4.60 m station, 30° below the sides. Turn Mirror off and put one SI-2 on top at 4.40 m. Expect 100% supply and 38.8 kN dry static thrust. Above Mach 1.6 only the ramp contributes thrust. Losing one duct leaves 75% supply; losing the ramp instead leaves 50%. [Compare the five tested layouts](../design.md#a1114--final-regressions-and-guides-complete).
 
 The original **Jet fuselage** still has built-in scoops. Installing any separate intake replaces that supply. If an older custom jet has neither this fuselage nor any intake hardware, fit an intake before flying. A Mach cutoff is not a guaranteed top speed.
 
