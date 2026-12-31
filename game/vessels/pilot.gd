@@ -202,6 +202,8 @@ func _process(delta: float) -> void:
 	else:
 		core.turn = turn
 	vessel.brakes = Input.is_action_pressed(&"wheel_brake")
+	if core.airbrakes and vessel.warp_index > 0:
+		vessel.stop_warp()
 	if autopilot:
 		_fly_by_itself(delta)
 	else:

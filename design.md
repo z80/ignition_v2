@@ -1221,7 +1221,7 @@ These are measurements from one run. Roll starts at wheel contact. Height and ru
 | Peregrine | 172.71° | 0.01° | 50.24 m |
 | Raven | 179.92° | 0.01° | 50.34 m |
 
-**A10 — retractable fuselage airbrakes (complete through A10.3; controls and HUD next).** Give the pilot a way to slow down throughout descent and final approach without committing to a brake chute. Hold the existing remappable **B** brake key to extend all fitted panels, release to retract and tap to modulate drag. **C** remains independent. Airbrakes can cycle repeatedly without stopping to repack.
+**A10 — retractable fuselage airbrakes (complete through A10.4; stock installations next).** Give the pilot a way to slow down throughout descent and final approach without committing to a brake chute. Hold the existing remappable **B** brake key to extend all fitted panels, release to retract and tap to modulate drag. **C** remains independent. Airbrakes can cycle repeatedly without stopping to repack.
 
 | Step | Scope and acceptance checks |
 |---|---|
@@ -1230,7 +1230,7 @@ These are measurements from one run. Roll starts at wheel contact. Height and ru
 | A10.1b | **Complete:** AB-2 and AB-4 share the AB-1 mechanism. Verified opposing and quad layouts, rotation, save/load and travel within each bay. |
 | A10.2 | **Complete:** reversible travel, local drag and torque. Tested partial extension, symmetry, stacked segments, spin damping and vacuum. |
 | A10.3 | **Complete:** panels and hydraulic actuators follow actual extension. Verified mid-stroke reversals, both stops and restoration at half travel. |
-| A10.4 | **Controls, HUD and saves.** Share the brake binding, preserve immediate wheel braking and independent chute operation, and display extension. Check remapping and save/load partway through travel. |
+| A10.4 | **Complete:** shared remappable brake input, immediate wheel braking, independent chute, live panel travel and mid-stroke save/load. |
 | A10.5 | **Stock jets.** Trial the installations below. Check panel clearance, centre of mass, trim and takeoff performance. Preserve existing saved designs. |
 | A10.6 | **Flight tests and balance.** Compare closed, partial and full deployment. Measure deceleration, pitch, yaw and roll on approach and at high speed. Tune drag and travel times. |
 | A10.7 | **Combined braking and documentation.** Test touchdown with B held, wheel braking with and without the chute, go-arounds and takeoff after a stop and reboarding. Repeat A9 regressions, publish results by jet and update the flying guide. |
@@ -1277,7 +1277,7 @@ Integrate horizontal ground speed between ticks and interpolate the final tick t
 
 ##### A10.2 — reversible airbrake physics (complete)
 
-The `airbrakes` command on `IgnVessel` extends all fitted segments in 1.0 s and retracts them in 1.5 s on release, reversing from the current position. Each segment reports `airbrake_extension` from 0 to 1. Ground physics and free flight advance it with simulation time; parked vessels use elapsed time. Force sampling alone does not move a panel. Saves retain the position, not a held input. The visual mechanism uses this position directly; the player binding follows in A10.4.
+The `airbrakes` command on `IgnVessel` extends all fitted segments in 1.0 s and retracts them in 1.5 s on release, reversing from the current position. Each segment reports `airbrake_extension` from 0 to 1. Ground physics and free flight advance it with simulation time; parked vessels use elapsed time. Force sampling alone does not move a panel. Saves retain the position, not a held input. The visual mechanism and HUD use this position directly.
 
 The model supplies each hinge and the projected centroid of the closed sheet. The core rotates that centre with the panel and uses the local relative air velocity there, including body rotation. Panel forces and moments add to those of any open brake chutes before the existing excessive-impulse safeguard. Closed panels add no extra drag. Vacuum and immersion produce no panel force. The initial shared drag coefficient is 1.2, pending A10.6.
 
@@ -1295,7 +1295,17 @@ The model supplies each hinge and the projected centroid of the closed sheet. Th
 
 Each visible segment reads its own `airbrake_extension` from the flight core. The panel angle and the ram position use that same value, not the brake command or a separate timer. A skipped frame or restored save therefore resumes at the current mechanical position. The readout in the preview is for verification, not the flight HUD.
 
-`test_airbrake_visuals` exercises the vessel render pass on all three variants. It opens to 50%, reverses to 30%, extends fully, closes and reloads the half-open state. It checks every panel angle, hinge, actuator pin and rod alignment. The player binding and HUD remain A10.4 work.
+`test_airbrake_visuals` exercises the vessel render pass on all three variants. It opens to 50%, reverses to 30%, extends fully, closes and reloads the half-open state. It checks every panel angle, hinge, actuator pin and rod alignment.
+
+##### A10.4 — shared brake control and HUD (complete)
+
+![Airbrakes closed, halfway out and fully extended with the chute open on a custom Raven](docs/images/airbrake-hud.png)
+
+**B** retains the existing `wheel_brake` action so saved bindings still work. Hold to extend every fitted segment even with wheels up, release to retract, and tap again to reverse mid-stroke. A fitted airbrake command cancels time warp. Wheels brake immediately on contact while held and release immediately, independently of the slower panel movement. **C** controls only the chute.
+
+The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** between Wheels and Brake chute. Orange indicates any nonzero travel. If joined segments differ, the most open one sets the reading. No segment, no row. A flight save restores extension but not a held control.
+
+`test_airbrake_binding`, `test_airbrake_controls` and `test_airbrake_wheel_release` cover remapping, unfitted aircraft, gear-up taps, a half-stroke flight reload, independent chute operation and release on a three-wheel roll. The Raven shown here is a test installation, not an A10.5 stock change.
 
 ### 6.10 Map, manoeuvres and transfers
 

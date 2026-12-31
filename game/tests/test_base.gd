@@ -63,6 +63,16 @@ func test_same_key_in_different_situations() -> void:
 	check(_press(KEY_ESCAPE).is_action(&"menu"), "the menu always works")
 
 
+func test_airbrake_binding() -> void:
+	check(_press(KEY_B).is_action_pressed(&"wheel_brake"), "B controls both brake systems")
+	Actions.bind(&"wheel_brake", 0, "key:I")
+	check(_press(KEY_I).is_action_pressed(&"wheel_brake") and not _press(KEY_B).is_action(&"wheel_brake"), "shared remap")
+	check(_press(KEY_C).is_action_pressed(&"brake_chute"), "chute binding independent")
+	Actions.activate(Actions.Set.ON_FOOT)
+	check(not _press(KEY_I).is_action(&"wheel_brake"), "flight only")
+	Actions.reset()
+
+
 func test_brake_chute_binding() -> void:
 	check(_press(KEY_C).is_action_pressed(&"brake_chute"), "C deploys in flight")
 	check(not _press(KEY_B).is_action(&"brake_chute"), "wheel brakes are independent")

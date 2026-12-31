@@ -95,7 +95,14 @@ var gear_up := false
 var running_jets: Array[EngineModule] = []
 var landing_gear: Array[RocketPart] = []
 var running_propellers: Array[EngineModule] = []
-var brakes := false
+const AirbrakeModule := preload("res://parts/modules/airbrake_module.gd")
+var _airbrakes: Array[StringName] = []
+## Wheels use the command immediately on contact. The core moves the panels
+## over time, including while airborne and when the gear is stowed.
+var brakes := false:
+	set(value):
+		brakes = value
+		core.airbrakes = value and has_airbrakes()
 var _brake_chutes: Dictionary[StringName, BrakeChuteModule] = {}
 var wheels_down := 0
 var _parts: Dictionary[StringName, RocketPart] = {}
@@ -248,15 +255,31 @@ func _update_shape() -> void:
 		lowest.y = 0.0
 	_update_mass()
 	has_ports = false
+	_airbrakes.clear()
 	_brake_chutes.clear()
 	for part in _parts.values():
 		for module in part.get_modules():
 			has_ports = has_ports or module is PortModule
-			if module is BrakeChuteModule:
+			if module is AirbrakeModule:
+				_airbrakes.append(part.name)
+			elif module is BrakeChuteModule:
 				_brake_chutes[part.name] = module
 	radius = 0.5
 	for corner in faces:
 		radius = maxf(radius, corner.distance_to(center_of_mass))
+
+
+func has_airbrakes() -> bool:
+	return not _airbrakes.is_empty()
+
+
+## No hardware returns -1. If joined segments differ, report the most open
+## one so the HUD never says CLOSED while a panel is still out.
+func airbrake_extension() -> float:
+	var travel := -1.0
+	for part_name in _airbrakes:
+		travel = maxf(travel, core.get_part_state(part_name).get("airbrake_extension", -1.0))
+	return travel
 
 
 ## Fitted packs share a command. When assemblies are joined, an extended

@@ -133,11 +133,14 @@ func _draw() -> void:
 		_text(Vector2(middle - width * 0.5, 167 * s), label, 17 * s, color, HORIZONTAL_ALIGNMENT_CENTER, width)
 
 	var right := size.x - 270 * s
-	var chute := brake_chute_line(pilot.vessel)
+	var rows: Array[Dictionary] = []
+	for line: Dictionary in [airbrake_line(pilot.vessel), brake_chute_line(pilot.vessel)]:
+		if not line.is_empty():
+			rows.append(line)
 	if pilot.vessel.aircraft:
-		_draw_aircraft(s, right, i, chute)
+		_draw_aircraft(s, right, i, rows)
 	else:
-		var extra := 0 if chute.is_empty() else 29
+		var extra := 29 * rows.size()
 		_panel(Rect2(right, 10 * s, 260 * s, (128 + extra) * s))
 		var row := 34 * s
 		for line: Array in [
@@ -152,8 +155,7 @@ func _draw() -> void:
 		_text(Vector2(right + 12 * s, row), "Orbit speed", 15 * s, DIM)
 		_text(Vector2(right + 104 * s, row), speed(i["orbit_speed"]), 19 * s, PALE, HORIZONTAL_ALIGNMENT_RIGHT, 144 * s)
 
-		if not chute.is_empty():
-			_draw_chute(s, right, 152, chute)
+		_draw_brake_rows(s, right, 152, rows)
 		_draw_plan(s, right, 146 + extra)
 
 	# Time, top left.
@@ -528,6 +530,19 @@ func _draw_bar(rect: Rect2, part: float, color: Color, s: float) -> void:
 	draw_rect(Rect2(rect.position.x, rect.end.y - high, rect.size.x, high), color)
 
 
+static func airbrake_line(ship: Vessel) -> Dictionary:
+	var travel := ship.airbrake_extension()
+	if travel < 0.0:
+		return {}
+	var status := "CLOSED"
+	if travel >= 1.0:
+		status = "FULL"
+	elif travel > 0.0:
+		status = "%d%%" % clampi(roundi(travel * 100.0), 1, 99)
+	return {"label": "%s   Airbrakes" % Actions.label(&"wheel_brake"), "status": status,
+		"color": ORANGE if travel > 0.0 else PALE}
+
+
 ## One row for all fitted packs. The left side names the next action; the
 ## right side always describes the current state, even without assistance.
 static func brake_chute_line(ship: Vessel) -> Dictionary:
@@ -558,15 +573,17 @@ static func brake_chute_line(ship: Vessel) -> Dictionary:
 	return {"label": label, "status": status, "color": color}
 
 
-func _draw_chute(s: float, right: float, row: float, chute: Dictionary) -> void:
+func _draw_brake_rows(s: float, right: float, row: float, rows: Array[Dictionary]) -> void:
 	var width := 236 * s
-	var status_width := _font.get_string_size(chute.status, HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(int(15 * s), 1)).x
-	var at := Vector2(right + 12 * s, row * s)
-	_text(at, chute.label, 15 * s, PALE, HORIZONTAL_ALIGNMENT_LEFT, width - status_width - 6 * s)
-	_text(at, chute.status, 15 * s, chute.color, HORIZONTAL_ALIGNMENT_RIGHT, width)
+	for line in rows:
+		var status_width := _font.get_string_size(line.status, HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(int(15 * s), 1)).x
+		var at := Vector2(right + 12 * s, row * s)
+		_text(at, line.label, 15 * s, PALE, HORIZONTAL_ALIGNMENT_LEFT, width - status_width - 6 * s)
+		_text(at, line.status, 15 * s, line.color, HORIZONTAL_ALIGNMENT_RIGHT, width)
+		row += 29
 
 
-func _draw_aircraft(s: float, right: float, i: Dictionary, chute: Dictionary) -> void:
+func _draw_aircraft(s: float, right: float, i: Dictionary, rows: Array[Dictionary]) -> void:
 	var ship := pilot.vessel
 	var nose: Vector3 = i.nose
 	var heading := fposmod(rad_to_deg(atan2(nose.dot(i.east), nose.dot(i.north))), 360.0)
@@ -574,7 +591,7 @@ func _draw_aircraft(s: float, right: float, i: Dictionary, chute: Dictionary) ->
 	var alpha := "–" if flight.y < 2.0 else "%+.1f°" % rad_to_deg(atan2(-flight.z, flight.y))
 	var roll := atan2(-ship.global_basis.x.dot(i.up), ship.global_basis.z.dot(i.up))
 	var jet: bool = ship.jet_cockpit or i.has_reheat or i.jet_thrust > 0
-	var extra := 0 if chute.is_empty() else 29
+	var extra := 29 * rows.size()
 	_panel(Rect2(right, 10 * s, 260 * s, (128 if jet else 128 + extra) * s))
 	if jet:
 		_panel(Rect2(right, 145 * s, 260 * s, (100 + extra) * s))
@@ -586,8 +603,7 @@ func _draw_aircraft(s: float, right: float, i: Dictionary, chute: Dictionary) ->
 			var warn: bool = ship.gear_up and i.ground_height < 100 and i.vertical_speed < -1
 			var gear := "LOWER GEAR" if warn else ("UP" if ship.gear_up else "DOWN")
 			_text(Vector2(right + 12 * s, 230 * s), "%s   Wheels   %s" % [Actions.label(&"legs"), gear], 15 * s, ORANGE if warn else PALE)
-	if not chute.is_empty():
-		_draw_chute(s, right, 259 if jet else 152, chute)
+	_draw_brake_rows(s, right, 259 if jet else 152, rows)
 	var row := 36 * s
 	for pair: Array in [["Heading", "%03d°" % (roundi(heading) % 360)], ["Bank", "%+.1f°" % rad_to_deg(roll)],
 			["Angle of attack", alpha], ["Above ground", "%.1f m" % i.ground_height]]:
@@ -602,7 +618,8 @@ func _draw_stages(s: float, core: IgnVessel) -> void:
 	if pilot.vessel.aircraft:
 		var ship := pilot.vessel
 		var wheels := "Parked" if ship.is_resting else ("Rolling" if ship.wheels_down > 0 else "Airborne")
-		var brakes := "BRAKING" if ship.brakes else "%s: wheel brakes" % Actions.label(&"wheel_brake")
+		var hint := "brakes" if ship.has_airbrakes() else "wheel brakes"
+		var brakes := "BRAKING" if ship.brakes else "%s: %s" % [Actions.label(&"wheel_brake"), hint]
 		_panel(Rect2(10 * s, y - 55 * s, 270 * s, 69 * s))
 		_text(Vector2(22 * s, y - 30 * s), "%s   ·   %s" % [wheels, brakes], 16 * s, ORANGE if ship.brakes else PALE)
 		_text(Vector2(22 * s, y - 6 * s), "Fuel %.1f kg   ·   %.1f kN" % [i.total_fuel, i.thrust / 1000.0], 16 * s, PALE)

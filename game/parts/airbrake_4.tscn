@@ -11,7 +11,7 @@ radius = 0.6
 [node name="Airbrake4" type="Node3D"]
 script = ExtResource("skin")
 title = "AB-4 airbrake"
-description = "Four panels at right angles. Leave clearance all around the fuselage. Flight controls not yet connected."
+description = "Four panels at right angles. Leave clearance all around the fuselage. Hold the brake key to extend, release to retract."
 category = 4
 price = 290.0
 dry_mass = 90.0

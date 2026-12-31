@@ -1148,6 +1148,94 @@ func test_brake_chute_legacy_saves() -> void:
 			return part.id in [&"brake_chute_pod", &"brake_chute_tail"]), "new stock design still equipped")
 
 
+func _start_airbrake_trial() -> void:
+	var design := ReadyMade.get_design(&"Raven")
+	design.title = "Raven brake test"
+	design.remove([2]) # Move the centreline chute aft of the test segment.
+	var segment := design.attach(&"airbrake_4", &"Top", 1, &"Bottom", 0, PI / 4)
+	design.attach(&"brake_chute_tail", &"Top", segment, &"Bottom", 0, -PI / 4)
+	design.order_stages()
+	scene.design = design
+	scene.start_again()
+	while not vessel.core.is_shape_ready():
+		await tree.process_frame
+
+
+func test_airbrake_wheel_release() -> void:
+	await _start_airbrake_trial()
+	var pose := vessel.global_transform
+	vessel.core.from_body(world, pose, pose.basis.y * 30.0, Vector3.ZERO)
+	vessel._change_state(Vessel.State.TOUCHING)
+	vessel._update_instruments()
+	Input.action_press(&"wheel_brake")
+	scene.pilot._process(0.01)
+	await _wait_until(func() -> bool: return vessel.wheels_down == 3 and vessel.airbrake_extension() >= 0.6, 1500, "rolling on all wheels with panels out")
+	var at_release := vessel.airbrake_extension()
+	check(vessel.brakes and vessel.ground_velocity.length() < 29.0, "brakes slow the roll")
+	Input.action_release(&"wheel_brake")
+	scene.pilot._process(0.01)
+	check(not vessel.brakes and not vessel.core.airbrakes, "release wheels immediately")
+	check_near(vessel.airbrake_extension(), at_release, 0.00001, "no panel snap")
+	for tick in 12:
+		await tree.physics_frame
+	check(vessel.airbrake_extension() > 0.0 and vessel.airbrake_extension() < at_release, "panels still closing")
+
+
+func test_airbrake_controls() -> void:
+	scene.design = ReadyMade.get_design(&"Skylark")
+	scene.start_again()
+	check(FlightHud.airbrake_line(vessel).is_empty(), "no row without hardware")
+	Input.action_press(&"wheel_brake")
+	scene.pilot._process(0.01)
+	Input.action_release(&"wheel_brake")
+	check(vessel.brakes and not vessel.core.airbrakes, "ordinary wheel brakes remain available")
+	await _start_airbrake_trial()
+	var line := FlightHud.airbrake_line(vessel)
+	check(line.status == "CLOSED" and line.color == FlightHud.PALE, "closed row")
+	var previous := Actions.get_binding(&"wheel_brake", 0)
+	Actions.bind(&"wheel_brake", 0, "key:I")
+	check(FlightHud.airbrake_line(vessel).label == "I   Airbrakes", "row follows remap")
+	Actions.bind(&"wheel_brake", 0, previous)
+	var pose := vessel.global_transform
+	pose.origin += pose.basis.z * 500.0
+	vessel.core.from_body(world, pose, pose.basis.y * 60.0, Vector3.ZERO)
+	vessel._change_state(Vessel.State.FLYING)
+	vessel._update_instruments()
+	_jet_key(&"legs")
+	vessel.change_warp(1)
+	Input.action_press(&"wheel_brake")
+	scene.pilot._process(0.01)
+	check(vessel.core.airbrakes and vessel.gear_up and vessel.warp_index == 0, "brake with wheels up at normal time")
+	vessel.core.get_push(world, 0.2)
+	line = FlightHud.airbrake_line(vessel)
+	check(line.status == "20%" and line.color == FlightHud.ORANGE and vessel.chute_is_closed(), "short tap, no chute")
+	Input.action_release(&"wheel_brake")
+	scene.pilot._process(0.01)
+	vessel.core.get_push(world, 0.15)
+	check(not vessel.brakes and FlightHud.airbrake_line(vessel).status == "10%", "instant wheel release, gradual retraction")
+	Input.action_press(&"wheel_brake")
+	scene.pilot._process(0.01)
+	vessel.core.get_push(world, 0.4)
+	Input.action_release(&"wheel_brake")
+	line = FlightHud.airbrake_line(vessel)
+	check(line.status == "50%", "reverse without restarting")
+	_reload_chute_flight()
+	check_equal(FlightHud.airbrake_line(vessel), line, "flight save retains extension")
+	check(not vessel.brakes and not vessel.core.airbrakes, "load does not latch either brake")
+	_jet_key(&"legs")
+	_jet_key(&"brake_chute")
+	Input.action_press(&"wheel_brake")
+	scene.pilot._process(0.01)
+	vessel.core.get_push(world, 0.5)
+	check(FlightHud.airbrake_line(vessel).status == "FULL" and not vessel.chute_is_closed(), "both devices active")
+	_jet_key(&"brake_chute")
+	check(vessel.core.airbrakes and vessel.brakes and vessel.chute_is_closed(), "C only retracts the chute")
+	Input.action_release(&"wheel_brake")
+	scene.pilot._process(0.01)
+	vessel.core.get_push(world, 1.5)
+	check(FlightHud.airbrake_line(vessel).status == "CLOSED", "fully retracted after release")
+
+
 func test_brake_chute_controls() -> void:
 	scene.design = ReadyMade.get_design(&"Skylark")
 	scene.start_again()

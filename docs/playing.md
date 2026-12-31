@@ -188,7 +188,7 @@ The orange sentence at the top always says what comes next.
 | Keys | Effect |
 |---|---|
 | Space | Next stage. The first press starts the engine |
-| B | Hold wheel brakes on an aircraft |
+| B | Hold to extend fitted airbrakes and apply wheel brakes on contact. Release to retract the panels and free the wheels |
 | C | [Deploy all fitted brake chutes](#landing-a-jet-with-brake-chutes). Press again to retract for a go-around |
 | W S, A D, Q E | Nose down and up, left and right, roll |
 | Shift, Ctrl | More and less thrust |
@@ -221,6 +221,8 @@ By hand: straight up until 700 m, then keep the nose on the ring. Engines off (X
 says so, wait for the highest point, and burn again until the orbit is round.
 
 ### Landing a jet with brake chutes
+
+**Airbrakes fitted?** Tap **B** to adjust your speed before deploying the chute. Hold for one second to open fully. Release to close over 1.5 seconds, or press again to reverse partway. The orange percentage shows panel travel. Wheel brakes release immediately. Rebind both together under *Settings → Controls → In flight → Hold airbrakes / wheel brakes*.
 
 **Press C once to deploy. Hold B after touchdown to finish the stop.** The chute slows you most at high speed. It does not replace the wheel brakes, and it does not open automatically.
 
