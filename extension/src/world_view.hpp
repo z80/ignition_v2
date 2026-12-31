@@ -105,6 +105,8 @@ public:
 	double get_height_above_ground() const; // Or above the sea.
 	// Highest ground below or above a point of the world.
 	godot::Vector3 get_ground(const godot::Vector3 &point) const;
+	// Local weather, or an empty dictionary on bodies without weather.
+	godot::Dictionary get_weather(const godot::Vector3 &point) const;
 	// Distance to the ground in a direction, or -1. For clicking into the landscape.
 	double get_cave_darkness(const godot::Vector3 &point) const;
 	double look_for_ground(const godot::Vector3 &from, const godot::Vector3 &direction) const;

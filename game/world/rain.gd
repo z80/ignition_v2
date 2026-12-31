@@ -1,0 +1,123 @@
+extends MultiMeshInstance3D
+## The weather belongs to the planet. Only a small volume of drops belongs to
+## the view. Instance IDs, not a particle simulation, give drops stable places.
+
+@export var world: IgnWorldView
+var active := true
+var intensity := 0.0
+
+const LIMITS := [0, 6000, 18000]
+const CELL := 32.0 # metres; see IgnWorldView::get_weather
+var _quality := 0
+var _sound := AudioStreamPlayer.new()
+var _material := ShaderMaterial.new()
+var _drift := Vector3.ZERO
+var _last_point := Vector3.ZERO
+var _last_time := 0.0
+
+
+func _ready() -> void:
+	process_priority = 90 # Follow the active camera after flight and origin changes.
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	custom_aabb = AABB(-Vector3.ONE * CELL, Vector3.ONE * (2.0 * CELL))
+	hide()
+	_sound.bus = Sound.EFFECTS
+	add_child(_sound)
+	Settings.changed.connect(_setting)
+	_setting("graphics", "precipitation")
+
+
+func _setting(section: String, key: String) -> void:
+	if section != "graphics" or key not in ["", "precipitation"]:
+		return
+	_quality = clampi(Settings.get_value("graphics", "precipitation"), 0, LIMITS.size() - 1)
+	set_process(_quality > 0)
+	if _quality == 0:
+		_clear()
+		multimesh = null
+
+
+func _clear() -> void:
+	if intensity > 0.0:
+		intensity = 0.0
+		hide()
+		_sound.stop()
+		if is_instance_valid(world) and world.air_effect:
+			world.air_effect.set_rain(0.0)
+
+
+func _exit_tree() -> void:
+	_clear()
+
+
+func _prepare(count: int) -> void:
+	if not _sound.stream:
+		var loop: AudioStreamWAV = load("res://world/nature/sounds/rain.wav")
+		loop.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		loop.loop_end = roundi(loop.get_length() * loop.mix_rate)
+		_sound.stream = loop
+	_material.shader = preload("res://addons/ignition/shaders/rain.gdshader")
+	var quad := QuadMesh.new()
+	quad.material = _material
+	var drops := MultiMesh.new()
+	drops.transform_format = MultiMesh.TRANSFORM_3D
+	drops.mesh = quad
+	drops.instance_count = count
+	# All motion is computed in the vertex shader. Upload the identity transforms once.
+	var buffer := PackedFloat32Array()
+	buffer.resize(count * 12)
+	for i in count:
+		buffer[i * 12] = 1.0
+		buffer[i * 12 + 5] = 1.0
+		buffer[i * 12 + 10] = 1.0
+	drops.buffer = buffer
+	multimesh = drops
+
+
+func _process(delta: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if not active or not camera or world.get_reference() not in [&"home", &"earth"]:
+		_clear()
+		return
+	var eye := camera.global_position
+	var state := world.get_weather(eye)
+	var wet: float = state.get("rain", 0.0)
+	if wet < 0.003:
+		_clear()
+		return
+	wet *= 1.0 - world.get_cave_darkness(eye)
+	if wet < 0.003:
+		_clear()
+		return
+	var count: int = LIMITS[_quality]
+	if not multimesh or multimesh.instance_count != count:
+		_prepare(count)
+	var now := world.get_time_seconds()
+	var cell: Vector3 = state.cell_position
+	var body := world.get_planet_transform().basis
+	var up := body.transposed() * world.get_vertical(eye)
+	var fall := -up * 11.0 + Vector3.UP.cross(up) * 2.1
+	var relative := fall
+	if intensity > 0.0 and absf(now - _last_time) < 1.0:
+		# Stay attached to the rotating ground, not to the camera. A change
+		# of origin alone does not produce a motion streak. Skip time jumps.
+		var travel := (cell - _last_point + Vector3.ONE * (CELL * 0.5)).posmod(CELL) - Vector3.ONE * (CELL * 0.5)
+		_drift = (_drift + fall * (now - _last_time)).posmod(CELL)
+		if delta > 0.0:
+			relative -= travel / delta
+	_last_time = now
+	_last_point = cell
+	intensity = wet
+	global_transform = Transform3D(body, eye)
+	_material.set_shader_parameter("offset_m", (_drift - cell).posmod(CELL))
+	_material.set_shader_parameter("streak_m", (relative * 0.020).limit_length(1.5))
+	_material.set_shader_parameter("daylight", smoothstep(-7.0, 22.0, world.get_sun_elevation()))
+	_material.set_shader_parameter("strength", smoothstep(0.0, 0.12, wet) * (0.6 if _quality == 2 else 1.0))
+	multimesh.visible_instance_count = roundi(count * pow(wet, 0.7))
+	show()
+	if world.air_effect:
+		world.air_effect.set_rain(wet)
+	_sound.volume_db = linear_to_db(0.33 * pow(wet, 0.7))
+	if not _sound.playing:
+		_sound.play()

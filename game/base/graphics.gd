@@ -7,7 +7,7 @@ signal picture_taken(path: String)
 
 const LEVELS := ["Low", "Medium", "High"]
 ## Low: clear sky. Medium: one layer. High: layered sky. Volumes are manual only.
-## Presets never change the independent cloud shadow preference.
+## Presets never change the independent cloud shadow or precipitation preferences.
 const PRESETS := [
 	{"render_scale": 0.7, "smoothing": 0, "shadows": 0, "clouds": 0, "landscape": 0, "plants": 0},
 	{"render_scale": 0.85, "smoothing": 1, "shadows": 1, "clouds": 1, "landscape": 1, "plants": 1},
@@ -34,7 +34,7 @@ func _ready() -> void:
 	_rate.add_theme_constant_override("outline_size", 4)
 	front.add_child(_rate)
 	Settings.changed.connect(func(section: String, key: String) -> void:
-		if section == "graphics" and key != "cloud_shadows":
+		if section == "graphics" and key not in ["cloud_shadows", "precipitation"]:
 			apply())
 	apply()
 

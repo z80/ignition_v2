@@ -8,7 +8,8 @@ const DEFAULTS := {
 	"game": {"autosave_minutes": 5, "assistance": true, "mouse_speed": 1.0, "invert_mouse": false, "show_rate": false,
 		"launch_view": 0, "balloons": true},
 	"graphics": {"fullscreen": false, "vsync": true, "frame_limit": 0,
-		"render_scale": 1.0, "smoothing": 2, "shadows": 2, "clouds": 2, "cloud_shadows": false, "landscape": 2, "plants": 2},
+		"render_scale": 1.0, "smoothing": 2, "shadows": 2, "clouds": 2, "cloud_shadows": false, "precipitation": 0,
+		"landscape": 2, "plants": 2},
 	"access": {"text_size": 1.0, "camera_shake": 1.0, "hold_to_run": true},
 	"pad": {"dead_zone": 0.2},
 }

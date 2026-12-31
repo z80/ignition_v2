@@ -117,6 +117,11 @@ IgnAirEffect::~IgnAirEffect() {
 	}
 }
 
+void IgnAirEffect::set_rain(double intensity) {
+	const std::lock_guard<std::mutex> lock(mutex);
+	rain = godot::CLAMP(intensity, 0.0, 1.0);
+}
+
 void IgnAirEffect::set_planets(std::vector<AirForDrawing> value) {
 	const std::lock_guard<std::mutex> lock(mutex);
 	planets = std::move(value);
@@ -250,6 +255,8 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 				}
 			}
 			four(half, offset, mist, p.layer_count);
+			// Composite the local shower once, on the nearest atmosphere only.
+			four(number + 1 == drawn.size() ? rain : 0.0, 0.0, 0.0, 0.0);
 			const PackedByteArray bytes = values.to_byte_array();
 			if (used == buffers.size()) {
 				buffers.push_back(device->uniform_buffer_create(bytes.size()));
@@ -278,6 +285,7 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 }
 
 void IgnAirEffect::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_rain", "intensity"), &IgnAirEffect::set_rain);
 	ClassDB::bind_method(D_METHOD("set_steps", "steps"), &IgnAirEffect::set_steps);
 	ClassDB::bind_method(D_METHOD("get_steps"), &IgnAirEffect::get_steps);
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "steps", PROPERTY_HINT_RANGE, "4,128"), "set_steps", "get_steps");

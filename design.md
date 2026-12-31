@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 53**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 54**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -548,7 +548,7 @@ Earth has moving cloud layers with local mist and optional cloud shadows (W1–W
 
 **Flames and smoke** have no depth. The air effect would treat them as if they were as far away as the sky behind them, and hide them. A second small effect, `IgnAirBefore`, therefore keeps the picture from before they are drawn, and they are added again after the air. Both belong into the compositor of a scene.
 
-#### W. Weather and clouds on Earth (W1–W5 implemented; W6 optional)
+#### W. Weather and clouds on Earth (W1–W6.2 implemented; W6.3–7 proposed)
 
 **First aim:** give the clear sky some life. From the launch pad, see patches of blue between moving white clouds. After launch, look back down at the same cloud banks over the coast. From the Moon, see the larger formations on the sunlit side of Earth. Keep the navigation map clear.
 
@@ -608,7 +608,7 @@ Earth has moving cloud layers with local mist and optional cloud shadows (W1–W
 | **W3. Moving shadows (done)** | Sample the same coverage towards the sun from land and sea. Reduce direct light, not skylight. Check that nearby vessels, people and buildings agree with the ground. |
 | **W4. Volumetric trial (done)** | High adds nearby self-shaded banks. Compared aircraft and rocket passes with W1.5 and W2; retain as opt-in. |
 | **W5. Cost and defaults (done)** | Share half-resolution lighting, skip empty volume slices, stop at opacity and choose preset defaults from measurements. |
-| W6. Optional later work | Consider local fog, rain, snow, storms and weather on other planets separately. None is needed for the Earth cloud layers. |
+| W6. Local weather | Weather field and rain on both Earths are implemented. Snow and later effects remain proposals. |
 
 **Picture → Clouds** (`graphics/clouds`, section 6.13). Off skips clouds and mist. Simple draws one layer with local mist. Medium adds banks, cirrus and richer lighting. High adds nearby volumetric clouds. Low selects Off, Medium selects Simple and High selects Medium. Volumetric High clouds are opt-in. The choice takes effect immediately and persists across restarts.
 
@@ -666,6 +666,32 @@ The sampled views met the three trial budgets on this card. These are whole-view
 ![High clouds before and after W5 at the cloud edge and in orbit](docs/images/clouds_w5.jpg)
 
 **How to judge it.** Compare fixed views at the same world time with clouds off and on: the pad at noon, sunset and night, a coastal ridge, a flight through the layer, orbit and Earth from the Moon. Repeat on real-size Earth. Check for jumps during time warp and after reloading. At fixed render scale, measure the extra GPU time over Off at 1080p on the RTX 4070 and a weaker card, including a view filled with clouds. Trial budgets on the 4070: under 0.5 ms for Simple, 1.5 ms for Medium and 4 ms for High. These are targets, not measured costs; the 1.5 ms above is for air alone.
+
+**W6 — Local weather on Earth.** Keep weather visual and audible, separate from flight, heating, power, navigation and mission rules. The weather at a location is independent of which layers a player chooses to render. There are no individual weather systems or drops to save. Do not change terrain or bend cloud layers around mountains.
+
+| Step | Scope |
+|---|---|
+| **W6.1 Weather field (done)** | Sample the rotating low and middle banks above the observer. Combine coverage, moisture, altitude and a climate temperature proxy. |
+| **W6.2 Rain (done)** | Nearby rain streaks, distance-dependent rain haze, sound and a separate precipitation choice. |
+| W6.3 Snow | Slower, drifting flakes and a smooth mixed phase near freezing. No persistent accumulation. |
+| W6.4 Distant showers | Localized curtains visible from outside a shower, including from aircraft. |
+| W6.5 Surfaces and shelter | Wet materials, splashes, water ripples and occlusion under roofs and overhangs. |
+| W6.6 Storms | Darker cloud banks, lightning and delayed thunder. |
+| W6.7 Cost and defaults | Compare image quality and cost on different GPUs, including heavy showers and fast flight. |
+
+**W6.1.** Use the existing Earth seeds, rotations and simulation clock, not time since loading. A slowly varying moisture field prevents every dense cloud producing rain. A low deck alone can drizzle; a middle bank can rain harder and overlapping banks can give heavy rain. Cirrus never precipitates. Fade each contribution independently through its source layer. Use latitude and height above sea level to estimate the liquid fraction, not the vessel thermal model. Cold precipitation is reserved for W6.3, not drawn as rain.
+
+**W6.2.** *Picture → Precipitation* (`graphics/precipitation`) has Off, Simple and High. Start Off during the trial, independently of quality presets, clouds and cloud shadows. Off suppresses both picture and sound, not the underlying weather. Both active modes use localized, depth-tested streaks, distance haze and a rain loop on the Effects bus. High spends more particles on finer, denser streaks. Skip the draw and stop the loop when dry. Keep the map and hangar clear. No distant rain curtains or general roof collision yet.
+
+**Checks.** Compare a dry gap, light rain, a dense shower and ascent above it. Test both Earths, cold and non-weather bodies, clock jumps, changes of frame and saved settings. Check GPU cost over Off at 1080p; trial targets are below 0.05 ms dry, 0.5 ms Simple and 1.5 ms High.
+
+**W6.1–2 as built.** `IgnWorldView.get_weather(point)` samples the camera column in the rotating frame on `home` and `earth`. It returns moisture, temperature in °C, total precipitation and liquid rain; other bodies return an empty dictionary. The low and middle decks supply up to 30% and 70% respectively. Moisture drifts east at 4 m/s at the equator. The temperature proxy starts at 26 °C at the equator, loses up to 48 °C at the poles and decreases by 6.5 °C per kilometre. The liquid fraction rises smoothly from zero at −1 °C to one at 2 °C. These are visual tuning values, not climate or flight physics.
+
+One instanced draw wraps camera-local streaks in a 32 m cell fixed to the moving planet, fading out by 15 m. The shader uses at most 6,000 instances for Simple or 18,000 for High and scales the visible count with intensity. The existing air pass attenuates the view after the first 8 m, capped at a 1.25 km optical path. Both pictures and sound follow rain strength. The shower is reproducible after time jumps; individual drops are cosmetic. Cloud rendering can be turned off independently, so rain can appear without visible clouds.
+
+**W6 checks.** At the small Earth beach, use 3,204 s for a dry gap, 20,820 s for drizzle and 20,952 s for a shower. At the pad coordinates at 20,988 s, rain weakened above the low layer and stopped above the middle layer. At 3,700 m the rendered views with precipitation off and on matched. Checked the real Earth at 0° latitude, 12° longitude at 160,140 s, a cold site, the Moon and Mars, frame changes, clock reset and preferences across a restart. On the RTX 4070 at 1080p with Medium clouds and shadows off, the incremental viewport timings fluctuated too much to resolve a reliable cost. Repeat measurements before changing defaults.
+
+![Same time and view with precipitation disabled and on High](docs/images/rain_w6.jpg)
 
 ### 6.6 Terrain: a sphere plus SDF objects
 
@@ -2673,7 +2699,7 @@ Learned so far:
 
 **Done when:** the camera moves from the ground to orbit to the moon without jitter, holes or visible switching, the terrain budget is met, and **you like how it looks**.
 
-**Weather on Earth** (section 6.5): W1 through W5 are complete. Volumetric clouds remain optional. Lower-end GPU measurements and W6 (other weather) are follow-ups, not conditions for M1.
+**Weather on Earth** (section 6.5): W1 through W5 are complete. Volumetric clouds remain optional. W6.1–2 add a weather field and opt-in rain. Snow is next (W6.3). Lower-end GPU measurements and later effects are follow-ups, not conditions for M1.
 
 ### M2. First flight
 

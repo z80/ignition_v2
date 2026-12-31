@@ -192,6 +192,7 @@ func _run() -> void:
 	camera = scene.get_node("Explorer")
 	scene.get_node("Screen").hide()
 	root.add_child(scene)
+	scene.get_node("Rain").active = false # Measure clouds alone even if the player enabled rain.
 	camera.make_current()
 	camera.set_process(false)
 	world.time_warp = 0.0

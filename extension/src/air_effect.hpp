@@ -59,6 +59,7 @@ public:
 
 	// Farthest planet first.
 	void set_planets(std::vector<AirForDrawing> value);
+	void set_rain(double intensity);
 
 	void set_steps(int value) { steps = godot::CLAMP(value, 4, 128); }
 	int get_steps() const { return steps; }
@@ -78,6 +79,7 @@ private:
 	std::vector<AirForDrawing> planets;
 	int steps = 32;
 	double glare = 800.0;
+	double rain = 0.0;
 
 	godot::Ref<godot::RDShaderFile> shader_file;
 	godot::RID shader, pipeline, smooth_sampler, exact_sampler;

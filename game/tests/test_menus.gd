@@ -243,6 +243,27 @@ func test_clouds_alone_survive_restart() -> void:
 	check_equal(Graphics.get_preset(), -1, "Simple with otherwise High settings is custom")
 
 
+func test_rain_settings_survive_restart() -> void:
+	var rain = scene.get_node("Rain")
+	check(not rain.is_processing() and not rain.visible, "rain starts Off")
+	Settings.set_value("graphics", "precipitation", 2)
+	check(rain.is_processing() and not world.cloud_shadows, "High rain without cloud shadows")
+	check_equal(Graphics.get_preset(), 2, "rain does not change the preset")
+	Graphics.set_preset(0)
+	check(not world.clouds and rain.is_processing(), "Low disables clouds, not rain")
+	check_equal(Settings.get_value("graphics", "precipitation"), 2, "presets keep rain quality")
+	scene.free()
+	Settings.load_file()
+	scene = preload("res://ignition.tscn").instantiate()
+	world = scene.get_node("World")
+	player = scene.get_node("Player")
+	tree.root.add_child(scene)
+	rain = scene.get_node("Rain")
+	check(rain.is_processing() and not world.clouds, "independent rain selection at restart")
+	Settings.set_value("graphics", "precipitation", 0)
+	check(not rain.is_processing() and not rain.visible, "Off stops the update and draw")
+
+
 func test_simple_clouds_survive_restart() -> void:
 	# A saved pre-W5 High configuration keeps its explicit Simple selection.
 	_check_cloud_quality(1)

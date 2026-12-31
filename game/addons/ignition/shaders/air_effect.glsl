@@ -32,6 +32,7 @@ layout(set = 0, binding = 4, std140) uniform Values {
 	vec4 layer_glare; // How much a bright sky hides the stars behind it.
 	Cloud layers[3];
 	vec4 mist; // Half-thickness, signed eye offset (km), mist layer index, layer count.
+	vec4 rain; // Local liquid precipitation [0,1] in x.
 } v;
 
 // The picture before flames and smoke, if there is an IgnAirBefore. They have no depth, so they
@@ -349,6 +350,19 @@ void main() {
 		// Even rays that miss the middle sheet can travel through local mist.
 		light = mix(light, fog.rgb, fog.a);
 		pass *= 1.0 - fog.a;
+	}
+	if (v.rain.x > 0.0) {
+		// Local rain haze, not a second cloud. Cap the path at the edge of
+		// the shower; keep cockpit details clear and attenuate to scene depth.
+		float path = clamp(end - 0.008, 0.0, 1.25);
+		float wet = v.rain.x;
+		float opacity = 1.0 - exp(-path * wet * (0.45 + 1.8 * wet));
+		float elevation = dot(v.up_height.xyz, v.to_sun.xyz);
+		vec3 sky = textureLod(scattered, vec2(elevation * 0.5 + 0.5, 0.0), 0.0).rgb;
+		vec3 sun = air_sunlight(air, sunlight, v.up_height.w, elevation);
+		vec3 haze = sky * 0.65 + sun * vec3(0.087, 0.097, 0.11) * max(elevation, 0.0) / AIR_PI;
+		light = mix(light, haze, opacity);
+		pass *= 1.0 - opacity;
 	}
 	light *= v.light.rgb;
 

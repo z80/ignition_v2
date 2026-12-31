@@ -93,6 +93,55 @@ func test_cloud_shadow_on_local_light() -> void:
 	check_near(above, sun.light_energy, 1e-5, "no shade above the layer")
 
 
+func test_rain_weather_field() -> void:
+	# A gap, drizzle and overlapping wet decks at the launch site.
+	world.place(&"home", 7.215, -177.36, 1.7)
+	world.time_days = 20988.0 / 86400.0
+	var wet := world.get_weather(Vector3.ZERO)
+	check(wet.rain > 0.65 and wet.rain <= 1.0, "heavy shower")
+	check(wet.moisture > 0.5 and wet.temperature_c > 20.0, "warm humid coast")
+	for level in 4:
+		world.cloud_quality = level
+		world.cloud_shadows = level % 2 == 0
+		check_equal(world.get_weather(Vector3.ZERO), wet, "weather independent of displayed clouds")
+	var aloft := world.get_weather(Vector3.UP * 1800.0)
+	check(aloft.rain > 0.4 and aloft.rain < wet.rain, "only the middle deck rains here")
+	check(aloft.temperature_c < wet.temperature_c, "cooler at height")
+	check_equal(world.get_weather(Vector3.UP * 3500.0).precipitation, 0.0, "no rain above middle bank")
+	world.time_days = 3240.0 / 86400.0
+	check_equal(world.get_weather(Vector3.ZERO).rain, 0.0, "clear gap")
+	world.time_days = 3540.0 / 86400.0
+	var light := world.get_weather(Vector3.ZERO)
+	check(light.rain > 0.05 and light.rain < 0.25, "drizzle")
+	world.time_days = 20988.0 / 86400.0
+	check_equal(world.get_weather(Vector3.ZERO), wet, "same shower after clock jump")
+	var shift := Vector3(520.5, 210.0, -321.0)
+	world.move_origin(shift)
+	check_near(world.get_weather(-shift).rain, wet.rain, 0.0001, "same column after changing origin")
+	world.set_turning_with_ground(false)
+	check_near(world.get_weather(-shift).rain, wet.rain, 0.0001, "same column in the inertial frame")
+
+
+func test_rain_climate_and_bodies() -> void:
+	world.place(&"home", 65.0, 2.0, 1.7)
+	world.time_days = 11640.0 / 86400.0
+	var cold := world.get_weather(Vector3.ZERO)
+	check(cold.precipitation > 0.1 and cold.temperature_c < -1.0, "precipitation in the cold")
+	check_equal(cold.rain, 0.0, "do not rain instead of snow")
+	for body in [&"moon", &"rust"]:
+		world.place(body, 0.0, 0.0, 1.7)
+		check(world.get_weather(Vector3.ZERO).is_empty(), "no Earth weather on " + String(body))
+	world.body = &"earth"
+	world.system = REAL
+	world.place(&"earth", 0.0, 12.0, 1.7)
+	world.time_days = 160140.0 / 86400.0
+	var real := world.get_weather(Vector3.ZERO)
+	check(real.rain > 0.55, "real-size Earth shower")
+	check_equal(world.get_weather(Vector3.UP * 5000.0).rain, 0.0, "rise above real Earth rain")
+	world.time_days = 48840.0 / 86400.0
+	check_equal(world.get_weather(Vector3.ZERO).rain, 0.0, "real-size Earth gap")
+
+
 func test_day_and_night() -> void:
 	world.place(&"home", 0.0, 0.0, 1.7)
 	var highest := -90.0

@@ -61,15 +61,8 @@ float cloud_noise(const Vector3 &p) {
 	return std::clamp(result, 0.0f, 1.0f);
 }
 
-float local_cloud_light(const AirForDrawing &air, const CloudLayer &cloud, double height, double sun_up) {
-	const double layer = cloud.height_km * 1000.0;
-	if (layer <= 0.0 || height >= layer || sun_up <= 0.0) {
-		return 1.0f;
-	}
-	const double r = air.air.radius + height, b = r * sun_up;
-	const double c = (layer - height) * (r + air.air.radius + layer);
-	const double distance = c / (std::sqrt(b * b + c) + b);
-	const Vector3 hit = to_godot((air.up * r + air.to_sun * distance) * 0.001);
+// Same filtered footprint for surface shadows and the overhead weather sample.
+float local_cloud_field(const CloudLayer &cloud, const Vector3 &hit) {
 	Vector3 p = cloud.to_cloud.xform(hit) / cloud.size_km + cloud_gradient(cloud.seed, 3, 7) * 41.0f;
 	const Vector3 region = p * 0.075f;
 	const Vector3 bend(cloud_noise(region), cloud_noise(Vector3(region.y, region.z, region.x) + Vector3(8, 8, 8)),
@@ -83,8 +76,20 @@ float local_cloud_light(const AirForDrawing &air, const CloudLayer &cloud, doubl
 		p = Vector3(p.y, p.z, p.x) * 2.07f + Vector3(2.7f, 13.4f, -3.1f);
 		weight *= 0.64f;
 	}
+	return field + float(cloud.bias);
+}
+
+float local_cloud_light(const AirForDrawing &air, const CloudLayer &cloud, double height, double sun_up) {
+	const double layer = cloud.height_km * 1000.0;
+	if (layer <= 0.0 || height >= layer || sun_up <= 0.0) {
+		return 1.0f;
+	}
+	const double r = air.air.radius + height, b = r * sun_up;
+	const double c = (layer - height) * (r + air.air.radius + layer);
+	const double distance = c / (std::sqrt(b * b + c) + b);
+	const Vector3 hit = to_godot((air.up * r + air.to_sun * distance) * 0.001);
 	const float strength = Math::smoothstep(0.0f, 0.12f, float(sun_up)) * Math::smoothstep(0.0f, 100.0f, float(layer - height));
-	return 1.0f - 0.65f * strength * Math::smoothstep(-0.045f, 0.19f, field + float(cloud.bias));
+	return 1.0f - 0.65f * strength * Math::smoothstep(-0.045f, 0.19f, local_cloud_field(cloud, hit));
 }
 
 // Drifts are rotations in body coordinates. Only bounded phases reach the GPU,
@@ -773,6 +778,52 @@ ign::Vec3 IgnWorldView::to_planet(const Vector3 &point) const {
 	return turning ? p : star_system->core().orientation(reference, clock.time()).conjugate() * p;
 }
 
+// Visual weather only. Sample the vertical column in rotating planet axes, not
+// the sunward shadow ray. Always include both rain sources, even with clouds Off.
+Dictionary IgnWorldView::get_weather(const Vector3 &point) const {
+	Dictionary result;
+	if (bodies.empty()) {
+		return result;
+	}
+	const Drawn &d = bodies[reference];
+	if (!d.has_air || (d.id != "home" && d.id != "earth")) {
+		return result;
+	}
+	const ign::Vec3 at = to_planet(point);
+	const double radius = d.air.air.radius;
+	const double height = (at.length() - radius) * 0.001;
+	const double time = clock.time();
+	const Vector3 up = to_godot(at.normalized());
+	AirForDrawing weather;
+	weather.air.radius = radius;
+	set_cloud_layers(weather, **d.atmosphere, Basis(), time, 2);
+	const CloudLayer &low = weather.layers[0], &bank = weather.layers[1];
+	const auto source = [&](const CloudLayer &layer) -> float {
+		if (layer.height_km <= 0.0 || height >= layer.height_km) {
+			return 0.0f;
+		}
+		const float field = local_cloud_field(layer, up * (radius * 0.001 + layer.height_km));
+		const float below = float((layer.height_km - height) / std::max(0.05, layer.half_km));
+		return Math::smoothstep(0.045f, 0.28f, field) * Math::smoothstep(0.0f, 1.0f, below);
+	};
+	const float drizzle = source(low), shower = source(bank);
+	// A broad, slower eastward moisture pattern, continuous at the date line.
+	const double drift = std::fmod(time * 4.0 / radius, 2.0 * ign::pi);
+	const Vector3 region = Basis(Vector3(0, 1, 0), -drift).xform(up) * (radius * 0.001 / (4.0 * low.size_km));
+	const float moisture = cloud_noise(region + cloud_gradient(low.seed, 9, 2) * 31.0f);
+	const float wet = Math::smoothstep(0.41f, 0.69f, moisture);
+	const float amount = wet * (0.30f * drizzle + 0.70f * shower);
+	// Latitude and altitude proxy in degrees C, deliberately separate from vessel heating.
+	const float temperature = 26.0f - 48.0f * up.y * up.y - 6.5f * float(height);
+	result["temperature_c"] = temperature;
+	result["moisture"] = moisture;
+	result["precipitation"] = amount;
+	result["rain"] = amount * Math::smoothstep(-1.0f, 2.0f, temperature);
+	// Wrap before converting to float, otherwise drops jump by half a metre on real Earth.
+	result["cell_position"] = Vector3(std::fmod(at.x, 32.0), std::fmod(at.y, 32.0), std::fmod(at.z, 32.0));
+	return result;
+}
+
 Vector3 IgnWorldView::get_ground(const Vector3 &point) const {
 	if (bodies.empty()) {
 		return point;
@@ -1337,6 +1388,7 @@ void IgnWorldView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("keep_solid_near", "node", "reach"), &IgnWorldView::keep_solid_near);
 	ClassDB::bind_method(D_METHOD("is_solid_near", "node"), &IgnWorldView::is_solid_near);
 	ClassDB::bind_method(D_METHOD("follow", "vessel"), &IgnWorldView::follow);
+	ClassDB::bind_method(D_METHOD("get_weather", "point"), &IgnWorldView::get_weather);
 	ClassDB::bind_method(D_METHOD("get_time_seconds"), &IgnWorldView::get_time_seconds);
 	ClassDB::bind_method(D_METHOD("get_place_transform", "latitude", "longitude", "height", "heading"), &IgnWorldView::get_place_transform);
 	ClassDB::bind_method(D_METHOD("get_planet_transform"), &IgnWorldView::get_planet_transform);
