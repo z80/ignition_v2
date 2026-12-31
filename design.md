@@ -1069,6 +1069,32 @@ All 72 original 10°/15° dives per mode recovered (previously 69 off and 23 on)
 
 **Later:** Structural failure (A7.2) remains deferred. Wing fuel storage, engine groups and spaceplanes remain future work.
 
+**A9 — reusable aircraft braking parachutes (planned).** Press **C** to deploy all fitted brake chutes on final approach or during rollout. Hold **B** independently for wheel brakes. At `Vessel.State.RESTING`, the same condition that lets the pilot get out, the chutes automatically repack for the next landing. The pilot need not leave the aircraft or return to the hangar.
+
+| Step | Scope and acceptance checks |
+|---|---|
+| A9.0 | **Baseline.** Measure Peregrine, Raven and Raven Mk II coasting and braking on the level runway. Start at 50 m/s with all three wheels loaded. Record stopping distance, time, peak deceleration and sideways deviation. |
+| A9.1a | **Side-mounted pod.** Make a streamlined wall-mounted housing with a rear hatch. Keep Peregrine's afterburner socket free. Try the upper rear fuselage on the centreline first; check fin and exhaust clearance. |
+| A9.1b | **Brake chute tail cone.** Offer a direct replacement for the Ravens' plain cone, retaining its forward socket, 1.20 m length and 1.20 m base diameter. Truncate the tip for a circular deployment hatch between the engines. Keep the lighter plain cone available. |
+| A9.2 | **Shared physics.** Both parts use `BrakeChuteModule`, independent of staging and spacecraft recovery chutes. Ramp up drag with inflation. Use local air-relative velocity and density, apply the pull at each tether attachment and let the resulting torque act on the aircraft. No drag in vacuum or artificial attitude correction. |
+| A9.3a | **Canopy and lines.** Share an orange-and-white, vented round canopy with visible seams, suspension lines and a central tether. Use procedural geometry rather than simulated cloth or rope joints. |
+| A9.3b | **Animation.** Open the hatch, extend the tether and inflate the canopy in step with the drag. Trail with the airflow, sag as the aircraft slows, then collapse, retract and close the hatch at rest. Aim for about one second each for deployment and repacking. |
+| A9.4 | **Controls, HUD and saves.** Make **C** remappable. Allow manual deployment while moving in sufficient air, subject to a safe dynamic-pressure limit. Show why a command is blocked. A second press retracts the chutes for a go-around; they cannot deploy again until repacked at rest. Show status only when fitted. Preserve deployment and reuse state across save/load. |
+| A9.5 | **Ready-made aircraft.** Fit the pod to Peregrine and the brake chute tail cone to Raven and Raven Mk II. Leave Skylark unchanged. Both parts are editable hangar parts available to custom designs. Do not retrofit existing saves. |
+| A9.6 | **Flight tests and balancing.** Compare coasting, wheels alone, chute alone and both together under matched A9.0 conditions. Test airborne deployment, touchdown, an aborted landing, the A5 stone rollout and two consecutive landings with the same chute. Repeat after leaving and reboarding, and after save/load. Retain runway, supersonic flight and spacecraft recovery checks. |
+| A9.7 | **Documentation and playtest.** Record measured results by aircraft, update the flying guide and playtest a short-field landing, stop, takeoff and second landing without hangar service. |
+
+**Starting values for tuning, not measured results:**
+
+| Part | Mass | Effective drag area | Canopy diameter | Tether length |
+|---|---:|---:|---:|---:|
+| Side pod (0.90 m long, 0.32 m diameter) | 25 kg | 6 m² | 3.2 m | 7 m |
+| Brake chute tail cone (complete part) | 50 kg | 10 m² | 4.2 m | 9 m |
+
+**Stopping targets.** From 50 m/s, aim for 100–150 m with chute and wheel brakes together and at least 35% less distance than wheel brakes alone. Measure from the brake command, including inflation time. Check that the aircraft remains controllable and the canopy clears the tail.
+
+**Later:** A10 covers conventional airbrakes after the parachutes are ready. A9 does not include automatic touchdown deployment, manual repacking, consumables, canopy damage, flaps, spoilers or thrust reversers.
+
 ### 6.10 Map, manoeuvres and transfers
 
 ![Transfer planner prototype](docs/images/transfer_prototype.png)
