@@ -31,6 +31,10 @@ void IgnAirDef::_bind_methods() {
 	IGN_BIND(IgnAirDef, Variant::FLOAT, cloud_size_km, PROPERTY_HINT_RANGE, "0.1,500,0.1,exp,suffix:km");
 	IGN_BIND(IgnAirDef, Variant::FLOAT, cloud_speed, PROPERTY_HINT_RANGE, "-100,100,0.1,suffix:m/s");
 	IGN_BIND(IgnAirDef, Variant::INT, cloud_seed, PROPERTY_HINT_RANGE, "0,65535,1");
+	IGN_BIND(IgnAirDef, Variant::FLOAT, cloud_bank_km, PROPERTY_HINT_RANGE, "0,100,0.01,suffix:km");
+	IGN_BIND(IgnAirDef, Variant::FLOAT, cloud_bank_speed, PROPERTY_HINT_RANGE, "-100,100,0.1,suffix:m/s");
+	IGN_BIND(IgnAirDef, Variant::FLOAT, cloud_cirrus_km, PROPERTY_HINT_RANGE, "0,100,0.01,suffix:km");
+	IGN_BIND(IgnAirDef, Variant::FLOAT, cloud_cirrus_speed, PROPERTY_HINT_RANGE, "-100,100,0.1,suffix:m/s");
 	ADD_GROUP("Gas", "gas");
 	IGN_BIND(IgnAirDef, Variant::VECTOR3, gas, PROPERTY_HINT_RANGE, "0,1000,0.1,or_greater");
 	IGN_BIND(IgnAirDef, Variant::FLOAT, gas_height_km, PROPERTY_HINT_RANGE, "0.1,200,0.01,exp,suffix:km");

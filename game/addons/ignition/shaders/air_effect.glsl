@@ -10,6 +10,13 @@ layout(set = 0, binding = 1) uniform sampler2D depth_buffer;
 layout(set = 0, binding = 2) uniform sampler2D sunlight;
 layout(set = 0, binding = 3) uniform sampler2D scattered;
 
+struct Cloud {
+	vec4 x; // View to drifting pattern, row 0; height in km (0: off).
+	vec4 y; // Row 1; characteristic size in km.
+	vec4 z; // Row 2; pattern seed.
+	vec4 weather; // Coverage bias.
+};
+
 layout(set = 0, binding = 4, std140) uniform Values {
 	vec4 up_height; // View axes; km.
 	vec4 to_sun; // View axes.
@@ -21,10 +28,8 @@ layout(set = 0, binding = 4, std140) uniform Values {
 	vec4 haze_layer_height;
 	vec4 absorption_layer_width;
 	vec4 layer_glare; // How much a bright sky hides the stars behind it.
-	vec4 cloud_x; // View to drifting pattern, row 0; height in km (0: off).
-	vec4 cloud_y; // Row 1; characteristic size in km.
-	vec4 cloud_z; // Row 2; pattern seed.
-	vec4 mist; // Half-thickness (zero outside), signed eye offset from cloud centre, km.
+	Cloud layers[3];
+	vec4 mist; // Half-thickness, signed eye offset (km), mist layer index, layer count.
 } v;
 
 // The picture before flames and smoke, if there is an IgnAirBefore. They have no depth, so they
@@ -37,18 +42,40 @@ layout(set = 0, binding = 6) uniform sampler2D before_depth;
 
 #include "cloud_field.gdshaderinc"
 
-float cloud_cover(vec3 point, float footprint) {
-	return cloud_field(point, footprint, v.cloud_y.w, v.cloud_z.w);
+// Thin filaments with a slow bend and a separate, broad coverage envelope.
+// Sampling the rotated sphere avoids longitude seams and polar singularities.
+float cirrus_field(vec3 p, float footprint) {
+	// Bend the filaments at several scales before stretching. Break them into
+	// feathered groups rather than drawing long, even bands across the sky.
+	float broad = noise(p * 0.53) - 0.5;
+	float bend = 0.54 * broad + 0.16 * noise(p * 1.7 + 3.7) + 0.05 * noise(p * 4.3);
+	p.y = 3.7 * (p.y + bend);
+	float weight = 0.49;
+	float field = 0.56 * broad;
+	for (int i = 0; i < 5; ++i) {
+		if (footprint >= 0.32) {
+			break;
+		}
+		field += weight * (noise(p) - 0.5) * (1.0 - smoothstep(0.08, 0.32, footprint));
+		p = p.zxy * 2.13 + vec3(5.6, -2.3, 1.2);
+		weight *= 0.70;
+		footprint *= 2.13;
+	}
+	return field;
 }
 
-vec3 cloud_point(vec3 hit) {
-	return vec3(dot(v.cloud_x.xyz, hit), dot(v.cloud_y.xyz, hit), dot(v.cloud_z.xyz, hit));
+float cloud_cover(int index, vec3 hit, float footprint) {
+	Cloud layer = v.layers[index];
+	vec3 p = vec3(dot(layer.x.xyz, hit), dot(layer.y.xyz, hit), dot(layer.z.xyz, hit));
+	if (index == 2) {
+		vec3 offset = random_way(ivec3(int(layer.z.w), 3, 7)) * 41.0;
+		return cirrus_field(p / layer.y.w + offset, footprint / layer.y.w) + layer.weather.x;
+	}
+	return cloud_field(p, footprint, layer.y.w, layer.z.w) + layer.weather.x;
 }
 
-// Within a few hundred metres the layer is locally flat. Project coverage back onto
-// the actual sphere, so moving vertically never slides the mist under a different bank.
 float mist_density(vec3 normal, float radius) {
-	float field = cloud_cover(cloud_point(normal * radius), 0.04);
+	float field = cloud_cover(int(v.mist.z), normal * radius, 0.04);
 	return smoothstep(-0.045, 0.24, field);
 }
 
@@ -67,7 +94,7 @@ void prepare_mist() {
 	uint index = gl_LocalInvocationIndex;
 	if (index < 13u) {
 		vec3 up = v.up_height.xyz;
-		float radius = v.lengths.x + v.cloud_x.w;
+		float radius = v.lengths.x + v.layers[int(v.mist.z)].x.w;
 		vec3 normal = up;
 		if (index > 0u) {
 			uint i = index - 1u;
@@ -124,10 +151,12 @@ vec4 cloud_mist(Air air, vec3 direction, float end, out float replace_sheet) {
 	float blend = (1.0 - smoothstep(0.7, 1.0, abs(z))) * smoothstep(0.0, 0.18, here);
 	replace_sheet = blend * smoothstep(0.0, 0.65, density);
 	// Keep cockpit-scale details visible and attenuate only up to the first surface.
-	float optical_depth = 22.0 * max(path - 0.006, 0.0) * vertical * density * blend;
+	float extinction = v.mist.z == 2.0 ? 1.4 : 22.0;
+	float optical_depth = extinction * max(path - 0.006, 0.0) * vertical * density * blend;
+	float altitude = v.layers[int(v.mist.z)].x.w;
 	float sun_up = dot(up, v.to_sun.xyz);
-	vec3 direct = air_sunlight(air, sunlight, v.cloud_x.w, sun_up);
-	vec3 ambient = textureLod(scattered, vec2(sun_up * 0.5 + 0.5, v.cloud_x.w / air.thickness), 0.0).rgb;
+	vec3 direct = air_sunlight(air, sunlight, altitude, sun_up);
+	vec3 ambient = textureLod(scattered, vec2(sun_up * 0.5 + 0.5, altitude / air.thickness), 0.0).rgb;
 	float glow = 0.42 + 0.13 * z + 0.08 * dot(direction, v.to_sun.xyz);
 	vec3 tint = ambient * 0.65 + direct * glow * (0.32 + 0.68 * max(sun_up, 0.0)) / AIR_PI;
 	return vec4(tint, 1.0 - exp(-optical_depth));
@@ -135,22 +164,19 @@ vec4 cloud_mist(Air air, vec3 direction, float end, out float replace_sheet) {
 
 // Composite the sheet in depth order. Only the light arriving from behind it is
 // obscured. The foreground haze is the same air as in the clear view.
-void cloud_crossing(Air air, vec3 direction, float t, float end, float replace_sheet, inout vec3 light, inout vec3 pass) {
-	if (t <= 0.0 || t >= end) {
-		return;
-	}
+void cloud_crossing(Air air, int index, vec3 direction, float t, float end, float replace_sheet, inout vec3 light, inout vec3 pass) {
 	float sheet = 1.0 - replace_sheet * (1.0 - smoothstep(0.25, MIST_REACH, t));
 	if (sheet <= 0.0) {
 		return;
 	}
-	float height = v.cloud_x.w;
+	float height = v.layers[index].x.w;
 	vec3 hit = v.up_height.xyz * (air.radius + v.up_height.w) + direction * t;
 	vec3 normal = normalize(hit);
-	vec3 point = cloud_point(hit);
 	float slope = dot(normal, direction);
 	float footprint = 2.0 * t / (abs(v.projection.y) * v.depth_size.w * max(abs(slope), 0.08));
-	float field = cloud_cover(point, footprint);
-	float alpha = sheet * smoothstep(-0.045, 0.19, field) * 0.965;
+	float field = cloud_cover(index, hit, footprint);
+	float opacity = index == 2 ? 0.23 : (index == 1 ? 0.84 : 0.965);
+	float alpha = sheet * smoothstep(-0.045, 0.19, field) * opacity;
 	// Fade at the eye and soften the line where the sheet meets a hillside.
 	alpha *= smoothstep(0.0, 0.09, t) * smoothstep(0.0, 0.025, end - t);
 	if (alpha <= 0.0) {
@@ -164,6 +190,17 @@ void cloud_crossing(Air air, vec3 direction, float t, float end, float replace_s
 	float shade = mix(0.65 - 0.43 * thickness, 0.54 + 0.21 * thickness, top);
 	float rim = pow(max(dot(direction, v.to_sun.xyz), 0.0), 12.0) * (1.0 - thickness);
 	vec3 cloud = ambient * 0.65 + direct * (shade + rim) * (0.32 + 0.68 * max(sun_up, 0.0)) / AIR_PI;
+	if (v.mist.w > 1.0) {
+		// Diffuse cool bases, translucent fringes and a sun-facing rim. Sample the
+		// local sun angle at each height: upper layers stay lit after sunset.
+		float base = (1.0 - top) * thickness;
+		float edge = (1.0 - thickness) * pow(max(dot(direction, v.to_sun.xyz), 0.0), 3.0);
+		float dusk = 1.0 - smoothstep(-0.06, 0.28, sun_up);
+		vec3 warm = mix(vec3(1.0), vec3(1.18, 0.77, 0.58), dusk);
+		float diffuse = index == 2 ? 0.55 : shade * (1.0 - 0.30 * base);
+		cloud = ambient * (0.65 + 0.18 * base) + direct * warm *
+				(diffuse + 0.22 * edge + 0.72 * rim) * (0.29 + 0.61 * max(sun_up, 0.0)) / AIR_PI;
+	}
 	vec3 haze, through;
 	air_look(air, sunlight, scattered, v.up_height.w, v.up_height.xyz, direction, v.to_sun.xyz, t, 8, haze, through);
 	light = mix(light, haze + through * cloud, alpha);
@@ -172,21 +209,34 @@ void cloud_crossing(Air air, vec3 direction, float t, float end, float replace_s
 
 void add_clouds(Air air, vec3 direction, float end, float replace_sheet, inout vec3 light, inout vec3 pass) {
 	float eye = air.radius + v.up_height.w;
-	float radius = air.radius + v.cloud_x.w;
 	float b = eye * dot(v.up_height.xyz, direction);
-	float c = (v.up_height.w - v.cloud_x.w) * (eye + radius);
-	// The cross product keeps the discriminant accurate from the Moon.
 	vec3 sideways = eye * cross(v.up_height.xyz, direction);
-	float d = radius * radius - dot(sideways, sideways);
-	if (d <= 0.0) {
-		return;
+	float tangent2 = dot(sideways, sideways);
+	int count = int(v.mist.w);
+	// Concentric spheres: outbound crossings are farthest on the highest layer,
+	// then inbound crossings are farthest on the lowest. This also orders the limb
+	// correctly when both sides are visible, without sorting or a second air pass.
+	for (int k = -count; k < count; k++) {
+		int index = k < 0 ? -1 - k : k;
+		float height = v.layers[index].x.w;
+		float radius = air.radius + height;
+		float d = radius * radius - tangent2;
+		if (height <= 0.0 || d <= 0.0) {
+			continue;
+		}
+		float root = sqrt(d);
+		float c = (v.up_height.w - height) * (eye + radius);
+		float t;
+		if (k < 0) {
+			t = b > 0.0 ? -c / (b + root) : root - b;
+		} else {
+			t = b < 0.0 ? c / (root - b) : -b - root;
+		}
+		if (t > 0.0 && t < end) {
+			float fade = index == int(v.mist.z) ? replace_sheet : 0.0;
+			cloud_crossing(air, index, direction, t, end, fade, light, pass);
+		}
 	}
-	float root = sqrt(d);
-	// Stable roots close to the sheet. Both can be visible at the limb.
-	float far_hit = b > 0.0 ? -c / (b + root) : root - b;
-	float near_hit = b < 0.0 ? c / (root - b) : -b - root;
-	cloud_crossing(air, direction, far_hit, end, replace_sheet, light, pass);
-	cloud_crossing(air, direction, near_hit, end, replace_sheet, light, pass);
 }
 
 void main() {
@@ -224,7 +274,7 @@ void main() {
 
 	vec3 light, pass;
 	air_look(air, sunlight, scattered, v.up_height.w, v.up_height.xyz, ray / ray_length, v.to_sun.xyz, end, int(v.light.w), light, pass);
-	if (v.cloud_x.w > 0.0) {
+	if (v.mist.w > 0.0) {
 		float replace_sheet;
 		vec4 fog = cloud_mist(air, ray / ray_length, end, replace_sheet);
 		add_clouds(air, ray / ray_length, end, replace_sheet, light, pass);

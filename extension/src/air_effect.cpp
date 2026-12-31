@@ -226,15 +226,26 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 			color(p.air.haze, p.air.layer_height * 0.001);
 			color(p.air.haze_absorption, p.air.layer_width * 0.001);
 			color(p.air.layer, glare);
-			// Three std140 rows, packing the layer parameters into the spare components.
-			const Basis pattern = p.cloud_height_km > 0.0 ? p.to_cloud * to_view.transposed() : Basis();
-			four(pattern[0].x, pattern[0].y, pattern[0].z, p.cloud_height_km);
-			four(pattern[1].x, pattern[1].y, pattern[1].z, p.cloud_size_km);
-			four(pattern[2].x, pattern[2].y, pattern[2].z, p.cloud_seed);
-			// Use the actual eye (not the vessel) and keep the altitude difference in double precision.
-			const double offset = height * 0.001 - p.cloud_height_km;
-			const bool in_layer = p.cloud_height_km > 0.0 && std::abs(offset) < p.cloud_half_km;
-			four(in_layer ? p.cloud_half_km : 0.0, offset, 0.0, 0.0);
+			// Back-to-front composition needs all shells at once. Only the nearest
+			// active mist band uses the local grid, even with custom planet settings.
+			double half = 0.0, offset = 0.0;
+			int mist = 0;
+			for (int i = 0; i < 3; ++i) {
+				const CloudLayer &layer = p.layers[i];
+				const bool active = i < p.layer_count && layer.height_km > 0.0;
+				const Basis pattern = active ? layer.to_cloud * to_view.transposed() : Basis();
+				four(pattern[0].x, pattern[0].y, pattern[0].z, active ? layer.height_km : 0.0);
+				four(pattern[1].x, pattern[1].y, pattern[1].z, layer.size_km);
+				four(pattern[2].x, pattern[2].y, pattern[2].z, layer.seed);
+				four(layer.bias, 0.0, 0.0, 0.0);
+				const double delta = height * 0.001 - layer.height_km;
+				if (active && std::abs(delta) < layer.half_km && (half == 0.0 || std::abs(delta) < std::abs(offset))) {
+					half = layer.half_km;
+					offset = delta;
+					mist = i;
+				}
+			}
+			four(half, offset, mist, p.layer_count);
 			const PackedByteArray bytes = values.to_byte_array();
 			if (used == buffers.size()) {
 				buffers.push_back(device->uniform_buffer_create(bytes.size()));

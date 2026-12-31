@@ -45,7 +45,9 @@ public:
 	void set_cloud_shadows(bool value);
 	bool get_cloud_shadows() const { return cloud_shadows; }
 	void set_clouds(bool value);
-	bool get_clouds() const { return clouds; }
+	bool get_clouds() const { return cloud_quality != 0; }
+	void set_cloud_quality(int value);
+	int get_cloud_quality() const { return cloud_quality; }
 	void set_air_effect(const godot::Ref<IgnAirEffect> &value);
 	godot::Ref<IgnAirEffect> get_air_effect() const { return air_effect; }
 	void set_sky(const godot::Ref<godot::ShaderMaterial> &value);
@@ -194,7 +196,8 @@ private:
 	double time_warp = 0.0;
 	godot::StringName body = "home";
 	double latitude = 10.0, longitude = 0.0, altitude = 1.7;
-	bool clouds = true, cloud_shadows = false;
+	int cloud_quality = 1;
+	bool cloud_shadows = false;
 	godot::Ref<IgnAirEffect> air_effect;
 	godot::Ref<godot::ShaderMaterial> sky;
 	godot::Ref<godot::Environment> environment;

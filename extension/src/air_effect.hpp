@@ -9,6 +9,13 @@
 
 #include "ign/air.hpp"
 
+// Ordered from the ground up. A disabled slot has zero height.
+struct CloudLayer {
+	godot::Basis to_cloud;
+	double height_km = 0.0, size_km = 1.0, half_km = 0.0, bias = 0.0;
+	int seed = 0;
+};
+
 // Air of one planet as the graphics card needs it.
 struct AirForDrawing {
 	ign::Air air;
@@ -18,10 +25,8 @@ struct AirForDrawing {
 	double height = 0.0;
 	ign::Vec3 to_sun;
 	godot::Color strength;
-	// World axes to the drifting, planet-fixed pattern. Zero height means clear sky.
-	godot::Basis to_cloud;
-	double cloud_height_km = 0.0, cloud_size_km = 1.0, cloud_half_km = 0.0;
-	int cloud_seed = 0;
+	CloudLayer layers[3]; // Low clouds, banks, cirrus.
+	int layer_count = 0;
 };
 
 // Keeps the picture from before transparent things are drawn, so that IgnAirEffect does not lay

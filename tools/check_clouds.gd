@@ -103,6 +103,41 @@ func _check_shadows() -> void:
 		failed = true
 
 
+func _check_layers() -> void:
+	# At these altitudes an upward view sees banks + cirrus, then only cirrus,
+	# then nothing. Low clouds and their fog are below the camera in every case.
+	world.place(&"home", 7.215, -177.36, 2200.0)
+	world.time_days = 2700.2 / 86400.0
+	camera.basis = Basis.looking_at(Vector3.UP, Vector3.FORWARD)
+	for altitude in [2200.0, 5000.0, 9000.0]:
+		world.move(world.get_up() * (altitude - world.get_height()))
+		world.cloud_quality = 1
+		var simple := await _shadow_view(false)
+		world.cloud_quality = 2
+		var layered := await _shadow_view(false)
+		world.time_days = 3000.2 / 86400.0
+		var later := await _shadow_view(false)
+		world.time_days = 2700.2 / 86400.0
+		var restored := await _shadow_view(false)
+		var added := 0
+		var moved := 0
+		var drifted := 0
+		for y in range(0, simple.get_height(), 10):
+			for x in range(0, simple.get_width(), 10):
+				var now := layered.get_pixel(x, y).get_luminance()
+				if absf(simple.get_pixel(x, y).get_luminance() - now) > 0.025:
+					added += 1
+				if absf(later.get_pixel(x, y).get_luminance() - now) > 0.04:
+					moved += 1
+				if absf(restored.get_pixel(x, y).get_luminance() - now) > 0.01:
+					drifted += 1
+		print("Up at ", altitude, " m: changed ", added, ", after clock advance ", moved, ", after reset ", drifted)
+		if drifted > 2 or (altitude < 9000.0 and (added < 5 or moved < 5)) or (altitude == 9000.0 and added > 2):
+			push_error("Layer visibility regression at %s m" % altitude)
+			failed = true
+	world.cloud_quality = 1
+
+
 func _run() -> void:
 	if not RenderingServer.get_rendering_device():
 		push_error("Cloud check requires a rendering device.")
@@ -116,7 +151,11 @@ func _run() -> void:
 	camera.make_current()
 	camera.set_process(false)
 	world.time_warp = 0.0
+	world.cloud_quality = 1
 	await _check_shadows()
+	world.cloud_quality = 2
+	await _check_shadows()
+	await _check_layers()
 	_markers()
 	await _check(&"home", 7.215, -177.36, 3060.2, 2970.2)
 	world.body = &"earth"

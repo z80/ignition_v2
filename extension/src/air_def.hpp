@@ -31,6 +31,11 @@ class IgnAirDef : public godot::Resource {
 	IGN_PROPERTY(double, cloud_size_km, 5.0)
 	IGN_PROPERTY(double, cloud_speed, 9.0) // Eastward at the equator, m/s.
 	IGN_PROPERTY(int, cloud_seed, 1)
+	// Medium: optional additional shells, ordered above the original layer.
+	IGN_PROPERTY(double, cloud_bank_km, 0.0)
+	IGN_PROPERTY(double, cloud_bank_speed, 15.0)
+	IGN_PROPERTY(double, cloud_cirrus_km, 0.0)
+	IGN_PROPERTY(double, cloud_cirrus_speed, 28.0)
 
 public:
 	ign::Air to_core(double radius) const;

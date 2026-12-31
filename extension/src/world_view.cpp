@@ -61,8 +61,8 @@ float cloud_noise(const Vector3 &p) {
 	return std::clamp(result, 0.0f, 1.0f);
 }
 
-float local_cloud_light(const AirForDrawing &air, double height, double sun_up) {
-	const double layer = air.cloud_height_km * 1000.0;
+float local_cloud_light(const AirForDrawing &air, const CloudLayer &cloud, double height, double sun_up) {
+	const double layer = cloud.height_km * 1000.0;
 	if (layer <= 0.0 || height >= layer || sun_up <= 0.0) {
 		return 1.0f;
 	}
@@ -70,7 +70,7 @@ float local_cloud_light(const AirForDrawing &air, double height, double sun_up) 
 	const double c = (layer - height) * (r + air.air.radius + layer);
 	const double distance = c / (std::sqrt(b * b + c) + b);
 	const Vector3 hit = to_godot((air.up * r + air.to_sun * distance) * 0.001);
-	Vector3 p = air.to_cloud.xform(hit) / air.cloud_size_km + cloud_gradient(air.cloud_seed, 3, 7) * 41.0f;
+	Vector3 p = cloud.to_cloud.xform(hit) / cloud.size_km + cloud_gradient(cloud.seed, 3, 7) * 41.0f;
 	const Vector3 region = p * 0.075f;
 	const Vector3 bend(cloud_noise(region), cloud_noise(Vector3(region.y, region.z, region.x) + Vector3(8, 8, 8)),
 			cloud_noise(Vector3(region.z, region.x, region.y) - Vector3(2, 2, 2)));
@@ -84,7 +84,43 @@ float local_cloud_light(const AirForDrawing &air, double height, double sun_up) 
 		weight *= 0.64f;
 	}
 	const float strength = Math::smoothstep(0.0f, 0.12f, float(sun_up)) * Math::smoothstep(0.0f, 100.0f, float(layer - height));
-	return 1.0f - 0.65f * strength * Math::smoothstep(-0.045f, 0.19f, field);
+	return 1.0f - 0.65f * strength * Math::smoothstep(-0.045f, 0.19f, field + float(cloud.bias));
+}
+
+// Drifts are rotations in body coordinates. Only bounded phases reach the GPU,
+// so pausing, switching frames or jumping the clock never resets the pattern.
+void set_cloud_layers(AirForDrawing &air, const IgnAirDef &def, const Basis &to_body, double time, int quality) {
+	const double ceiling = def.get_thickness_km();
+	const double size = std::max(0.1, def.get_cloud_size_km());
+	const int seed = std::clamp(def.get_cloud_seed(), 0, 65535);
+	double previous = 0.0;
+	const auto add = [&](int index, double altitude, double half, double scale, double speed, Vector3 pole, double bias) {
+		if (altitude <= previous || altitude >= ceiling) {
+			return;
+		}
+		CloudLayer &layer = air.layers[index];
+		const double angle = time * speed / (air.air.radius + altitude * 1000.0);
+		layer.to_cloud = Basis(pole.normalized(), -std::fmod(angle, 2.0 * ign::pi)) * to_body;
+		layer.height_km = altitude;
+		layer.half_km = std::clamp(half, 0.0, ceiling - altitude);
+		layer.size_km = size * scale;
+		layer.seed = seed + 101 * index;
+		layer.bias = bias;
+		previous = altitude;
+		air.layer_count = index + 1;
+	};
+	add(0, def.get_cloud_height_km(), def.get_cloud_thickness_km() * 0.5, 1.0, def.get_cloud_speed(), Vector3(0, 1, 0), 0.0);
+	if (quality < 2 || air.layer_count == 0) {
+		return;
+	}
+	// Keep the low deck fixed between qualities. Higher banks slowly gather and
+	// disperse; cirrus is thinner and travels across the other wind directions.
+	const double phase = time * 0.001 + seed;
+	air.layers[1].height_km = 0.0;
+	add(1, def.get_cloud_bank_km(), 0.36, 2.6, def.get_cloud_bank_speed(), Vector3(0.36, 1, -0.29),
+			-0.145 + 0.095 * std::sin(phase) + 0.045 * std::sin(0.37 * phase));
+	add(2, def.get_cloud_cirrus_km(), 0.12, 1.65, def.get_cloud_cirrus_speed(), Vector3(-0.55, 1, 0.35),
+			-0.025 + 0.06 * std::sin(phase * 0.63));
 }
 
 Ref<ImageTexture> to_texture(const ign::AirTable &table) {
@@ -136,8 +172,13 @@ void IgnWorldView::set_cloud_shadows(bool value) {
 }
 
 void IgnWorldView::set_clouds(bool value) {
-	if (clouds != value) {
-		clouds = value;
+	set_cloud_quality(value ? std::max(cloud_quality, 1) : 0);
+}
+
+void IgnWorldView::set_cloud_quality(int value) {
+	value = std::clamp(value, 0, 2);
+	if (cloud_quality != value) {
+		cloud_quality = value;
 		refresh();
 	}
 }
@@ -1051,28 +1092,24 @@ void IgnWorldView::refresh() {
 			d.sea->set_transform(sphere);
 		}
 		const Basis to_body = to_basis((from_fixed * core.orientation(i, time)).conjugate());
-		d.air.cloud_height_km = 0.0;
+		d.air.layer_count = 0;
 		if (d.has_air) {
 			d.air.up = up;
 			d.air.height = height;
 			d.air.to_sun = to_sun;
 			d.air.strength = Color(strength, strength, strength);
 			if (radius > 5e-4 * height) { // Otherwise smaller than a pixel.
-				const double layer = d.atmosphere->get_cloud_height_km();
-				if (clouds && layer > 0.0 && layer < d.atmosphere->get_thickness_km()) {
-					// Reduce the angle before converting to float, even after years of time warp.
-					const double drift = time * d.atmosphere->get_cloud_speed() / (radius + layer * 1000.0);
-					d.air.to_cloud = Basis(Vector3(0, 1, 0), -std::fmod(drift, 2.0 * ign::pi)) * to_body;
-					d.air.cloud_height_km = layer;
-					d.air.cloud_half_km = std::clamp(0.5 * d.atmosphere->get_cloud_thickness_km(), 0.0, d.atmosphere->get_thickness_km() - layer);
-					d.air.cloud_size_km = std::max(0.1, d.atmosphere->get_cloud_size_km());
-					d.air.cloud_seed = d.atmosphere->get_cloud_seed();
+				if (cloud_quality > 0) {
+					set_cloud_layers(d.air, **d.atmosphere, to_body, time, cloud_quality);
 				}
 				airs.push_back({ height, d.air });
 			}
 		}
-		const bool shaded = cloud_shadows && d.air.cloud_height_km > 0.0;
-		const Vector3 shadow_layer = shaded ? Vector3(d.air.cloud_height_km, d.air.cloud_size_km, d.air.cloud_seed) : Vector3();
+		const bool shaded = cloud_shadows && d.air.layer_count > 0;
+		const bool bank_shadow = shaded && d.air.layer_count > 1 && d.air.layers[1].height_km > 0.0;
+		const CloudLayer &low = d.air.layers[0], &bank = d.air.layers[1];
+		const Vector3 shadow_layer = shaded ? Vector3(low.height_km, low.size_km, low.seed) : Vector3();
+		const Vector4 shadow_bank = bank_shadow ? Vector4(bank.height_km, bank.size_km, bank.seed, bank.bias) : Vector4();
 		for (const Ref<ShaderMaterial> &material : { d.material, d.ground_material, d.sea_material }) {
 			if (material.is_valid()) {
 				material->set_shader_parameter("origin_up", to_godot(up));
@@ -1080,9 +1117,13 @@ void IgnWorldView::refresh() {
 				material->set_shader_parameter("to_body", to_body);
 				material->set_shader_parameter("to_sun", to_godot(to_sun));
 				if (shaded) {
-					material->set_shader_parameter("to_cloud", d.air.to_cloud);
+					material->set_shader_parameter("to_cloud", low.to_cloud);
+				}
+				if (bank_shadow) {
+					material->set_shader_parameter("to_bank", bank.to_cloud);
 				}
 				material->set_shader_parameter("shadow_layer", shadow_layer);
+				material->set_shader_parameter("shadow_bank", shadow_bank);
 				material->set_shader_parameter("strength", Vector3(1, 1, 1) * strength);
 			}
 		}
@@ -1118,7 +1159,13 @@ void IgnWorldView::refresh() {
 	if (sun->is_visible()) {
 		// Keep clear-air exposure and night detection independent of the graphics setting.
 		// Planet shaders use their own direct light, not this light's energy.
-		const float transmission = cloud_shadows ? local_cloud_light(near.air, height, sun_up) : 1.0f;
+		float transmission = 1.0f;
+		if (cloud_shadows && near.air.layer_count > 0) {
+			transmission = local_cloud_light(near.air, near.air.layers[0], height, sun_up);
+			if (near.air.layer_count > 1) {
+				transmission *= local_cloud_light(near.air, near.air.layers[1], height, sun_up);
+			}
+		}
 		sun->set_param(Light3D::PARAM_ENERGY, brightest * transmission);
 		sun->set_color((sunlight_here / brightest).linear_to_srgb());
 		const Vector3 direction = to_godot(-to_sun);
@@ -1270,7 +1317,10 @@ void IgnWorldView::_bind_methods() {
 	IGN_BIND(IgnWorldView, Variant::FLOAT, time_days, PROPERTY_HINT_RANGE, "-100000,100000,0.0001,suffix:days");
 	IGN_BIND(IgnWorldView, Variant::FLOAT, time_warp, PROPERTY_HINT_RANGE, "0,10000000,1,exp,or_greater,suffix:x");
 	ADD_GROUP("Drawing", "");
-	IGN_BIND(IgnWorldView, Variant::BOOL, clouds, PROPERTY_HINT_NONE, "");
+	ClassDB::bind_method(D_METHOD("get_clouds"), &IgnWorldView::get_clouds);
+	ClassDB::bind_method(D_METHOD("set_clouds", "value"), &IgnWorldView::set_clouds);
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "clouds", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "set_clouds", "get_clouds");
+	IGN_BIND(IgnWorldView, Variant::INT, cloud_quality, PROPERTY_HINT_ENUM, "Off,Simple,Medium");
 	IGN_BIND(IgnWorldView, Variant::BOOL, cloud_shadows, PROPERTY_HINT_NONE, "");
 	IGN_BIND(IgnWorldView, Variant::OBJECT, air_effect, PROPERTY_HINT_RESOURCE_TYPE, "IgnAirEffect");
 	IGN_BIND(IgnWorldView, Variant::OBJECT, sky, PROPERTY_HINT_RESOURCE_TYPE, "ShaderMaterial");

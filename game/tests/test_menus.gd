@@ -194,7 +194,7 @@ func test_key_is_captured_and_conflicts_are_shown() -> void:
 
 func test_picture_and_sound_follow_the_settings() -> void:
 	check_equal(Graphics.get_preset(), 2, "begins with high quality")
-	check(world.clouds, "high begins with simple clouds")
+	check_equal(world.cloud_quality, 1, "high begins with simple clouds")
 	check(not world.cloud_shadows, "cloud shadows are opt-in")
 	Settings.set_value("graphics", "cloud_shadows", true)
 	check(world.clouds and world.cloud_shadows, "enable shade without changing clouds")
@@ -241,6 +241,27 @@ func test_clouds_alone_survive_restart() -> void:
 	check(world.clouds, "Simple immediately")
 	check(world.cloud_shadows, "independent shadow choice restored after restart")
 	check_equal(Graphics.get_preset(), 2, "matches High again")
+
+
+func test_medium_clouds_survive_restart() -> void:
+	Settings.set_value("graphics", "clouds", 2)
+	check_equal(world.cloud_quality, 2, "select layers immediately")
+	check_equal(Graphics.get_preset(), -1, "opt-in layers are custom")
+	check(not world.cloud_shadows, "extra layers do not enable shadows")
+	check_equal(world.pixels_per_cell, 30.0, "terrain detail unchanged")
+	scene.free()
+	Settings.load_file()
+	scene = preload("res://ignition.tscn").instantiate()
+	world = scene.get_node("World")
+	player = scene.get_node("Player")
+	tree.root.add_child(scene)
+	check_equal(world.cloud_quality, 2, "layered sky restored at startup")
+	Settings.set_value("graphics", "cloud_shadows", true)
+	check(world.cloud_shadows and world.cloud_quality == 2, "shadow switch keeps layers")
+	Settings.set_value("graphics", "clouds", 0)
+	check(not world.clouds and not world.cloud_shadows, "Off skips layers and shadows")
+	Graphics.set_preset(2)
+	check_equal(world.cloud_quality, 1, "unchanged High preset goes back to Simple")
 
 
 func test_shutdown_silences_music_and_effects() -> void:

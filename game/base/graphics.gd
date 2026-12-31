@@ -92,7 +92,7 @@ func apply() -> void:
 ## For the planet of a scene.
 func apply_to_world(world: IgnWorldView, key := "") -> void:
 	if key == "" or key == "clouds":
-		world.clouds = Settings.get_value("graphics", "clouds") != 0
+		world.cloud_quality = Settings.get_value("graphics", "clouds")
 	if key == "" or key == "clouds" or key == "cloud_shadows":
 		world.cloud_shadows = world.clouds and Settings.get_value("graphics", "cloud_shadows")
 	if key == "" or key == "landscape":

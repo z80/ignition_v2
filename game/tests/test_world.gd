@@ -50,6 +50,10 @@ func test_cloud_layers_only_on_earth() -> void:
 				check(body.air.cloud_height_km > 0.0 and body.air.cloud_height_km < body.air.thickness_km, "layer inside Earth's air")
 				check_near(body.air.cloud_thickness_km, 0.5, 0.0001, "500 m of local mist")
 				check(body.air.cloud_height_km + 0.5 * body.air.cloud_thickness_km < body.air.thickness_km, "cloud top below space")
+				check(body.air.cloud_bank_km > body.air.cloud_height_km + 0.61, "separate low and middle bands")
+				check(body.air.cloud_cirrus_km > body.air.cloud_bank_km + 0.48, "cirrus above the banks")
+				check(body.air.cloud_cirrus_km + 0.12 < body.air.thickness_km, "all layers inside atmosphere")
+				check(body.air.cloud_bank_speed != body.air.cloud_speed and body.air.cloud_cirrus_speed != body.air.cloud_bank_speed, "independent drift")
 				check(body.air.cloud_size_km > 0.0 and body.air.cloud_speed != 0.0, "moving formations")
 			else:
 				check(body.air == null or body.air.cloud_height_km == 0.0, "no clouds on " + String(body.id))

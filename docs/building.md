@@ -46,7 +46,7 @@ $godot = Get-Content .\godot.local -First 1
 if ($LASTEXITCODE -ne 0) { throw 'Cloud visibility check failed' }
 ```
 
-The check first toggles cloud shadows over the coast. Surface pixels should darken and recover without changing the sky. Then five dark markers should fade with distance inside a bank and stay visible in a gap. Both Earths are checked. The test positions and world times depend on the cloud seeds and drift speeds; revisit them if the patterns change.
+The check toggles shadows over the coast in Simple and Medium. Surface pixels should darken and recover without changing the sky. It looks up between and above the layers, advances the clock and checks that resetting time restores the same sky. Then five dark markers should fade with distance inside a bank and stay visible in a gap. Both Earths are checked. The test positions and world times depend on the cloud seeds and drift speeds; revisit them if the patterns change.
 
 ## Jet intake regression checks
 
