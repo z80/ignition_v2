@@ -6,12 +6,12 @@ extends Node
 signal picture_taken(path: String)
 
 const LEVELS := ["Low", "Medium", "High"]
-## Everything that a quality level sets at once. Cloud shadows are a separate
-## opt-in: changing presets never silently enables them or loses the preference.
+## Low: clear sky. Medium: one layer. High: layered sky. Volumes are manual only.
+## Presets never change the independent cloud shadow preference.
 const PRESETS := [
 	{"render_scale": 0.7, "smoothing": 0, "shadows": 0, "clouds": 0, "landscape": 0, "plants": 0},
 	{"render_scale": 0.85, "smoothing": 1, "shadows": 1, "clouds": 1, "landscape": 1, "plants": 1},
-	{"render_scale": 1.0, "smoothing": 2, "shadows": 2, "clouds": 1, "landscape": 2, "plants": 2},
+	{"render_scale": 1.0, "smoothing": 2, "shadows": 2, "clouds": 2, "landscape": 2, "plants": 2},
 ]
 const PIXELS_PER_CELL := [16.0, 11.0, 8.0]
 const THINGS_REACH := [0.45, 0.7, 1.0]

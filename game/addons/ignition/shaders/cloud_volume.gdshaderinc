@@ -1,11 +1,21 @@
-// High only. The local cloud field drifts in the same frame as the visible sheet.
-// One workgroup builds 16 samples on each of its four corner rays in parallel.
-// Adjacent tiles evaluate the very same boundary rays. All lengths are in km.
-const int VOLUME_STEPS = 16;
-shared vec2 volume_grid[2 * VOLUME_STEPS * 4]; // Density and sunlight at four corners of two decks.
+// High only. All lengths in km. Neighbouring tiles share boundary rays.
+// At low render scales keep the spacing at eight pixels to limit softness.
+const int VOLUME_STEPS = 24; // Must fit a 32-bit mask and 9 rays in 256 lanes.
+const float SHEET_FADE_START = 0.54;
+shared vec2 volume_grid[2 * VOLUME_STEPS * 9];
+shared uint occupied[2]; // One bit per depth slice; empty slices cost no per-pixel reads.
+
+int volume_width() {
+	return v.depth_size.w <= 720.0 ? 3 : 2;
+}
+
+float slice_distance(vec2 span, float step_index) {
+	float f = step_index / float(VOLUME_STEPS);
+	return mix(span.x, span.y, f * (0.55 + 0.45 * f));
+}
 
 float sheet_weight(float distance, float reach) {
-	return smoothstep(0.54 * reach, reach, distance);
+	return smoothstep(SHEET_FADE_START * reach, reach, distance);
 }
 
 // Bound the curved band by a chord and its maximum sag. At 4.8 km the sag is
@@ -62,17 +72,23 @@ float volume_density(int index, vec3 offset, float blur) {
 }
 
 void prepare_volume(int index) {
-	uint lane = gl_LocalInvocationIndex;
-	vec2 corner = vec2(lane & 1u, (lane >> 1u) & 1u);
-	vec3 ray = normalize(view_ray((vec2(gl_WorkGroupID.xy) + corner) * vec2(gl_WorkGroupSize.xy)));
+	int width = volume_width();
+	int stride = width * width;
+	int lane = int(gl_LocalInvocationIndex);
+	int slice = lane / stride;
+	if (slice >= VOLUME_STEPS) {
+		return;
+	}
+	int corner = lane % stride;
+	vec2 uv = vec2(corner % width, corner / width) / float(width - 1);
+	vec3 ray = normalize(view_ray((vec2(gl_WorkGroupID.xy) + uv) * vec2(gl_WorkGroupSize.xy)));
 	vec2 span = volume_interval(index, ray);
 	vec2 sample_light = vec2(0.0);
 	if (span.y > span.x) {
-		float fraction = (float(lane / 4u) + 0.5) / float(VOLUME_STEPS);
-		// Bias samples towards the eye inside long horizontal paths.
-		vec3 pos = ray * mix(span.x, span.y, fraction * (0.55 + 0.45 * fraction));
+		vec3 pos = ray * slice_distance(span, float(slice) + 0.5);
 		float density = volume_density(index, pos, 0.045);
 		if (density > 0.0) {
+			atomicOr(occupied[index], 1u << slice);
 			// Short secondary ray towards the sun. Filter fine detail on the longer probe.
 			vec3 sun_step = v.to_sun.xyz * v.layers[index].weather.y;
 			float shade = 0.34 * volume_density(index, pos + 0.28 * sun_step, 0.12);
@@ -80,35 +96,46 @@ void prepare_volume(int index) {
 			sample_light = vec2(density, density * exp(-3.6 * shade));
 		}
 	}
-	volume_grid[index * 64 + int(lane)] = sample_light;
+	volume_grid[index * VOLUME_STEPS * stride + lane] = sample_light;
 }
 
 // Integrate front to back. Interpolate weather, never scene depth: the final step
 // is cut at this pixel's first opaque surface, including the near side of a vessel.
 void volume_crossing(Air air, int index, vec3 ray, float end, inout vec3 light, inout vec3 pass) {
+	uint mask = occupied[index];
+	if (mask == 0u) {
+		return;
+	}
 	vec2 span = volume_interval(index, ray);
 	float start = max(span.x, 0.006);
 	float stop = min(span.y, end);
 	if (stop <= start) {
 		return;
 	}
-	vec2 uv = (vec2(gl_LocalInvocationID.xy) + 0.5) / vec2(gl_WorkGroupSize.xy);
+	int width = volume_width();
+	vec2 p = (vec2(gl_LocalInvocationID.xy) + 0.5) * float(width - 1) / vec2(gl_WorkGroupSize.xy);
+	vec2 uv = fract(p);
+	int base = index * VOLUME_STEPS * width * width + int(p.y) * width + int(p.x);
 	float visibility = 1.0;
 	float lit = 0.0;
 	float distance_sum = 0.0;
-	float previous = start;
-	for (int n = 0; n < VOLUME_STEPS; ++n) {
-		float f = float(n + 1) / float(VOLUME_STEPS);
-		float next = min(stop, mix(span.x, span.y, f * (0.55 + 0.45 * f)));
-		int i = index * 64 + 4 * n;
-		vec2 sample_light = mix(mix(volume_grid[i], volume_grid[i+1], uv.x),
-				mix(volume_grid[i+2], volume_grid[i+3], uv.x), uv.y);
+	while (mask != 0u) {
+		int n = findLSB(mask);
+		mask &= mask - 1u;
+		// Use this slice's own bounds, not the end of the last nonempty slice.
+		float previous = max(start, slice_distance(span, float(n)));
+		if (previous >= stop) {
+			break;
+		}
+		float next = min(stop, slice_distance(span, float(n + 1)));
+		int i = base + width * width * n;
+		vec2 sample_light = mix(mix(volume_grid[i], volume_grid[i + 1], uv.x),
+				mix(volume_grid[i + width], volume_grid[i + width + 1], uv.x), uv.y);
 		float opacity = 1.0 - exp(-20.0 * sample_light.x * max(next - previous, 0.0));
 		float weight = visibility * opacity;
 		lit += weight * sample_light.y / max(sample_light.x, 0.0001);
 		distance_sum += weight * (next + previous) * 0.5;
 		visibility -= weight;
-		previous = max(previous, next);
 		if (visibility < 0.008 || next >= stop) {
 			break;
 		}

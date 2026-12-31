@@ -3,7 +3,9 @@
 // Adds the air of one planet to the finished picture: the sky, the haze in front of mountains,
 // the red of the setting sun and the blue rim from space are all the same calculation.
 
-layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+// Keep the 16x16 dispatch in IgnAirEffect in sync: 243 lanes cover the three
+// sheet grids; up to 216 lanes sample a volume (see cloud_volume.gdshaderinc).
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 
 layout(set = 0, binding = 0, rgba16f) uniform restrict image2D picture;
 layout(set = 0, binding = 1) uniform sampler2D depth_buffer;
@@ -84,7 +86,7 @@ vec3 view_ray(vec2 pixel) {
 	return vec3((ndc + v.projection.zw) / v.projection.xy, -1.0);
 }
 
-// Each 8x8 tile samples the same smooth field at the eye and at its four corners
+// Each 16x16 tile samples the same smooth field at the eye and at its four corners
 // at three distances. Adjacent tiles share their boundary rays. Scene depth is
 // NOT interpolated: even a thin nearby object gets its own optical distance.
 const float MIST_REACH = 0.65; // km
@@ -105,7 +107,6 @@ void prepare_mist() {
 		}
 		mist_grid[index] = mist_density(normal, radius);
 	}
-	barrier();
 }
 
 float mist_slice(int slice) {
@@ -162,14 +163,10 @@ vec4 cloud_mist(Air air, vec3 direction, float end, out float replace_sheet) {
 	return vec4(tint, 1.0 - exp(-optical_depth));
 }
 
-// Composite the sheet in depth order. Only the light arriving from behind it is
-// obscured. The foreground haze is the same air as in the clear view.
-void cloud_crossing(Air air, int index, vec3 direction, float t, float end, float replace_sheet, float sheet,
-		inout vec3 light, inout vec3 pass) {
-	sheet *= 1.0 - replace_sheet * (1.0 - smoothstep(0.25, MIST_REACH, t));
-	if (sheet <= 0.0) {
-		return;
-	}
+#include "cloud_volume.gdshaderinc"
+
+// Premultiply before filtering so that clear samples do not darken the edge.
+vec4 sheet_light(Air air, int index, vec3 direction, float t) {
 	float height = v.layers[index].x.w;
 	vec3 hit = v.up_height.xyz * (air.radius + v.up_height.w) + direction * t;
 	vec3 normal = normalize(hit);
@@ -177,11 +174,9 @@ void cloud_crossing(Air air, int index, vec3 direction, float t, float end, floa
 	float footprint = 2.0 * t / (abs(v.projection.y) * v.depth_size.w * max(abs(slope), 0.08));
 	float field = cloud_cover(index, hit, footprint);
 	float opacity = index == 2 ? 0.23 : (index == 1 ? 0.84 : 0.965);
-	float alpha = sheet * smoothstep(-0.045, 0.19, field) * opacity;
-	// Fade at the eye and soften the line where the sheet meets a hillside.
-	alpha *= smoothstep(0.0, 0.09, t) * smoothstep(0.0, 0.025, end - t);
+	float alpha = smoothstep(-0.045, 0.19, field) * opacity;
 	if (alpha <= 0.0) {
-		return;
+		return vec4(0.0);
 	}
 	float sun_up = dot(normal, v.to_sun.xyz);
 	vec3 direct = air_sunlight(air, sunlight, height, sun_up);
@@ -204,11 +199,56 @@ void cloud_crossing(Air air, int index, vec3 direction, float t, float end, floa
 	}
 	vec3 haze, through;
 	air_look(air, sunlight, scattered, v.up_height.w, v.up_height.xyz, direction, v.to_sun.xyz, t, 8, haze, through);
-	light = mix(light, haze + through * cloud, alpha);
-	pass *= 1.0 - alpha;
+	return vec4(haze + through * cloud, 1.0) * alpha;
 }
 
-#include "cloud_volume.gdshaderinc"
+// Use the stable root for the near hit, especially just above or below a layer.
+float sheet_hit(float eye, float b, float tangent2, float height, bool outbound) {
+	float radius = v.lengths.x + height;
+	float d = radius * radius - tangent2;
+	if (d <= 0.0 || height <= 0.0) {
+		return -1.0;
+	}
+	float root = sqrt(d);
+	float c = (v.up_height.w - height) * (eye + radius);
+	if (outbound) {
+		return b > 0.0 ? -c / (b + root) : root - b;
+	}
+	return b < 0.0 ? c / (root - b) : -b - root;
+}
+
+// Half-resolution lighting of the nearest sheet hits. The 9th row and column
+// coincide with adjacent tiles. Depth, hill intersections and mist stay native.
+shared vec4 sheet_grid[3 * 81];
+
+void prepare_sheets(Air air) {
+	int lane = int(gl_LocalInvocationIndex);
+	int index = lane / 81;
+	if (index >= int(v.mist.w)) {
+		return;
+	}
+	int sample_id = lane % 81;
+	vec2 pixel = vec2(gl_WorkGroupID.xy * gl_WorkGroupSize.xy) + 2.0 * vec2(sample_id % 9, sample_id / 9);
+	vec3 ray = normalize(view_ray(pixel));
+	float eye = air.radius + v.up_height.w;
+	float b = eye * dot(v.up_height.xyz, ray);
+	vec3 sideways = eye * cross(v.up_height.xyz, ray);
+	float h = v.layers[index].x.w;
+	float t = sheet_hit(eye, b, dot(sideways, sideways), h, h > v.up_height.w);
+	vec4 sample_light = vec4(0.0);
+	if (t > SHEET_FADE_START * v.layers[index].weather.w) {
+		sample_light = sheet_light(air, index, ray, t);
+	}
+	sheet_grid[lane] = sample_light;
+}
+
+vec4 filtered_sheet(int index) {
+	vec2 p = (vec2(gl_LocalInvocationID.xy) + 0.5) * 0.5;
+	int i = index * 81 + 9 * int(p.y) + int(p.x);
+	vec2 f = fract(p);
+	return mix(mix(sheet_grid[i], sheet_grid[i + 1], f.x),
+			mix(sheet_grid[i + 9], sheet_grid[i + 10], f.x), f.y);
+}
 
 void add_clouds(Air air, vec3 direction, float end, float replace_sheet, inout vec3 light, inout vec3 pass) {
 	float eye = air.radius + v.up_height.w;
@@ -222,26 +262,23 @@ void add_clouds(Air air, vec3 direction, float end, float replace_sheet, inout v
 	for (int k = -count; k < count; k++) {
 		int index = k < 0 ? -1 - k : k;
 		float height = v.layers[index].x.w;
-		float radius = air.radius + height;
-		float d = radius * radius - tangent2;
-		if (height <= 0.0) {
-			continue;
-		}
-		float t = -1.0;
-		if (d > 0.0) {
-			float root = sqrt(d);
-			float c = (v.up_height.w - height) * (eye + radius);
-			if (k < 0) {
-				t = b > 0.0 ? -c / (b + root) : root - b;
-			} else {
-				t = b < 0.0 ? c / (root - b) : -b - root;
-			}
-		}
+		float t = sheet_hit(eye, b, tangent2, height, k < 0);
 		vec4 weather = v.layers[index].weather;
 		if (t > 0.0 && t < end) {
-			float fade = index == int(v.mist.z) ? replace_sheet : 0.0;
 			float sheet = weather.w > 0.0 ? sheet_weight(t, weather.w) : 1.0;
-			cloud_crossing(air, index, direction, t, end, fade, sheet, light, pass);
+			if (index == int(v.mist.z)) {
+				sheet *= 1.0 - replace_sheet * (1.0 - smoothstep(0.25, MIST_REACH, t));
+			}
+			if (sheet > 0.0) {
+				// The far side of a grazing ray has a different hit and cannot
+				// reuse the nearest sample. Its narrow limb stays at full detail.
+				bool nearest = (k < 0) == (height > v.up_height.w);
+				vec4 cloud = nearest ? filtered_sheet(index) : sheet_light(air, index, direction, t);
+				sheet *= smoothstep(0.0, 0.09, t) * smoothstep(0.0, 0.025, end - t);
+				float through = 1.0 - sheet * cloud.a;
+				light = through * light + sheet * cloud.rgb;
+				pass *= through;
+			}
 		}
 		// Only once per deck, even for rays missing the centre or crossing it
 		// twice. When inside the deck put the volume in front of both hits.
@@ -252,18 +289,41 @@ void add_clouds(Air air, vec3 direction, float end, float replace_sheet, inout v
 }
 
 void main() {
+	Air air;
+	air.radius = v.lengths.x;
+	air.thickness = v.lengths.y;
+	air.gas_height = v.lengths.z;
+	air.haze_height = v.lengths.w;
+	air.gas = v.gas_forward.rgb;
+	air.haze_forward = v.gas_forward.a;
+	air.haze = v.haze_layer_height.rgb;
+	air.layer_height = v.haze_layer_height.a;
+	air.haze_absorption = v.absorption_layer_width.rgb;
+	air.layer_width = v.absorption_layer_width.a;
+	air.layer = v.layer_glare.rgb;
+
+	if (v.mist.w > 0.0) {
+		prepare_sheets(air);
+	}
 	// Uniform branch before the viewport bounds check: every lane must reach the barrier.
-	if (v.layers[0].weather.w > 0.0 || v.layers[1].weather.w > 0.0) {
+	bool volumes = v.layers[0].weather.w > 0.0 || v.layers[1].weather.w > 0.0;
+	if (volumes) {
+		if (gl_LocalInvocationIndex < 2u) {
+			occupied[gl_LocalInvocationIndex] = 0u;
+		}
+		barrier();
 		if (v.layers[0].weather.w > 0.0) {
 			prepare_volume(0);
 		}
 		if (v.layers[1].weather.w > 0.0) {
 			prepare_volume(1);
 		}
-		barrier();
 	}
 	if (v.mist.x > 0.0) {
 		prepare_mist();
+	}
+	if (v.mist.w > 0.0) {
+		barrier();
 	}
 	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
 	if (any(greaterThanEqual(pixel, ivec2(v.depth_size.zw)))) {
@@ -279,19 +339,6 @@ void main() {
 		float ahead = depth > v.depth_size.x ? v.depth_size.y / (depth + v.depth_size.x) : 0.5 * v.depth_size.y / depth;
 		end = ahead * ray_length * 0.001;
 	}
-
-	Air air;
-	air.radius = v.lengths.x;
-	air.thickness = v.lengths.y;
-	air.gas_height = v.lengths.z;
-	air.haze_height = v.lengths.w;
-	air.gas = v.gas_forward.rgb;
-	air.haze_forward = v.gas_forward.a;
-	air.haze = v.haze_layer_height.rgb;
-	air.layer_height = v.haze_layer_height.a;
-	air.haze_absorption = v.absorption_layer_width.rgb;
-	air.layer_width = v.absorption_layer_width.a;
-	air.layer = v.layer_glare.rgb;
 
 	vec3 light, pass;
 	air_look(air, sunlight, scattered, v.up_height.w, v.up_height.xyz, ray / ray_length, v.to_sun.xyz, end, int(v.light.w), light, pass);

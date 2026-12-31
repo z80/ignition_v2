@@ -194,7 +194,7 @@ func test_key_is_captured_and_conflicts_are_shown() -> void:
 
 func test_picture_and_sound_follow_the_settings() -> void:
 	check_equal(Graphics.get_preset(), 2, "begins with high quality")
-	check_equal(world.cloud_quality, 1, "high begins with simple clouds")
+	check_equal(world.cloud_quality, 2, "High begins with layered clouds, not volumes")
 	check(not world.cloud_shadows, "cloud shadows are opt-in")
 	Settings.set_value("graphics", "cloud_shadows", true)
 	check(world.clouds and world.cloud_shadows, "enable shade without changing clouds")
@@ -206,7 +206,7 @@ func test_picture_and_sound_follow_the_settings() -> void:
 	check(tree.root.scaling_3d_scale < 0.75, "fewer pixels")
 	check(world.things_reach < 0.5 and world.pixels_per_cell > 15.0, "and a simpler planet")
 	Graphics.set_preset(1)
-	check(world.clouds, "medium restores simple clouds")
+	check_equal(world.cloud_quality, 1, "Medium restores simple clouds")
 	check(world.cloud_shadows, "presets keep the cloud shadow preference")
 	Settings.set_value("graphics", "cloud_shadows", false)
 	check(world.clouds and not world.cloud_shadows, "disable just shadows")
@@ -240,7 +240,12 @@ func test_clouds_alone_survive_restart() -> void:
 	Settings.set_value("graphics", "clouds", 1)
 	check(world.clouds, "Simple immediately")
 	check(world.cloud_shadows, "independent shadow choice restored after restart")
-	check_equal(Graphics.get_preset(), 2, "matches High again")
+	check_equal(Graphics.get_preset(), -1, "Simple with otherwise High settings is custom")
+
+
+func test_simple_clouds_survive_restart() -> void:
+	# A saved pre-W5 High configuration keeps its explicit Simple selection.
+	_check_cloud_quality(1)
 
 
 func test_medium_clouds_survive_restart() -> void:
@@ -254,7 +259,7 @@ func test_high_clouds_survive_restart() -> void:
 func _check_cloud_quality(quality: int) -> void:
 	Settings.set_value("graphics", "clouds", quality)
 	check_equal(world.cloud_quality, quality, "select layers immediately")
-	check_equal(Graphics.get_preset(), -1, "opt-in layers are custom")
+	check_equal(Graphics.get_preset(), 2 if quality == 2 else -1, "only Medium matches the High preset")
 	check(not world.cloud_shadows, "extra layers do not enable shadows")
 	check_equal(world.pixels_per_cell, 30.0, "terrain detail unchanged")
 	scene.free()
@@ -269,7 +274,8 @@ func _check_cloud_quality(quality: int) -> void:
 	Settings.set_value("graphics", "clouds", 0)
 	check(not world.clouds and not world.cloud_shadows, "Off skips layers and shadows")
 	Graphics.set_preset(2)
-	check_equal(world.cloud_quality, 1, "unchanged High preset goes back to Simple")
+	check_equal(world.cloud_quality, 2, "High preset returns to Medium clouds")
+	check(world.cloud_shadows, "preset restores the independent shadow choice")
 
 
 func test_shutdown_silences_music_and_effects() -> void:

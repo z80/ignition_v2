@@ -270,7 +270,8 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 			const int64_t list = device->compute_list_begin();
 			device->compute_list_bind_compute_pipeline(list, pipeline);
 			device->compute_list_bind_uniform_set(list, uniform_set, 0);
-			device->compute_list_dispatch(list, (size.x + 7) / 8, (size.y + 7) / 8, 1);
+			// Match air_effect.glsl. The separate before pass still uses 8x8 groups.
+			device->compute_list_dispatch(list, (size.x + 15) / 16, (size.y + 15) / 16, 1);
 			device->compute_list_end();
 		}
 	}

@@ -48,6 +48,18 @@ if ($LASTEXITCODE -ne 0) { throw 'Cloud visibility check failed' }
 
 The check toggles shadows over the coast in Simple, Medium and High. Surface pixels should darken and recover without changing the sky. It looks up between and above the layers, advances the clock and checks that resetting time restores the same sky. High should change the nearby cloud silhouette at 2 km but match Medium at 60 km. On both Earths, five dark markers test visibility inside a bank and in a gap with Simple and High. The nearest marker should stay clear, the distant ones fade in dense cloud, and rewinding the clock should reproduce the bank. The test positions and world times depend on the cloud seeds and drift speeds; revisit them if the patterns change.
 
+## Cloud GPU timings
+
+Run after the same build and import, with other GPU work idle. This optional Forward+ benchmark renders at 1920 × 1080 inside a smaller window. It disables VSync, frame limiting and cloud shadows for the run, without writing player settings. Use the same graphics settings and hardware when comparing revisions.
+
+```powershell
+$godot = Get-Content .\godot.local -First 1
+& $godot --path game --windowed --resolution 960x540 --audio-driver Dummy --disable-vsync --script ../tools/profile_clouds.gd
+if ($LASTEXITCODE -ne 0) { throw 'Cloud profiling failed' }
+```
+
+To select views, append e.g. `-- overhead bank gap`. Views are `coast`, `bank`, `gap`, `edge`, `overhead`, `transition` and `orbit`. Each row reports viewport GPU milliseconds in Off, Simple, Medium, High order, then the median paired differences from Off. The four sweeps alternate forward and reverse; each setting settles for 12 frames before 36 measured frames. These are whole-viewport estimates, not isolated shader timings. Repeat noisy measurements, especially when a more expensive setting looks faster.
+
 ## Jet intake regression checks
 
 From the repository root, build the debug extension and run the simulation tests before opening the headless game. In PowerShell:

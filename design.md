@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 52**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 53**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -548,7 +548,7 @@ Earth has moving cloud layers with local mist and optional cloud shadows (W1–W
 
 **Flames and smoke** have no depth. The air effect would treat them as if they were as far away as the sky behind them, and hide them. A second small effect, `IgnAirBefore`, therefore keeps the picture from before they are drawn, and they are added again after the air. Both belong into the compositor of a scene.
 
-#### W. Weather and clouds on Earth (W1–W3 implemented; W4 trial available; W5–W6 proposed)
+#### W. Weather and clouds on Earth (W1–W5 implemented; W6 optional)
 
 **First aim:** give the clear sky some life. From the launch pad, see patches of blue between moving white clouds. After launch, look back down at the same cloud banks over the coast. From the Moon, see the larger formations on the sunlit side of Earth. Keep the navigation map clear.
 
@@ -607,10 +607,10 @@ Earth has moving cloud layers with local mist and optional cloud shadows (W1–W
 | **W2. Layers and light (done)** | Add layers, changing coverage, shaded bases and warm edges at sunset. Try a low coastal bank with peaks above it. |
 | **W3. Moving shadows (done)** | Sample the same coverage towards the sun from land and sea. Reduce direct light, not skylight. Check that nearby vessels, people and buildings agree with the ground. |
 | **W4. Volumetric trial (done)** | High adds nearby self-shaded banks. Compared aircraft and rocket passes with W1.5 and W2; retain as opt-in. |
-| W5. Cost and defaults | Skip empty stretches and stop when the view is opaque. Try half resolution for the expensive part. Choose the levels and presets from measurements and pictures. |
+| **W5. Cost and defaults (done)** | Share half-resolution lighting, skip empty volume slices, stop at opacity and choose preset defaults from measurements. |
 | W6. Optional later work | Consider local fog, rain, snow, storms and weather on other planets separately. None is needed for the Earth cloud layers. |
 
-**Picture → Clouds** (`graphics/clouds`, section 6.13). Off skips clouds and mist. Simple draws one layer with local mist. Medium adds banks, cirrus and richer lighting. High adds nearby volumetric clouds. The Low preset selects Off; the Medium and High presets still select Simple. Medium and High clouds are opt-in. The choice takes effect immediately and persists across restarts.
+**Picture → Clouds** (`graphics/clouds`, section 6.13). Off skips clouds and mist. Simple draws one layer with local mist. Medium adds banks, cirrus and richer lighting. High adds nearby volumetric clouds. Low selects Off, Medium selects Simple and High selects Medium. Volumetric High clouds are opt-in. The choice takes effect immediately and persists across restarts.
 
 **W3 — Picture → Cloud shadows** (`graphics/cloud_shadows`). Implemented before W2 because a single moving layer is enough to test the lighting and its cost. Off by default, separate from both ordinary shadows and quality presets. Switching clouds off disables the effect but remembers the choice for when clouds return. Off skips the shadow samples, not the clouds or mist.
 
@@ -641,7 +641,29 @@ Earth has moving cloud layers with local mist and optional cloud shadows (W1–W
 | Inside the low bank, 1,480 m | 2.5 ms | 1.3 ms |
 | Looking down from 60 km | 2.1 ms | <0.1 ms |
 
-The 16-sample pass was within the 4 ms trial budget in these views. A 32-sample variant with extra edge detail softened some streaks but added 2.7 ms over Medium in the bank. Keep 16 for now. Total frame times moved considerably between runs, sometimes even reversing the apparent cost of turning clouds on. These estimates are not a guarantee for other scenes or cards. W5 still needs weaker hardware and worst-case measurements.
+The 16-sample pass was within the 4 ms trial budget in these views. A 32-sample variant with extra edge detail softened some streaks but added 2.7 ms over Medium in the bank. W4 kept 16; see W5 for the revised sample budget. Total frame times moved considerably between runs, sometimes even reversing the apparent cost of turning clouds on. These estimates are not a guarantee for other scenes or cards. W5 below adds a sky-filling stress view.
+
+**W5 — Cost and defaults (implemented).** The High graphics preset and fresh settings now use Medium clouds. Simple keeps the lower-cost Medium preset useful, and Low still skips clouds. High clouds are a separate choice for close flying. Cloud shadows stay off by default and independent of the presets. A saved choice takes precedence; an older High configuration with Simple explicitly saved now reads as Custom.
+
+- In the existing air pass, share the nearest cloud lighting at half resolution in each direction. A 16 × 16 tile includes its neighbours' boundary samples. Interpolate premultiplied colour and opacity, **not** scene depth. Cut each pixel at its own terrain, water or vessel depth. A ray that touches the far side of a layer still shades that separate hit at full resolution.
+- High uses 24 samples in depth instead of W4's 16, with four rays per tile at 1080p. At render heights of 720 pixels or less it uses nine rays so interpolation still spans only eight pixels. A shared bit mask records the occupied slices. Skip empty stretches without counting them towards optical thickness, and stop integrating when less than 0.8% of the light gets through. This skips integration, not the initial density tests.
+- Keeping the same shading grid through ascent avoids evaluating both paths during a resolution change. In a trial that blended two resolutions at 11 km, Medium alone cost 2.71 ms over Off. Nearby volumes still fade to the layered renderer by 4.8 km along the view ray.
+
+**W5 measurements.** Extra viewport GPU milliseconds over Off on the RTX 4070, Forward+ at full-scale 1080p, surface cloud shadows off. The same scripted views on small Earth, four forward/reverse sweeps, median of paired 36-frame block medians. The bank here is at its centre, not W4's original 1,480 m camera. The transition view was added during W5.
+
+| View | Simple | Medium | High | High before W5 |
+|---|---:|---:|---:|---:|
+| Coast, 30 m | 0.30 | 0.91 | 1.28 | 1.79 |
+| Dense bank, 1,600 m | 0.16 | 0.71 | 1.87 | 2.70 |
+| Clear gap, 1,600 m | 0.21 | 0.73 | 1.69 | 2.38 |
+| Cloud edge, 2,000 m | 0.22 | 0.81 | 1.40 | 1.99 |
+| Looking up, 400 m | 0.32 | 0.78 | 3.08 | 5.47 |
+| Ascent, 11 km | 0.48 | 1.02 | 0.95 | — |
+| Orbit, 60 km | 0.20 | 0.49 | 0.48 | 0.95 |
+
+The sampled views met the three trial budgets on this card. These are whole-viewport estimates: small differences, including High vs Medium at altitude, can be timing noise. No weaker GPU was available. Repeat on lower-end hardware before considering volumes as a preset. Fixed views show fewer horizontal streaks at the cloud edge but slightly softer wisps from space. The visibility checks cover depth markers on both Earths, clock reset, the shadow switch and orbital fallback. See [the profiling instructions](docs/building.md#cloud-gpu-timings).
+
+![High clouds before and after W5 at the cloud edge and in orbit](docs/images/clouds_w5.jpg)
 
 **How to judge it.** Compare fixed views at the same world time with clouds off and on: the pad at noon, sunset and night, a coastal ridge, a flight through the layer, orbit and Earth from the Moon. Repeat on real-size Earth. Check for jumps during time warp and after reloading. At fixed render scale, measure the extra GPU time over Off at 1080p on the RTX 4070 and a weaker card, including a view filled with clouds. Trial budgets on the 4070: under 0.5 ms for Simple, 1.5 ms for Medium and 4 ms for High. These are targets, not measured costs; the 1.5 ms above is for air alone.
 
@@ -2651,7 +2673,7 @@ Learned so far:
 
 **Done when:** the camera moves from the ground to orbit to the moon without jitter, holes or visible switching, the terrain budget is met, and **you like how it looks**.
 
-**Weather on Earth** (section 6.5): W1 through W3 are complete. The W4 trial is available as High. W5 (cost and defaults) and W6 (optional weather) are follow-ups, not conditions for M1.
+**Weather on Earth** (section 6.5): W1 through W5 are complete. Volumetric clouds remain optional. Lower-end GPU measurements and W6 (other weather) are follow-ups, not conditions for M1.
 
 ### M2. First flight
 
