@@ -1323,6 +1323,29 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 
 `test_stock_airbrake_fit` sweeps the panel hulls against the other parts’ collision shapes in 1° steps, checks the aft chute exit paths and measures panel clearance above a flat runway at 5° nose up with fully compressed main struts. This is not a guarantee on uneven terrain or at higher pitch. `test_stock_airbrake_trim` checks power-off trim at 120 m/s and 300 m with gear up. The centre of mass stayed ahead of the main axle at full, quarter and empty tanks. Runway figures are from scripted boosted departures on the 500 m strip, not minimum takeoff distances. All three also completed the two-stop test; the test pilot eases off during the twins’ initial climb to keep the hop low. A10.6 will compare braking performance on the fitted jets.
 
+**A11 — modular jet air intakes (planned after A10.7).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. Finish airbrake balancing and combined landing tests before changing the stock airframes.
+
+| Stage | Work and acceptance checks |
+|---|---|
+| A11.0 | **Flight baseline.** Record drag, acceleration, fuel use, trim and speed for all three A10 jets at matched altitude, fuel load, gear, brake and throttle settings. Retain these designs for repeatable comparisons. |
+| A11.1a | **Clean jet fuselage.** Remove the integral scoops from the visible mesh, collision shapes and wind geometry. Keep the 5.6 m length, 1.2 m diameter, 650 kg fuel capacity, stack sockets and wall mounts. Preserve legacy assemblies and their air supply. |
+| A11.1b | **SI-1 standard side intake.** Extract one rounded scoop with a recessed duct, orange trim and its own collision hull. Check flush wall placement, mirroring, independent removal and blueprint reload. |
+| A11.2 | **Fractional air supply.** Give each intake a capacity. Test direct connections, shared supply, mixed intake types, engine shutdown, insufficient and excess capacity, separation and docking. |
+| A11.3 | **Drag, heating and intake loss.** Use A8.2 analytical inlet and crossflow resistance at each scoop, with separate thermal exposure. Check mirrored moments, asymmetric loss and restored solid drag on disconnected parts. Never charge both solid frontal drag and inlet loss. |
+| A11.4 | **Hangar and flight feedback.** Show jet demand, intake capacity and supply percentage in the hangar. Preview mixed recovery curves at the selected Mach. Warn about insufficient supply in flight only when relevant. No new keys or manual duct routing. |
+| A11.5 | **Stock installations.** Fit two mirrored SI-1s to Peregrine and only the existing nacelle cones to both Ravens. Check wing roots, gear, airbrakes, chute clearances and centre of mass across fuel loads. Leave Skylark unchanged. |
+| A11.6 | **Flight tests and balance.** Repeat A11.0 and compare drag at matched speed and attitude separately from acceleration at the new masses. Measure any Raven improvement rather than assuming it. Check Peregrine handling with two scoops and after losing one. |
+| A11.7 | **Regression and documentation.** Verify old name-only saves, custom blueprints and in-flight reloads. Repeat takeoff, approach, combined braking and reboarding checks. Publish comparisons and update the building and flying guides. |
+| A11.x | **Optional later variants.** SI-2 supersonic ramp, SI-3 recessed duct and SI-4 heavy scoop. Only SI-1 is in the initial scope. |
+
+**Sizing assumptions for testing.** Start with a 245 kg dry fuselage and 15 kg per SI-1. This preserves Peregrine’s original 275 kg combined dry mass but moves some mass to the scoops. Each Raven would shed 30 kg. Verify balance rather than assuming the centre of mass stays fixed.
+
+**Air supply rules for new builds.** One running turbojet needs one unit. An SI-1 supplies half a unit on the standard recovery curve (Mach 2.2 cutoff). Existing circular, fixed-cone and adjustable intakes each supply one unit and retain their own recovery curves. Capacity describes how much engine demand can be met, not a guaranteed flight speed.
+
+- Give a valid direct axial intake priority for its own running jet. Share available wall capacity proportionally among remaining running jets on the same vessel member. Never share air across a docking joint or count an intake twice.
+- At the same flight conditions, one SI-1 gives a single jet half the standard pair’s available thrust. A second restores full supply; additional scoops add mass and drag, not extra power. Two SI-1s shared by two jets give each half supply. Losing the last intake leaves no sustained jet thrust.
+- **Compatibility:** confine the A6 integral-supply fallback to legacy designs. Preserve their original geometry and behaviour through a legacy configuration or explicit migration. Removing the last intake from a new build must never activate that fallback, including after save/load.
+
 ### 6.10 Map, manoeuvres and transfers
 
 ![Transfer planner prototype](docs/images/transfer_prototype.png)
