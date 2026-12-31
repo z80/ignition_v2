@@ -27,6 +27,7 @@ axial_tilt = 7.0
 [sub_resource type="IgnAirDef" id="home_air"]
 sunset = 2.4
 cloud_height_km = 1.6
+cloud_thickness_km = 0.5
 cloud_seed = 17
 gas = Vector3(9.5, 22, 54)
 haze = Vector3(7, 7, 7)

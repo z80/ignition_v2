@@ -48,6 +48,8 @@ func test_cloud_layers_only_on_earth() -> void:
 		for body: IgnBodyDef in system.bodies:
 			if body.id == &"home" or body.id == &"earth":
 				check(body.air.cloud_height_km > 0.0 and body.air.cloud_height_km < body.air.thickness_km, "layer inside Earth's air")
+				check_near(body.air.cloud_thickness_km, 0.5, 0.0001, "500 m of local mist")
+				check(body.air.cloud_height_km + 0.5 * body.air.cloud_thickness_km < body.air.thickness_km, "cloud top below space")
 				check(body.air.cloud_size_km > 0.0 and body.air.cloud_speed != 0.0, "moving formations")
 			else:
 				check(body.air == null or body.air.cloud_height_km == 0.0, "no clouds on " + String(body.id))

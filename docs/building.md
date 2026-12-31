@@ -36,6 +36,18 @@ Open the folder `game` in Godot. F5 starts the game with its main menu, F6 the o
 | `uv run scons` | Builds the extension; an open editor takes it over |
 | `uv run scons target=template_release` | Extension for exported games |
 
+## Cloud visibility check
+
+After building and importing, run the optional Forward+ check from the repository root in PowerShell. It needs a graphics device, not headless mode.
+
+```powershell
+$godot = Get-Content .\godot.local -First 1
+& $godot --path game --windowed --resolution 960x540 --script ../tools/check_clouds.gd
+if ($LASTEXITCODE -ne 0) { throw 'Cloud visibility check failed' }
+```
+
+Five dark markers should fade with distance inside a bank and stay visible in a gap. Both Earths are checked. The test positions and world times depend on the cloud seeds and drift speeds; revisit them if the patterns change.
+
 ## Jet intake regression checks
 
 From the repository root, build the debug extension and run the simulation tests before opening the headless game. In PowerShell:

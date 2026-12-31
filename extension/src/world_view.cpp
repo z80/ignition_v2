@@ -1006,6 +1006,7 @@ void IgnWorldView::refresh() {
 					const double drift = time * d.atmosphere->get_cloud_speed() / (radius + layer * 1000.0);
 					d.air.to_cloud = Basis(Vector3(0, 1, 0), -std::fmod(drift, 2.0 * ign::pi)) * to_body;
 					d.air.cloud_height_km = layer;
+					d.air.cloud_half_km = std::clamp(0.5 * d.atmosphere->get_cloud_thickness_km(), 0.0, d.atmosphere->get_thickness_km() - layer);
 					d.air.cloud_size_km = std::max(0.1, d.atmosphere->get_cloud_size_km());
 					d.air.cloud_seed = d.atmosphere->get_cloud_seed();
 				}

@@ -24,6 +24,7 @@ layout(set = 0, binding = 4, std140) uniform Values {
 	vec4 cloud_x; // View to drifting pattern, row 0; height in km (0: off).
 	vec4 cloud_y; // Row 1; characteristic size in km.
 	vec4 cloud_z; // Row 2; pattern seed.
+	vec4 mist; // Half-thickness (zero outside), signed eye offset from cloud centre, km.
 } v;
 
 // The picture before flames and smoke, if there is an IgnAirBefore. They have no depth, so they
@@ -58,20 +59,116 @@ float cloud_cover(vec3 point, float footprint) {
 	return field;
 }
 
+vec3 cloud_point(vec3 hit) {
+	return vec3(dot(v.cloud_x.xyz, hit), dot(v.cloud_y.xyz, hit), dot(v.cloud_z.xyz, hit));
+}
+
+// Within a few hundred metres the layer is locally flat. Project coverage back onto
+// the actual sphere, so moving vertically never slides the mist under a different bank.
+float mist_density(vec3 normal, float radius) {
+	float field = cloud_cover(cloud_point(normal * radius), 0.04);
+	return smoothstep(-0.045, 0.24, field);
+}
+
+vec3 view_ray(vec2 pixel) {
+	vec2 ndc = pixel / v.depth_size.zw * vec2(2.0, -2.0) + vec2(-1.0, 1.0);
+	return vec3((ndc + v.projection.zw) / v.projection.xy, -1.0);
+}
+
+// Each 8x8 tile samples the same smooth field at the eye and at its four corners
+// at three distances. Adjacent tiles share their boundary rays. Scene depth is
+// NOT interpolated: even a thin nearby object gets its own optical distance.
+const float MIST_REACH = 0.65; // km
+shared float mist_grid[13];
+
+void prepare_mist() {
+	uint index = gl_LocalInvocationIndex;
+	if (index < 13u) {
+		vec3 up = v.up_height.xyz;
+		float radius = v.lengths.x + v.cloud_x.w;
+		vec3 normal = up;
+		if (index > 0u) {
+			uint i = index - 1u;
+			vec2 corner = vec2(i & 1u, (i >> 1u) & 1u);
+			vec3 ray = view_ray((vec2(gl_WorkGroupID.xy) + corner) * vec2(gl_WorkGroupSize.xy));
+			float distance = float(i / 4u + 1u) * (MIST_REACH / 6.0);
+			normal = normalize(up * (radius + v.mist.y) + normalize(ray) * distance);
+		}
+		mist_grid[index] = mist_density(normal, radius);
+	}
+	barrier();
+}
+
+float mist_slice(int slice) {
+	if (slice == 0) {
+		return mist_grid[0];
+	}
+	int i = 1 + (slice - 1) * 4;
+	vec2 f = (vec2(gl_LocalInvocationID.xy) + 0.5) / vec2(gl_WorkGroupSize.xy);
+	return mix(mix(mist_grid[i], mist_grid[i + 1], f.x), mix(mist_grid[i + 2], mist_grid[i + 3], f.x), f.y);
+}
+
+// A soft vertical profile with zero slope at both boundaries.
+float vertical_density(float z) {
+	float f = max(1.0 - z * z, 0.0);
+	return f * f;
+}
+
+// One local optical path, not a march through the whole planet's weather. Returns
+// fog light and opacity, and a weight for replacing just the nearby part of the sheet.
+vec4 cloud_mist(Air air, vec3 direction, float end, out float replace_sheet) {
+	replace_sheet = 0.0;
+	float half_depth = v.mist.x;
+	if (half_depth <= 0.0) {
+		return vec4(0.0);
+	}
+	vec3 up = v.up_height.xyz;
+	float here = mist_grid[0];
+	if (here <= 0.0) {
+		return vec4(0.0); // Clear gap, even at the nominal centre height.
+	}
+	float z = v.mist.y / half_depth;
+	float slope = dot(up, direction);
+	float to_edge = half_depth - sign(slope) * v.mist.y;
+	float path = min(min(end, MIST_REACH), to_edge / max(abs(slope), 1e-5));
+	float dz = slope * path / half_depth;
+	// Simpson average of the vertical profile. A second coverage sample shortens
+	// the path into a break in the clouds, without evaluating noise at every step.
+	float vertical = (vertical_density(z) + 4.0 * vertical_density(z + 0.5 * dz) + vertical_density(z + dz)) / 6.0;
+	float midpoint = 3.0 * path / MIST_REACH;
+	int slice = min(int(midpoint), 2);
+	float ahead = mix(mist_slice(slice), mist_slice(slice + 1), midpoint - float(slice));
+	float density = mix(here, ahead, 0.7);
+	float blend = (1.0 - smoothstep(0.7, 1.0, abs(z))) * smoothstep(0.0, 0.18, here);
+	replace_sheet = blend * smoothstep(0.0, 0.65, density);
+	// Keep cockpit-scale details visible and attenuate only up to the first surface.
+	float optical_depth = 22.0 * max(path - 0.006, 0.0) * vertical * density * blend;
+	float sun_up = dot(up, v.to_sun.xyz);
+	vec3 direct = air_sunlight(air, sunlight, v.cloud_x.w, sun_up);
+	vec3 ambient = textureLod(scattered, vec2(sun_up * 0.5 + 0.5, v.cloud_x.w / air.thickness), 0.0).rgb;
+	float glow = 0.42 + 0.13 * z + 0.08 * dot(direction, v.to_sun.xyz);
+	vec3 tint = ambient * 0.65 + direct * glow * (0.32 + 0.68 * max(sun_up, 0.0)) / AIR_PI;
+	return vec4(tint, 1.0 - exp(-optical_depth));
+}
+
 // Composite the sheet in depth order. Only the light arriving from behind it is
 // obscured. The foreground haze is the same air as in the clear view.
-void cloud_crossing(Air air, vec3 direction, float t, float end, inout vec3 light, inout vec3 pass) {
+void cloud_crossing(Air air, vec3 direction, float t, float end, float replace_sheet, inout vec3 light, inout vec3 pass) {
 	if (t <= 0.0 || t >= end) {
+		return;
+	}
+	float sheet = 1.0 - replace_sheet * (1.0 - smoothstep(0.25, MIST_REACH, t));
+	if (sheet <= 0.0) {
 		return;
 	}
 	float height = v.cloud_x.w;
 	vec3 hit = v.up_height.xyz * (air.radius + v.up_height.w) + direction * t;
 	vec3 normal = normalize(hit);
-	vec3 point = vec3(dot(v.cloud_x.xyz, hit), dot(v.cloud_y.xyz, hit), dot(v.cloud_z.xyz, hit));
+	vec3 point = cloud_point(hit);
 	float slope = dot(normal, direction);
 	float footprint = 2.0 * t / (abs(v.projection.y) * v.depth_size.w * max(abs(slope), 0.08));
 	float field = cloud_cover(point, footprint);
-	float alpha = smoothstep(-0.045, 0.19, field) * 0.965;
+	float alpha = sheet * smoothstep(-0.045, 0.19, field) * 0.965;
 	// Fade at the eye and soften the line where the sheet meets a hillside.
 	alpha *= smoothstep(0.0, 0.09, t) * smoothstep(0.0, 0.025, end - t);
 	if (alpha <= 0.0) {
@@ -91,7 +188,7 @@ void cloud_crossing(Air air, vec3 direction, float t, float end, inout vec3 ligh
 	pass *= 1.0 - alpha;
 }
 
-void add_clouds(Air air, vec3 direction, float end, inout vec3 light, inout vec3 pass) {
+void add_clouds(Air air, vec3 direction, float end, float replace_sheet, inout vec3 light, inout vec3 pass) {
 	float eye = air.radius + v.up_height.w;
 	float radius = air.radius + v.cloud_x.w;
 	float b = eye * dot(v.up_height.xyz, direction);
@@ -106,17 +203,20 @@ void add_clouds(Air air, vec3 direction, float end, inout vec3 light, inout vec3
 	// Stable roots close to the sheet. Both can be visible at the limb.
 	float far_hit = b > 0.0 ? -c / (b + root) : root - b;
 	float near_hit = b < 0.0 ? c / (root - b) : -b - root;
-	cloud_crossing(air, direction, far_hit, end, light, pass);
-	cloud_crossing(air, direction, near_hit, end, light, pass);
+	cloud_crossing(air, direction, far_hit, end, replace_sheet, light, pass);
+	cloud_crossing(air, direction, near_hit, end, replace_sheet, light, pass);
 }
 
 void main() {
+	// Uniform branch before the viewport bounds check: every lane must reach the barrier.
+	if (v.mist.x > 0.0) {
+		prepare_mist();
+	}
 	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
 	if (any(greaterThanEqual(pixel, ivec2(v.depth_size.zw)))) {
 		return;
 	}
-	vec2 ndc = (vec2(pixel) + 0.5) / v.depth_size.zw * vec2(2.0, -2.0) + vec2(-1.0, 1.0);
-	vec3 ray = vec3((ndc + v.projection.zw) / v.projection.xy, -1.0);
+	vec3 ray = view_ray(vec2(pixel) + 0.5);
 	float ray_length = length(ray);
 
 	// See no_far_limit.gdshaderinc for the two parts of the depth.
@@ -143,7 +243,12 @@ void main() {
 	vec3 light, pass;
 	air_look(air, sunlight, scattered, v.up_height.w, v.up_height.xyz, ray / ray_length, v.to_sun.xyz, end, int(v.light.w), light, pass);
 	if (v.cloud_x.w > 0.0) {
-		add_clouds(air, ray / ray_length, end, light, pass);
+		float replace_sheet;
+		vec4 fog = cloud_mist(air, ray / ray_length, end, replace_sheet);
+		add_clouds(air, ray / ray_length, end, replace_sheet, light, pass);
+		// Even rays that miss the middle sheet can travel through local mist.
+		light = mix(light, fog.rgb, fog.a);
+		pass *= 1.0 - fog.a;
 	}
 	light *= v.light.rgb;
 

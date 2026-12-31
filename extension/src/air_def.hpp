@@ -27,6 +27,7 @@ class IgnAirDef : public godot::Resource {
 
 	// Optional visual layer. Not part of the air tables or flight physics.
 	IGN_PROPERTY(double, cloud_height_km, 0.0) // Zero disables clouds.
+	IGN_PROPERTY(double, cloud_thickness_km, 0.0) // Full depth of local mist; zero keeps the sheet alone.
 	IGN_PROPERTY(double, cloud_size_km, 5.0)
 	IGN_PROPERTY(double, cloud_speed, 9.0) // Eastward at the equator, m/s.
 	IGN_PROPERTY(int, cloud_seed, 1)

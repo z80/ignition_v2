@@ -20,7 +20,7 @@ struct AirForDrawing {
 	godot::Color strength;
 	// World axes to the drifting, planet-fixed pattern. Zero height means clear sky.
 	godot::Basis to_cloud;
-	double cloud_height_km = 0.0, cloud_size_km = 1.0;
+	double cloud_height_km = 0.0, cloud_size_km = 1.0, cloud_half_km = 0.0;
 	int cloud_seed = 0;
 };
 

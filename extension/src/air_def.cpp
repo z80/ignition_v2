@@ -27,6 +27,7 @@ void IgnAirDef::_bind_methods() {
 	IGN_BIND(IgnAirDef, Variant::FLOAT, density, PROPERTY_HINT_RANGE, "0,100,0.0001,exp,suffix:kg/m\u00b3");
 	ADD_GROUP("Clouds", "cloud_");
 	IGN_BIND(IgnAirDef, Variant::FLOAT, cloud_height_km, PROPERTY_HINT_RANGE, "0,100,0.01,suffix:km");
+	IGN_BIND(IgnAirDef, Variant::FLOAT, cloud_thickness_km, PROPERTY_HINT_RANGE, "0,5,0.01,suffix:km");
 	IGN_BIND(IgnAirDef, Variant::FLOAT, cloud_size_km, PROPERTY_HINT_RANGE, "0.1,500,0.1,exp,suffix:km");
 	IGN_BIND(IgnAirDef, Variant::FLOAT, cloud_speed, PROPERTY_HINT_RANGE, "-100,100,0.1,suffix:m/s");
 	IGN_BIND(IgnAirDef, Variant::INT, cloud_seed, PROPERTY_HINT_RANGE, "0,65535,1");

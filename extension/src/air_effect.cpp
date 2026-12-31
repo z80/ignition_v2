@@ -231,6 +231,10 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 			four(pattern[0].x, pattern[0].y, pattern[0].z, p.cloud_height_km);
 			four(pattern[1].x, pattern[1].y, pattern[1].z, p.cloud_size_km);
 			four(pattern[2].x, pattern[2].y, pattern[2].z, p.cloud_seed);
+			// Use the actual eye (not the vessel) and keep the altitude difference in double precision.
+			const double offset = height * 0.001 - p.cloud_height_km;
+			const bool in_layer = p.cloud_height_km > 0.0 && std::abs(offset) < p.cloud_half_km;
+			four(in_layer ? p.cloud_half_km : 0.0, offset, 0.0, 0.0);
 			const PackedByteArray bytes = values.to_byte_array();
 			if (used == buffers.size()) {
 				buffers.push_back(device->uniform_buffer_create(bytes.size()));
