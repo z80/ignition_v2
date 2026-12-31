@@ -43,6 +43,8 @@ public:
 	double get_throttle() const { return controls.throttle; }
 	void set_afterburner(bool value) { controls.afterburner = value; }
 	bool get_afterburner() const { return controls.afterburner; }
+	void set_airbrakes(bool held) { controls.airbrakes = held; }
+	bool get_airbrakes() const { return controls.airbrakes; }
 	void set_turn(const godot::Vector3 &value) {
 		controls.turn = { value.x, value.y, value.z };
 		controls.jet_stick = false;

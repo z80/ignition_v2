@@ -1033,6 +1033,83 @@ func test_horizontal_mirror_branches() -> void:
 	desk.free()
 
 
+## A10.1: the aircraft's forward axis is +Y. A rotated segment must not
+## introduce a second twist at its aft socket or lose its clocking on reload.
+func test_airbrake_segments() -> void:
+	var masses := {1: 35.0, 2: 55.0, 4: 90.0}
+	for count: int in masses:
+		var id := StringName("airbrake_%d" % count)
+		var info := PartCatalogue.get_info(id)
+		check(info.category == RocketPart.Category.AIR and not info.has_walls, id + ": clear bays")
+		check_near(info.dry_mass, masses[count], 0.001, id + ": dry mass")
+		var design := VesselDesign.new()
+		design.horizontal = true
+		design.add(&"jet_cockpit", -1, Transform3D.IDENTITY)
+		var body := design.attach(&"jet_fuselage", &"Top", 0, &"Bottom")
+		var segment := design.attach(id, &"Top", body, &"Bottom", 0, PI / 4)
+		var tail := design.attach(&"tail_cone", &"Top", segment, &"Bottom")
+		var saved := VesselDesign.from_dictionary(JSON.parse_string(JSON.stringify(design.to_dictionary())))
+		var mount := saved.parts[segment].at
+		check(mount.basis.is_equal_approx(Basis(Vector3.UP, -PI / 4)), id + ": 45 degree mount")
+		check(saved.parts[tail].at.basis.is_equal_approx(mount.basis), id + ": downstream alignment")
+		check((mount * Vector3(0, 1.2, 0)).is_equal_approx(saved.parts[body].at.origin), id + ": forward fit")
+		check((saved.parts[tail].at * Vector3(0, 1.2, 0)).is_equal_approx(mount.origin), id + ": rear fit")
+		check(saved.find_conflicts().is_empty(), id + ": fits between fuselage and cone")
+		var root := Node3D.new()
+		var parts := saved.build_parts(root)
+		var part := parts[segment]
+		var shell: MeshInstance3D = part.get_node("Model")
+		var wind := part.wind_faces_of(shell)
+		check(not wind.is_empty() and shell.get_aabb().size.is_equal_approx(Vector3.ONE * 1.2), id + ": envelope")
+		check_equal(part.bays.size(), count, id + ": panel count")
+		for i in count:
+			var bay: Node3D = part.bays[i]
+			var angle := TAU * i / count + (PI / 2 if count == 2 else 0.0)
+			check(bay.basis.z.is_equal_approx(Vector3.BACK.rotated(Vector3.UP, angle)), id + ": clocking")
+		_check_airbrake_travel(part)
+		part.pose_panels(1.0)
+		for bay in part.bays:
+			check_near(-rad_to_deg(bay.get_node("Panel").rotation.x), 65, 0.001, id + ": all open")
+		check_equal(part.wind_faces_of(shell), wind, id + ": unchanged wind skin")
+		for piece: MeshInstance3D in part.get_own("MeshInstance3D"):
+			if piece != shell:
+				check(part.wind_faces_of(piece).is_empty(), id + ": no moving parts in wind table")
+		root.free()
+
+
+func _check_airbrake_travel(part: RocketPart) -> void:
+	# Bay-local checks apply to all clockings. Inside this 90 degree sector
+	# the moving geometry cannot reach another bay, even on the quad.
+	var bay: Node3D = part.bays[0]
+	var panel: MeshInstance3D = bay.get_node("Panel")
+	var ram: MeshInstance3D = bay.get_node("Barrel")
+	var rod: MeshInstance3D = bay.get_node("Rod")
+	var minimum := INF
+	var overlap := INF
+	var radius := 0.0
+	for degree in range(66):
+		part.pose_panels(degree / 65.0)
+		var angle := -rad_to_deg(panel.rotation.x)
+		check_near(angle, degree, 0.001, "panel travel")
+		check((panel.transform * part.HINGE).is_equal_approx(part.HINGE), "fixed hinge")
+		check((panel.transform * part.EYE).is_equal_approx(rod.position), "moving pin")
+		var axis := rod.position - ram.position
+		check(ram.position.is_equal_approx(part.BASE) and ram.basis.y.is_equal_approx(axis.normalized()), "barrel follows rod")
+		overlap = minf(overlap, part.BARREL + part.ROD - axis.length())
+		for piece: MeshInstance3D in [panel, ram, rod]:
+			var vertices: PackedVector3Array = piece.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+			for p: Vector3 in piece.transform * vertices:
+				minimum = minf(minimum, minf(p.y - part.AFT, part.FRONT - p.y))
+				minimum = minf(minimum, minf(0.3 - absf(p.x), p.z - part.FLOOR_Z))
+				if degree == 0:
+					radius = maxf(radius, Vector2(p.x, p.z).length())
+	check_near(radius, 0.6, 0.0001, "flush when shut")
+	check(minimum > 0.0, "clear of bay edges and floor: %.4f m" % minimum)
+	check(overlap > 0.02, "piston remains engaged")
+	part.pose_panels(0.0)
+	check(panel.transform.is_equal_approx(Transform3D.IDENTITY), "returns flush")
+
+
 func test_brake_chute_housings() -> void:
 	var pod := PartCatalogue.get_info(&"brake_chute_pod")
 	var tail := PartCatalogue.get_info(&"brake_chute_tail")

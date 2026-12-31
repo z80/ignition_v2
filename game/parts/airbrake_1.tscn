@@ -1,0 +1,39 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/models/airbrake.gd" id="skin"]
+[ext_resource type="Script" path="res://parts/attach_point.gd" id="point"]
+[ext_resource type="Script" path="res://parts/modules/airbrake_module.gd" id="brake"]
+
+[sub_resource type="CylinderShape3D" id="body"]
+height = 1.2
+radius = 0.6
+
+[node name="Airbrake1" type="Node3D"]
+script = ExtResource("skin")
+title = "AB-1 airbrake"
+description = "One dorsal panel. Leave room above the fuselage. Flight controls not yet connected."
+category = 4
+price = 125.0
+dry_mass = 35.0
+radius = 0.6
+height = 1.2
+panel_count = 1
+
+[node name="Airbrake" type="Node3D" parent="."]
+script = ExtResource("brake")
+
+[node name="Model" type="MeshInstance3D" parent="."]
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.6, 0)
+shape = SubResource("body")
+
+[node name="Top" type="Node3D" parent="."]
+position = Vector3(0, 1.2, 0)
+script = ExtResource("point")
+size = 1.2
+
+[node name="Bottom" type="Node3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("point")
+size = 1.2

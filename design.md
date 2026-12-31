@@ -1221,14 +1221,14 @@ These are measurements from one run. Roll starts at wheel contact. Height and ru
 | Peregrine | 172.71° | 0.01° | 50.24 m |
 | Raven | 179.92° | 0.01° | 50.34 m |
 
-**A10 — retractable fuselage airbrakes (planned).** Give the pilot a way to slow down throughout descent and final approach without committing to a brake chute. Hold the existing remappable **B** brake key to extend all fitted panels, release to retract and tap to modulate drag. **C** remains independent. Airbrakes can cycle repeatedly without stopping to repack.
+**A10 — retractable fuselage airbrakes (complete through A10.2; animation next).** Give the pilot a way to slow down throughout descent and final approach without committing to a brake chute. Hold the existing remappable **B** brake key to extend all fitted panels, release to retract and tap to modulate drag. **C** remains independent. Airbrakes can cycle repeatedly without stopping to repack.
 
 | Step | Scope and acceptance checks |
 |---|---|
-| A10.0 | **Baseline.** Record power-off deceleration from 120 to 70 m/s for Peregrine, Raven and Raven Mk II. Define repeatable starting altitude, fuel load, gear position and flight path for comparisons. |
-| A10.1a | **Single panel.** Build the common cylindrical segment, axial attachment points, recessed bay, curved AB-1 panel, forward hinge and hydraulic actuator. Check the flush fit and full travel. |
-| A10.1b | **Twin and quad panels.** Repeat the same mechanism around the segment for AB-2 and AB-4. Check rotation in the hangar and clearance between moving parts. |
-| A10.2 | **Flight physics.** Add a shared airbrake module with reversible travel, local drag and torque. Test partial extension, symmetry, multiple segments and zero drag in vacuum. |
+| A10.0 | **Complete:** measured power-off deceleration from 120 to 70 m/s for all three stock jets. See the matched flight conditions and results below. |
+| A10.1a | **Complete:** AB-1 cylindrical segment, axial sockets, recessed bay, curved panel, forward hinge and telescoping actuator. Verified flush fit and full travel. |
+| A10.1b | **Complete:** AB-2 and AB-4 share the AB-1 mechanism. Verified opposing and quad layouts, rotation, save/load and travel within each bay. |
+| A10.2 | **Complete:** reversible travel, local drag and torque. Tested partial extension, symmetry, stacked segments, spin damping and vacuum. |
 | A10.3 | **Animation.** Drive the panels and actuators from actual extension. Check intermediate positions and reversal mid-stroke without snapping. |
 | A10.4 | **Controls, HUD and saves.** Share the brake binding, preserve immediate wheel braking and independent chute operation, and display extension. Check remapping and save/load partway through travel. |
 | A10.5 | **Stock jets.** Trial the installations below. Check panel clearance, centre of mass, trim and takeoff performance. Preserve existing saved designs. |
@@ -1252,6 +1252,42 @@ Keep stock Skylark unchanged. The segment adds length rather than replacing the 
 **Aerodynamics.** For the first model, use projected panel area \(A_{\mathrm{eff}} = A_{\mathrm{panel}}\sin\theta\) and drag magnitude \(F_D = \tfrac{1}{2}\rho v^2 C_D A_{\mathrm{eff}}\), where \(\theta\) is the opening angle and \(v\) is local airspeed. Apply drag opposite local airflow-relative motion at each panel, including its moment about the centre of mass. Sum the contributions from all panels without counting the closed fuselage drag twice. Do not directly reduce velocity or add aircraft-specific braking bonuses. Start without deployment locks, damage or jams. Consider pressure-dependent travel limits only if high-speed tests show excessive loads or loss of control.
 
 **Initial targets.** With power off, each fitted stock jet should cover at least 25% less distance slowing from 120 to 70 m/s with panels fully extended than with them closed on the same aircraft under matched conditions. Record deployment time separately. Compare closed drag with an equivalent plain segment; the difference should be negligible. Symmetric installations should introduce no significant yaw or roll, and pitch changes must remain controllable through the flare. Verify smooth modulation by tapping **B** and a clean go-around when the pilot releases **B**, retracts any open chute with **C** and reapplies power.
+
+##### A10.0 — power-off flight baseline (complete)
+
+`test_airbrake_baseline` uses the stock A9 jets **without airbrake segments**. Start over the home launch site at 300 m above sea level, with 25% fuel (162.5 kg), wheels up, chutes packed, throttle at zero, afterburner and attitude hold off. Start in level trim at 120 m/s airspeed. The scripted pilot corrects pitch and bank at 120 Hz and recalculates trim on a copy every 0.25 s. The measured aircraft flies continuously with no position or velocity corrections.
+
+| Jet | Mass (kg) | Time to 70 m/s (s) | Horizontal distance (m) | Mean deceleration (m/s²) | Max altitude error (m) |
+|---|---:|---:|---:|---:|---:|
+| Peregrine | 1,900.99 | 24.233 | 2,258.90 | 2.063 | 0.915 |
+| Raven | 2,809.01 | 19.026 | 1,813.15 | 2.628 | 1.426 |
+| Raven Mk II | 2,808.76 | 18.268 | 1,748.11 | 2.737 | 1.576 |
+
+Integrate horizontal ground speed between ticks and interpolate the final tick to 70 m/s airspeed. Require a continuous slowdown, zero thrust, unchanged fuel, less than 5 m altitude error and more than 100 m terrain clearance. The regression allows 1% variation in time and distance. These are airborne distances, not landing rolls.
+
+**Why this condition?** At 1,500 m with full tanks, both Ravens reached the nose-up control limit before 70 m/s. Raven lost nearly 39 m of altitude and Raven Mk II began accelerating in the descent. The lighter, lower run keeps all three nearly level. For A10.6, repeat these conditions with the **same fitted jet** closed and fully open to judge the 25% target. The original airframes above are a reference for the installation change, not the closed-panel comparison.
+
+##### A10.1a–b — airbrake segments (complete)
+
+![AB-1, AB-2 and AB-4 in Godot, closed and posed at 65 degrees](docs/images/airbrake-segments.png)
+
+**Hangar → Air.** All three segments are 1.2 m long and 1.2 m in diameter, with forward and aft stack sockets. Keep the sides clear: the bays cannot accept wall-mounted parts. A single mechanism is repeated about the fuselage axis. Each curved panel pivots about its forward hinge and a telescoping ram follows the moving pin without stretching the fittings. The shared `pose_panels()` function sets a mechanical position for tests and previews; it has no timer or pilot input. The collision hull and wind table still use the closed cylinder. The flight core drives extension in A10.2; animation and controls follow in A10.3–4. No stock aircraft changed.
+
+`test_airbrake_segments` builds and reloads a fuselage, segment and tail cone with the segment rotated 45°. It checks the axial fit, tail orientation, bay spacing and full opening of every panel. At 1° intervals through 65° it checks the shared mechanism against the bay walls, floor and ends, verifies the pins and piston overlap, and checks return to the flush position. Clearance against other components on each stock jet remains an A10.5 check.
+
+##### A10.2 — reversible airbrake physics (complete)
+
+The `airbrakes` command on `IgnVessel` extends all fitted segments in 1.0 s and retracts them in 1.5 s on release, reversing from the current position. Each segment reports `airbrake_extension` from 0 to 1. Ground physics and free flight advance it with simulation time; parked vessels use elapsed time. Force sampling alone does not move a panel. Saves retain the position, not a held input. Visual synchronisation and the player binding follow in A10.3 and A10.4.
+
+The model supplies each hinge and the projected centroid of the closed sheet. The core rotates that centre with the panel and uses the local relative air velocity there, including body rotation. Panel forces and moments add to those of any open brake chutes before the existing excessive-impulse safeguard. Closed panels add no extra drag. Vacuum and immersion produce no panel force. The initial shared drag coefficient is 1.2, pending A10.6.
+
+**Isolated segment measurements.** `test_airbrake_physics` compares each segment with itself closed at 100 m/s, 300 m above sea level, axial flow and zero spin. These are additional forces, not whole-aircraft stopping distances.
+
+| Segment | Half travel, 32.5° (N) | Full travel, 65° (N) | Full-travel moment about segment centre |
+|---|---:|---:|---|
+| AB-1 | 1,794.0 | 3,026.1 | 2,919 N·m nose up |
+| AB-2 | 3,588.0 | 6,052.2 | Below 0.01 N·m |
+| AB-4 | 7,176.0 | 12,104.4 | Below 0.01 N·m |
 
 ### 6.10 Map, manoeuvres and transfers
 

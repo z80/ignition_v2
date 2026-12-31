@@ -103,6 +103,19 @@ func _trim(core: IgnVessel, speed: float, radius: float) -> Vector2:
 	return Vector2(pitch, stick)
 
 
+func _level_stick(at: Dictionary, height: float, trim: Vector2) -> Vector3:
+	var up: Vector3 = at.up
+	var pitch := asin(clampf(at.nose.dot(up), -1.0, 1.0))
+	var slope := asin(clampf(at.vertical_speed / maxf(at.surface_speed, 1), -1.0, 1.0))
+	var desired := clampf((height - at.height) * 0.0006, -0.04, 0.04)
+	# Fixed A8.2e reference envelope, not the manual jet stick. No control over position, velocity or yaw.
+	var limit := clampf(4200.0 / maxf(at.air_pressure, 1), 0.12, 1.0)
+	var elevator := trim.y + 3.0 * (desired + trim.x - pitch) + 1.5 * (desired - slope)
+	var axes := Basis(at.turn)
+	var bank := atan2(-axes.x.dot(up), axes.z.dot(up))
+	return Vector3(clampf(elevator, -limit, limit), clampf(-bank * 0.35, -limit, limit), 0)
+
+
 func _profile(title: StringName, core: IgnVessel, height: float, boosted: bool) -> Dictionary:
 	core.activate_stage()
 	core.throttle = 1.0
@@ -126,16 +139,7 @@ func _profile(title: StringName, core: IgnVessel, height: float, boosted: bool) 
 			predictor.afterburner = boosted
 			predictor.hold = IgnVessel.HOLD_OFF
 			trim = _trim(predictor, at.surface_speed, radius)
-		var up: Vector3 = at.up
-		var pitch := asin(clampf(at.nose.dot(up), -1.0, 1.0))
-		var slope := asin(clampf(at.vertical_speed / maxf(at.surface_speed, 1), -1.0, 1.0))
-		var desired := clampf((height - at.height) * 0.0006, -0.04, 0.04)
-		# Fixed A8.2e reference envelope, not the manual jet stick. No control over position, velocity or yaw.
-		var limit := clampf(4200.0 / maxf(at.air_pressure, 1), 0.12, 1.0)
-		var elevator := trim.y + 3.0 * (desired + trim.x - pitch) + 1.5 * (desired - slope)
-		var axes := Basis(at.turn)
-		var bank := atan2(-axes.x.dot(up), axes.z.dot(up))
-		core.turn = Vector3(clampf(elevator, -limit, limit), clampf(-bank * 0.35, -limit, limit), 0)
+		core.turn = _level_stick(at, height, trim)
 		var alive := core.fly(world, 1.0 / HZ, true)
 		at = core.get_instruments(world)
 		if not alive or core.overheated() or at.total_fuel <= 0.0:
@@ -228,7 +232,7 @@ func _pull(pilot: Pilot, speed: float, dive: int, bank: int, input := 1.0) -> Di
 	return {"loss": 1500.0 - at.height, "heading": absf(heading), "vertical": at.vertical_speed}
 
 
-func _manual_pilot(title: StringName) -> Pilot:
+func _gear_up_plane(title: StringName) -> Vessel:
 	var plane := _design(title).build()
 	plane.world = world
 	tree.root.add_child(plane)
@@ -238,6 +242,11 @@ func _manual_pilot(title: StringName) -> Pilot:
 	plane._update_shape()
 	while not plane.core.is_shape_ready():
 		await tree.process_frame
+	return plane
+
+
+func _manual_pilot(title: StringName) -> Pilot:
+	var plane := await _gear_up_plane(title)
 	var pilot := Pilot.new()
 	pilot.vessel = plane
 	pilot.active = true
@@ -322,6 +331,151 @@ func _lateral(pilot: Pilot, height: float, speed: float, action: StringName, amo
 	check(core.turn == Vector3.ZERO, "lateral release returns to neutral")
 	result.rollrate = peak_rate
 	return result
+
+
+## A10.2. Measure each real segment against itself closed. Keep the pressure
+## centre in the vessel frame, independently of the world orientation.
+func test_airbrake_physics() -> void:
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 300.0 - world.get_height_of(Vector3.ZERO))
+	for count in [1, 2, 4]:
+		var design := VesselDesign.new()
+		var id := StringName("airbrake_%d" % count)
+		design.add(id, -1, Transform3D.IDENTITY)
+		var plane := design.build()
+		plane.world = world
+		tree.root.add_child(plane)
+		plane.set_process(false)
+		plane.set_physics_process(false)
+		while not plane.core.is_shape_ready():
+			await tree.process_frame
+		var core := plane.core
+		var part := design.parts[0].name
+		var axes := Basis(Vector3.RIGHT, Vector3.FORWARD, Vector3.UP)
+		core.hold = IgnVessel.HOLD_OFF
+		core.from_body(world, Transform3D(axes, -(axes * core.get_center_of_mass())), Vector3.FORWARD * 100.0, Vector3.ZERO)
+		# from_body adds planet spin even for zero ground-relative rates.
+		# Isolate geometric symmetry from the resulting tiny rate damping.
+		var sample := core.write()
+		sample.momentum = [0.0, 0.0, 0.0]
+		core.read(sample)
+		var closed := core.get_push(world, 0.0)
+		var pressure: float = core.get_instruments(world).air_pressure
+		core.airbrakes = true
+		core.get_push(world, 0.5)
+		var half := core.get_push(world, 0.0)
+		check_near(core.get_part_state(part).airbrake_extension, 0.5, 0.00001, "half travel")
+		var halfway := core.write()
+		core.get_push(world, 0.5)
+		var full := core.get_push(world, 0.0)
+		var drag := (full[0] - closed[0]).z
+		var moment := axes.inverse() * (full[1] - closed[1])
+		print("A10.2 AB-%d at 100 m/s: %.1f N half, %.1f N full, torque %s Nm" % [count, (half[0] - closed[0]).z, drag, moment])
+		check_near(drag / pressure, count * 0.506 * 1.2 * sin(deg_to_rad(65.0)), 0.005, "projected area")
+		check_near((half[0] - closed[0]).z / drag, sin(deg_to_rad(32.5)) / sin(deg_to_rad(65.0)), 0.0001, "partial drag")
+		if count == 1:
+			check(moment.x > 0.9 * drag and absf(moment.z) < 0.01, "dorsal panel pitches nose up")
+		else:
+			check(moment.length() < 0.01, "opposing moments cancel")
+		core.read(halfway)
+		check(not core.airbrakes, "do not latch a held command on load")
+		check_near(core.get_part_state(part).airbrake_extension, 0.5, 0.00001, "saved position")
+		check(core.fly(world, 0.15, true), "release in free flight")
+		check_near(core.get_part_state(part).airbrake_extension, 0.4, 0.00001, "same clock in flight")
+		core.begin_rest(world)
+		world.time_days += 1.0 / 86400.0
+		core.keep(world)
+		check_equal(core.get_part_state(part).airbrake_extension, 0.0, "retract at rest")
+		plane.free()
+
+
+## A10.0: stock jets before adding airbrake segments. Measure an unpowered,
+## gear-up slowdown, not a descent or the A9 braking roll on the runway.
+func test_airbrake_baseline() -> void:
+	const HEIGHT := 300.0
+	# Time (s) and distance (m) for the original A9 airframes, not targets
+	# for a fitted segment. Allow 1% for numerical differences.
+	const REFERENCE := {
+		&"Peregrine": Vector2(24.233, 2258.90),
+		&"Raven": Vector2(19.026, 1813.15),
+		&"Raven Mk II": Vector2(18.268, 1748.11),
+	}
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
+	var elevation := world.get_height_of(Vector3.ZERO)
+	for title: StringName in REFERENCE:
+		var plane := await _gear_up_plane(title)
+		world.place(&"home", Villages.PAD.x, Villages.PAD.y, HEIGHT - elevation)
+		check(plane.aircraft and plane.gear_up, title + ": gear stowed")
+		check(plane.brake_chute_status().brake_chute_state == BrakeChuteModule.State.READY, title + ": packed")
+		var result := _power_off_run(title, plane.core, HEIGHT)
+		var expected: Vector2 = REFERENCE[title]
+		check_near(result.x, expected.x, expected.x * 0.01, title + ": slowdown time")
+		check_near(result.y, expected.y, expected.y * 0.01, title + ": horizontal distance")
+		check(plane.chute_is_closed(), title + ": no chute deployment")
+		plane.free()
+
+
+func _power_off_run(label: String, core: IgnVessel, height: float) -> Vector2:
+	const ENTRY := 120.0
+	const EXIT := 70.0
+	var data := core.write()
+	for part in data.parts:
+		part.fuel *= 0.25
+	core.read(data)
+	core.activate_stage()
+	core.throttle = 0.0
+	core.afterburner = false
+	core.hold = IgnVessel.HOLD_OFF
+	var radius := world.get_body_def().radius_km * 1000.0 + height
+	var trim := _trim(core, ENTRY, radius)
+	var at := core.get_instruments(world)
+	var fuel: float = at.total_fuel
+	var speed: float = at.air_velocity.length()
+	var horizontal := _horizontal_speed(at)
+	check_near(speed, ENTRY, 0.001, label + ": starting airspeed")
+	check_near(at.height, height, 0.01, label + ": starting height")
+	check(fuel > 0.0 and fuel == 0.25 * at.total_capacity, label + ": quarter tanks")
+	var distance := 0.0
+	var deviation := 0.0
+	var clearance := INF
+	var elapsed := 0.0
+	for tick in HZ * SECONDS:
+		if tick > 0 and tick % 30 == 0:
+			# Re-trim a copy only. The measured aircraft flies continuously.
+			var predictor := core.copy()
+			predictor.throttle = 0.0
+			predictor.hold = IgnVessel.HOLD_OFF
+			trim = _trim(predictor, speed, radius)
+		core.turn = _level_stick(at, height, trim)
+		if not core.fly(world, 1.0 / HZ, true) or core.overheated():
+			check(false, label + ": impact or overheating")
+			return Vector2.ZERO
+		at = core.get_instruments(world)
+		var next: float = at.air_velocity.length()
+		if at.thrust != 0.0 or next >= speed:
+			check(false, label + ": expected a continuous unpowered slowdown")
+			return Vector2.ZERO
+		deviation = maxf(deviation, absf(at.height - height))
+		clearance = minf(clearance, at.ground_height)
+		# Interpolate the last tick to the exact exit airspeed.
+		var fraction := inverse_lerp(speed, next, EXIT) if next <= EXIT else 1.0
+		var final_horizontal := _horizontal_speed(at)
+		distance += 0.5 * (horizontal + lerpf(horizontal, final_horizontal, fraction)) * fraction / HZ
+		elapsed = (tick + fraction) / HZ
+		speed = next
+		horizontal = final_horizontal
+		if speed <= EXIT:
+			break
+	check(speed <= EXIT, label + ": reached 70 m/s")
+	check(deviation < 5.0 and clearance > 100.0, label + ": level and clear of terrain")
+	check_near(at.total_fuel, fuel, 0.001, label + ": no fuel burned")
+	print("A10.0 %s: %.2f kg, %.1f kg fuel, %.3f s, %.2f m, mean %.3f m/s², max height error %.3f m, clearance %.1f m" % [
+		label, at.mass, fuel, elapsed, distance, (ENTRY - EXIT) / elapsed, deviation, clearance])
+	return Vector2(elapsed, distance)
+
+
+func _horizontal_speed(at: Dictionary) -> float:
+	return sqrt(maxf(0.0, at.surface_speed * at.surface_speed - at.vertical_speed * at.vertical_speed))
 
 
 ## The air and ground paths must agree on the pack's clock, including aborts.

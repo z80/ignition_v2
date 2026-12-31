@@ -772,6 +772,78 @@ TEST_CASE("aircraft: docking transforms and reindexes the turbojet and its exten
 	CHECK(host.has_reheat(1));
 }
 
+TEST_CASE("aircraft: airbrake strokes reverse in place and drag tracks the rotating panel") {
+	Vessel v;
+	VesselPart p;
+	p.dry_mass = 1600;
+	p.center = Vec3(0, 2, 0);
+	p.airbrake.area = 0.6;
+	p.airbrake.travel = 65 * deg;
+	p.airbrake.panels.push_back({ Vec3(0, 3, 0.55), Vec3(0, -0.4, 0), Vec3(0, 0, 0.4) });
+	v.parts.push_back(p);
+	auto &a = v.parts[0].airbrake;
+	auto c = stick();
+	AirState wind = air;
+	wind.velocity = Vec3(0, 20, 0);
+	v.flight.motion.v = Vec3(0, 100, 0);
+	const auto sample = [&]() { return v.forces(wind, c, v.mass(), 1.0 / 120); };
+	c.airbrakes = true;
+	CHECK(sample().force.length() == 0); // Sampling must not advance the clock.
+	v.consume(wind, c, 0.2);
+	CHECK(a.extension == doctest::Approx(0.2));
+	c.airbrakes = false;
+	v.consume(wind, c, 0.15);
+	CHECK(a.extension == doctest::Approx(0.1));
+	c.airbrakes = true;
+	v.consume(wind, c, 0.4);
+	CHECK(a.extension == doctest::Approx(0.5));
+	const double sine = std::sin(32.5 * deg);
+	const double drag = 0.5 * wind.density * 80 * 80 * a.area * sine;
+	CHECK(sample().force.y == doctest::Approx(-drag));
+	CHECK(sample().torque.x == doctest::Approx((0.55 + 0.4 * sine) * drag));
+	CHECK(sample().torque.z == 0);
+	for (int i = 0; i < 60; ++i) {
+		v.consume(wind, c, 1.0 / 120);
+	}
+	CHECK(a.extension == 1);
+	CHECK(sample().force.y == doctest::Approx(-drag * std::sin(65 * deg) / sine));
+	wind.underwater = true;
+	CHECK(sample().force.length() == 0);
+	wind = {};
+	CHECK(sample().force.length() == 0);
+	CHECK(sample().torque.length() == 0);
+	c.airbrakes = false;
+	for (int i = 0; i < 180; ++i) {
+		v.consume(wind, c, 1.0 / 120);
+	}
+	CHECK(a.extension == 0);
+}
+
+TEST_CASE("aircraft: symmetric airbrakes sum across segments and damp local spin") {
+	Vessel v;
+	VesselPart p;
+	p.dry_mass = 1000;
+	p.airbrake.area = 0.5;
+	p.airbrake.travel = 65 * deg;
+	for (double side : { -1.0, 1.0 }) {
+		p.airbrake.panels.push_back({ Vec3(0.55 * side, 0, 0), Vec3(0, -0.4, 0), Vec3(0.4 * side, 0, 0) });
+	}
+	v.parts.push_back(p);
+	v.parts.push_back(p);
+	v.flight.motion.v = Vec3(0, 100, 0);
+	auto c = stick();
+	c.airbrakes = true;
+	v.consume(air, c, 2.0);
+	const auto sample = [&]() { return v.forces(air, c, v.mass(), 0.01); };
+	const double drag = 0.5 * air.density * 100 * 100 * 4 * p.airbrake.area * std::sin(65 * deg);
+	CHECK(sample().force.y == doctest::Approx(-drag));
+	CHECK(sample().torque.length() == 0);
+	v.flight.motion.v = {};
+	v.set_spin(Vec3(0, 2, 0));
+	CHECK(sample().force.length() == 0);
+	CHECK(sample().torque.y < 0);
+}
+
 TEST_CASE("aircraft: brake chute extraction, inflation, abort and reuse are independent of stages") {
 	Vessel v;
 	VesselPart body;

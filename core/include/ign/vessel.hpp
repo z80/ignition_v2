@@ -49,6 +49,20 @@ struct BrakeChute {
 	void begin_repack();
 };
 
+// A segment has one actuator setting. Panel geometry is in vessel axes:
+// arm points from the hinge to the closed pressure centre, lift is that
+// same vector after a right-angle rotation in the direction of opening.
+struct Airbrake {
+	struct Panel {
+		Vec3 hinge, arm, lift;
+	};
+	std::vector<Panel> panels;
+	double area = 0.0; // Per panel, including drag coefficient, before projection (m²).
+	double travel = 0.0; // Maximum opening in radians.
+	double extension = 0.0; // Mechanical stroke, 0..1.
+	void step(bool held, double dt);
+};
+
 struct VesselPart {
 	std::string name;
 	Quat turn; // Its own axes to those of the vessel.
@@ -118,6 +132,7 @@ struct VesselPart {
 	bool chute_armed = false;
 	double chute_open = 0.0; // 0 to 1
 	BrakeChute brake_chute;
+	Airbrake airbrake;
 };
 
 struct AirState {
@@ -138,6 +153,7 @@ struct Controls {
 	bool jets = false; // The cold gas thrusters are switched on.
 	Vec3 push; // What they should do besides turning: m/s^2, axes of the vessel.
 	bool afterburner = false;
+	bool airbrakes = false; // Held: extend all fitted panels. Released: retract.
 	bool jet_stick = false; // Manual jet cockpit input; turn contains raw stick and pedals.
 };
 

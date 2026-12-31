@@ -95,6 +95,15 @@ ign::VesselPart to_part(const Dictionary &d) {
 	p.chute_open = number("chute_open", 0.0);
 	p.brake_chute.area = std::max(0.0, number("brake_chute_area", 0.0));
 	p.brake_chute.at = vector("brake_chute_at");
+	if (d.has("airbrake_panels")) {
+		const Array panels = d["airbrake_panels"];
+		p.airbrake.area = std::max(0.0, number("airbrake_area", 0.0));
+		p.airbrake.travel = std::clamp(number("airbrake_travel", 0.0), 0.0, ign::pi / 2);
+		for (int i = 0; i < panels.size(); ++i) {
+			const Dictionary panel = panels[i];
+			p.airbrake.panels.push_back({ to_core(panel["hinge"]), to_core(panel["arm"]), to_core(panel["lift"]) });
+		}
+	}
 	return p;
 }
 
@@ -116,6 +125,9 @@ Dictionary from_part(const ign::VesselPart &p) {
 	d["afterburner"] = p.afterburner;
 	d["chute_armed"] = p.chute_armed;
 	d["chute_open"] = p.chute_open;
+	if (!p.airbrake.panels.empty()) {
+		d["airbrake_extension"] = p.airbrake.extension;
+	}
 	if (p.brake_chute.area > 0.0) {
 		d["brake_chute_state"] = int(p.brake_chute.state);
 		d["brake_chute_progress"] = p.brake_chute.progress;
@@ -774,6 +786,7 @@ void IgnVessel::keep(IgnWorldView *world) {
 	for (auto &p : vessel.parts) {
 		p.burns = p.reheat = false;
 		p.brake_chute.step(elapsed);
+		p.airbrake.step(controls.airbrakes, elapsed);
 	}
 }
 
@@ -1257,6 +1270,7 @@ Dictionary IgnVessel::test_aircraft(const Vector3 &turn, double fuel) {
 		part.running = false;
 		part.wheel_torque = part.chute_open = 0.0;
 		part.brake_chute = {};
+		part.airbrake.extension = 0.0;
 		for (auto &fin : part.fins) {
 			if (fin.role == ign::Fin::Automatic) {
 				fin.steer = 0.0;
@@ -1713,6 +1727,9 @@ void IgnVessel::read(const Dictionary &d) {
 				part.burns = part.reheat = false;
 				part.chute_armed = saved.get("chute_armed", false);
 				part.chute_open = saved.get("chute_open", 0.0);
+				if (!part.airbrake.panels.empty()) {
+					part.airbrake.extension = std::clamp(double(saved.get("airbrake_extension", 0.0)), 0.0, 1.0);
+				}
 				if (part.brake_chute.area > 0.0) {
 					using Brake = ign::BrakeChute;
 					const int state = saved.get("brake_chute_state", 0);
@@ -1747,6 +1764,7 @@ void IgnVessel::read(const Dictionary &d) {
 	vessel.momentum = from_array(d.get("momentum", Array()));
 	controls.throttle = d.get("throttle", 0.0);
 	controls.afterburner = d.get("afterburner", false);
+	controls.airbrakes = false; // A held key is not saved with the actuator position.
 	controls.jets = d.get("uses_gas", false);
 	vessel.members.clear();
 	const Array members = d.get("members", Array());
@@ -1777,6 +1795,9 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_afterburner", "value"), &IgnVessel::set_afterburner);
 	ClassDB::bind_method(D_METHOD("get_afterburner"), &IgnVessel::get_afterburner);
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "afterburner"), "set_afterburner", "get_afterburner");
+	ClassDB::bind_method(D_METHOD("set_airbrakes", "held"), &IgnVessel::set_airbrakes);
+	ClassDB::bind_method(D_METHOD("get_airbrakes"), &IgnVessel::get_airbrakes);
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "airbrakes"), "set_airbrakes", "get_airbrakes");
 	ClassDB::bind_method(D_METHOD("set_turn", "value"), &IgnVessel::set_turn);
 	ClassDB::bind_method(D_METHOD("set_jet_turn", "value"), &IgnVessel::set_jet_turn);
 	ClassDB::bind_method(D_METHOD("get_turn"), &IgnVessel::get_turn);
