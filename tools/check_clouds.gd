@@ -62,6 +62,47 @@ func _check(body: StringName, latitude: float, longitude: float, bank_time: floa
 		failed = true
 
 
+func _shadow_view(enabled: bool) -> Image:
+	world.cloud_shadows = enabled
+	for frame in 8:
+		await RenderingServer.frame_post_draw
+	return root.get_texture().get_image()
+
+
+func _check_shadows() -> void:
+	# Fixed coast view below the sheet. Keep clouds ON in both pictures: the
+	# landscape should change but the strip of sky above the ocean must not.
+	world.clouds = true
+	world.place(&"home", 7.215, -177.36, 850.0)
+	world.time_days = 2700.2 / 86400.0
+	var ahead := Vector3.RIGHT.rotated(Vector3.UP, deg_to_rad(130.0))
+	camera.basis = Basis.looking_at(ahead.rotated(ahead.cross(Vector3.UP), deg_to_rad(-22.0)), Vector3.UP)
+	for frame in 120:
+		await RenderingServer.frame_post_draw
+	var clear := await _shadow_view(false)
+	var shaded := await _shadow_view(true)
+	var restored := await _shadow_view(false)
+	var darkened := 0
+	var changed_sky := 0
+	var sampled := 0
+	for y in range(0, clear.get_height(), 8):
+		for x in range(0, clear.get_width(), 8):
+			var before := clear.get_pixel(x, y).get_luminance()
+			var during := shaded.get_pixel(x, y).get_luminance()
+			var after := restored.get_pixel(x, y).get_luminance()
+			if y < clear.get_height() * 0.04 and x < clear.get_width() * 0.45:
+				if absf(before - during) > 0.04:
+					changed_sky += 1
+			elif y > clear.get_height() * 0.4:
+				sampled += 1
+				if minf(before, after) - during > 0.035:
+					darkened += 1
+	print("Cloud shadows: ", darkened, " of ", sampled, " surface samples darkened and recovered; changed sky samples: ", changed_sky)
+	if darkened < sampled * 0.05 or changed_sky > 2:
+		push_error("Cloud shadow switch did not isolate surface lighting")
+		failed = true
+
+
 func _run() -> void:
 	if not RenderingServer.get_rendering_device():
 		push_error("Cloud check requires a rendering device.")
@@ -75,6 +116,7 @@ func _run() -> void:
 	camera.make_current()
 	camera.set_process(false)
 	world.time_warp = 0.0
+	await _check_shadows()
 	_markers()
 	await _check(&"home", 7.215, -177.36, 3060.2, 2970.2)
 	world.body = &"earth"

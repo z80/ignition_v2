@@ -2,6 +2,7 @@
 #include "no_far_limit.gdshaderinc"
 #include "air.gdshaderinc"
 #include "noise.gdshaderinc"
+#include "cloud_field.gdshaderinc"
 
 // The origin of the world as seen from the planet. Calculated in double precision.
 uniform vec3 origin_up = vec3(0.0, 1.0, 0.0);
@@ -16,6 +17,28 @@ uniform float seed = 0.0;
 uniform float air_thickness = 0.0; // km
 uniform sampler2D sunlight : filter_linear, repeat_disable;
 uniform sampler2D skylight : filter_linear, repeat_disable;
+
+uniform vec3 shadow_layer = vec3(0.0); // Height (zero: off), patch size in km, seed.
+uniform mat3 to_cloud; // Same rotating, drifting coordinates as the visible layer.
+
+// Trace from the surface towards the sun. A stable positive root avoids a loss of
+// precision on real Earth. Filter out small wisps rather than casting hard speckles.
+float cloud_light(vec3 radial, float altitude, float pixel_size) {
+	float layer = shadow_layer.x * 1000.0;
+	float elevation = dot(radial, to_sun);
+	if (layer <= 0.0 || altitude >= layer || elevation <= 0.0) {
+		return 1.0;
+	}
+	float r = radius + altitude;
+	float b = r * elevation;
+	float c = (layer - altitude) * (r + radius + layer);
+	float along = c / (sqrt(b * b + c) + b);
+	vec3 hit = to_cloud * ((radial * r + to_sun * along) * 0.001);
+	float blur = max(shadow_layer.y * 0.06, pixel_size * 0.001);
+	float cover = cloud_field(hit, blur, shadow_layer.y, shadow_layer.z);
+	float fade = smoothstep(0.0, 0.12, elevation) * smoothstep(0.0, 100.0, layer - altitude);
+	return 1.0 - 0.65 * fade * smoothstep(-0.045, 0.19, cover);
+}
 
 varying vec3 sunlit;
 varying vec3 under_lamps; // Colour of the ground for lamps.

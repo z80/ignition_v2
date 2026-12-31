@@ -27,6 +27,66 @@ Vector3 to_godot(const ign::Vec3 &v) { return Vector3(v.x, v.y, v.z); }
 ign::Vec3 to_core(const Vector3 &v) { return { v.x, v.y, v.z }; }
 Basis to_basis(const ign::Quat &q) { return Basis(Quaternion(q.x, q.y, q.z, q.w)); }
 
+// One sample for the directional light on nearby Godot materials. Keep this
+// filtered sample in step with noise.gdshaderinc and cloud_field.gdshaderinc.
+// Reading the shader back would stall the renderer every frame.
+Vector3 cloud_gradient(uint32_t x, uint32_t y, uint32_t z) {
+	x = x * 1664525u + 1013904223u;
+	y = y * 1664525u + 1013904223u;
+	z = z * 1664525u + 1013904223u;
+	x += y * z;
+	y += z * x;
+	z += x * y;
+	x ^= x >> 16;
+	y ^= y >> 16;
+	z ^= z >> 16;
+	x += y * z;
+	y += z * x;
+	z += x * y;
+	return Vector3(x >> 8, y >> 8, z >> 8) / 8388608.0f - Vector3(1, 1, 1);
+}
+
+float cloud_noise(const Vector3 &p) {
+	const Vector3i cell(p.floor());
+	const Vector3 f = p - p.floor();
+	const auto fade = [](float x) { return x * x * x * (x * (x * 6 - 15) + 10); };
+	const Vector3 w(fade(f.x), fade(f.y), fade(f.z));
+	float result = 0.5f;
+	for (int i = 0; i < 8; ++i) {
+		const int x = i & 1, y = (i >> 1) & 1, z = i >> 2;
+		const Vector3 gradient = cloud_gradient(cell.x + x, cell.y + y, cell.z + z);
+		const float weight = (x ? w.x : 1 - w.x) * (y ? w.y : 1 - w.y) * (z ? w.z : 1 - w.z);
+		result += 0.8f * weight * gradient.dot(f - Vector3(x, y, z));
+	}
+	return std::clamp(result, 0.0f, 1.0f);
+}
+
+float local_cloud_light(const AirForDrawing &air, double height, double sun_up) {
+	const double layer = air.cloud_height_km * 1000.0;
+	if (layer <= 0.0 || height >= layer || sun_up <= 0.0) {
+		return 1.0f;
+	}
+	const double r = air.air.radius + height, b = r * sun_up;
+	const double c = (layer - height) * (r + air.air.radius + layer);
+	const double distance = c / (std::sqrt(b * b + c) + b);
+	const Vector3 hit = to_godot((air.up * r + air.to_sun * distance) * 0.001);
+	Vector3 p = air.to_cloud.xform(hit) / air.cloud_size_km + cloud_gradient(air.cloud_seed, 3, 7) * 41.0f;
+	const Vector3 region = p * 0.075f;
+	const Vector3 bend(cloud_noise(region), cloud_noise(Vector3(region.y, region.z, region.x) + Vector3(8, 8, 8)),
+			cloud_noise(Vector3(region.z, region.x, region.y) - Vector3(2, 2, 2)));
+	float field = 0.78f * (cloud_noise(region * 0.43f + bend) - 0.5f);
+	p += bend * 4.0f;
+	p.y *= 1.55f;
+	float weight = 0.69f;
+	for (float width = 0.06f; width < 1.2f; width *= 2.07f) {
+		field += weight * (1.0f - Math::smoothstep(0.3f, 1.2f, width)) * (cloud_noise(p) - 0.5f);
+		p = Vector3(p.y, p.z, p.x) * 2.07f + Vector3(2.7f, 13.4f, -3.1f);
+		weight *= 0.64f;
+	}
+	const float strength = Math::smoothstep(0.0f, 0.12f, float(sun_up)) * Math::smoothstep(0.0f, 100.0f, float(layer - height));
+	return 1.0f - 0.65f * strength * Math::smoothstep(-0.045f, 0.19f, field);
+}
+
 Ref<ImageTexture> to_texture(const ign::AirTable &table) {
 	PackedFloat32Array values;
 	values.resize(table.width * table.height * 4);
@@ -66,6 +126,13 @@ void IgnWorldView::definition_changed() {
 	}
 	notify_property_list_changed();
 	update_configuration_warnings();
+}
+
+void IgnWorldView::set_cloud_shadows(bool value) {
+	if (cloud_shadows != value) {
+		cloud_shadows = value;
+		refresh();
+	}
 }
 
 void IgnWorldView::set_clouds(bool value) {
@@ -984,22 +1051,13 @@ void IgnWorldView::refresh() {
 			d.sea->set_transform(sphere);
 		}
 		const Basis to_body = to_basis((from_fixed * core.orientation(i, time)).conjugate());
-		for (const Ref<ShaderMaterial> &material : { d.material, d.ground_material, d.sea_material }) {
-			if (material.is_valid()) {
-				material->set_shader_parameter("origin_up", to_godot(up));
-				material->set_shader_parameter("origin_height", height);
-				material->set_shader_parameter("to_body", to_body);
-				material->set_shader_parameter("to_sun", to_godot(to_sun));
-				material->set_shader_parameter("strength", Vector3(1, 1, 1) * strength);
-			}
-		}
+		d.air.cloud_height_km = 0.0;
 		if (d.has_air) {
 			d.air.up = up;
 			d.air.height = height;
 			d.air.to_sun = to_sun;
 			d.air.strength = Color(strength, strength, strength);
 			if (radius > 5e-4 * height) { // Otherwise smaller than a pixel.
-				d.air.cloud_height_km = 0.0;
 				const double layer = d.atmosphere->get_cloud_height_km();
 				if (clouds && layer > 0.0 && layer < d.atmosphere->get_thickness_km()) {
 					// Reduce the angle before converting to float, even after years of time warp.
@@ -1011,6 +1069,21 @@ void IgnWorldView::refresh() {
 					d.air.cloud_seed = d.atmosphere->get_cloud_seed();
 				}
 				airs.push_back({ height, d.air });
+			}
+		}
+		const bool shaded = cloud_shadows && d.air.cloud_height_km > 0.0;
+		const Vector3 shadow_layer = shaded ? Vector3(d.air.cloud_height_km, d.air.cloud_size_km, d.air.cloud_seed) : Vector3();
+		for (const Ref<ShaderMaterial> &material : { d.material, d.ground_material, d.sea_material }) {
+			if (material.is_valid()) {
+				material->set_shader_parameter("origin_up", to_godot(up));
+				material->set_shader_parameter("origin_height", height);
+				material->set_shader_parameter("to_body", to_body);
+				material->set_shader_parameter("to_sun", to_godot(to_sun));
+				if (shaded) {
+					material->set_shader_parameter("to_cloud", d.air.to_cloud);
+				}
+				material->set_shader_parameter("shadow_layer", shadow_layer);
+				material->set_shader_parameter("strength", Vector3(1, 1, 1) * strength);
 			}
 		}
 	}
@@ -1043,7 +1116,10 @@ void IgnWorldView::refresh() {
 	const float brightest = MAX(MAX(sunlight_here.r, sunlight_here.g), sunlight_here.b);
 	sun->set_visible(reference != 0 && brightest > 1e-4f);
 	if (sun->is_visible()) {
-		sun->set_param(Light3D::PARAM_ENERGY, brightest);
+		// Keep clear-air exposure and night detection independent of the graphics setting.
+		// Planet shaders use their own direct light, not this light's energy.
+		const float transmission = cloud_shadows ? local_cloud_light(near.air, height, sun_up) : 1.0f;
+		sun->set_param(Light3D::PARAM_ENERGY, brightest * transmission);
 		sun->set_color((sunlight_here / brightest).linear_to_srgb());
 		const Vector3 direction = to_godot(-to_sun);
 		sun->set_basis(Basis::looking_at(direction, Math::abs(direction.y) > 0.99f ? Vector3(1, 0, 0) : Vector3(0, 1, 0)));
@@ -1195,6 +1271,7 @@ void IgnWorldView::_bind_methods() {
 	IGN_BIND(IgnWorldView, Variant::FLOAT, time_warp, PROPERTY_HINT_RANGE, "0,10000000,1,exp,or_greater,suffix:x");
 	ADD_GROUP("Drawing", "");
 	IGN_BIND(IgnWorldView, Variant::BOOL, clouds, PROPERTY_HINT_NONE, "");
+	IGN_BIND(IgnWorldView, Variant::BOOL, cloud_shadows, PROPERTY_HINT_NONE, "");
 	IGN_BIND(IgnWorldView, Variant::OBJECT, air_effect, PROPERTY_HINT_RESOURCE_TYPE, "IgnAirEffect");
 	IGN_BIND(IgnWorldView, Variant::OBJECT, sky, PROPERTY_HINT_RESOURCE_TYPE, "ShaderMaterial");
 	IGN_BIND(IgnWorldView, Variant::OBJECT, environment, PROPERTY_HINT_RESOURCE_TYPE, "Environment");

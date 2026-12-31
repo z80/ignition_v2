@@ -21,6 +21,8 @@ uniform float rock_height = 100000.0;
 uniform float snow_height = 100000.0;
 uniform vec2 ice_latitude = vec2(90.0); // North, south: degrees from the equator. 90 disables a cap.
 
+// Broad cloud shadows vary slowly enough to interpolate over the terrain mesh.
+varying float cloud_transmission;
 varying float ground_height;
 varying vec3 pattern; // Position that repeats every 4096 m.
 varying vec3 place;
@@ -43,6 +45,13 @@ void vertex() {
 		VERTEX -= normalize(center) * mat3(MODEL_MATRIX) * ground_height;
 	}
 	place = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	cloud_transmission = 1.0;
+	if (shadow_layer.x > 0.0) {
+		vec3 radial = normalize(origin_up * (radius + origin_height) + place);
+		float altitude = draws_water ? max(ground_height, 0.0) : ground_height;
+		float span = 2.0 * length(place - CAMERA_POSITION_WORLD) / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+		cloud_transmission = cloud_light(radial, altitude, span);
+	}
 	POSITION = no_far_limit(PROJECTION_MATRIX * (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)), PROJECTION_MATRIX);
 }
 
@@ -217,7 +226,7 @@ void fragment() {
 		other = mix(other, water_other, cover);
 	}
 	// A roof also blocks diffuse skylight (emission), not just the shadow map.
-	sunlit *= 1.0 - smoothstep(0.55, 1.0, cave.y);
+	sunlit *= cloud_transmission * (1.0 - smoothstep(0.55, 1.0, cave.y));
 	other *= 1.0 - 0.998 * cave.y;
 	under_lamps = surface;
 	ALBEDO = vec3(1.0);

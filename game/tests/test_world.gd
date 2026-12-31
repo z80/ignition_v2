@@ -55,6 +55,40 @@ func test_cloud_layers_only_on_earth() -> void:
 				check(body.air == null or body.air.cloud_height_km == 0.0, "no clouds on " + String(body.id))
 
 
+func test_cloud_shadow_on_local_light() -> void:
+	world.place(&"home", 7.215, -177.36, 2.0)
+	var sun: DirectionalLight3D
+	for child in world.get_children(true):
+		if child is DirectionalLight3D:
+			sun = child
+	check(sun != null, "directional light for nearby objects")
+	if not sun:
+		return
+	# A dense bank, then a break, with the home planet's current seed and drift.
+	world.time_days = 1820.0 / 86400.0
+	var clear := sun.light_energy
+	var sky := world.get_skylight()
+	var exposure := world.get_current_exposure()
+	world.cloud_shadows = true
+	check_near(sun.light_energy / clear, 0.35, 0.01, "direct sunlight reduced in a bank")
+	check_equal(world.get_skylight(), sky, "ambient sky unaffected")
+	check_equal(world.get_current_exposure(), exposure, "exposure unchanged")
+	world.clouds = false
+	check_near(sun.light_energy, clear, 1e-5, "no shadow when the layer is hidden")
+	world.clouds = true
+	world.time_days = 3350.0 / 86400.0
+	var gap := sun.light_energy
+	world.cloud_shadows = false
+	check_near(gap, sun.light_energy, 0.01, "gap passes sunlight")
+	world.time_days = 1820.0 / 86400.0
+	world.cloud_shadows = true
+	check_near(sun.light_energy / clear, 0.35, 0.01, "same clock restores shade")
+	world.move(world.get_up() * 2500.0)
+	var above := sun.light_energy
+	world.cloud_shadows = false
+	check_near(above, sun.light_energy, 1e-5, "no shade above the layer")
+
+
 func test_day_and_night() -> void:
 	world.place(&"home", 0.0, 0.0, 1.7)
 	var highest := -90.0

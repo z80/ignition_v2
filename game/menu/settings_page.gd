@@ -90,7 +90,7 @@ func _slider(text: String, section: String, key: String, from: float, to: float,
 	slider.drag_ended.connect(func(_changed: bool) -> void: Sound.play(&"click"))
 
 
-func _switch(text: String, section: String, key: String, hint := "") -> void:
+func _switch(text: String, section: String, key: String, hint := "") -> CheckButton:
 	var line := _line(text, hint)
 	var switch := CheckButton.new()
 	switch.button_pressed = Settings.get_value(section, key)
@@ -100,6 +100,7 @@ func _switch(text: String, section: String, key: String, hint := "") -> void:
 		if section == "graphics":
 			refresh())
 	line.add_child(switch)
+	return switch
 
 
 ## `choices`: [text, value] for each.
@@ -131,7 +132,7 @@ func _show_sound() -> void:
 
 
 func _show_picture() -> void:
-	var line := _line("Quality", "Sets everything below at once.")
+	var line := _line("Quality", "Sets sharpness, edges, shadows, clouds, landscape and plants. Cloud shadows stay as chosen.")
 	var preset := Graphics.get_preset()
 	for level in Graphics.LEVELS.size():
 		var button := MenuLook.button(line, Graphics.LEVELS[level], func() -> void:
@@ -146,6 +147,8 @@ func _show_picture() -> void:
 	_choice("Smooth edges", "graphics", "smoothing", [["Little", 0], ["Medium", 1], ["Much", 2]])
 	_choice("Shadows", "graphics", "shadows", [["Simple", 0], ["Medium", 1], ["Fine", 2]])
 	_choice("Clouds", "graphics", "clouds", [["Off", 0], ["Simple", 1]], "Moving clouds on Earth. Off keeps the clear sky.")
+	var cloud_shadows := _switch("Cloud shadows", "graphics", "cloud_shadows", "Moving shade on land and water. Requires clouds; uses extra GPU time.")
+	cloud_shadows.disabled = Settings.get_value("graphics", "clouds") == 0
 	_choice("Landscape", "graphics", "landscape", [["Coarse", 0], ["Medium", 1], ["Fine", 2]])
 	_choice("Plants and stones", "graphics", "plants", [["Near", 0], ["Medium", 1], ["Far", 2]])
 	_switch("Full screen", "graphics", "fullscreen")

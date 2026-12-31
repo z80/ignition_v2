@@ -121,6 +121,8 @@ void fragment() {
 			float sun_up = dot(normal, to_sun);
 			vec3 arriving, from_sky;
 			arriving_light(sun_up, 0.0, arriving, from_sky);
+			float span = 2.0 * t / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+			arriving *= cloud_light(normal, 0.0, span);
 			float lambert = max(dot(slope_normal, to_sun), 0.0);
 			sunlit = surface * arriving * lambert * strength;
 			vec3 ambient = surface * from_sky * strength;

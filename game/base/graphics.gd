@@ -6,7 +6,8 @@ extends Node
 signal picture_taken(path: String)
 
 const LEVELS := ["Low", "Medium", "High"]
-## Everything that a quality level sets at once.
+## Everything that a quality level sets at once. Cloud shadows are a separate
+## opt-in: changing presets never silently enables them or loses the preference.
 const PRESETS := [
 	{"render_scale": 0.7, "smoothing": 0, "shadows": 0, "clouds": 0, "landscape": 0, "plants": 0},
 	{"render_scale": 0.85, "smoothing": 1, "shadows": 1, "clouds": 1, "landscape": 1, "plants": 1},
@@ -32,8 +33,8 @@ func _ready() -> void:
 	_rate.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	_rate.add_theme_constant_override("outline_size", 4)
 	front.add_child(_rate)
-	Settings.changed.connect(func(section: String, _key: String) -> void:
-		if section == "graphics":
+	Settings.changed.connect(func(section: String, key: String) -> void:
+		if section == "graphics" and key != "cloud_shadows":
 			apply())
 	apply()
 
@@ -92,6 +93,8 @@ func apply() -> void:
 func apply_to_world(world: IgnWorldView, key := "") -> void:
 	if key == "" or key == "clouds":
 		world.clouds = Settings.get_value("graphics", "clouds") != 0
+	if key == "" or key == "clouds" or key == "cloud_shadows":
+		world.cloud_shadows = world.clouds and Settings.get_value("graphics", "cloud_shadows")
 	if key == "" or key == "landscape":
 		world.pixels_per_cell = PIXELS_PER_CELL[Settings.get_value("graphics", "landscape")]
 	if key == "" or key == "plants":

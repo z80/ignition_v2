@@ -35,28 +35,10 @@ layout(set = 0, binding = 6) uniform sampler2D before_depth;
 #include "air.gdshaderinc"
 #include "noise.gdshaderinc"
 
-// A 3D field sampled on a sphere has no seam at the date line or poles. Filter out
-// fine detail when a pixel covers a large area, especially along the horizon.
+#include "cloud_field.gdshaderinc"
+
 float cloud_cover(vec3 point, float footprint) {
-	vec3 p = point / v.cloud_y.w + random_way(ivec3(int(v.cloud_z.w), 3, 7)) * 41.0;
-	vec3 region = p * 0.075;
-	vec3 bend = vec3(noise(region), noise(region.yzx + 8.0), noise(region.zxy - 2.0));
-	float field = 0.78 * (noise(region * 0.43 + bend) - 0.5);
-	// Stretch patches along latitude bands, bending them into larger banks.
-	p += 4.0 * bend;
-	p.y *= 1.55;
-	float weight = 0.69;
-	float width = footprint / v.cloud_y.w;
-	for (int octave = 0; octave < 7; octave++) {
-		if (width >= 1.2) {
-			break;
-		}
-		field += weight * (1.0 - smoothstep(0.3, 1.2, width)) * (noise(p) - 0.5);
-		p = p.yzx * 2.07 + vec3(2.7, 13.4, -3.1);
-		width *= 2.07;
-		weight *= 0.64;
-	}
-	return field;
+	return cloud_field(point, footprint, v.cloud_y.w, v.cloud_z.w);
 }
 
 vec3 cloud_point(vec3 hit) {

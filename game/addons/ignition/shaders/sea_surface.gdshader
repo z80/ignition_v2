@@ -12,6 +12,7 @@ uniform float moment = 0.0; // For the waves, s.
 void look_from_below(float under, vec3 up, vec3 direction, vec3 eye, float t, float ground, out vec3 color, out float cover) {
 	vec3 arriving, from_sky;
 	arriving_light(dot(up, to_sun), 0.0, arriving, from_sky);
+	arriving *= cloud_light(up, 0.0, 0.0);
 	float up_ray = dot(up, direction);
 	vec3 light = (arriving * max(dot(up, to_sun), 0.0) + from_sky) * strength;
 	vec3 water = (sea_color * 1.5 + vec3(0.0, 0.035, 0.045)) * light * exp(-under / 45.0) * (0.75 + 0.5 * up_ray);
@@ -113,7 +114,7 @@ void fragment() {
 	vec3 from_sun, other;
 	float cover;
 	shade_water(normal, wave_normal, direction, deep, rough, max(foam, 0.0), from_sun, other, cover);
-	sunlit = from_sun;
+	sunlit = from_sun * cloud_light(normal, 0.0, pixel);
 	under_lamps = vec3(0.02, 0.03, 0.04);
 	ALBEDO = vec3(1.0);
 	ALPHA = max(cover, 0.001);
