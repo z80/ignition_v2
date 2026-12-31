@@ -601,3 +601,26 @@ func test_long_hair() -> void:
 		figure.free()
 	check(ends.max() < 0.60, "the shortest ends below the waist: %.2f m" % ends.max())
 	check(ends.min() > 0.12 and ends.min() < 0.24, "the longest at the lower leg: %.2f m" % ends.min())
+
+
+## The inner side of the ponytail must swing with the outer side, not stay on the head.
+func test_ponytail_weights() -> void:
+	for who in ["Olga", "Lena", "Lotte", "Aoi", "Hina", "Koharu"]:
+		var figure := Figure.make(who, false)
+		var part: MeshInstance3D = figure.find_children("*", "MeshInstance3D", true, false)[0]
+		var surface := part.mesh.surface_get_arrays(0)
+		var points: PackedVector3Array = surface[Mesh.ARRAY_VERTEX]
+		var bones: PackedInt32Array = surface[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = surface[Mesh.ARRAY_WEIGHTS]
+		var samples := 0
+		var pinned := 0.0
+		for i in points.size():
+			var p := points[i]
+			if p.y < 0.985 or p.y > 1.088 or absf(p.x) > 0.085 or p.z > -0.205:
+				continue
+			samples += 1
+			for j in range(4 * i, 4 * i + 4):
+				if weights[j] > 0 and not String(part.skin.get_bind_name(bones[j])).begins_with("hair"):
+					pinned = maxf(pinned, weights[j])
+		check(samples > 0 and pinned < 0.001, "%s: ponytail below the nape follows hair bones only" % who)
+		figure.free()

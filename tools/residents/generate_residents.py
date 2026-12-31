@@ -448,10 +448,6 @@ class Person:
         out[front] = 0
         out[front, 0] = 1 - lies[front]
         out[front, count + 1] = lies[front]
-        if self.o["style"] == "ponytail":
-            scalp = (v[:, 2] > -.235) & (v[:, 1] > 1.0)
-            out[scalp] = 0
-            out[scalp, 0] = 1
         return out
 
     def build(self):
@@ -624,6 +620,22 @@ class Person:
             front = (p[..., 2] - .055)*.80 - (p[..., 1] - hc - line - dip*np.abs(p[..., 0])/.2)*.60
             side = -(p[..., 1] - hc + .035 + 1.0*np.maximum(-p[..., 2] - .03, 0))
             return smax(smax(outer, front, k=.02), side, k=.02)
+
+        def ponytail_scalp(p):
+            return shell(p, .020, .100, -.03)
+
+        def weigh_ponytail(v):
+            weights = self.weigh_hair(v)
+            # A flat depth cutoff pins the inner arc to the head as the tail widens.
+            # Only anchor the scalp itself; blend through the 20 mm smooth join.
+            free = np.clip(ponytail_scalp(v)/.020, 0, 1)
+            free = free*free*(3 - 2*free)
+            # Keep the existing temple attachment above the front locks.
+            free[(v[:, 2] > -.045) & (v[:, 1] > 1.0)] = 0
+            weights *= free[:, None]
+            weights[:, 0] += 1 - free
+            return weights
+
         strands = woven_braid(self.hair) if style == 'braid' else None
 
         def braid_colour(vertices, normals):
@@ -693,7 +705,7 @@ class Person:
                     d = smin(d, tube(p, [(s*.195, hc + .05, .075), (s*.212, hc - .02, .070), (s*.200, hc - .085, .080)], .011), k=.012)
                 return d
             if style == "ponytail":
-                d = shell(p, .020, .100, -.03)
+                d = ponytail_scalp(p)
                 pts = [V(0, hc + .16, -.20)] + [along(self.hair, t) for t in np.linspace(0, 1, 11)]
                 thick = [.047, .069, .087, .102, .109, .106, .099, .089, .076, .061, .040, .012]
                 for i in range(11):
@@ -786,7 +798,8 @@ class Person:
             colour = straight_colour(hair, self.hair) if style == 'waist' else hair
             if strands:
                 colour = braid_colour
-            self.add(long_hair, (-.33, lowest, -.56), (.33, hc + .37, .30), .0095, colour, ["head"] + self.hair_bones + ["chest"], .6, self.weigh_hair)
+            weigh = weigh_ponytail if style == 'ponytail' else self.weigh_hair
+            self.add(long_hair, (-.33, lowest, -.56), (.33, hc + .37, .30), .0095, colour, ["head"] + self.hair_bones + ["chest"], .6, weigh)
         else:
             self.add(hair_fn, (-.33, hc - .36, -.44), (.33, hc + .37, .30), .0095, hair, ["head"], .75)
         if style == "braid":

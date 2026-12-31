@@ -1855,6 +1855,10 @@ These are observations from looking at the generated residents. Unless marked **
 
 **Braided hair rollout.** The tapered weave is the default for all 20 braided outfits across Ada, Tess, Vera, Noor, Greta, Carmen, Sakura, Hana and Saki. The width reduction relative to the thick braid increases from about 15% at the nape to 35% near the tie. Front locks, hair chains and helmet buns are unchanged. Regenerating Ada matched the approved preview byte for byte.
 
+**Ponytail bulge in motion (fixed).** The ponytail looked correct at rest, but a flat depth cutoff pinned part of its inner curve to the head. As the hair swung during walking and running, those vertices stayed behind and stretched the mesh. `weigh_ponytail` now uses distance from the scalp surface to blend from the head to the hair bones over a 20 mm transition. Both sides of the ponytail below the nape follow the same moving chain. The front locks keep their temple attachment.
+
+**Rollout and verification.** Only skinning data changed across 17 outfits for Olga, Lena, Lotte, Aoi, Hina and Koharu. Resting geometry, skeletons and animation clips were unchanged. In sampled frames of Aoi’s walk and run with Godot’s hair springs enabled, the maximum stretch of mesh edges in the affected area fell from 32.9% to 1.5% while walking and from 92.6% to 2.4% while running. `test_ponytail_weights` checks all six characters for stray non-hair weights below the nape. It passed alongside `test_long_hair` and `test_figures` (624 checks in total).
+
 **How to check a change.** Reproduce the issue in the relevant parade or in play. Compare the same pose and camera angle before and after, then watch the character walk and turn. Check other outfits that share the style, including helmets, winter collars, hats, ears and tails where applicable. Keep the helmet clearance rule above. Review one change at a time.
 
 ##### Spectators
