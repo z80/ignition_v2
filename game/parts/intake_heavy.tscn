@@ -5,7 +5,7 @@
 [node name="HeavyIntake" type="Node3D"]
 script = ExtResource("1")
 title = "SI-4 heavy scoop"
-description = "Mount under the clean jet fuselage behind the nose wheel, or on a side wall. Fit preview only: does not yet supply air."
+description = "One scoop feeds one turbojet up to the Mach 2.2 cutoff. Mount on a wall or under the fuselage behind the nose wheel. Check ground clearance."
 category = 2
 price = 80.0
 dry_mass = 30.0

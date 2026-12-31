@@ -1199,6 +1199,29 @@ func test_modular_intake_flight_reload() -> void:
 			"damage does not rewrite the launch blueprint")
 
 
+## A11.9: the only SI-4 fails through the standard thermal breakup path.
+func test_heavy_scoop_loss_and_reload() -> void:
+	var design := ReadyMade.get_design(&"Peregrine")
+	var side := design.parts.find_custom(func(p: VesselDesign.Part) -> bool: return p.id == &"intake_side")
+	design.remove(design.get_twins(side))
+	var index := design.put_around(&"intake_heavy", 1, 1, -PI / 2, 3.95)[0]
+	var name := StringName(design.parts[index].name)
+	_start_intake_flight(design)
+	_check_intake_reload("SI-4", 1.0)
+	var snapshot := vessel.core.write()
+	for part: Dictionary in snapshot.parts:
+		if part.name == String(name):
+			part.temperature = vessel.core.get_part_state(name).failure_temperature + 1.0
+	vessel.core.read(snapshot)
+	var mass := vessel.core.get_mass()
+	vessel._break_hot_parts()
+	check_near(mass - vessel.core.get_mass(), 30.0, 0.01, "only the SI-4 lost")
+	_check_intake_reload("lost SI-4", 0.0)
+	check(not vessel.core.get_part_names().has(String(name)), "no scoop after reload")
+	check(not vessel.core.get_open_nacelles().has(name), "no ghost duct")
+	check_equal(FlightHud.intake_line(vessel.core.get_instruments(world)).status, "NO SUPPLY", "pilot warning")
+
+
 func _start_intake_flight(design: VesselDesign) -> void:
 	scene._empty_world()
 	scene.design = design

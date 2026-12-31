@@ -592,6 +592,67 @@ func test_modular_intake_damage() -> void:
 	plane.free()
 
 
+## A11.9: bench assembly, not a new ready-made aircraft. Measure resistance
+## with the same unpowered motor and pitch before and after fitting the scoop.
+func test_heavy_scoop_engine_and_heat() -> void:
+	const HEIGHT := 1500.0
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, HEIGHT - world.get_height_of(Vector3.ZERO))
+	var design := VesselDesign.new()
+	design.add(&"jet_cockpit", -1, Transform3D.IDENTITY)
+	var body := design.attach(&"jet_fuselage_clean", &"Top", 0, &"Bottom")
+	var jet := design.attach(&"turbojet", &"Top", body, &"Bottom")
+	design.attach(&"afterburner", &"Top", jet, &"Bottom")
+	design.order_stages()
+	var bare := await _prepare_gear_up(design.duplicate())
+	var index := design.put_around(&"intake_heavy", body, 1, -PI / 2, 3.95)[0]
+	var name := StringName(design.parts[index].name)
+	var plane := await _prepare_gear_up(design)
+	var root := Node3D.new()
+	var facts := RocketFacts.new()
+	facts.read(design, design.build_parts(root))
+	while not facts.core.is_shape_ready():
+		await tree.process_frame
+	var stage: Dictionary = facts.stages[0]
+	check(stage.intake_capacity == 1 and stage.air_supply == 1 and not stage.integral_intakes, "full wall supply")
+	check_near(stage.thrust_ground, 40000, 0.1, "dry preview")
+	check_near(stage.boosted.thrust_ground, 62000, 0.1, "boost preview")
+	var core := plane.core
+	var openings := core.get_open_nacelles()
+	check(openings.has(name) and not openings.has(StringName(design.parts[jet].name)), "only wall duct opens")
+	var scoop := plane.get_part(name)
+	var spec := scoop.describe(plane._place_of(scoop))
+	var throat: float = PI * spec.mouth_radius * spec.mouth_radius
+	var lip: float = PI * spec.lip_radius * spec.lip_radius
+	check(throat > 0.20 and throat < lip and lip < 0.4, "D-shaped projected areas")
+	var drag := 1000.0 * (_axial_drag_kn(core, START_SPEED, HEIGHT) - _axial_drag_kn(bare.core, START_SPEED, HEIGHT))
+	var pressure: float = core.get_instruments(world).air_pressure
+	check_near(drag, pressure * (0.035 * throat + 0.08 * (lip - throat)), 1.0, "one inlet charge, no blocked face")
+	var front: float = core.get_exposed_areas(Vector3.DOWN)[name]
+	check_near(front, facts.core.get_exposed_areas(Vector3.DOWN)[name], 0.001, "same thermal exposure in hangar and flight")
+	check(front > 0.1, "open scoop still intercepts air for heating")
+	var underside: float = core.get_exposed_areas(Vector3.BACK)[name]
+	check(underside > core.get_exposed_areas(Vector3.FORWARD)[name], "fuselage shields the belly scoop from above")
+	var radius := world.get_body_def().radius_km * 1000.0 + HEIGHT
+	core.throttle = 1.0
+	_forces(core, 340.0, 0.0, 0.0, radius)
+	var preview: Dictionary = facts.core.get_stages(1.0, HEIGHT).filter(func(s: Dictionary) -> bool: return s.jet_count > 0)[0]
+	var before := core.get_instruments(world)
+	check_near(before.jet_thrust, preview.thrust_ground, 1.0, "Mach 1 dry thrust matches hangar")
+	core.get_push(world, 0.1)
+	var warm := core.get_part_state(name)
+	check(warm.temperature > 293.15 and warm.aero_flux > 0.0, "working duct warms")
+	check_near(before.total_fuel - core.get_instruments(world).total_fuel, preview.ground_flow * 0.1, 0.001, "fuel matches preview")
+	print("A11.9 SI-4 throat %.5f lip %.5f m², drag %.2f N, front %.5f m², flux %.1f W/m²" % [
+		throat, lip, drag, front, warm.aero_flux])
+	_forces(core, 750.0, 0.0, 0.0, radius)
+	var cutoff := core.get_instruments(world)
+	check(cutoff.jet_thrust == 0 and cutoff.air_supply == 1, "speed cutoff is not missing hardware")
+	root.free()
+	bare.free()
+	plane.free()
+
+
 ## A wall scoop without a turbojet reverts to its solid exterior for both
 ## pressure and heat. Compare the same tank with and without the scoop.
 func test_modular_intake_disconnected() -> void:

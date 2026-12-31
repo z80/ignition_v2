@@ -1323,7 +1323,7 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 
 `test_stock_airbrake_fit` sweeps the panel hulls against the other parts’ collision shapes in 1° steps, checks the aft chute exit paths and measures panel clearance above a flat runway at 5° nose up with fully compressed main struts. This is not a guarantee on uneven terrain or at higher pitch. `test_stock_airbrake_trim` checks power-off trim at 120 m/s and 300 m with gear up. The centre of mass stayed ahead of the main axle at full, quarter and empty tanks. Runway figures are from scripted boosted departures on the 500 m strip, not minimum takeoff distances. All three also completed the two-stop test; the test pilot eases off during the twins’ initial climb to keep the hop low. A10.6 will compare braking performance on the fitted jets.
 
-**A11 — modular jet air intakes (complete through A11.8; SI-4 engine integration next).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. A10.6–7 remain separate; the A11.0 snapshot preserves the pre-conversion control group.
+**A11 — modular jet air intakes (complete through A11.9; experimental chin mounting next).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. A10.6–7 remain separate; the A11.0 snapshot preserves the pre-conversion control group.
 
 | Stage | Work and acceptance checks |
 |---|---|
@@ -1337,7 +1337,7 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 | A11.6 | **Complete:** matched drag and powered flights, Peregrine intake-only and tail comparisons, and left/right scoop failures. Retained the current tuning. |
 | A11.7 | **Complete:** verified name-only saves, custom jets, damaged in-flight reloads, takeoff, approaches, braking and reboarding. Published comparisons and updated both guides. |
 | A11.8 | **Complete:** SI-4 heavy scoop geometry, recessed duct, collision hull and Engines catalogue entry. Verified centreline and mirrored wall placements and blueprint reload. |
-| A11.9 | **SI-4 engine integration.** Supply one full unit using the standard recovery curve. Derive inlet, rim and crossflow losses, separate heat exposure, and test loss of the only intake, mixed supply and reload. |
+| A11.9 | **Complete:** SI-4 supplies one full unit on the standard curve. Verified inlet and crossflow losses, heating, mixed supply, loss of the sole scoop and reload. |
 | A11.10 | **Chin-intake Peregrine.** Replace the SI-1 pair on a separate experimental layout with one SI-4 behind the nose gear. Preserve stock Peregrine as the control. Check fit, balance and gear travel. |
 | A11.11 | **Compare and balance.** Repeat the A11.6 matched profiles. Check pitch under power, flare and compressed-gear clearance, small-rock and rough-field landings, and power loss. Measure rather than assume a drag advantage. |
 | A11.12 | **SI-2 supersonic ramp.** Add a swept wall intake with a compression ramp. Start at 22 kg and half a unit. Compare low-speed losses and high-Mach recovery against paired SI-1s. |
@@ -1523,7 +1523,17 @@ Keep wall mounting and automatic air sharing. A single SI-4 should match a pair 
 
 **Fit check.** Mount 3.95 m forward of the clean tank’s aft end. On a belly or dorsal centreline, Mirror places one part. On the flank it places a linked pair. The mouth roof clears the tank by 45 mm and the lower lip extends 477 mm beyond the wall tangent. The cockpit, nose gear and tank fixture passed the hangar conflict check. Blueprint reload retained station, orientation, attachment and mirror links.
 
-This is a fit preview: no engine supply until A11.9. The pictured body is not a new stock design. Full aircraft fit, gear compression and rough-field clearance remain for A11.10–11.
+The pictured body is a fit preview, not a new stock design. Full aircraft fit, gear compression and rough-field clearance remain for A11.10–11.
+
+##### A11.9 — SI-4 engine supply, drag and heating (complete)
+
+One SI-4 supplies one unit to the shared wall system. It cannot own an axial engine socket. It uses the standard recovery curve with a Mach 2.2 cutoff. A single jet at sea level and rest develops 40 kN dry or 62 kN boosted. With two running jets sharing an SI-4 and one SI-1, each gets 75% supply. Direct nose intakes retain priority. Docked vehicles do not exchange intake air.
+
+**Aerodynamics.** Project the D-shaped throat and widest outer lip along the inlet axis. Their areas are 0.22697 and 0.31986 m². The A8.2 model uses the standard inlet coefficient, the exposed rim difference and the housing crossflow term. The open scoop contributes no solid pressure triangles. On the unpowered test assembly at 1,500 m and Mach 0.70, adding the SI-4 increased head-on resistance by 312.07 N. This is the scoop increment, not total aircraft resistance or a flight comparison.
+
+**Heating and failure.** The open housing and duct remain in the thermal projection. At 1,500 m and Mach 1, the belly-mounted test scoop intercepted 0.39160 m² head-on and received an initial skin-averaged heat flux of 963.1 W/m². The fuselage shielded it from above. A disconnected scoop returns to ordinary solid geometry. Forcing the sole SI-4 above its failure threshold removed 30 kg and stopped thrust. A full scene reload retained the loss and the NO SUPPLY warning. This is not a claim that normal Mach 1 flight overheats the scoop.
+
+**Checks.** 32 aircraft core tests and 20 selected Godot tests passed. The stock fleet was not changed.
 
 ### 6.10 Map, manoeuvres and transfers
 

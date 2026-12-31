@@ -76,8 +76,8 @@ const CHIN_THROAT := 12
 
 @export var form := Form.COCKPIT
 
-# Equivalent circular radii of the SI-1 throat and outer lip, cached with its mesh.
-static var _scoop_opening := Vector2.ZERO
+# Equivalent circular radii of each wall scoop's throat and outer lip.
+static var _scoop_openings: Dictionary[int, Vector2] = {}
 static var _spikes: Dictionary[int, ArrayMesh] = {}
 static var _skins: Dictionary[int, ArrayMesh] = {}
 static var _jackets: Dictionary[int, PackedVector3Array] = {}
@@ -97,10 +97,10 @@ func describe(place: Transform3D) -> Dictionary:
 		part["afterburner"] = true
 	if form == Form.FUSELAGE:
 		part["integral_intakes"] = true
-	elif form == Form.SIDE:
-		part["intake"] = 4 # VesselPart::Side, wall-only and half a standard unit.
-		part["mouth_radius"] = _scoop_opening.x
-		part["lip_radius"] = _scoop_opening.y
+	elif form in [Form.SIDE, Form.HEAVY]:
+		part["intake"] = 4 if form == Form.SIDE else 5 # VesselPart::Side / Heavy
+		part["mouth_radius"] = _scoop_openings[form].x
+		part["lip_radius"] = _scoop_openings[form].y
 	elif _is_axial_intake():
 		part["intake"] = form - Form.STANDARD + 1
 		var opening := STANDARD_MOUTH if form == Form.STANDARD else DUCT_MOUTH
@@ -119,7 +119,7 @@ func set_intake_mach(mach: float) -> void:
 
 
 func wind_faces_of(model: MeshInstance3D, open_joint := false) -> PackedVector3Array:
-	if form == Form.SIDE or _is_axial_intake():
+	if form in [Form.SIDE, Form.HEAVY] or _is_axial_intake():
 		# Active ducts already have analytical drag. A disconnected intake is a solid part.
 		return PackedVector3Array() if open_joint else model.mesh.get_faces()
 	if form == Form.AFTERBURNER and not open_joint:
@@ -171,6 +171,7 @@ func _build_skin() -> void:
 		# The SI-1 uses the same loft and paint as the integral right scoop.
 		# Move it into wall-local coordinates before mirroring or caching it.
 		var origin := Vector3(SCOOP_SKIN_RADIUS + wall_distance, INTAKE[0].x, 0)
+		_scoop_openings[form] = Vector2.ZERO
 		_hulls[form] = _build_intake(surface, 1, origin)
 		_finish_skin(surface, origin)
 		_heat_skins[form] = _skins[form].get_faces()
@@ -287,6 +288,8 @@ func _finish_skin(surface: SurfaceTool, origin := Vector3.ZERO) -> void:
 
 
 func _build_chin(surface: SurfaceTool) -> void:
+	var origin := Vector3(SCOOP_SKIN_RADIUS + wall_distance, 0, 0)
+	var opening := Vector2.ZERO
 	var previous := PackedVector3Array()
 	var contacts := PackedVector3Array()
 	for k in CHIN.size():
@@ -307,6 +310,12 @@ func _build_chin(surface: SurfaceTool) -> void:
 			ring.append(p)
 			if k <= CHIN_LIP and i % 3 == 0:
 				contacts.append(p)
+		# The rolled front edge is narrower than its outer shoulder. Use the
+		# largest projected outer ring, not the very tip or catalogue radius.
+		if k <= CHIN_LIP:
+			opening.y = maxf(opening.y, _scoop_radius(ring, origin))
+		elif k == CHIN_THROAT:
+			opening.x = _scoop_radius(ring, origin)
 		var finish := Finish.SKIN
 		if k >= CHIN_THROAT:
 			finish = Finish.DUCT
@@ -321,7 +330,9 @@ func _build_chin(surface: SurfaceTool) -> void:
 			AIRFRAME._join(surface, previous, ring)
 		previous = ring
 	_hulls[form] = _hull(contacts)
+	_scoop_openings[form] = opening
 	_finish_skin(surface)
+	_heat_skins[form] = _skins[form].get_faces()
 
 
 func _build_spike() -> void:
@@ -382,9 +393,9 @@ func _build_intake(surface: SurfaceTool, side: int, origin := Vector3.ZERO) -> C
 				contacts.append(p)
 		if form == Form.SIDE:
 			if k == 3: # Widest part of the rolled lip.
-				_scoop_opening.y = _scoop_radius(ring, origin)
+				_scoop_openings[form].y = _scoop_radius(ring, origin)
 			elif k == 6: # First ring inside the duct.
-				_scoop_opening.x = _scoop_radius(ring, origin)
+				_scoop_openings[form].x = _scoop_radius(ring, origin)
 		var finish := Finish.SCOOP if k <= 5 else Finish.DUCT
 		surface.set_uv2(Vector2(finish, 0))
 		if form == Form.SIDE and k == 0:

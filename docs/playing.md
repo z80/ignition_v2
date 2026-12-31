@@ -125,11 +125,12 @@ This is one test at 40 m/s in sea-level air and 5° angle of attack, without eng
 
 ### Jet intakes
 
-**Choose an intake.** Under **Engines**, mount the SI-1 on a tank wall. The circular intakes fit either a wall or the free front socket of a turbojet. For a nacelle, put the turbojet on the wall first, then snap the intake to its nose. On the new Peregrine, remove the mirrored SI-1 pair before trying a single adjustable intake on top of the fuselage just behind the cockpit. No ductwork is needed.
+**Choose an intake.** Under **Engines**, mount the SI-1 or SI-4 on a tank wall. The circular intakes fit either a wall or the free front socket of a turbojet. For a nacelle, put the turbojet on the wall first, then snap the intake to its nose. On the new Peregrine, remove the mirrored SI-1 pair before trying a single adjustable intake on top of the fuselage just behind the cockpit. No ductwork is needed.
 
 | Intake | Mass | Price | Static power | Mach cutoff |
 |---|---:|---:|---:|---:|
 | SI-1 side intake | 15 kg | 40 | 50% per scoop | 2.2 |
+| SI-4 heavy scoop | 30 kg | 80 | 100% | 2.2 |
 | Standard intake | 45 kg | 100 | 100% | 2.2 |
 | Fixed shock cone | 75 kg | 220 | 95% | 2.8 |
 | Adjustable cone | 160 kg | 650 | 90% | 3.6 |
@@ -137,6 +138,8 @@ This is one test at 40 m/s in sea-level air and 5° angle of attack, without eng
 ![Stock jet intake installations: Peregrine, Raven and Raven Mk II](images/intake-stock.jpg)
 
 **Stock jets.** Peregrine uses two mirrored SI-1s just behind the cockpit. Raven and Raven Mk II each use one adjustable cone per engine and no fuselage scoops. Open a new ready-made jet to try these layouts; existing saved aircraft keep their original parts. The photo shows the intake layout before the Peregrine fin and chute pods moved aft.
+
+**SI-4 heavy scoop:** one SI-4 replaces two SI-1s at the same mass, cost and rated power. Mount it on the centreline behind the nose wheel to keep the sides free. Check ground clearance before landing off the runway. Losing the only SI-4 stops thrust; a pair of SI-1s offers redundancy.
 
 **Clean jet fuselage:** fit two SI-1s per turbojet using Mirror, or one full intake per jet. Losing one scoop from a single jet’s pair halves thrust and fuel flow. Losing both stops thrust. Extra scoops add mass and drag, not more power. Nose-mounted intakes serve only their own engines. The remaining running jets share the wall intakes, never across docking ports.
 

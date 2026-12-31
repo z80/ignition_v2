@@ -172,7 +172,7 @@ bool axial_joint(const VesselPart &forward, const VesselPart &rear) {
 
 int Vessel::intake_owner(int intake) const {
 	if (intake < 0 || intake >= static_cast<int>(parts.size()) || parts[intake].intake == VesselPart::None ||
-			parts[intake].intake == VesselPart::Side) {
+			parts[intake].wall_intake()) {
 		return -1;
 	}
 	const auto &duct = parts[intake];
@@ -196,7 +196,7 @@ bool Vessel::open_intake(int intake) const {
 		if (!motor.turbojet || motor.member != duct.member) {
 			continue;
 		}
-		if (duct.intake != VesselPart::Side && (duct.parent == i || motor.parent == intake)) {
+		if (!duct.wall_intake() && (duct.parent == i || motor.parent == intake)) {
 			return axial_joint(duct, motor);
 		}
 		shared = true;
@@ -628,8 +628,8 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 		for (int i = 0; i < static_cast<int>(parts.size()); ++i) {
 			const VesselPart &p = parts[i];
 			if (p.intake != VesselPart::None && open_intake(i)) {
-				// SI-1 shares the standard recovery and loss coefficient. Its smaller
-				// projected opening already sets the area; don't scale by supply again.
+				// Wall scoops use the standard loss coefficient. The projected
+				// opening sets the area; don't scale by supply again.
 				const double cd = p.intake == VesselPart::Adjustable ? 0.048 : (p.intake == VesselPart::Fixed ? 0.041 : 0.035);
 				opening_drag(p, cd, true);
 			}

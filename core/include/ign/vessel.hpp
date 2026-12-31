@@ -97,7 +97,8 @@ struct VesselPart {
 	bool burns = false; // Actually drawing fuel in the last force sample.
 	bool propeller = false;
 	bool turbojet = false;
-	enum Intake { None, Standard, Fixed, Adjustable, Side } intake = None;
+	enum Intake { None, Standard, Fixed, Adjustable, Side, Heavy } intake = None;
+	bool wall_intake() const { return intake == Side || intake == Heavy; }
 	bool integral_intakes = false; // Original jet fuselage, not a default property of engines.
 	double intake_capacity() const { return intake == None ? 0.0 : (intake == Side ? 0.5 : 1.0); }
 	bool afterburner = false; // Unpowered exhaust extension, not an engine.

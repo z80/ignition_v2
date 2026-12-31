@@ -1828,7 +1828,7 @@ func test_nacelle_wind_geometry() -> void:
 
 
 func test_nacelle_thermal_geometry() -> void:
-	for id: StringName in [&"intake_standard", &"intake_fixed", &"intake_adjustable", &"intake_side"]:
+	for id: StringName in [&"intake_standard", &"intake_fixed", &"intake_adjustable", &"intake_side", &"intake_heavy"]:
 		var part := PartCatalogue.make(id)
 		var exterior := part.thermal_faces(true)
 		check(not exterior.is_empty() and part.thermal_faces(false).is_empty(), "only open ducts need extra thermal faces")

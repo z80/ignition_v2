@@ -719,6 +719,56 @@ TEST_CASE("aircraft: nacelle openings follow the physical joint, not shared supp
 	}
 }
 
+TEST_CASE("aircraft: SI-4 is a full standard wall supply, not a motor opening") {
+	Vessel v = jet_plane();
+	v.parts[0].integral_intakes = false;
+	VesselPart chin;
+	chin.parent = 0;
+	chin.intake = VesselPart::Heavy;
+	chin.dry_mass = 30;
+	chin.center = { 0, 1.5, -0.76 };
+	chin.radius = 0.44;
+	v.parts.push_back(chin);
+	CHECK(v.intake_owner(3) == -1);
+	CHECK(v.open_intake(3));
+	CHECK(v.stages()[0].intake_capacity == 1.0);
+	CHECK(v.stages()[0].thrust_ground == doctest::Approx(40000));
+	CHECK(v.stages(true)[0].ground_flow == doctest::Approx(3.0));
+	CHECK(v.inlet(1, 1.0).recovery == doctest::Approx(1.42));
+	CHECK(v.inlet(1, 2.2).recovery == 0.0);
+	SUBCASE("even at a motor socket a wall scoop cannot own the motor") {
+		v.parts[3].parent = 1;
+		v.parts[3].center = {};
+		CHECK(v.intake_owner(3) == -1);
+		CHECK(v.inlet(1, 0).supply == 1.0);
+	}
+	SUBCASE("two jets share SI-4 and SI-1 units; a dedicated cone wins") {
+		v.parts.push_back(v.parts[1]);
+		CHECK(v.inlet(4, 0).supply == 0.5);
+		VesselPart small = chin;
+		small.intake = VesselPart::Side;
+		v.parts.push_back(small);
+		CHECK(v.inlet(1, 0).supply == 0.75);
+		CHECK(v.inlet(4, 0).supply == 0.75);
+		v.parts[5].intake = VesselPart::Adjustable;
+		CHECK(v.inlet(1, 0).recovery == doctest::Approx(0.95));
+		v.parts[5].parent = 1;
+		v.parts[5].center = {};
+		CHECK(v.inlet(1, 0).recovery == doctest::Approx(0.90));
+		CHECK(v.inlet(4, 0).recovery == 1.0);
+	}
+	SUBCASE("crossflow depends on the housing; no leakage across a docking port") {
+		v.flight.motion.v = { 100, 0, 0 };
+		const auto side = v.forces(air, stick(), v.mass(), 0);
+		CHECK(-side.force.x == doctest::Approx(side.pressure * pi * 0.5 * chin.radius * chin.radius));
+		CHECK(v.forces({}, stick(), v.mass(), 0).force.length() == 0);
+		v.parts[3].member = 2;
+		CHECK_FALSE(v.open_intake(3));
+		CHECK(v.inlet(1, 0).supply == 0);
+		CHECK(v.forces(air, stick(), v.mass(), 0).force.length() == 0);
+	}
+}
+
 TEST_CASE("aircraft: SI-1 inlet losses and moments track the surviving connected scoops") {
 	Vessel v = jet_plane();
 	v.parts[0].integral_intakes = false;

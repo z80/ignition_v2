@@ -261,7 +261,7 @@ func get_advice() -> String:
 		var checks := get_goals()
 		for stage: Dictionary in jet_stages.values():
 			if stage.air_supply < 1.0:
-				return "Intake supply %d%%. Fit two SI-1 scoops or one full intake per jet." % roundi(stage.air_supply * 100)
+				return "Intake supply %d%%. Fit one SI-4, two SI-1s or one circular intake per jet." % roundi(stage.air_supply * 100)
 		if not checks[1][1]:
 			return "Fit a fuel fuselage and a turbojet at the rear, or a propeller on a short cockpit."
 		if not checks[2][1]:
