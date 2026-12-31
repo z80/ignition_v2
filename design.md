@@ -1208,6 +1208,19 @@ The pilot deploys on short final, applies wheel brakes on contact and waits for 
 
 These are measurements from one run. Roll starts at wheel contact. Height and runway left use the aircraft reference point, not tyre or nose clearance. The lower first approach speeds leave room for a short hop; use A9.6 for matched braking comparisons. This checks reuse, not a full circuit or human handling. For a manual check, taxi back if needed, fly a normal circuit, then confirm **C** deploys again and **READY** returns after the second stop.
 
+##### A9.7 follow-up — spin on takeoff after reboarding (fixed)
+
+**Cause.** After landing, the pilot could get out and board again from a spot in front of one main wheel. Boarding hid the walking character but left its collision capsule solid at that spot. On the next takeoff the jet hit the invisible capsule and pivoted as if one wheel had locked. The continuous stop-and-go above kept the pilot aboard, so it missed this case.
+
+**Fix.** `Walker._set_on_foot()` now switches the collision shape, visibility and input processing together. The capsule starts disabled, becomes solid when the pilot steps out and is disabled again on boarding. Landing gear, wheel friction and brake chute behaviour are unchanged.
+
+**Regression.** `test_jet_restart_after_reboarding` lands each jet, places the pilot 3.5 m ahead of one main wheel and checks that a ray hits the pilot before boarding and the runway afterwards. With no steering input, the jet must roll 50 m with less than 1° of heading change and less than 1 m of lateral drift.
+
+| Jet | Peak heading change before fix | After fix | Forward travel after fix |
+|---|---:|---:|---:|
+| Peregrine | 172.71° | 0.01° | 50.24 m |
+| Raven | 179.92° | 0.01° | 50.34 m |
+
 ### 6.10 Map, manoeuvres and transfers
 
 ![Transfer planner prototype](docs/images/transfer_prototype.png)
