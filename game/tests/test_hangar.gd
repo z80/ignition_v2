@@ -1133,6 +1133,68 @@ func test_brake_chute_housings() -> void:
 		part.free()
 
 
+func test_stock_airbrake_fit() -> void:
+	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
+		var design := ReadyMade.get_design(title)
+		var root := Node3D.new()
+		var parts := design.build_parts(root)
+		var center := RocketFacts.new()
+		center.read(design, parts)
+		var body := StaticBody3D.new()
+		var labels: Array[String] = []
+		var segment: RocketPart
+		var mount: Transform3D
+		var ground := Vector3.ZERO
+		var outlets: Array[Vector3] = []
+		for i in parts.size():
+			var part := parts[i]
+			var at := design.parts[i].at
+			if part.has_method("pose_panels"):
+				segment = part
+				mount = at
+				continue
+			if design.parts[i].id == &"main_gear":
+				ground = at * part.axle - Vector3.BACK * (part.TYRE - part.STROKE)
+			if design.parts[i].id in [&"brake_chute_pod", &"brake_chute_tail"]:
+				outlets.append(at * part.get_node("Hatch").position)
+			for shape: CollisionShape3D in part.get_own("CollisionShape3D"):
+				var copy := CollisionShape3D.new()
+				copy.shape = shape.shape
+				copy.transform = at * part._relative(shape)
+				body.add_child(copy)
+				labels.append(part.name)
+		tree.root.add_child(body)
+		await tree.physics_frame
+		var space := body.get_world_3d().direct_space_state
+		check(segment.panel_count == (2 if title == &"Peregrine" else 4), title + ": expected panel count")
+		var clearance := INF
+		var chute_clear := true
+		var query := PhysicsShapeQueryParameters3D.new()
+		var collisions := {}
+		var panel: MeshInstance3D = segment.bays[0].get_node("Panel")
+		query.shape = panel.mesh.create_convex_shape()
+		var vertices: PackedVector3Array = panel.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		for angle in range(66):
+			segment.pose_panels(angle / 65.0)
+			for bay: Node3D in segment.bays:
+				query.transform = mount * bay.transform * bay.get_node("Panel").transform
+				for hit in space.intersect_shape(query):
+					collisions[labels[hit.shape]] = angle
+				# Full main strut compression at 5 degrees nose up. For the
+				# shoulder pods, keep the panel below the entire aft corridor.
+				for v: Vector3 in query.transform * vertices:
+					clearance = minf(clearance, (v - ground).rotated(Vector3.RIGHT, deg_to_rad(5)).z)
+					for outlet in outlets:
+						if v.y <= outlet.y and v.z >= outlet.z - 0.12:
+							chute_clear = false
+		print("%s: %.2f kg, panel ground clearance %.3f m, contacts %s" % [title, center.mass, clearance, collisions])
+		check(clearance > 0.0 and chute_clear, title + ": clear of runway and chute outlets")
+		check(collisions.is_empty(), title + ": unobstructed sweep")
+		check(center.get_mistake().is_empty(), title + ": ready")
+		root.free()
+		body.free()
+
+
 func test_brake_chute_fit() -> void:
 	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
 		var stock := ReadyMade.get_design(title)
@@ -1157,8 +1219,9 @@ func test_brake_chute_fit() -> void:
 			check(not old.find_conflicts().is_empty(), "centreline pod fouls fin")
 		else:
 			check(old.parts[2].id == &"tail_cone", "plain cone remains available")
-			check(design.parts[2].at.is_equal_approx(old.parts[2].at), title + ": drop-in replacement")
-			check(design.parts[2].parent_point == &"Bottom" and design.parts[2].point == &"Top", "same fuselage socket")
+			var cone := design.parts[mounts[0]]
+			check(design.parts[cone.parent].id == &"airbrake_4" and cone.at.basis.is_equal_approx(old.parts[2].at.basis), title + ": upright tail behind quad")
+			check(cone.parent_point == &"Bottom" and cone.point == &"Top", "same axial socket")
 		var root := Node3D.new()
 		var parts := design.build_parts(root)
 		var facts := RocketFacts.new()
@@ -1185,7 +1248,7 @@ func test_brake_chute_fit() -> void:
 			var housing := design.parts[index]
 			var outlet: Vector3 = housing.at * parts[index].get_node("Hatch").position
 			check_equal(housing.id, &"brake_chute_pod" if pods else &"brake_chute_tail", title)
-			check(housing.stage < 0 and housing.parent == 1, title + ": attached and unstaged")
+			check(housing.stage < 0 and (housing.parent == 1 if pods else design.parts[housing.parent].id == &"airbrake_4"), title + ": attached and unstaged")
 			check(exposed.get(housing.name, 0.0) > 0.01, title + ": housing exposed from aft")
 			query.transform = plane.global_transform * Transform3D(housing.at.basis, outlet - housing.at.basis.y * 2.04)
 			check(space.intersect_shape(query).is_empty(), title + ": clear path aft of hatch")

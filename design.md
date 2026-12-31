@@ -1221,7 +1221,7 @@ These are measurements from one run. Roll starts at wheel contact. Height and ru
 | Peregrine | 172.71° | 0.01° | 50.24 m |
 | Raven | 179.92° | 0.01° | 50.34 m |
 
-**A10 — retractable fuselage airbrakes (complete through A10.4; stock installations next).** Give the pilot a way to slow down throughout descent and final approach without committing to a brake chute. Hold the existing remappable **B** brake key to extend all fitted panels, release to retract and tap to modulate drag. **C** remains independent. Airbrakes can cycle repeatedly without stopping to repack.
+**A10 — retractable fuselage airbrakes (complete through A10.5; flight balancing next).** Give the pilot a way to slow down throughout descent and final approach without committing to a brake chute. Hold the existing remappable **B** brake key to extend all fitted panels, release to retract and tap to modulate drag. **C** remains independent. Airbrakes can cycle repeatedly without stopping to repack.
 
 | Step | Scope and acceptance checks |
 |---|---|
@@ -1231,7 +1231,7 @@ These are measurements from one run. Roll starts at wheel contact. Height and ru
 | A10.2 | **Complete:** reversible travel, local drag and torque. Tested partial extension, symmetry, stacked segments, spin damping and vacuum. |
 | A10.3 | **Complete:** panels and hydraulic actuators follow actual extension. Verified mid-stroke reversals, both stops and restoration at half travel. |
 | A10.4 | **Complete:** shared remappable brake input, immediate wheel braking, independent chute, live panel travel and mid-stroke save/load. |
-| A10.5 | **Stock jets.** Trial the installations below. Check panel clearance, centre of mass, trim and takeoff performance. Preserve existing saved designs. |
+| A10.5 | **Complete:** AB-2 on Peregrine and diagonal AB-4 on both Ravens. Checked sweep, balance, trim, runway departures and save compatibility. |
 | A10.6 | **Flight tests and balance.** Compare closed, partial and full deployment. Measure deceleration, pitch, yaw and roll on approach and at high speed. Tune drag and travel times. |
 | A10.7 | **Combined braking and documentation.** Test touchdown with B held, wheel braking with and without the chute, go-arounds and takeoff after a stop and reboarding. Repeat A9 regressions, publish results by jet and update the flying guide. |
 
@@ -1273,7 +1273,7 @@ Integrate horizontal ground speed between ticks and interpolate the final tick t
 
 **Hangar → Air.** All three segments are 1.2 m long and 1.2 m in diameter, with forward and aft stack sockets. Keep the sides clear: the bays cannot accept wall-mounted parts. A single mechanism is repeated about the fuselage axis. Each curved panel pivots about its forward hinge and a telescoping ram follows the moving pin without stretching the fittings. The shared `pose_panels()` function sets a mechanical position for tests and previews; it has no timer or pilot input. The collision hull and wind table still use the closed cylinder. A10.2 supplies the extension and A10.3 drives the visible mechanism. No stock aircraft changed.
 
-`test_airbrake_segments` builds and reloads a fuselage, segment and tail cone with the segment rotated 45°. It checks the axial fit, tail orientation, bay spacing and full opening of every panel. At 1° intervals through 65° it checks the shared mechanism against the bay walls, floor and ends, verifies the pins and piston overlap, and checks return to the flush position. Clearance against other components on each stock jet remains an A10.5 check.
+`test_airbrake_segments` builds and reloads a fuselage, segment and tail cone with the segment rotated 45°. It checks the axial fit, tail orientation, bay spacing and full opening of every panel. At 1° intervals through 65° it checks the shared mechanism against the bay walls, floor and ends, verifies the pins and piston overlap, and checks return to the flush position. See A10.5 for installed clearance checks.
 
 ##### A10.2 — reversible airbrake physics (complete)
 
@@ -1305,7 +1305,23 @@ Each visible segment reads its own `airbrake_extension` from the flight core. Th
 
 The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** between Wheels and Brake chute. Orange indicates any nonzero travel. If joined segments differ, the most open one sets the reading. No segment, no row. A flight save restores extension but not a held control.
 
-`test_airbrake_binding`, `test_airbrake_controls` and `test_airbrake_wheel_release` cover remapping, unfitted aircraft, gear-up taps, a half-stroke flight reload, independent chute operation and release on a three-wheel roll. The Raven shown here is a test installation, not an A10.5 stock change.
+`test_airbrake_binding`, `test_airbrake_controls` and `test_airbrake_wheel_release` cover remapping, unfitted aircraft, gear-up taps, a half-stroke flight reload, independent chute operation and release on a three-wheel roll. The HUD capture predates the A10.5 stock installation.
+
+##### A10.5 — stock installations (complete)
+
+![Stock Peregrine, Raven and Raven Mk II with panels fully extended](docs/images/airbrake-stock.jpg)
+
+- **Peregrine:** AB-2 between fuselage and turbojet. The side panels intersected the original tailplanes, so the elevator roots now mount on the turbojet. The main wing moves 0.32 m aft and the axle 0.40 m aft to account for the engine moving back. Limiting rudder travel to 16° instead of 18° brought the manual left-rudder test from 15.01° to 13.58° bank without attitude hold. Both shoulder chutes remain in place.
+- **Raven and Raven Mk II:** AB-4 ahead of the centreline brake chute cone. Rotate the segment 45° to clear the nacelles and counter-rotate the cone. The original 45° main leg angle put the lower panels 44 mm below the test ground plane. Mounting the legs at 51° below horizontal gives 77 mm clearance in the same test.
+- **Compatibility:** only new ready-made jets change. Skylark, old name-only saves and saved blueprints retain their layouts. The A9 roll and A10.0 reference tests request the earlier airframes explicitly.
+
+| Jet | Full mass (kg) | Panel clearance (mm) | Full-tank trim pitch | Runway left at 12 m height (m) |
+|---|---:|---:|---:|---:|
+| Peregrine | 2,443.49 | 783 | 1.33° | 200.4 |
+| Raven | 3,386.51 | 77 | 1.17° | 228.1 |
+| Raven Mk II | 3,386.26 | 77 | 1.26° | 227.9 |
+
+`test_stock_airbrake_fit` sweeps the panel hulls against the other parts’ collision shapes in 1° steps, checks the aft chute exit paths and measures panel clearance above a flat runway at 5° nose up with fully compressed main struts. This is not a guarantee on uneven terrain or at higher pitch. `test_stock_airbrake_trim` checks power-off trim at 120 m/s and 300 m with gear up. The centre of mass stayed ahead of the main axle at full, quarter and empty tanks. Runway figures are from scripted boosted departures on the 500 m strip, not minimum takeoff distances. All three also completed the two-stop test; the test pilot eases off during the twins’ initial climb to keep the hop low. A10.6 will compare braking performance on the fitted jets.
 
 ### 6.10 Map, manoeuvres and transfers
 

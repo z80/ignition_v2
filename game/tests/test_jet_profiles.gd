@@ -232,8 +232,8 @@ func _pull(pilot: Pilot, speed: float, dive: int, bank: int, input := 1.0) -> Di
 	return {"loss": 1500.0 - at.height, "heading": absf(heading), "vertical": at.vertical_speed}
 
 
-func _gear_up_plane(title: StringName) -> Vessel:
-	var plane := _design(title).build()
+func _gear_up_plane(title: StringName, panels := true) -> Vessel:
+	var plane := (_design(title) if panels else ReadyMade.get_design(title, true, false)).build()
 	plane.world = world
 	tree.root.add_child(plane)
 	plane.set_process(false)
@@ -274,6 +274,7 @@ func test_jet_manual_lateral() -> void:
 				plane.core = initial.copy()
 				var yaw := _lateral(pilot, 1500, 340, "yaw_" + side, 1.0)
 				check(sign_of_turn * yaw.track > 0.45 and sign_of_turn * yaw.nose > 0.8, "%s: yaw %s" % [label, side])
+				print("%s %s: slip %.3f bank %.3f" % [label, side, yaw.slip, yaw.bank])
 				check(yaw.slip < 4 and absf(yaw.bank) < 15, "%s: bounded rudder coupling" % label)
 				plane.core = initial.copy()
 				var gentle := _lateral(pilot, 1500, 340, "roll_" + side, 0.5)
@@ -434,6 +435,30 @@ func _check_airbrake_pose(part: RocketPart, extension: float) -> void:
 		check(rod.basis.is_equal_approx(barrel.basis), "rod slides along barrel")
 
 
+## A10.5: trim the new stock aircraft at three tank levels.
+func test_stock_airbrake_trim() -> void:
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
+	var elevation := world.get_height_of(Vector3.ZERO)
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 300.0 - elevation)
+	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
+		var plane := await _gear_up_plane(title)
+		var mains := plane.landing_gear.filter(func(leg: RocketPart) -> bool: return not leg.nose)
+		var main_y: float = (plane._place_of(mains[0]) * mains[0].axle).y
+		for fuel: float in [1.0, 0.25, 0.0]:
+			var core := plane.core.copy()
+			var data := core.write()
+			for part in data.parts:
+				part.fuel *= fuel
+			core.read(data)
+			core.throttle = 0.0
+			core.hold = IgnVessel.HOLD_OFF
+			var trim := _trim(core, 120.0, world.get_body_def().radius_km * 1000.0 + 300.0)
+			print("%s fuel %.2f CG %.3f pitch %.2f stick %.3f" % [title, fuel, core.get_center_of_mass().y, rad_to_deg(trim.x), trim.y])
+			check(core.get_center_of_mass().y > main_y, title + ": CG ahead of main axle")
+			check(absf(trim.y) < 1.0, title + ": power-off trim with authority left")
+		plane.free()
+
+
 ## A10.0: stock jets before adding airbrake segments. Measure an unpowered,
 ## gear-up slowdown, not a descent or the A9 braking roll on the runway.
 func test_airbrake_baseline() -> void:
@@ -448,7 +473,7 @@ func test_airbrake_baseline() -> void:
 	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
 	var elevation := world.get_height_of(Vector3.ZERO)
 	for title: StringName in REFERENCE:
-		var plane := await _gear_up_plane(title)
+		var plane := await _gear_up_plane(title, false)
 		world.place(&"home", Villages.PAD.x, Villages.PAD.y, HEIGHT - elevation)
 		check(plane.aircraft and plane.gear_up, title + ": gear stowed")
 		check(plane.brake_chute_status().brake_chute_state == BrakeChuteModule.State.READY, title + ": packed")
@@ -527,8 +552,9 @@ func _horizontal_speed(at: Dictionary) -> float:
 func test_brake_chute_in_flight() -> void:
 	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 1000.0)
 	var design := ReadyMade.get_design(&"Raven")
-	var part := design.parts[2].name
-	check(design.parts[2].id == &"brake_chute_tail", "stock Raven carries a centreline chute")
+	var cones := design.parts.filter(func(p: VesselDesign.Part) -> bool: return p.id == &"brake_chute_tail")
+	check_equal(cones.size(), 1, "stock Raven carries a centreline chute")
+	var part: StringName = cones[0].name
 	var plane := design.build()
 	plane.world = world
 	world.add_child(plane)
@@ -675,7 +701,7 @@ func _compare_rollouts(fitted: bool) -> void:
 	Engine.time_scale = 16.0
 	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
 		# A9.0 retains the original airframes. A9.6 compares identical stock fits.
-		var design := ReadyMade.get_design(title, fitted)
+		var design := ReadyMade.get_design(title, fitted, false)
 		var start: Vector3 = strip.position + strip.START
 		if fitted and title == &"Peregrine":
 			# Keep the asymmetric yaw check separate from the balanced stock design.

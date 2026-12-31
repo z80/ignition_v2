@@ -16,14 +16,15 @@ static func get_titles() -> Array:
 	return SCENES.keys() + [&"Skylark", &"Peregrine", &"Raven", &"Raven Mk II"]
 
 
-## Only opt out for old saves with a name but no blueprint, and the pre-A9 baseline.
-static func get_design(title: StringName, with_brake_chutes := true) -> VesselDesign:
+## Name-only saves predate both brakes. A9 reference flights use chutes alone.
+static func get_design(title: StringName, with_brake_chutes := true, with_airbrakes := true) -> VesselDesign:
+	var panels := with_airbrakes and with_brake_chutes
 	if title == &"Raven Mk II":
-		return _raven(true, with_brake_chutes)
+		return _raven(true, with_brake_chutes, panels)
 	if title == &"Raven":
-		return _raven(false, with_brake_chutes)
+		return _raven(false, with_brake_chutes, panels)
 	if title == &"Peregrine":
-		return _peregrine(with_brake_chutes)
+		return _peregrine(with_brake_chutes, panels)
 	if title == &"Skylark":
 		return _skylark()
 	var vessel: Vessel = load(SCENES[title]).instantiate()
@@ -73,25 +74,28 @@ static func _pair(plane: VesselDesign, parent: int, id: StringName, angle: float
 			plane.parts[index].variant = info.on_mount(plane.parts[index].at)
 
 
-static func _peregrine(with_brake_chutes: bool) -> VesselDesign:
+static func _peregrine(with_brake_chutes: bool, panels: bool) -> VesselDesign:
 	var plane := VesselDesign.new()
 	plane.title = "Peregrine"
 	plane.horizontal = true
 	plane.add(&"jet_cockpit", -1, Transform3D.IDENTITY)
 	var body := plane.attach(&"jet_fuselage", &"Top", 0, &"Bottom")
-	var engine := plane.attach(&"turbojet", &"Top", body, &"Bottom")
+	var rear := plane.attach(&"airbrake_2", &"Top", body, &"Bottom") if panels else body
+	var engine := plane.attach(&"turbojet", &"Top", rear, &"Bottom")
 	plane.attach(&"afterburner", &"Top", engine, &"Bottom")
-	_pair(plane, body, &"wing_swept", 0, 3.57, {
+	_pair(plane, body, &"wing_swept", 0, 3.25 if panels else 3.57, {
 		"span": 4.25, "chord": 3.15, "tip": 1.05, "sweep": 38, "incidence": 1, "dihedral": 3,
 		"role": 1, "start": 43, "end": 96, "depth": 30, "travel": 12})
-	_pair(plane, body, &"wing_swept", 0, 0.55, {
+	# Keep the elevator roots behind the moving panels. The longer tail
+	# also moves the engine aft, so shift the wing and main axle with the CG.
+	_pair(plane, engine if panels else body, &"wing_swept", 0, 1.00 if panels else 0.55, {
 		"span": 2.10, "chord": 1.55, "tip": 0.65, "sweep": 39, "incidence": 0,
 		"role": 2, "start": 6, "end": 97, "depth": 44, "travel": 22, "trim": 0})
 	var tail := plane.put_around(&"wing_swept", body, 1, PI / 2, 0.95)[0]
 	var fin := plane.parts[tail]
 	fin.variant = fin.get_info().resized({"span": 2.2, "chord": 2.4, "tip": 0.85, "sweep": 45,
-		"role": 3, "start": 9, "depth": 36, "travel": 18}).on_mount(fin.at)
-	_pair(plane, body, &"main_gear", -PI / 4, 2.05, {})
+		"role": 3, "start": 9, "depth": 36, "travel": 16 if panels else 18}).on_mount(fin.at)
+	_pair(plane, body, &"main_gear", -PI / 4, 1.65 if panels else 2.05, {})
 	plane.put_around(&"nose_gear", 0, 1, -PI / 2, 1.05)
 	if with_brake_chutes:
 		# Leave the centreline clear for the fin and afterburner. Balance the pull.
@@ -101,7 +105,7 @@ static func _peregrine(with_brake_chutes: bool) -> VesselDesign:
 
 
 ## Twin nacelles with shock cones, outboard elevons and canted fins.
-static func _raven(cranked: bool, with_brake_chutes: bool) -> VesselDesign:
+static func _raven(cranked: bool, with_brake_chutes: bool, panels: bool) -> VesselDesign:
 	var plane := VesselDesign.new()
 	plane.title = "Raven Mk II" if cranked else "Raven"
 	var wing_id := &"wing_cranked" if cranked else &"wing_swept"
@@ -114,7 +118,10 @@ static func _raven(cranked: bool, with_brake_chutes: bool) -> VesselDesign:
 	plane.add(&"jet_cockpit", -1, Transform3D.IDENTITY)
 	var body := plane.attach(&"jet_fuselage", &"Top", 0, &"Bottom")
 	var cone := &"brake_chute_tail" if with_brake_chutes else &"tail_cone"
-	plane.attach(cone, &"Top", body, &"Bottom")
+	# Open between the nacelles, then restore the cone's upright orientation.
+	var clocking := PI / 4 if panels else 0.0
+	var rear := plane.attach(&"airbrake_4", &"Top", body, &"Bottom", 0, clocking) if panels else body
+	plane.attach(cone, &"Top", rear, &"Bottom", 0, -clocking)
 	var right := plane.parts.size()
 	for side in [0.0, PI]:
 		var jet := plane.put_around(&"turbojet", body, 1, side, 0.45)[0]
@@ -122,7 +129,8 @@ static func _raven(cranked: bool, with_brake_chutes: bool) -> VesselDesign:
 		plane.attach(&"afterburner", &"Top", jet, &"Bottom")
 		var wing := plane.put_around(wing_id, jet, 1, 0, 1.55)[0]
 		var fin := plane.put_around(&"wing_swept", jet, 1, deg_to_rad(68.0), 0.15)[0]
-		plane.put_around(&"main_gear", jet, 1, -PI / 4, 1.35)
+		# A steeper leg keeps the lower diagonal panels off the runway in the flare.
+		plane.put_around(&"main_gear", jet, 1, deg_to_rad(-51.0) if panels else -PI / 4, 1.35)
 		if jet != right:
 			plane.link_mirror(right, jet, jet - right)
 			for i in range(jet, plane.parts.size()):

@@ -1144,18 +1144,18 @@ func test_brake_chute_legacy_saves() -> void:
 		var old := {"vessel": {"name": String(title)}}
 		var upgraded := VesselDesign.from_dictionary(scene._upgrade(old).design)
 		check_equal(upgraded.to_dictionary(), scene.design.to_dictionary(), title + ": name-only save stays unchanged")
+		check(not vessel.has_airbrakes(), title + ": no retrofit on a pre-A9 save")
+		scene.design = ReadyMade.get_design(title, true, false)
+		scene.start_again()
+		var chute_only: Dictionary = bytes_to_var(var_to_bytes(scene._write()))
+		scene._read(chute_only)
+		check(not vessel.has_airbrakes() and not vessel.brake_chute_status().is_empty(), title + ": saved A9 design keeps chutes only")
 		check(ReadyMade.get_design(title).parts.any(func(part: VesselDesign.Part) -> bool:
 			return part.id in [&"brake_chute_pod", &"brake_chute_tail"]), "new stock design still equipped")
 
 
 func _start_airbrake_trial() -> void:
-	var design := ReadyMade.get_design(&"Raven")
-	design.title = "Raven brake test"
-	design.remove([2]) # Move the centreline chute aft of the test segment.
-	var segment := design.attach(&"airbrake_4", &"Top", 1, &"Bottom", 0, PI / 4)
-	design.attach(&"brake_chute_tail", &"Top", segment, &"Bottom", 0, -PI / 4)
-	design.order_stages()
-	scene.design = design
+	scene.design = ReadyMade.get_design(&"Raven")
 	scene.start_again()
 	while not vessel.core.is_shape_ready():
 		await tree.process_frame
@@ -1362,7 +1362,8 @@ func test_jet_peregrine() -> void:
 	check(hall.screen.facts.is_ready(), "assembled jet can launch")
 	check(loaded.uses_runway() and loaded.horizontal, "jet uses the airfield")
 	check(hall.screen.facts.speed_change == 0, "no vacuum delta-v")
-	check_equal(loaded.parts[4].get_info().wing, design.parts[4].get_info().wing, "swept settings preserved")
+	var wing := design.parts.filter(func(p: VesselDesign.Part) -> bool: return p.id == &"wing_swept")[0] as VesselDesign.Part
+	check_equal(loaded.parts[design.parts.find(wing)].get_info().wing, wing.get_info().wing, "swept settings preserved")
 	hall._on_launch()
 	var strip: Node3D = scene._strip
 	for i in 12:
@@ -1395,6 +1396,7 @@ func test_jet_peregrine() -> void:
 		if pos.y > 20:
 			vessel.core.turn.y = clampf(-bank * 0.35, -0.1, 0.1)
 		if pos.y > 12 and not cleared:
+			print("Peregrine at 12 m: %.1f m/s, %.1f m remaining" % [speed, strip.HALF_LENGTH + pos.z])
 			cleared = true
 			check(pos.z > -250 and not vessel.wheels_down, "lifted off before end of runway")
 			check(vessel.instruments.reheat and vessel.instruments.rocket_thrust == 0, "boost but no rocket plume")
@@ -1661,6 +1663,9 @@ func _stop_and_go(title: StringName) -> void:
 				redeployed = true
 		if phase in [ChutePass.APPROACH, ChutePass.HOP]:
 			stick = clampf(flare + (deg_to_rad(5.0) - pitch) * 3 - (vy + 1.7) * 0.08, -1, 1)
+			if phase == ChutePass.HOP and not single and vy > 0.0:
+				# Ease off after liftoff to keep the heavier twins' hop low.
+				stick -= 0.18
 			if phase == ChutePass.HOP and single:
 				# Ease off as the two shoulder tethers pitch the nose up.
 				stick = clampf(stick - 0.12 - 0.50 * status.brake_chute_open, -1, 1)
@@ -1781,7 +1786,7 @@ func test_jet_landing() -> void:
 		var vy := vessel.ground_velocity.dot(strip.global_basis.y)
 		if not landed and vessel.wheels_down > 0:
 			check(absf(pos.z) < 240 and absf(pos.x) < 10, "touchdown inside the strip")
-			check(vy > -5.0, "controlled sink rate")
+			check(vy > -5.0, "controlled sink rate: %.2f m/s" % -vy)
 			landed = true
 		if landed:
 			vessel.core.turn = Vector3.ZERO
@@ -1926,6 +1931,7 @@ func _takeoff_raven(design: VesselDesign) -> void:
 		if h > 5:
 			vessel.core.turn.x = clampf((deg_to_rad(18.0) - pitch) * 2.0, -0.4, 0.5)
 		if h > 12 and not cleared:
+			print("%s at 12 m: %.1f m/s, %.1f m remaining" % [design.title, speed, strip.HALF_LENGTH + pose.origin.z])
 			cleared = true
 			check(pose.origin.z > -250, "lifted off before the end of the runway")
 			_jet_key(&"legs")

@@ -222,7 +222,7 @@ says so, wait for the highest point, and burn again until the orbit is round.
 
 ### Landing a jet with brake chutes
 
-**Airbrakes fitted?** Tap **B** to adjust your speed before deploying the chute. Hold for one second to open fully. Release to close over 1.5 seconds, or press again to reverse partway. The orange percentage shows panel travel. Wheel brakes release immediately. Rebind both together under *Settings → Controls → In flight → Hold airbrakes / wheel brakes*.
+**Airbrakes.** New ready-made Peregrines carry twin panels. Both Ravens carry four. Skylark and older saved designs do not gain airbrakes automatically. Tap **B** to adjust your speed before deploying the chute. Hold for one second to open fully. Release to close over 1.5 seconds, or press again to reverse partway. The orange percentage shows panel travel. Wheel brakes release immediately. Rebind both together under *Settings → Controls → In flight → Hold airbrakes / wheel brakes*.
 
 **Press C once to deploy. Hold B after touchdown to finish the stop.** The chute slows you most at high speed. It does not replace the wheel brakes, and it does not open automatically.
 
