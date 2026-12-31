@@ -1609,6 +1609,64 @@ func _stop_and_go(title: StringName) -> void:
 	check(jet == vessel and not packs.is_empty() and packs == jet.find_children("*", "BrakeChuteModule", true, false), title + ": same aircraft and packs")
 
 
+## Board from beside the cockpit, directly in the path of one main wheel.
+func test_jet_restart_after_reboarding() -> void:
+	var rate := Engine.physics_ticks_per_second
+	Engine.physics_ticks_per_second = rate * 4
+	Engine.time_scale = 4.0
+	for title: StringName in [&"Peregrine", &"Raven"]:
+		_start_chute_trials(title)
+		_jet_key(&"stage")
+		_jet_key(&"throttle_cut")
+		if await _chute_final("restart", true):
+			await _restart_after_boarding(title)
+	Engine.time_scale = 1.0
+	Engine.physics_ticks_per_second = rate
+
+
+func _restart_after_boarding(title: StringName) -> void:
+	var jet := vessel
+	scene.get_out()
+	for tick in 120:
+		await tree.physics_frame
+	var main: RocketPart = jet.landing_gear.filter(func(gear: RocketPart) -> bool: return not gear.nose)[0]
+	var hub: Vector3 = main.to_global(main.axle)
+	var up := jet.global_basis.z
+	var ahead := hub + jet.global_basis.y * 3.5
+	var query := PhysicsRayQueryParameters3D.create(ahead + up * 2.0, ahead - up, 1, [jet.get_rid(), player.get_rid()])
+	var space := jet.get_world_3d().direct_space_state
+	var surface := space.intersect_ray(query)
+	check(not surface.is_empty(), title + ": runway beneath boarding point")
+	if surface.is_empty():
+		return
+	player.global_position = surface.position
+	await tree.physics_frame
+	query.exclude = [jet.get_rid()]
+	check(space.intersect_ray(query).get("collider") == player, title + ": pilot on foot in wheel path")
+	scene.board(jet)
+	await tree.physics_frame
+	check(space.intersect_ray(query).get("rid") == surface.rid, title + ": boarding clears the wheel path")
+	scene.pilot.set_process(true)
+	await tree.process_frame
+	var start := jet.global_transform
+	_jet_key(&"stage")
+	var yaw := 0.0
+	var drift := 0.0
+	var roll := 0.0
+	for tick in 600:
+		await tree.physics_frame
+		if jet.state == Vessel.State.DESTROYED:
+			break
+		var rel := start.affine_inverse() * jet.global_transform
+		yaw = maxf(yaw, absf(rad_to_deg(atan2(rel.basis.y.x, rel.basis.y.y))))
+		drift = maxf(drift, absf(rel.origin.x))
+		roll = rel.origin.y
+		if roll >= 50.0:
+			break
+	print("Restart %s: travel %.2f m, peak heading change %.2f deg, lateral %.2f m" % [title, roll, yaw, drift])
+	check(roll >= 50.0 and yaw < 1.0 and drift < 1.0, title + ": straight takeoff roll after reboarding")
+
+
 ## Start on short final, then glide, touch down and brake without moving the craft by hand.
 func test_jet_landing() -> void:
 	scene.design = ReadyMade.get_design(&"Peregrine")

@@ -88,10 +88,7 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	set_physics_process(false)
-	set_process(false)
-	set_process_unhandled_input(false)
-	hide()
+	_set_on_foot(false)
 	_arm.add_excluded_object(get_rid())
 	world.origin_moved.connect(_on_origin_moved)
 
@@ -111,20 +108,23 @@ func enter(point: Vector3, look: Vector3) -> void:
 	Actions.activate(Actions.Set.ON_FOOT)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	camera.make_current()
-	show()
-	set_physics_process(true)
-	set_process(true)
-	set_process_unhandled_input(true)
+	_set_on_foot(true)
 	_update_camera()
 
 
 func leave() -> void:
 	world.keep_solid_near(self, 0.0)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	hide()
-	set_physics_process(false)
-	set_process(false)
-	set_process_unhandled_input(false)
+	_set_on_foot(false)
+
+
+func _set_on_foot(active: bool) -> void:
+	# Hiding alone leaves a solid capsule in the aircraft's path after boarding.
+	$Body.disabled = not active
+	visible = active
+	set_physics_process(active)
+	set_process(active)
+	set_process_unhandled_input(active)
 
 
 func is_active() -> bool:
