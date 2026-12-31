@@ -1,6 +1,5 @@
-[gd_resource type="IgnSystemDef" format=3 uid="uid://cqahp4y4p416e"]
+[gd_resource type="IgnSystemDef" format=4 uid="uid://cqahp4y4p416e"]
 
-[ext_resource type="IgnCaveSettings" path="res://bodies/caves/walking_cave.tres" id="walking"]
 [ext_resource type="IgnCaveSettings" path="res://bodies/caves/volcanic_lava_tube.tres" id="lava_tube"]
 [ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/bare_boulders.tres" id="thing_bare_boulders"]
 [ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/bare_pebbles.tres" id="thing_bare_pebbles"]
@@ -14,6 +13,7 @@
 [ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/pebbles.tres" id="thing_pebbles"]
 [ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/spruces.tres" id="thing_spruces"]
 [ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/stones.tres" id="thing_stones"]
+[ext_resource type="IgnCaveSettings" path="res://bodies/caves/walking_cave.tres" id="walking"]
 
 [sub_resource type="IgnBodyDef" id="sun"]
 id = &"sun"
@@ -62,6 +62,51 @@ patch_size = 90000.0
 lowest_ground = 300.0
 fade = 350.0
 
+[sub_resource type="IgnTerrainScatter" id="home_volcanoes"]
+kind = 7
+smallest = 1700.0
+largest = 3600.0
+share = 0.0022
+height = 0.23
+roughness = 0.6
+seed = 7
+lowest_ground = -500.0
+highest_ground = 1300.0
+
+[sub_resource type="IgnTerrainScatter" id="home_canyons"]
+kind = 4
+smallest = 1300.0
+largest = 3200.0
+share = 0.003
+height = 0.09
+roughness = 0.55
+seed = 8
+lowest_ground = 180.0
+highest_ground = 1400.0
+
+[sub_resource type="IgnTerrainScatter" id="home_villages"]
+kind = 8
+smallest = 170.0
+largest = 260.0
+share = 0.00019
+seed = 21
+lowest_ground = 7.0
+highest_ground = 1100.0
+farthest_from_equator = 72.0
+industry = 0.6
+
+[sub_resource type="IgnTerrainScatter" id="home_caves"]
+kind = 5
+smallest = 120.0
+largest = 200.0
+share = 0.00016
+height = 0.15
+roughness = 0.55
+seed = 29
+cave_settings = ExtResource("walking")
+lowest_ground = 35.0
+highest_ground = 2300.0
+
 [sub_resource type="IgnTerrainStamp" id="beach_arch"]
 kind = 6
 latitude = 7.2432
@@ -73,12 +118,12 @@ roughness = 0.5
 seed = 3
 
 [sub_resource type="IgnTerrainStamp" id="launch_site"]
-keeps_free = true
 kind = 3
 latitude = 7.215
 longitude = -177.36
 size = 400.0
 height = 0.0
+keeps_free = true
 
 [sub_resource type="IgnTerrainStamp" id="east_volcano"]
 kind = 7
@@ -135,18 +180,17 @@ longitude = -177.17519
 size = 120.0
 height = 0.0
 turn = -173.8
-works = 0
 roughness = 0.0
 seed = 3
 
 [sub_resource type="IgnTerrainStamp" id="home_solar"]
 kind = 10
 latitude = 6.98438
-longitude = -177.03370
+longitude = -177.0337
 size = 190.0
 height = 0.0
-turn = 147.4
 works = 1
+turn = 147.4
 roughness = 0.0
 seed = 4
 
@@ -156,15 +200,15 @@ latitude = 7.31527
 longitude = -177.10011
 size = 450.0
 height = 0.0
-turn = -90.0
 works = 3
+turn = -90.0
 roughness = 0.0
 seed = 5
 
 [sub_resource type="IgnTerrainStamp" id="bay_village"]
 kind = 8
 latitude = 6.45583
-longitude = -176.56590
+longitude = -176.5659
 size = 180.0
 height = 0.0
 turn = 100.0
@@ -176,8 +220,8 @@ latitude = 6.28824
 longitude = -176.59478
 size = 210.0
 height = 0.0
-turn = 72.5
 works = 2
+turn = 72.5
 roughness = 0.0
 seed = 6
 
@@ -193,7 +237,7 @@ seed = 3
 
 [sub_resource type="IgnTerrainStamp" id="solar_road_1"]
 kind = 9
-latitude = 7.04870
+latitude = 7.0487
 longitude = -177.17259
 size = 241.3
 height = 4.5
@@ -208,7 +252,6 @@ longitude = -177.09151
 size = 60.6
 height = 4.5
 turn = -32.6
-roughness = 0.2
 seed = 5
 
 [sub_resource type="IgnTerrainStamp" id="bay_road_1"]
@@ -218,7 +261,6 @@ longitude = -177.03803
 size = 242.3
 height = 4.0
 turn = 12.6
-roughness = 0.2
 seed = 6
 
 [sub_resource type="IgnTerrainStamp" id="bay_road_2"]
@@ -261,45 +303,11 @@ turn = -107.5
 roughness = 0.3
 seed = 10
 
-[sub_resource type="IgnTerrainScatter" id="home_villages"]
-kind = 8
-smallest = 170.0
-largest = 260.0
-share = 0.00019
-seed = 21
-lowest_ground = 7.0
-highest_ground = 1100.0
-farthest_from_equator = 72.0
-industry = 0.6
-
-[sub_resource type="IgnTerrainScatter" id="home_volcanoes"]
-kind = 7
-smallest = 1700.0
-largest = 3600.0
-share = 0.0022
-height = 0.23
-roughness = 0.6
-seed = 7
-lowest_ground = -500.0
-highest_ground = 1300.0
-
-[sub_resource type="IgnTerrainScatter" id="home_canyons"]
-kind = 4
-smallest = 1300.0
-largest = 3200.0
-share = 0.003
-height = 0.09
-roughness = 0.55
-seed = 8
-lowest_ground = 180.0
-highest_ground = 1400.0
-
 [sub_resource type="IgnCaveSettings" id="home_manual_settings"]
 loop_probability = 1.0
 
 [sub_resource type="IgnTerrainStamp" id="home_cave"]
 kind = 5
-cave_settings = SubResource("home_manual_settings")
 latitude = 7.4083552
 longitude = -177.2925388
 size = 110.0
@@ -307,26 +315,15 @@ height = 12.0
 turn = 11.285
 roughness = 0.55
 seed = 427
-
-[sub_resource type="IgnTerrainScatter" id="home_caves"]
-kind = 5
-cave_settings = ExtResource("walking")
-smallest = 120.0
-largest = 200.0
-share = 0.00016
-height = 0.15
-roughness = 0.55
-seed = 29
-lowest_ground = 35.0
-highest_ground = 2300.0
+cave_settings = SubResource("home_manual_settings")
 
 [sub_resource type="IgnTerrainDef" id="home_terrain"]
-things = Array[IgnSurfaceRule]([ExtResource("thing_grass"), ExtResource("thing_flowers"), ExtResource("thing_bushes"), ExtResource("thing_broad_trees"), ExtResource("thing_spruces"), ExtResource("thing_palms"), ExtResource("thing_stones"), ExtResource("thing_boulders"), ExtResource("thing_pebbles")])
 layers = Array[IgnTerrainLayer]([SubResource("home_continents"), SubResource("home_basins"), SubResource("home_hills"), SubResource("home_mountains")])
 scatters = Array[IgnTerrainScatter]([SubResource("home_volcanoes"), SubResource("home_canyons"), SubResource("home_villages"), SubResource("home_caves")])
 stamps = Array[IgnTerrainStamp]([SubResource("beach_arch"), SubResource("launch_site"), SubResource("east_volcano"), SubResource("island_volcano"), SubResource("north_canyon"), SubResource("home_village"), SubResource("home_track"), SubResource("home_factory"), SubResource("home_solar"), SubResource("home_wind"), SubResource("bay_village"), SubResource("bay_nuclear"), SubResource("factory_road"), SubResource("solar_road_1"), SubResource("solar_road_2"), SubResource("bay_road_1"), SubResource("bay_road_2"), SubResource("bay_road_3"), SubResource("bay_road_4"), SubResource("nuclear_road"), SubResource("home_cave")])
+things = Array[IgnSurfaceRule]([ExtResource("thing_grass"), ExtResource("thing_flowers"), ExtResource("thing_bushes"), ExtResource("thing_broad_trees"), ExtResource("thing_spruces"), ExtResource("thing_palms"), ExtResource("thing_stones"), ExtResource("thing_boulders"), ExtResource("thing_pebbles")])
 sea = true
-ground_color = Color(0.30, 0.35, 0.19, 1)
+ground_color = Color(0.3, 0.35, 0.19, 1)
 dry_color = Color(0.47, 0.46, 0.24, 1)
 rock_color = Color(0.42, 0.39, 0.36, 1)
 rock_height = 1700.0
@@ -365,14 +362,14 @@ share = 0.07
 height = 0.24
 
 [sub_resource type="IgnTerrainDef" id="moon_terrain"]
-things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_boulders"), ExtResource("thing_bare_pebbles")])
-ground_material = 5
-dry_material = 5
 layers = Array[IgnTerrainLayer]([SubResource("moon_highlands"), SubResource("moon_dust")])
 scatters = Array[IgnTerrainScatter]([SubResource("moon_craters")])
+things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_boulders"), ExtResource("thing_bare_pebbles")])
 ground_color = Color(0.46, 0.455, 0.44, 1)
 dry_color = Color(0.41, 0.405, 0.395, 1)
 rock_color = Color(0.52, 0.51, 0.49, 1)
+ground_material = 5
+dry_material = 5
 
 [sub_resource type="IgnBodyDef" id="moon"]
 id = &"moon"
@@ -392,9 +389,9 @@ argument_of_periapsis = 318.0
 mean_anomaly = 135.0
 
 [sub_resource type="IgnAirDef" id="rust_air"]
-density = 0.09
-breathable = false
 thickness_km = 28.0
+breathable = false
+density = 0.09
 gas = Vector3(0.6, 0.4, 0.2)
 gas_height_km = 3.9
 haze = Vector3(26, 19, 12)
@@ -402,105 +399,6 @@ haze_absorption = Vector3(1.5, 5.5, 16)
 haze_height_km = 3.9
 haze_forward = 0.5
 layer = Vector3(0, 0, 0)
-
-[sub_resource type="IgnTerrainLayer" id="rust_plains"]
-resource_name = "Northern lowlands"
-shape = 3
-height = -850.0
-region_inner = 45.0
-region_outer = 58.0
-outside_weight = 0.0
-boundary_warp = 0.065
-
-[sub_resource type="IgnTerrainLayer" id="rust_south"]
-resource_name = "Southern highlands"
-shape = 3
-height = 710.0
-region_latitude = -90.0
-region_inner = 69.0
-region_outer = 86.0
-outside_weight = 0.0
-boundary_warp = 0.12
-
-[sub_resource type="IgnTerrainLayer" id="rust_tharsis"]
-resource_name = "Tharsis rise"
-shape = 3
-height = 1150.0
-region_latitude = 0.0
-region_longitude = 64.0
-region_inner = 11.0
-region_outer = 24.0
-outside_weight = 0.0
-boundary_warp = 0.012
-
-[sub_resource type="IgnTerrainLayer" id="rust_north_ice"]
-resource_name = "Northern ice plateau"
-shape = 3
-height = 420.0
-region_inner = 11.0
-region_outer = 22.0
-outside_weight = 0.0
-boundary_warp = 0.012
-
-[sub_resource type="IgnTerrainLayer" id="rust_south_ice"]
-resource_name = "Southern ice plateau"
-shape = 3
-height = 310.0
-region_latitude = -90.0
-region_inner = 8.0
-region_outer = 16.0
-outside_weight = 0.0
-boundary_warp = 0.008
-
-[sub_resource type="IgnTerrainScatter" id="rust_old_impacts"]
-resource_name = "Southern impact fields"
-smallest = 120.0
-largest = 8200.0
-share = 0.042
-height = 0.16
-roughness = 0.32
-seed = 144
-region_latitude = -90.0
-region_inner = 69.0
-region_outer = 86.0
-outside_weight = 0.0
-boundary_warp = 0.12
-
-[sub_resource type="IgnTerrainStamp" id="rust_ascraeus"]
-resource_name = "Ascraeus Mons"
-kind = 11
-latitude = 10.0
-longitude = 72.0
-size = 12500.0
-height = 3200.0
-turn = 30.0
-roughness = 0.46
-seed = 53
-protected_site = true
-
-[sub_resource type="IgnTerrainStamp" id="rust_pavonis"]
-resource_name = "Pavonis Mons"
-kind = 11
-latitude = 0.0
-longitude = 64.0
-size = 11000.0
-height = 2500.0
-turn = 112.0
-roughness = 0.39
-seed = 77
-protected_site = true
-
-[sub_resource type="IgnTerrainStamp" id="rust_arsia"]
-resource_name = "Arsia Mons"
-kind = 11
-latitude = -10.0
-longitude = 56.0
-size = 13000.0
-height = 2800.0
-turn = -44.0
-roughness = 0.56
-seed = 97
-protected_site = true
 
 [sub_resource type="IgnTerrainLayer" id="rust_highlands"]
 height = 1500.0
@@ -536,6 +434,246 @@ seed = 10
 coverage = 0.4
 patch_size = 30000.0
 
+[sub_resource type="IgnTerrainLayer" id="rust_plains"]
+shape = 3
+height = -850.0
+region_inner = 45.0
+region_outer = 58.0
+outside_weight = 0.0
+boundary_warp = 0.065
+resource_name = "Northern lowlands"
+
+[sub_resource type="IgnTerrainLayer" id="rust_south"]
+shape = 3
+height = 710.0
+region_latitude = -90.0
+region_inner = 69.0
+region_outer = 86.0
+outside_weight = 0.0
+boundary_warp = 0.12
+resource_name = "Southern highlands"
+
+[sub_resource type="IgnTerrainLayer" id="rust_tharsis"]
+shape = 3
+height = 1150.0
+region_latitude = 0.0
+region_longitude = 64.0
+region_inner = 11.0
+region_outer = 24.0
+outside_weight = 0.0
+boundary_warp = 0.012
+resource_name = "Tharsis rise"
+
+[sub_resource type="IgnTerrainLayer" id="rust_north_ice"]
+shape = 3
+height = 420.0
+region_inner = 11.0
+region_outer = 22.0
+outside_weight = 0.0
+boundary_warp = 0.012
+resource_name = "Northern ice plateau"
+
+[sub_resource type="IgnTerrainLayer" id="rust_south_ice"]
+shape = 3
+height = 310.0
+region_latitude = -90.0
+region_inner = 8.0
+region_outer = 16.0
+outside_weight = 0.0
+boundary_warp = 0.008
+resource_name = "Southern ice plateau"
+
+[sub_resource type="IgnTerrainPath" id="rift_valles_marineris"]
+roughness = 0.85
+seed = 221
+points = PackedVector4Array(-6.6, 73, 700, 0, -7.3, 76.5, 1100, 670, -7.6, 78, 1350, 760, -7.2, 82, 1800, 1010, -8.2, 86, 2100, 1280, -8.5, 90, 2700, 1550, -9.7, 96, 3200, 1790, -10.1, 102, 2950, 1730, -10.4, 108, 3800, 1940, -10.1, 113, 3600, 1950, -11.2, 119, 2800, 1770, -11.6, 124, 3150, 1690, -11.2, 129, 3450, 1610, -10.2, 134, 3300, 1500, -9.9, 139, 2500, 1190, -8.4, 144, 2100, 890, -7.7, 148, 1750, 560, -8.3, 151, 1200, 0)
+resource_name = "Valles Marineris"
+
+[sub_resource type="IgnTerrainPath" id="rift_ius"]
+roughness = 0.85
+seed = 222
+points = PackedVector4Array(-10.3, 83, 800, 0, -11, 87, 1800, 1080, -12, 92, 2000, 1190, -13.1, 99, 2200, 1290, -13.5, 104, 1950, 1260, -12.7, 109, 2200, 1330, -10.1, 113, 2200, 1430)
+resource_name = "Ius"
+
+[sub_resource type="IgnTerrainPath" id="rift_tithonium"]
+roughness = 0.85
+seed = 223
+points = PackedVector4Array(-5, 85, 950, 0, -5.1, 89, 1550, 850, -5.5, 94, 2000, 1190, -6.7, 100, 1650, 990, -6.6, 104, 1200, 500, -7.5, 106, 760, 0)
+resource_name = "Tithonium"
+
+[sub_resource type="IgnTerrainPath" id="rift_candor"]
+roughness = 0.85
+seed = 224
+points = PackedVector4Array(-10.1, 102, 1850, 1140, -8.7, 106, 1700, 1080, -6.4, 110, 2350, 1410, -5.6, 115, 2750, 1550, -6.4, 119, 2400, 1370, -7.1, 124, 1900, 1190, -9.6, 127, 2100, 1240, -11.2, 129, 2500, 1370)
+resource_name = "Candor"
+
+[sub_resource type="IgnTerrainPath" id="rift_ophir"]
+roughness = 0.85
+seed = 225
+points = PackedVector4Array(-5.6, 115, 1300, 760, -3.1, 113.4, 1500, 930, -2.2, 110, 1200, 700, -1.1, 106.5, 600, 0)
+resource_name = "Ophir"
+
+[sub_resource type="IgnTerrainPath" id="rift_coprates"]
+roughness = 0.85
+seed = 226
+points = PackedVector4Array(-11.2, 119, 2000, 1370, -14.3, 124, 1900, 1230, -14.6, 129, 1650, 980, -13.7, 133.5, 1350, 840, -11.5, 137, 1650, 940, -9.9, 139, 1900, 1120)
+resource_name = "Coprates"
+
+[sub_resource type="IgnTerrainPath" id="rift_ganges"]
+roughness = 0.85
+seed = 227
+points = PackedVector4Array(-5.1, 129, 1000, 0, -5.2, 133, 2000, 1010, -5.5, 139, 1600, 920, -6.4, 142, 1400, 850, -8.4, 144, 1700, 800)
+resource_name = "Ganges"
+
+[sub_resource type="IgnTerrainPath" id="rift_noctis_north"]
+roughness = 0.85
+seed = 228
+points = PackedVector4Array(-3.2, 73, 500, 0, -4.3, 77, 980, 620, -3.5, 80, 1120, 690, -4.6, 84, 1390, 790, -5.1, 89, 1050, 590)
+resource_name = "Noctis north"
+
+[sub_resource type="IgnTerrainPath" id="rift_noctis_south"]
+roughness = 0.85
+seed = 229
+points = PackedVector4Array(-9.5, 73.5, 510, 0, -10.5, 76.5, 1230, 780, -11.6, 80.5, 1350, 810, -10.8, 83, 1250, 750, -11, 87, 1450, 810)
+resource_name = "Noctis south"
+
+[sub_resource type="IgnTerrainPath" id="rift_noctis_west"]
+roughness = 0.85
+seed = 230
+points = PackedVector4Array(-1.4, 77.4, 540, 0, -4.3, 77, 1120, 680, -7.9, 76.4, 990, 630, -10.5, 76.5, 1200, 710, -13.1, 75.4, 560, 0)
+resource_name = "Noctis west"
+
+[sub_resource type="IgnTerrainPath" id="rift_noctis_central"]
+roughness = 0.85
+seed = 231
+points = PackedVector4Array(-2, 79, 600, 0, -3.5, 80, 920, 580, -6.3, 79.5, 1210, 730, -9.1, 81.2, 1080, 710, -11.6, 80.5, 1250, 730, -14.4, 82.1, 600, 0)
+resource_name = "Noctis central"
+
+[sub_resource type="IgnTerrainPath" id="rift_noctis_east"]
+roughness = 0.85
+seed = 232
+points = PackedVector4Array(-2.3, 84.6, 510, 0, -4.6, 84, 1150, 740, -7.4, 83.8, 1190, 810, -10.8, 83, 1100, 710, -13.8, 84.7, 610, 0)
+resource_name = "Noctis east"
+
+[sub_resource type="IgnTerrainPath" id="rift_noctis_fork"]
+roughness = 0.85
+seed = 233
+points = PackedVector4Array(-7.2, 82, 950, 580, -5.3, 86.6, 990, 620, -2.1, 88.1, 570, 0)
+resource_name = "Noctis fork"
+
+[sub_resource type="IgnTerrainPath" id="rift_noctis_fault"]
+roughness = 0.85
+seed = 234
+points = PackedVector4Array(-4.3, 77, 840, 490, -6.3, 79.5, 930, 590, -7.2, 82, 1070, 680, -9.3, 86.2, 990, 670, -11, 87, 930, 590, -13.4, 89.7, 630, 0)
+resource_name = "Noctis fault"
+
+[sub_resource type="IgnTerrainPath" id="rift_noctis_spur"]
+roughness = 0.91
+seed = 300
+points = PackedVector4Array(-4.9, 74, 470, 0, -6.2, 76.7, 910, 520, -7.7, 78.2, 870, 500, -8.4, 79.7, 470, 0)
+resource_name = "Noctis spur"
+
+[sub_resource type="IgnTerrainPath" id="rift_noctis_collapse"]
+roughness = 0.91
+seed = 301
+points = PackedVector4Array(-11.8, 78.5, 490, 0, -10.5, 79.2, 1140, 680, -9.1, 81.2, 1180, 720, -9.6, 83.1, 710, 420)
+resource_name = "Noctis collapse"
+
+[sub_resource type="IgnTerrainPath" id="rift_noctis_scarp"]
+roughness = 0.91
+seed = 302
+points = PackedVector4Array(-10.1, 86.3, 870, 570, -8.2, 86, 1320, 810, -7.9, 88.3, 900, 520, -6.6, 89.4, 400, 0)
+resource_name = "Noctis scarp"
+
+[sub_resource type="IgnTerrainPath" id="rift_ius_spur"]
+roughness = 0.91
+seed = 303
+points = PackedVector4Array(-16.4, 95.2, 360, 0, -15.5, 96, 920, 540, -14.4, 95.6, 1140, 680, -12.6, 96.6, 1650, 990)
+resource_name = "Ius spur"
+
+[sub_resource type="IgnTerrainPath" id="rift_candor_fork"]
+roughness = 0.91
+seed = 304
+points = PackedVector4Array(-7.1, 124, 1650, 970, -5.1, 122.8, 1240, 750, -4, 124.3, 900, 480, -2.2, 124.1, 410, 0)
+resource_name = "Candor fork"
+
+[sub_resource type="IgnTerrainPath" id="water_outflow"]
+profile = 1
+roughness = 0.63
+seed = 450
+points = PackedVector4Array(-8.4, 144, 1100, 0, -7.7, 148, 1600, 380, -6.1, 151, 1900, 430, -3.4, 152.3, 2450, 450, 0, 151.8, 2700, 450, 3, 152.7, 2600, 410, 6.6, 155.5, 2220, 390, 9.6, 155.1, 2050, 355, 12, 156.9, 1580, 320, 14.1, 157.7, 1420, 380, 15.45, 158.1, 1170, 480, 16.7, 158.6, 900, 260, 17.5, 159, 730, 90, 18.1, 159.1, 430, 0)
+resource_name = "Outflow"
+
+[sub_resource type="IgnTerrainPath" id="water_west_spillway"]
+profile = 1
+roughness = 0.63
+seed = 451
+points = PackedVector4Array(-3.4, 152.3, 1420, 320, -1.7, 149.4, 1420, 305, 1.3, 148.7, 1580, 340, 3.4, 149.6, 1240, 300, 5.4, 152, 1450, 325, 6.6, 155.5, 1550, 355)
+resource_name = "West Spillway"
+
+[sub_resource type="IgnTerrainPath" id="water_east_spillway"]
+profile = 1
+roughness = 0.63
+seed = 452
+points = PackedVector4Array(3, 152.7, 1300, 300, 4.7, 156.4, 980, 220, 6.3, 157.3, 1030, 235, 8.8, 157.6, 890, 195, 10.1, 156.1, 1200, 310, 12, 156.9, 1300, 300)
+resource_name = "East Spillway"
+
+[sub_resource type="IgnTerrainPath" id="water_island_one"]
+profile = 2
+roughness = 0.63
+seed = 453
+points = PackedVector4Array(-1.45, 151.95, 130, 0, -1.06, 151.92, 610, 275, -0.47, 151.8, 660, 310, 0.45, 151.94, 510, 235, 1.58, 152.35, 240, 152, 2.23, 152.49, 80, 0)
+resource_name = "Island One"
+
+[sub_resource type="IgnTerrainPath" id="water_island_two"]
+profile = 2
+roughness = 0.63
+seed = 454
+points = PackedVector4Array(5.95, 155.05, 140, 0, 6.48, 155.36, 605, 240, 7.12, 155.45, 490, 248, 8.2, 155.26, 290, 115, 8.88, 155.14, 80, 0)
+resource_name = "Island Two"
+
+[sub_resource type="IgnTerrainPath" id="water_island_three"]
+profile = 2
+roughness = 0.63
+seed = 455
+points = PackedVector4Array(0, 148.93, 90, 0, 0.47, 148.85, 365, 183, 1.15, 148.76, 350, 162, 2.1, 149.08, 60, 0)
+resource_name = "Island Three"
+
+[sub_resource type="IgnTerrainPath" id="water_delta_fan"]
+profile = 2
+roughness = 0.63
+seed = 456
+points = PackedVector4Array(16.93, 158.75, 370, 0, 17.62, 159.06, 1160, 94, 18.3, 159.3, 2090, 153, 18.8, 159.44, 2410, 145)
+resource_name = "Delta Fan"
+
+[sub_resource type="IgnTerrainPath" id="water_delta_west"]
+profile = 1
+roughness = 0.63
+seed = 457
+points = PackedVector4Array(17.5, 159, 520, 90, 18, 158.66, 335, 100, 18.34, 158.19, 270, 95, 18.98, 157.8, 220, 76, 19.6, 157.48, 125, 0)
+resource_name = "Delta West"
+
+[sub_resource type="IgnTerrainPath" id="water_delta_east"]
+profile = 1
+roughness = 0.63
+seed = 458
+points = PackedVector4Array(17.5, 159, 530, 90, 17.95, 159.52, 395, 116, 18.3, 160.04, 310, 103, 18.71, 160.29, 255, 85, 19.26, 160.98, 170, 0)
+resource_name = "Delta East"
+
+[sub_resource type="IgnTerrainPath" id="water_delta_centre"]
+profile = 1
+roughness = 0.63
+seed = 459
+points = PackedVector4Array(17.5, 159, 485, 90, 18.24, 159.15, 340, 108, 18.66, 159.02, 295, 123, 19.15, 159.34, 245, 97, 20.32, 159.54, 110, 0)
+resource_name = "Delta Centre"
+
+[sub_resource type="IgnTerrainPath" id="water_delta_fork"]
+profile = 1
+roughness = 0.63
+seed = 460
+points = PackedVector4Array(18.66, 159.02, 220, 88, 19.22, 158.62, 180, 78, 20.02, 158.28, 110, 0)
+resource_name = "Delta Fork"
+
 [sub_resource type="IgnTerrainScatter" id="rust_craters"]
 smallest = 8.0
 largest = 6000.0
@@ -546,42 +684,11 @@ region_outer = 135.0
 outside_weight = 0.24
 boundary_warp = 0.065
 
-[sub_resource type="IgnTerrainStamp" id="rust_canyon"]
-kind = 4
-latitude = 10.25
-longitude = 20.3
-size = 2600.0
-height = 420.0
-turn = 20.0
-roughness = 0.5
-seed = 2
-
-[sub_resource type="IgnTerrainStamp" id="rust_mesa"]
-kind = 1
-latitude = 11.55
-longitude = 19.6
-size = 500.0
-height = 260.0
-roughness = 0.5
-seed = 7
-
-[sub_resource type="IgnTerrainStamp" id="rust_giant"]
-resource_name = "Olympus Mons"
-protected_site = true
-kind = 7
-latitude = 18.0
-longitude = 34.0
-size = 20000.0
-height = 7000.0
-roughness = 0.45
-seed = 3
-
 [sub_resource type="IgnTerrainScatter" id="rust_volcanoes"]
 kind = 7
 smallest = 2500.0
 largest = 5200.0
 share = 0.004
-height = 0.2
 roughness = 0.5
 seed = 17
 region_latitude = -90.0
@@ -604,11 +711,64 @@ region_outer = 135.0
 outside_weight = 0.15
 boundary_warp = 0.065
 
+[sub_resource type="IgnTerrainScatter" id="rust_caves"]
+kind = 5
+smallest = 100.0
+largest = 160.0
+share = 0.00036
+height = 0.15
+roughness = 0.62
+seed = 39
+cave_settings = ExtResource("lava_tube")
+
+[sub_resource type="IgnTerrainScatter" id="rust_old_impacts"]
+smallest = 120.0
+largest = 8200.0
+share = 0.042
+height = 0.16
+roughness = 0.32
+seed = 144
+region_latitude = -90.0
+region_inner = 69.0
+region_outer = 86.0
+outside_weight = 0.0
+boundary_warp = 0.12
+resource_name = "Southern impact fields"
+
+[sub_resource type="IgnTerrainStamp" id="rust_canyon"]
+kind = 4
+latitude = 10.25
+longitude = 20.3
+size = 2600.0
+height = 420.0
+turn = 20.0
+roughness = 0.5
+seed = 2
+
+[sub_resource type="IgnTerrainStamp" id="rust_mesa"]
+kind = 1
+latitude = 11.55
+longitude = 19.6
+size = 500.0
+height = 260.0
+roughness = 0.5
+seed = 7
+
+[sub_resource type="IgnTerrainStamp" id="rust_giant"]
+kind = 7
+latitude = 18.0
+longitude = 34.0
+size = 20000.0
+height = 7000.0
+protected_site = true
+roughness = 0.45
+seed = 3
+resource_name = "Olympus Mons"
+
 [sub_resource type="IgnCaveSettings" id="rust_manual_settings"]
 
 [sub_resource type="IgnTerrainStamp" id="rust_cave"]
 kind = 5
-cave_settings = SubResource("rust_manual_settings")
 latitude = 9.6626491
 longitude = 21.5077883
 size = 110.0
@@ -616,269 +776,104 @@ height = 12.0
 turn = 42.927
 roughness = 0.55
 seed = 427
+cave_settings = SubResource("rust_manual_settings")
 
-[sub_resource type="IgnTerrainScatter" id="rust_caves"]
-kind = 5
-cave_settings = ExtResource("lava_tube")
-smallest = 100.0
-largest = 160.0
-share = 0.00036
-height = 0.15
-roughness = 0.62
-seed = 39
+[sub_resource type="IgnTerrainStamp" id="rust_ascraeus"]
+kind = 11
+latitude = 10.0
+longitude = 72.0
+size = 12500.0
+height = 3200.0
+protected_site = true
+turn = 30.0
+roughness = 0.46
+seed = 53
+resource_name = "Ascraeus Mons"
 
-[sub_resource type="IgnTerrainPath" id="rift_valles_marineris"]
-resource_name = "Valles Marineris"
-roughness = 0.85
-seed = 221
-points = PackedVector4Array(-6.6, 73, 700, 0, -7.3, 76.5, 1100, 670, -7.6, 78, 1350, 760, -7.2, 82, 1800, 1010, -8.2, 86, 2100, 1280, -8.5, 90, 2700, 1550, -9.7, 96, 3200, 1790, -10.1, 102, 2950, 1730, -10.4, 108, 3800, 1940, -10.1, 113, 3600, 1950, -11.2, 119, 2800, 1770, -11.6, 124, 3150, 1690, -11.2, 129, 3450, 1610, -10.2, 134, 3300, 1500, -9.9, 139, 2500, 1190, -8.4, 144, 2100, 890, -7.7, 148, 1750, 560, -8.3, 151, 1200, 0)
+[sub_resource type="IgnTerrainStamp" id="rust_pavonis"]
+kind = 11
+longitude = 64.0
+size = 11000.0
+height = 2500.0
+protected_site = true
+turn = 112.0
+roughness = 0.39
+seed = 77
+resource_name = "Pavonis Mons"
 
-[sub_resource type="IgnTerrainPath" id="rift_ius"]
-resource_name = "Ius"
-roughness = 0.85
-seed = 222
-points = PackedVector4Array(-10.3, 83, 800, 0, -11, 87, 1800, 1080, -12, 92, 2000, 1190, -13.1, 99, 2200, 1290, -13.5, 104, 1950, 1260, -12.7, 109, 2200, 1330, -10.1, 113, 2200, 1430)
-
-[sub_resource type="IgnTerrainPath" id="rift_tithonium"]
-resource_name = "Tithonium"
-roughness = 0.85
-seed = 223
-points = PackedVector4Array(-5, 85, 950, 0, -5.1, 89, 1550, 850, -5.5, 94, 2000, 1190, -6.7, 100, 1650, 990, -6.6, 104, 1200, 500, -7.5, 106, 760, 0)
-
-[sub_resource type="IgnTerrainPath" id="rift_candor"]
-resource_name = "Candor"
-roughness = 0.85
-seed = 224
-points = PackedVector4Array(-10.1, 102, 1850, 1140, -8.7, 106, 1700, 1080, -6.4, 110, 2350, 1410, -5.6, 115, 2750, 1550, -6.4, 119, 2400, 1370, -7.1, 124, 1900, 1190, -9.6, 127, 2100, 1240, -11.2, 129, 2500, 1370)
-
-[sub_resource type="IgnTerrainPath" id="rift_ophir"]
-resource_name = "Ophir"
-roughness = 0.85
-seed = 225
-points = PackedVector4Array(-5.6, 115, 1300, 760, -3.1, 113.4, 1500, 930, -2.2, 110, 1200, 700, -1.1, 106.5, 600, 0)
-
-[sub_resource type="IgnTerrainPath" id="rift_coprates"]
-resource_name = "Coprates"
-roughness = 0.85
-seed = 226
-points = PackedVector4Array(-11.2, 119, 2000, 1370, -14.3, 124, 1900, 1230, -14.6, 129, 1650, 980, -13.7, 133.5, 1350, 840, -11.5, 137, 1650, 940, -9.9, 139, 1900, 1120)
-
-[sub_resource type="IgnTerrainPath" id="rift_ganges"]
-resource_name = "Ganges"
-roughness = 0.85
-seed = 227
-points = PackedVector4Array(-5.1, 129, 1000, 0, -5.2, 133, 2000, 1010, -5.5, 139, 1600, 920, -6.4, 142, 1400, 850, -8.4, 144, 1700, 800)
-
-[sub_resource type="IgnTerrainPath" id="rift_noctis_north"]
-resource_name = "Noctis north"
-roughness = 0.85
-seed = 228
-points = PackedVector4Array(-3.2, 73, 500, 0, -4.3, 77, 980, 620, -3.5, 80, 1120, 690, -4.6, 84, 1390, 790, -5.1, 89, 1050, 590)
-
-[sub_resource type="IgnTerrainPath" id="rift_noctis_south"]
-resource_name = "Noctis south"
-roughness = 0.85
-seed = 229
-points = PackedVector4Array(-9.5, 73.5, 510, 0, -10.5, 76.5, 1230, 780, -11.6, 80.5, 1350, 810, -10.8, 83, 1250, 750, -11, 87, 1450, 810)
-
-[sub_resource type="IgnTerrainPath" id="rift_noctis_west"]
-resource_name = "Noctis west"
-roughness = 0.85
-seed = 230
-points = PackedVector4Array(-1.4, 77.4, 540, 0, -4.3, 77, 1120, 680, -7.9, 76.4, 990, 630, -10.5, 76.5, 1200, 710, -13.1, 75.4, 560, 0)
-
-[sub_resource type="IgnTerrainPath" id="rift_noctis_central"]
-resource_name = "Noctis central"
-roughness = 0.85
-seed = 231
-points = PackedVector4Array(-2, 79, 600, 0, -3.5, 80, 920, 580, -6.3, 79.5, 1210, 730, -9.1, 81.2, 1080, 710, -11.6, 80.5, 1250, 730, -14.4, 82.1, 600, 0)
-
-[sub_resource type="IgnTerrainPath" id="rift_noctis_east"]
-resource_name = "Noctis east"
-roughness = 0.85
-seed = 232
-points = PackedVector4Array(-2.3, 84.6, 510, 0, -4.6, 84, 1150, 740, -7.4, 83.8, 1190, 810, -10.8, 83, 1100, 710, -13.8, 84.7, 610, 0)
-
-[sub_resource type="IgnTerrainPath" id="rift_noctis_fork"]
-resource_name = "Noctis fork"
-roughness = 0.85
-seed = 233
-points = PackedVector4Array(-7.2, 82, 950, 580, -5.3, 86.6, 990, 620, -2.1, 88.1, 570, 0)
-
-[sub_resource type="IgnTerrainPath" id="rift_noctis_fault"]
-resource_name = "Noctis fault"
-roughness = 0.85
-seed = 234
-points = PackedVector4Array(-4.3, 77, 840, 490, -6.3, 79.5, 930, 590, -7.2, 82, 1070, 680, -9.3, 86.2, 990, 670, -11, 87, 930, 590, -13.4, 89.7, 630, 0)
-
-[sub_resource type="IgnTerrainPath" id="rift_noctis_spur"]
-resource_name = "Noctis spur"
-roughness = 0.91
-seed = 300
-points = PackedVector4Array(-4.9, 74.0, 470, 0, -6.2, 76.7, 910, 520, -7.7, 78.2, 870, 500, -8.4, 79.7, 470, 0)
-
-[sub_resource type="IgnTerrainPath" id="rift_noctis_collapse"]
-resource_name = "Noctis collapse"
-roughness = 0.91
-seed = 301
-points = PackedVector4Array(-11.8, 78.5, 490, 0, -10.5, 79.2, 1140, 680, -9.1, 81.2, 1180, 720, -9.6, 83.1, 710, 420)
-
-[sub_resource type="IgnTerrainPath" id="rift_noctis_scarp"]
-resource_name = "Noctis scarp"
-roughness = 0.91
-seed = 302
-points = PackedVector4Array(-10.1, 86.3, 870, 570, -8.2, 86.0, 1320, 810, -7.9, 88.3, 900, 520, -6.6, 89.4, 400, 0)
-
-[sub_resource type="IgnTerrainPath" id="rift_ius_spur"]
-resource_name = "Ius spur"
-roughness = 0.91
-seed = 303
-points = PackedVector4Array(-16.4, 95.2, 360, 0, -15.5, 96.0, 920, 540, -14.4, 95.6, 1140, 680, -12.6, 96.6, 1650, 990)
-
-[sub_resource type="IgnTerrainPath" id="rift_candor_fork"]
-resource_name = "Candor fork"
-roughness = 0.91
-seed = 304
-points = PackedVector4Array(-7.1, 124, 1650, 970, -5.1, 122.8, 1240, 750, -4.0, 124.3, 900, 480, -2.2, 124.1, 410, 0)
-
-[sub_resource type="IgnTerrainPath" id="water_outflow"]
-resource_name = "Outflow"
-profile = 1
-roughness = 0.63
-seed = 450
-points = PackedVector4Array(-8.4, 144, 1100, 0, -7.7, 148, 1600, 380, -6.1, 151, 1900, 430, -3.4, 152.3, 2450, 450, 0, 151.8, 2700, 450, 3, 152.7, 2600, 410, 6.6, 155.5, 2220, 390, 9.6, 155.1, 2050, 355, 12, 156.9, 1580, 320, 14.1, 157.7, 1420, 380, 15.45, 158.1, 1170, 480, 16.7, 158.6, 900, 260, 17.5, 159, 730, 90, 18.1, 159.1, 430, 0)
-
-[sub_resource type="IgnTerrainPath" id="water_west_spillway"]
-resource_name = "West Spillway"
-profile = 1
-roughness = 0.63
-seed = 451
-points = PackedVector4Array(-3.4, 152.3, 1420, 320, -1.7, 149.4, 1420, 305, 1.3, 148.7, 1580, 340, 3.4, 149.6, 1240, 300, 5.4, 152, 1450, 325, 6.6, 155.5, 1550, 355)
-
-[sub_resource type="IgnTerrainPath" id="water_east_spillway"]
-resource_name = "East Spillway"
-profile = 1
-roughness = 0.63
-seed = 452
-points = PackedVector4Array(3, 152.7, 1300, 300, 4.7, 156.4, 980, 220, 6.3, 157.3, 1030, 235, 8.8, 157.6, 890, 195, 10.1, 156.1, 1200, 310, 12, 156.9, 1300, 300)
-
-[sub_resource type="IgnTerrainPath" id="water_island_one"]
-resource_name = "Island One"
-profile = 2
-roughness = 0.63
-seed = 453
-points = PackedVector4Array(-1.45, 151.95, 130, 0, -1.06, 151.92, 610, 275, -0.47, 151.8, 660, 310, 0.45, 151.94, 510, 235, 1.58, 152.35, 240, 152, 2.23, 152.49, 80, 0)
-
-[sub_resource type="IgnTerrainPath" id="water_island_two"]
-resource_name = "Island Two"
-profile = 2
-roughness = 0.63
-seed = 454
-points = PackedVector4Array(5.95, 155.05, 140, 0, 6.48, 155.36, 605, 240, 7.12, 155.45, 490, 248, 8.2, 155.26, 290, 115, 8.88, 155.14, 80, 0)
-
-[sub_resource type="IgnTerrainPath" id="water_island_three"]
-resource_name = "Island Three"
-profile = 2
-roughness = 0.63
-seed = 455
-points = PackedVector4Array(0, 148.93, 90, 0, 0.47, 148.85, 365, 183, 1.15, 148.76, 350, 162, 2.1, 149.08, 60, 0)
-
-[sub_resource type="IgnTerrainPath" id="water_delta_fan"]
-resource_name = "Delta Fan"
-profile = 2
-roughness = 0.63
-seed = 456
-points = PackedVector4Array(16.93, 158.75, 370, 0, 17.62, 159.06, 1160, 94, 18.3, 159.3, 2090, 153, 18.8, 159.44, 2410, 145)
-
-[sub_resource type="IgnTerrainPath" id="water_delta_west"]
-resource_name = "Delta West"
-profile = 1
-roughness = 0.63
-seed = 457
-points = PackedVector4Array(17.5, 159, 520, 90, 18, 158.66, 335, 100, 18.34, 158.19, 270, 95, 18.98, 157.8, 220, 76, 19.6, 157.48, 125, 0)
-
-[sub_resource type="IgnTerrainPath" id="water_delta_east"]
-resource_name = "Delta East"
-profile = 1
-roughness = 0.63
-seed = 458
-points = PackedVector4Array(17.5, 159, 530, 90, 17.95, 159.52, 395, 116, 18.3, 160.04, 310, 103, 18.71, 160.29, 255, 85, 19.26, 160.98, 170, 0)
-
-[sub_resource type="IgnTerrainPath" id="water_delta_centre"]
-resource_name = "Delta Centre"
-profile = 1
-roughness = 0.63
-seed = 459
-points = PackedVector4Array(17.5, 159, 485, 90, 18.24, 159.15, 340, 108, 18.66, 159.02, 295, 123, 19.15, 159.34, 245, 97, 20.32, 159.54, 110, 0)
-
-[sub_resource type="IgnTerrainPath" id="water_delta_fork"]
-resource_name = "Delta Fork"
-profile = 1
-roughness = 0.63
-seed = 460
-points = PackedVector4Array(18.66, 159.02, 220, 88, 19.22, 158.62, 180, 78, 20.02, 158.28, 110, 0)
+[sub_resource type="IgnTerrainStamp" id="rust_arsia"]
+kind = 11
+latitude = -10.0
+longitude = 56.0
+size = 13000.0
+height = 2800.0
+protected_site = true
+turn = -44.0
+roughness = 0.56
+seed = 97
+resource_name = "Arsia Mons"
 
 [sub_resource type="IgnTerrainStamp" id="jezero"]
-resource_name = "Jezero"
 kind = 12
 latitude = 20.0
 longitude = 160.0
 size = 11600.0
 height = 710.0
+protected_site = true
 roughness = 0.42
 seed = 421
-protected_site = true
+resource_name = "Jezero"
 
 [sub_resource type="IgnTerrainStamp" id="hellas"]
-resource_name = "Hellas Planitia"
 kind = 12
 latitude = -40.0
 longitude = -42.0
 size = 31600.0
 height = 2350.0
+protected_site = true
 roughness = 0.66
 seed = 457
-protected_site = true
+resource_name = "Hellas Planitia"
 
 [sub_resource type="IgnTerrainStamp" id="jezero_tube"]
-resource_name = "Jezero lava tube"
 kind = 5
-cave_settings = ExtResource("lava_tube")
 latitude = 18.04331
 longitude = 160.3278
-turn = 138.0
 size = 145.0
 height = 17.0
+turn = 138.0
 roughness = 0.48
 seed = 558
+cave_settings = ExtResource("lava_tube")
+resource_name = "Jezero lava tube"
 
 [sub_resource type="IgnTerrainStamp" id="hellas_tube"]
-resource_name = "Hellas lava tube"
 kind = 5
-cave_settings = ExtResource("lava_tube")
 latitude = -33.06678
 longitude = -50.14926
-turn = 132.0
 size = 145.0
 height = 17.0
+turn = 132.0
 roughness = 0.48
 seed = 625
+cave_settings = ExtResource("lava_tube")
+resource_name = "Hellas lava tube"
 
 [sub_resource type="IgnTerrainDef" id="rust_terrain"]
-paths = Array[IgnTerrainPath]([SubResource("rift_valles_marineris"), SubResource("rift_ius"), SubResource("rift_tithonium"), SubResource("rift_candor"), SubResource("rift_ophir"), SubResource("rift_coprates"), SubResource("rift_ganges"), SubResource("rift_noctis_north"), SubResource("rift_noctis_south"), SubResource("rift_noctis_west"), SubResource("rift_noctis_central"), SubResource("rift_noctis_east"), SubResource("rift_noctis_fork"), SubResource("rift_noctis_fault"), SubResource("rift_noctis_spur"), SubResource("rift_noctis_collapse"), SubResource("rift_noctis_scarp"), SubResource("rift_ius_spur"), SubResource("rift_candor_fork"), SubResource("water_outflow"), SubResource("water_west_spillway"), SubResource("water_east_spillway"), SubResource("water_island_one"), SubResource("water_island_two"), SubResource("water_island_three"), SubResource("water_delta_fan"), SubResource("water_delta_west"), SubResource("water_delta_east"), SubResource("water_delta_centre"), SubResource("water_delta_fork")])
-north_ice_latitude = 70.0
-south_ice_latitude = 75.0
-snow_color = Color(0.83, 0.89, 0.95, 1)
-things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_boulders"), ExtResource("thing_bare_pebbles")])
-ground_material = 4
-dry_material = 3
-rock_material = 7
 layers = Array[IgnTerrainLayer]([SubResource("rust_highlands"), SubResource("rust_ridges"), SubResource("rust_dunes"), SubResource("rust_plains"), SubResource("rust_south"), SubResource("rust_tharsis"), SubResource("rust_north_ice"), SubResource("rust_south_ice")])
 scatters = Array[IgnTerrainScatter]([SubResource("rust_craters"), SubResource("rust_volcanoes"), SubResource("rust_canyons"), SubResource("rust_caves"), SubResource("rust_old_impacts")])
 stamps = Array[IgnTerrainStamp]([SubResource("rust_canyon"), SubResource("rust_mesa"), SubResource("rust_giant"), SubResource("rust_cave"), SubResource("rust_ascraeus"), SubResource("rust_pavonis"), SubResource("rust_arsia"), SubResource("jezero"), SubResource("hellas"), SubResource("jezero_tube"), SubResource("hellas_tube")])
+paths = Array[IgnTerrainPath]([SubResource("rift_valles_marineris"), SubResource("rift_ius"), SubResource("rift_tithonium"), SubResource("rift_candor"), SubResource("rift_ophir"), SubResource("rift_coprates"), SubResource("rift_ganges"), SubResource("rift_noctis_north"), SubResource("rift_noctis_south"), SubResource("rift_noctis_west"), SubResource("rift_noctis_central"), SubResource("rift_noctis_east"), SubResource("rift_noctis_fork"), SubResource("rift_noctis_fault"), SubResource("rift_noctis_spur"), SubResource("rift_noctis_collapse"), SubResource("rift_noctis_scarp"), SubResource("rift_ius_spur"), SubResource("rift_candor_fork"), SubResource("water_outflow"), SubResource("water_west_spillway"), SubResource("water_east_spillway"), SubResource("water_island_one"), SubResource("water_island_two"), SubResource("water_island_three"), SubResource("water_delta_fan"), SubResource("water_delta_west"), SubResource("water_delta_east"), SubResource("water_delta_centre"), SubResource("water_delta_fork")])
+things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_boulders"), ExtResource("thing_bare_pebbles")])
 ground_color = Color(0.6, 0.36, 0.22, 1)
 dry_color = Color(0.7, 0.47, 0.3, 1)
 rock_color = Color(0.42, 0.25, 0.18, 1)
+snow_color = Color(0.83, 0.89, 0.95, 1)
+ground_material = 4
+dry_material = 3
+rock_material = 7
+north_ice_latitude = 70.0
+south_ice_latitude = 75.0
 
 [sub_resource type="IgnBodyDef" id="rust"]
 id = &"rust"

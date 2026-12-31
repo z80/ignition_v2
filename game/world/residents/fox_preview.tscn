@@ -1,6 +1,33 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://dktimn3krthv4"]
 
 [ext_resource type="PackedScene" path="res://world/residents/parade.tscn" id="1"]
 
-[node name="AnimalPreview" instance=ExtResource("1")]
+[node name="AnimalPreview" unique_id=196781982 instance=ExtResource("1")]
 animal_preview = true
+
+[node name="Sun" parent="." index="1"]
+transform = Transform3D(0.8480481, 0.3938068, -0.35458517, 0, 0.66913056, 0.74314487, 0.52991927, -0.63022256, 0.5674549, 0, 0, 0)
+
+[node name="Lawn" parent="." index="2"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.045, 0)
+
+[node name="Border" parent="." index="3"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.022, 0)
+
+[node name="Roster" parent="HUD/Bar" index="0"]
+layout_mode = 2
+
+[node name="Previous" parent="HUD/Bar" index="1"]
+layout_mode = 2
+
+[node name="Next" parent="HUD/Bar" index="2"]
+layout_mode = 2
+
+[node name="Outfit" parent="HUD/Bar" index="3"]
+layout_mode = 2
+
+[node name="Pause" parent="HUD/Bar" index="4"]
+layout_mode = 2
+
+[node name="Overview" parent="HUD/Bar" index="5"]
+layout_mode = 2
