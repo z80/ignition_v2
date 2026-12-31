@@ -1,6 +1,6 @@
 extends MultiMeshInstance3D
-## The weather belongs to the planet. Only a small volume of drops belongs to
-## the view. Instance IDs, not a particle simulation, give drops stable places.
+## A single camera-local draw for rain, snow or a mix. Stable instance IDs
+## place both types in rotating planet axes. The field sets the phase split.
 
 @export var world: IgnWorldView
 var active := true
@@ -12,6 +12,7 @@ var _quality := 0
 var _sound := AudioStreamPlayer.new()
 var _material := ShaderMaterial.new()
 var _drift := Vector3.ZERO
+var _snow_drift := Vector3.ZERO
 var _last_point := Vector3.ZERO
 var _last_time := 0.0
 
@@ -44,19 +45,29 @@ func _clear() -> void:
 		hide()
 		_sound.stop()
 		if is_instance_valid(world) and world.air_effect:
-			world.air_effect.set_rain(0.0)
+			world.air_effect.set_precipitation(0.0, 0.0)
 
 
 func _exit_tree() -> void:
 	_clear()
 
 
-func _prepare(count: int) -> void:
+func _rain_sound(liquid: float) -> void:
+	if liquid < 0.003:
+		if _sound.playing:
+			_sound.stop()
+		return
 	if not _sound.stream:
 		var loop: AudioStreamWAV = load("res://world/nature/sounds/rain.wav")
 		loop.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		loop.loop_end = roundi(loop.get_length() * loop.mix_rate)
 		_sound.stream = loop
+	_sound.volume_db = linear_to_db(0.33 * pow(liquid, 0.7))
+	if not _sound.playing:
+		_sound.play()
+
+
+func _prepare(count: int) -> void:
 	_material.shader = preload("res://addons/ignition/shaders/rain.gdshader")
 	var quad := QuadMesh.new()
 	quad.material = _material
@@ -82,12 +93,13 @@ func _process(delta: float) -> void:
 		return
 	var eye := camera.global_position
 	var state := world.get_weather(eye)
-	var wet: float = state.get("rain", 0.0)
-	if wet < 0.003:
+	var total: float = state.get("precipitation", 0.0)
+	if total < 0.003:
 		_clear()
 		return
-	wet *= 1.0 - world.get_cave_darkness(eye)
-	if wet < 0.003:
+	var exposed := 1.0 - world.get_cave_darkness(eye)
+	var amount := total * exposed
+	if amount < 0.003:
 		_clear()
 		return
 	var count: int = LIMITS[_quality]
@@ -97,27 +109,39 @@ func _process(delta: float) -> void:
 	var cell: Vector3 = state.cell_position
 	var body := world.get_planet_transform().basis
 	var up := body.transposed() * world.get_vertical(eye)
-	var fall := -up * 11.0 + Vector3.UP.cross(up) * 2.1
+	var east := Vector3.UP.cross(up)
+	var fall := -up * 11.0 + east * 2.1
+	var snowfall := -up * 1.25 + east * 1.6
 	var relative := fall
 	if intensity > 0.0 and absf(now - _last_time) < 1.0:
 		# Stay attached to the rotating ground, not to the camera. A change
 		# of origin alone does not produce a motion streak. Skip time jumps.
 		var travel := (cell - _last_point + Vector3.ONE * (CELL * 0.5)).posmod(CELL) - Vector3.ONE * (CELL * 0.5)
 		_drift = (_drift + fall * (now - _last_time)).posmod(CELL)
+		_snow_drift = (_snow_drift + snowfall * (now - _last_time)).posmod(CELL)
 		if delta > 0.0:
 			relative -= travel / delta
 	_last_time = now
 	_last_point = cell
-	intensity = wet
+	intensity = amount
+	var liquid: float = state.rain * exposed
+	var frozen: float = state.snow * exposed
+	var visible_count := roundi(count * pow(amount, 0.7))
+	var flakes := clampi(roundi(visible_count * frozen / amount), 0, visible_count)
 	global_transform = Transform3D(body, eye)
-	_material.set_shader_parameter("offset_m", (_drift - cell).posmod(CELL))
-	_material.set_shader_parameter("streak_m", (relative * 0.020).limit_length(1.5))
+	_material.set_shader_parameter("flake_count", flakes)
+	if flakes > 0:
+		_material.set_shader_parameter("snow_offset_m", (_snow_drift - cell).posmod(CELL))
+		_material.set_shader_parameter("up_body", up)
+		# Multiples of a bounded phase keep gusts continuous across the wrap.
+		_material.set_shader_parameter("phase", fposmod(now, 32.0) * TAU / 32.0)
+	if flakes < visible_count:
+		_material.set_shader_parameter("offset_m", (_drift - cell).posmod(CELL))
+		_material.set_shader_parameter("streak_m", (relative * 0.020).limit_length(1.5))
 	_material.set_shader_parameter("daylight", smoothstep(-7.0, 22.0, world.get_sun_elevation()))
-	_material.set_shader_parameter("strength", smoothstep(0.0, 0.12, wet) * (0.6 if _quality == 2 else 1.0))
-	multimesh.visible_instance_count = roundi(count * pow(wet, 0.7))
+	_material.set_shader_parameter("strength", smoothstep(0.0, 0.12, amount) * (0.6 if _quality == 2 else 1.0))
+	multimesh.visible_instance_count = visible_count
 	show()
 	if world.air_effect:
-		world.air_effect.set_rain(wet)
-	_sound.volume_db = linear_to_db(0.33 * pow(wet, 0.7))
-	if not _sound.playing:
-		_sound.play()
+		world.air_effect.set_precipitation(liquid, frozen)
+	_rain_sound(liquid)

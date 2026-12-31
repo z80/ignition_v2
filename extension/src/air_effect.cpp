@@ -117,9 +117,10 @@ IgnAirEffect::~IgnAirEffect() {
 	}
 }
 
-void IgnAirEffect::set_rain(double intensity) {
+void IgnAirEffect::set_precipitation(double liquid, double frozen) {
 	const std::lock_guard<std::mutex> lock(mutex);
-	rain = godot::CLAMP(intensity, 0.0, 1.0);
+	rain = godot::CLAMP(liquid, 0.0, 1.0);
+	snow = godot::CLAMP(frozen, 0.0, 1.0 - rain);
 }
 
 void IgnAirEffect::set_planets(std::vector<AirForDrawing> value) {
@@ -256,7 +257,8 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 			}
 			four(half, offset, mist, p.layer_count);
 			// Composite the local shower once, on the nearest atmosphere only.
-			four(number + 1 == drawn.size() ? rain : 0.0, 0.0, 0.0, 0.0);
+			const bool nearest = number + 1 == drawn.size();
+			four(nearest ? rain : 0.0, nearest ? snow : 0.0, 0.0, 0.0);
 			const PackedByteArray bytes = values.to_byte_array();
 			if (used == buffers.size()) {
 				buffers.push_back(device->uniform_buffer_create(bytes.size()));
@@ -285,6 +287,7 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 }
 
 void IgnAirEffect::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_precipitation", "liquid", "frozen"), &IgnAirEffect::set_precipitation);
 	ClassDB::bind_method(D_METHOD("set_rain", "intensity"), &IgnAirEffect::set_rain);
 	ClassDB::bind_method(D_METHOD("set_steps", "steps"), &IgnAirEffect::set_steps);
 	ClassDB::bind_method(D_METHOD("get_steps"), &IgnAirEffect::get_steps);

@@ -818,7 +818,10 @@ Dictionary IgnWorldView::get_weather(const Vector3 &point) const {
 	result["temperature_c"] = temperature;
 	result["moisture"] = moisture;
 	result["precipitation"] = amount;
-	result["rain"] = amount * Math::smoothstep(-1.0f, 2.0f, temperature);
+	// Partition one shower. The two phases never double the precipitation.
+	const float liquid = amount * Math::smoothstep(-1.0f, 2.0f, temperature);
+	result["rain"] = liquid;
+	result["snow"] = amount - liquid;
 	// Wrap before converting to float, otherwise drops jump by half a metre on real Earth.
 	result["cell_position"] = Vector3(std::fmod(at.x, 32.0), std::fmod(at.y, 32.0), std::fmod(at.z, 32.0));
 	return result;

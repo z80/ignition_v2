@@ -142,6 +142,52 @@ func test_rain_climate_and_bodies() -> void:
 	check_equal(world.get_weather(Vector3.ZERO).rain, 0.0, "real-size Earth gap")
 
 
+func test_snow_through_freezing_level() -> void:
+	# Climb in a single precipitating column, still below the low deck. The
+	# phase can change continuously here without any change in total water.
+	world.place(&"home", 42.0, 2.0, 2.0)
+	world.time_days = 24660.0 / 86400.0
+	var surface := world.get_weather(Vector3.ZERO)
+	check(surface.rain > 0.2 and surface.snow == 0.0, "liquid at the warm surface")
+	var previous := 0.0
+	for step in 13:
+		var temperature := 2.0 - step * 0.25
+		var rise: float = (surface.temperature_c - temperature) * 1000.0 / 6.5
+		var sample := world.get_weather(Vector3.UP * rise)
+		check_near(sample.precipitation, surface.precipitation, 0.0001, "same column")
+		check_near(sample.rain + sample.snow, surface.precipitation, 0.0001, "one precipitation budget")
+		check(sample.snow >= previous and sample.snow - previous < 0.13 * surface.precipitation, "gradual freezing")
+		previous = sample.snow
+		if step == 6:
+			check_near(sample.snow, sample.rain, 0.0001, "equal shares at 0.5 C")
+	check_near(previous, surface.precipitation, 0.0001, "all snow at -1 C")
+	check_equal(world.get_weather(Vector3.UP * 4000.0).snow, 0.0, "cold clear air above both decks")
+
+
+func test_snow_on_both_earths() -> void:
+	world.place(&"home", 60.858674185, -160.62499294, 3.0)
+	world.time_days = 21708.0 / 86400.0
+	var village := world.get_weather(Vector3.ZERO)
+	check(village.snow > 0.6 and village.rain == 0.0, "snow shower in the winter village")
+	world.cloud_quality = 0
+	world.time_days += 1.0
+	world.time_days -= 1.0
+	check_near(world.get_weather(Vector3.ZERO).snow, village.snow, 0.0001, "clock reset with clouds hidden")
+	var shift := Vector3(120.0, 80.0, -64.0)
+	world.move_origin(shift)
+	world.set_turning_with_ground(false)
+	check_near(world.get_weather(-shift).snow, village.snow, 0.0001, "snow follows the rotating ground")
+	world.body = &"earth"
+	world.system = REAL
+	world.place(&"earth", 46.0, 12.0, 2.0)
+	world.time_days = 151380.0 / 86400.0
+	var mix := world.get_weather(Vector3.UP * 100.0)
+	var cold := world.get_weather(Vector3.UP * 368.0)
+	check(mix.rain > 0.1 and mix.snow > 0.1, "mixed precipitation on real Earth")
+	check(cold.rain == 0.0 and cold.snow > 0.2, "snow after climbing")
+	check_near(mix.rain + mix.snow, cold.snow, 0.0001, "snow replaces rain on real Earth")
+
+
 func test_day_and_night() -> void:
 	world.place(&"home", 0.0, 0.0, 1.7)
 	var highest := -90.0
