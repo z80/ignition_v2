@@ -283,6 +283,25 @@ Vessel::Inlet Vessel::inlet(int engine, double mach) const {
 	return { total / divisor, capacity / divisor, adjustable / divisor };
 }
 
+double Vessel::flight_air_supply(const AirState &air, double forward) const {
+	int jets = 0;
+	double supplied = 0.0;
+	for (int i = 0; i < static_cast<int>(parts.size()); ++i) {
+		const auto &p = parts[i];
+		// Reuse the motor's atmospheric gates. A high-Mach recovery cutoff is
+		// not a hardware shortage: supply is independent of the recovery curve.
+		if (!p.turbojet || !p.running || p.engine_output(air, forward, 1.0, false, 1.0).thrust <= 0.0) {
+			continue;
+		}
+		const auto tanks = reachable_tanks(i);
+		if (std::any_of(tanks.begin(), tanks.end(), [&](int tank) { return parts[tank].fuel > 0.0; })) {
+			++jets;
+			supplied += inlet(i, 0.0).supply;
+		}
+	}
+	return jets ? supplied / jets : 1.0;
+}
+
 VesselPart::Output Vessel::engine_output(int engine, const AirState &air, double forward, double throttle, bool boost) const {
 	const auto &part = parts[engine];
 	const double mach = std::max(0.0, forward) / std::max(1.0, air.sound);
@@ -1752,6 +1771,9 @@ std::vector<Vessel::StageInfo> Vessel::stages(bool afterburner) const {
 			out[i].jets = ground[i].jets;
 			out[i].supply = ground[i].supply;
 			out[i].adjustable = ground[i].adjustable;
+			out[i].intake_capacity = ground[i].intake_capacity;
+			out[i].recovery = ground[i].recovery;
+			out[i].integral = ground[i].integral;
 		}
 	}
 	return out;
@@ -1779,6 +1801,13 @@ std::vector<Vessel::StageInfo> Vessel::stage_estimates(bool vacuum, bool afterbu
 			if (!p.running || p.thrust <= 0.0 || p.exhaust_space <= 0.0) {
 				continue;
 			}
+			if (p.turbojet && info.duration == 0.0) {
+				const auto mix = copy.inlet(i, mach);
+				++info.jets;
+				info.supply += mix.supply;
+				info.adjustable += mix.adjustable;
+				info.recovery += mix.recovery;
+			}
 			const std::vector<int> tanks = copy.reachable_tanks(i);
 			double fuel = 0.0;
 			for (const int tank : tanks) {
@@ -1788,17 +1817,30 @@ std::vector<Vessel::StageInfo> Vessel::stage_estimates(bool vacuum, bool afterbu
 				continue;
 			}
 			const auto ground = copy.engine_output(i, air, mach * air.sound, 1.0, afterburner);
-			if (p.turbojet && info.duration == 0.0) {
-				const auto mix = copy.inlet(i, mach);
-				++info.jets;
-				info.supply += mix.supply;
-				info.adjustable += mix.adjustable;
-			}
 			thrust += p.is_air_breathing() ? 0.0 : p.thrust;
 			thrust_ground += ground.thrust;
 			flow += ground.flow;
 			for (const int tank : tanks) {
 				drain[tank] += ground.flow * copy.parts[tank].fuel / fuel;
+			}
+		}
+		if (info.duration == 0.0 && info.jets > 0) {
+			// Count usable hardware once, including surplus wall capacity. Never
+			// count a stopped jet's private duct or an unrelated docked member.
+			for (int i = 0; i < static_cast<int>(copy.parts.size()); ++i) {
+				const auto &p = copy.parts[i];
+				if (p.intake == VesselPart::None || !copy.open_intake(i)) {
+					continue;
+				}
+				const int owner = copy.intake_owner(i);
+				if (owner >= 0 ? copy.parts[owner].running : std::any_of(copy.parts.begin(), copy.parts.end(),
+						[&](const VesselPart &jet) { return jet.member == p.member && jet.turbojet && jet.running; })) {
+					info.intake_capacity += p.intake_capacity();
+				}
+			}
+			if (info.intake_capacity == 0.0 && info.supply > 0.0) {
+				info.integral = true;
+				info.intake_capacity = info.supply;
 			}
 		}
 		const bool due = copy.next_stage_is_due();

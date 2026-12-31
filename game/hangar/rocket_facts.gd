@@ -5,6 +5,7 @@ extends RefCounted
 var core := IgnVessel.new()
 var design: VesselDesign
 var stages: Array = [] ## See IgnVessel.get_stages(), without empty ones at the beginning.
+var jet_stages := {} ## Include unpowered stages for diagnosis, not launch readiness.
 var speed_change := 0.0 ## Of all stages, m/s.
 var mass := 0.0
 var lift := 0.0 ## Thrust at the start over weight.
@@ -54,7 +55,13 @@ func read(new_design: VesselDesign, nodes: Array[RocketPart]) -> void:
 		core.set_shape(faces, nodes.any(func(node: RocketPart) -> bool: return node is WingPart), part_ends, heat)
 	mass = core.get_mass() if not list.is_empty() else 0.0
 	price = design.get_price()
-	stages = core.get_stages().filter(func(stage: Dictionary) -> bool: return stage["duration"] > 0.0) if not list.is_empty() else []
+	jet_stages.clear()
+	stages = []
+	for stage: Dictionary in core.get_stages() if not list.is_empty() else []:
+		if stage.jet_count > 0:
+			jet_stages[stage.stage] = stage
+		if stage.duration > 0.0:
+			stages.append(stage)
 	if design.parts.any(func(part: VesselDesign.Part) -> bool: return part.id == &"afterburner"):
 		var boosted := core.copy()
 		boosted.afterburner = true
@@ -252,6 +259,9 @@ func get_advice() -> String:
 		return "Somebody has to fly it: add a capsule."
 	if design.has_cockpit():
 		var checks := get_goals()
+		for stage: Dictionary in jet_stages.values():
+			if stage.air_supply < 1.0:
+				return "Intake supply %d%%. Fit two SI-1 scoops or one full intake per jet." % roundi(stage.air_supply * 100)
 		if not checks[1][1]:
 			return "Fit a fuel fuselage and a turbojet at the rear, or a propeller on a short cockpit."
 		if not checks[2][1]:

@@ -123,7 +123,7 @@ This is one test at 40 m/s in sea-level air and 5° angle of attack, without eng
 
 **Compare power in the hangar.** Under **Stages**, compare **Dry** (afterburner off) with **Boost** (on). Both start at full throttle at rest in sea-level air. **Thrust / weight** compares engine push with the aircraft's weight; **Fuel flow** is kilograms used each second. Drag **Fuel** in the wind tunnel to preview how lighter tanks raise thrust / weight but shorten endurance. Empty tanks give no thrust. This doesn't change launch fuel or predict range in flight.
 
-**Choose an intake.** Under **Engines**, mount the SI-1 on a tank wall. The circular intakes fit either a wall or the free front socket of a turbojet. For a nacelle, put the turbojet on the wall first, then snap the intake to its nose. To try a shared intake on Peregrine, place one on top of the fuselage just behind the cockpit. No ductwork is needed.
+**Choose an intake.** Under **Engines**, mount the SI-1 on a tank wall. The circular intakes fit either a wall or the free front socket of a turbojet. For a nacelle, put the turbojet on the wall first, then snap the intake to its nose. On the new Peregrine, remove the mirrored SI-1 pair before trying a single adjustable intake on top of the fuselage just behind the cockpit. No ductwork is needed.
 
 | Intake | Mass | Price | Static power | Mach cutoff |
 |---|---:|---:|---:|---:|
@@ -132,11 +132,19 @@ This is one test at 40 m/s in sea-level air and 5° angle of attack, without eng
 | Fixed shock cone | 75 kg | 220 | 95% | 2.8 |
 | Adjustable cone | 160 kg | 650 | 90% | 3.6 |
 
+![Stock jet intake installations: Peregrine, Raven and Raven Mk II](images/intake-stock.jpg)
+
+**Stock jets.** Peregrine uses two mirrored SI-1s just behind the cockpit. Raven and Raven Mk II each use one adjustable cone per engine and no fuselage scoops. Open a new ready-made jet to try these layouts; existing saved aircraft keep their original parts.
+
 **Clean jet fuselage:** fit two SI-1s per turbojet using Mirror, or one full intake per jet. Losing one scoop from a single jet’s pair halves thrust and fuel flow. Losing both stops thrust. Extra scoops add mass and drag, not more power. Nose-mounted intakes serve only their own engines. The remaining running jets share the wall intakes, never across docking ports.
 
 The original **Jet fuselage** still has built-in scoops. Installing any separate intake replaces that supply. A Mach cutoff is not a guaranteed top speed.
 
-In **Stages → Jet preview**, drag **Mach** and altitude to compare power and endurance without changing the wind tunnel or launch conditions. Watch the adjustable spike slide aft between Mach 1.2 and 3.2. Bypass works automatically; **J** still controls only the afterburner.
+In **Stages → Jet preview**, drag **Mach** and altitude to compare power and endurance without changing the wind tunnel or launch conditions. Check **Capacity** against **Demand**: each running jet needs one unit. **Recovery** shows how much power the intakes deliver at that Mach before altitude and boost are applied. It can rise above 1.00× as speed builds. **Intake cutoff** means the inlets have reached their speed limit, not that parts are missing.
+
+Under power, the flight panel shows **Intake air · LOW** with the remaining supply percentage or **NO SUPPLY** if none remains. The warning clears when you cut throttle or have full supply again.
+
+Watch the adjustable spike slide aft between Mach 1.2 and 3.2. Bypass works automatically; **J** still controls only the afterburner.
 
 **Build your own jet.** Start with the *Jet cockpit* in *Cabins*, add the *Jet fuselage* from *Tanks* and mount the *Turbojet* from *Engines* at the rear. The *Afterburner* snaps onto the nozzle and is optional. It gives 55% more thrust but uses 2.4 times as much fuel. Use the same landing gear and control roles as on Skylark. The *Swept wing* in *Air* has a thin, sharp section: drag its front tip for leading-edge sweep and its rear tip for tip chord. Recheck balance when adding or removing the afterburner.
 

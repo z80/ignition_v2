@@ -66,6 +66,8 @@ func _design(title: StringName) -> VesselDesign:
 				part.name = part.name.replace("Adjustable", "Fixed")
 	elif title == &"Peregrine wall":
 		design = ReadyMade.get_design(&"Peregrine")
+		var scoop := design.parts.find_custom(func(p: VesselDesign.Part) -> bool: return p.id == &"intake_side")
+		design.remove(design.get_twins(scoop))
 		design.put_around(&"intake_adjustable", 1, 1, PI / 2, 4.5)
 	else:
 		design = ReadyMade.get_design(title)
@@ -559,7 +561,12 @@ func test_modular_intake_damage() -> void:
 		drag.append(-_forces(core, START_SPEED, 0.0, 0.0, radius).x)
 		core.throttle = 1.0
 		_forces(core, START_SPEED, 0.0, 0.0, radius)
-		thrust.append(core.get_instruments(world).jet_thrust)
+		var instruments := core.get_instruments(world)
+		thrust.append(instruments.jet_thrust)
+		var line := FlightHud.intake_line(instruments)
+		check_equal(line.get("status", ""), ["", "LOW  50%", "NO SUPPLY"][removed], "HUD follows real intake losses")
+		core.throttle = 0.0
+		check(FlightHud.intake_line(core.get_instruments(world)).is_empty(), "no warning while coasting")
 		if lost == &"":
 			break
 		var snapshot := core.write()

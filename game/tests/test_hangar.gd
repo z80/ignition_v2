@@ -1229,6 +1229,61 @@ func test_brake_chute_housings() -> void:
 		part.free()
 
 
+## A11.5: exercise the actual stock blueprints, including mirror links after save/load.
+func test_stock_intake_fit() -> void:
+	var references: Array = JSON.parse_string(FileAccess.get_file_as_string("res://tests/a10_jets.json"))
+	for data: Dictionary in references:
+		var title := StringName(data.title)
+		var single := title == &"Peregrine"
+		var stock := ReadyMade.get_design(title)
+		var design := VesselDesign.from_dictionary(JSON.parse_string(JSON.stringify(stock.to_dictionary())))
+		var old := VesselDesign.from_dictionary(data)
+		check_equal(old.parts[1].id, &"jet_fuselage", title + ": A10 blueprint preserved")
+		for legacy in [ReadyMade.get_design(title, false), ReadyMade.get_design(title, true, false)]:
+			check_equal(legacy.parts[1].id, &"jet_fuselage", title + ": legacy part identity")
+		check_equal(design.parts[1].id, &"jet_fuselage_clean", title + ": clean tank")
+		check(design.find_loose().is_empty() and design.find_conflicts().is_empty(), title + ": fits after reload")
+		var root := Node3D.new()
+		var parts := design.build_parts(root)
+		var facts := RocketFacts.new()
+		facts.read(design, parts)
+		check(facts.is_ready(), title + ": ready to launch")
+		var stage: Dictionary = facts.stages[0]
+		check(not stage.integral_intakes and stage.air_supply == 1.0, title + ": full explicit supply")
+		check_equal(stage.jet_count, 1 if single else 2, title + ": demand")
+		check_equal(stage.intake_capacity, float(stage.jet_count), title + ": no surplus or shortfall")
+		check_near(stage.thrust_ground, 40000 if single else 72000, 0.1, title + ": dry static thrust")
+		check_near(stage.boosted.thrust_ground, 62000 if single else 111600, 0.1, title + ": boosted thrust")
+		var old_root := Node3D.new()
+		var prior := RocketFacts.new()
+		prior.read(old, old.build_parts(old_root))
+		check_near(prior.mass - facts.mass, 0 if single else 30, 0.01, title + ": mass change")
+		old_root.free()
+		var openings := facts.core.get_open_nacelles()
+		var ducts: Array[int] = []
+		for i in design.parts.size():
+			var part := design.parts[i]
+			if part.get_info().intake == 0:
+				continue
+			ducts.append(i)
+			check_equal(part.id, &"intake_side" if single else &"intake_adjustable", title + ": intake type")
+			check(openings.has(StringName(part.name)), title + ": duct open")
+			var parent := design.parts[part.parent]
+			if single:
+				check(part.parent == 1 and part.mirror_pair, "linked scoop on tank")
+				var local := parent.at.affine_inverse() * part.at
+				check_near(local.origin.y, 4.70, 0.00001, "original scoop station")
+			else:
+				check(parent.id == &"turbojet" and openings.has(StringName(parent.name)), title + ": direct motor face")
+		check_equal(ducts.size(), 2, title + ": two inlets only")
+		var a := design.parts[ducts[0]]
+		var b := design.parts[ducts[1]]
+		check(a.reflected != b.reflected and b.at.is_equal_approx(VesselDesign.mirror_at(a.at)), title + ": mirrored")
+		root.free()
+	var skylark := ReadyMade.get_design(&"Skylark")
+	check(not skylark.parts.any(func(p: VesselDesign.Part) -> bool: return p.get_info().intake > 0), "no jet intakes on Skylark")
+
+
 func test_stock_airbrake_fit() -> void:
 	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
 		var design := ReadyMade.get_design(title)
@@ -1354,10 +1409,52 @@ func test_brake_chute_fit() -> void:
 		plane.free()
 
 
+func test_modular_intake_feedback() -> void:
+	var hall := Hangar.new()
+	tree.root.add_child(hall)
+	var fleet: Array = JSON.parse_string(FileAccess.get_file_as_string("res://tests/a10_jets.json"))
+	var design := VesselDesign.from_dictionary(fleet[0])
+	design.parts[1].id = &"jet_fuselage_clean"
+	hall.open(design.duplicate())
+	var screen := hall.screen
+	for count in 3:
+		if count > 0:
+			design.put_around(&"intake_side" if count == 1 else &"intake_adjustable", 1, 1,
+				0.0 if count == 1 else PI / 2, 4.70 if count == 1 else 4.50)
+			hall.desk.set_design(design.duplicate())
+		await tree.process_frame
+		await tree.process_frame
+		check_equal(screen._recovery_rows.size(), 1, "visible even without intakes")
+		var row: Label = screen._recovery_rows.keys()[0]
+		var stage: Dictionary = screen._recovery_rows[row]
+		var dry: Label = screen._power_columns.keys()[0]
+		check_equal(stage.jet_count, 1, "one running jet")
+		check_equal(stage.intake_capacity, [0.0, 0.5, 1.5][count], "installed usable units")
+		check_equal(stage.air_supply, count * 0.5, "supply capped at demand")
+		check_equal(screen.facts.stages.is_empty(), count == 0, "display does not grant launch readiness")
+		if count < 2:
+			check(screen.facts.get_advice().contains("SI-1"), "actionable shortage advice")
+		var slider: HSlider = screen._stages.find_children("*", "HSlider", true, false)[0]
+		slider.value = 2.4
+		if count == 0:
+			check(dry.text.contains("No power") and not row.text.contains("cutoff"), "missing intake, not cutoff")
+		elif count == 1:
+			check(dry.text.contains("No power") and row.text.contains("cutoff"), "standard cutoff")
+		else:
+			check(row.text.contains("1.17×") and dry.text.begins_with("47.0 kN"), "mixed recovery at Mach 2.4")
+			slider.value = 0.0
+			check(row.text.contains("0.93×"), "static recovery restored")
+	hall.close()
+	hall.free()
+	Actions.activate(Actions.Set.MAP)
+
+
 func test_jet_intake_preview() -> void:
 	var hall := Hangar.new()
 	tree.root.add_child(hall)
 	var plane := ReadyMade.get_design(&"Peregrine")
+	# Replace the SI-1 pair rather than mixing it with the adjustable duct.
+	plane.remove(plane.get_twins(plane.parts.find_custom(func(p: VesselDesign.Part) -> bool: return p.id == &"intake_side")))
 	var intake := plane.put_around(&"intake_adjustable", 1, 1, PI / 2, 4.5)[0]
 	plane.order_stages()
 	hall.open(VesselDesign.from_dictionary(JSON.parse_string(JSON.stringify(plane.to_dictionary()))))
@@ -1443,10 +1540,12 @@ func test_jet_exhaust_socket() -> void:
 	for fuel in [1.0, 0.1]:
 		var test := facts.core.test_aircraft(Vector3.RIGHT, fuel)
 		check(test.center.y > test.neutral and test.can_balance, "stable and within elevator range")
-	desk.pick(3)
+	var nozzle := desk.design.parts.find_custom(func(p: VesselDesign.Part) -> bool: return p.id == &"afterburner")
+	var motor := desk.design.parts[nozzle].parent
+	desk.pick(nozzle)
 	check_equal(desk.held.parts[0].id, &"afterburner", "separate extension")
 	var points := desk._get_fitting_points()
-	check(points.size() == 1 and points[0].parent == 2 and points[0].name == &"Bottom", "only the jet exhaust")
+	check(points.size() == 1 and points[0].parent == motor and points[0].name == &"Bottom", "only the jet exhaust")
 	desk.drop()
 	check(facts.is_ready() and not facts.core.get_part_state(&"Turbojet").has_reheat, "dry turbojet is usable")
 	check_equal(hall.screen._power_columns.size(), 1, "no boost without extension")

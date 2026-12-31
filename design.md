@@ -1323,7 +1323,7 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 
 `test_stock_airbrake_fit` sweeps the panel hulls against the other parts’ collision shapes in 1° steps, checks the aft chute exit paths and measures panel clearance above a flat runway at 5° nose up with fully compressed main struts. This is not a guarantee on uneven terrain or at higher pitch. `test_stock_airbrake_trim` checks power-off trim at 120 m/s and 300 m with gear up. The centre of mass stayed ahead of the main axle at full, quarter and empty tanks. Runway figures are from scripted boosted departures on the 500 m strip, not minimum takeoff distances. All three also completed the two-stop test; the test pilot eases off during the twins’ initial climb to keep the hop low. A10.6 will compare braking performance on the fitted jets.
 
-**A11 — modular jet air intakes (complete through A11.3; hangar and flight feedback next).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. Finish airbrake balancing and combined landing tests before changing the stock airframes.
+**A11 — modular jet air intakes (complete through A11.5; comparative flights next).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. A10.6–7 remain separate; the A11.0 snapshot preserves the pre-conversion control group.
 
 | Stage | Work and acceptance checks |
 |---|---|
@@ -1332,8 +1332,8 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 | A11.1b | **Complete:** SI-1 wall scoop with recessed duct, orange lip trim and independent convex hull. Verified mirrored installation, independent removal and blueprint reload. |
 | A11.2 | **Complete:** SI-1 half units, dedicated and shared supply, capacity-weighted recovery, proportional fuel and thrust. Tested shutdown, starvation, surplus, separation, docking isolation and reload. |
 | A11.3 | **Complete:** analytical SI-1 mouth, rim and crossflow losses with separate thermal exposure. Verified mirrored moments, asymmetric thermal breakup and solid resistance on disconnected scoops. |
-| A11.4 | **Hangar and flight feedback.** Show jet demand, intake capacity and supply percentage in the hangar. Preview mixed recovery curves at the selected Mach. Warn about insufficient supply in flight only when relevant. No new keys or manual duct routing. |
-| A11.5 | **Stock installations.** Fit two mirrored SI-1s to Peregrine and only the existing nacelle cones to both Ravens. Check wing roots, gear, airbrakes, chute clearances and centre of mass across fuel loads. Leave Skylark unchanged. |
+| A11.4 | **Complete:** stage demand, capacity, supply and Mach-dependent recovery. Pilot warnings follow intake loss under power. No extra controls. |
+| A11.5 | **Complete:** mirrored SI-1s on Peregrine and only the existing nacelle cones on both Ravens. Checked fit, trim, control authority and runway operation. Skylark unchanged. |
 | A11.6 | **Flight tests and balance.** Repeat A11.0 and compare drag at matched speed and attitude separately from acceleration at the new masses. Measure any Raven improvement rather than assuming it. Check Peregrine handling with two scoops and after losing one. |
 | A11.7 | **Regression and documentation.** Verify old name-only saves, custom blueprints and in-flight reloads. Repeat takeoff, approach, combined braking and reboarding checks. Publish comparisons and update the building and flying guides. |
 | A11.x | **Optional later variants.** SI-2 supersonic ramp, SI-3 recessed duct and SI-4 heavy scoop. Only SI-1 is in the initial scope. |
@@ -1412,6 +1412,32 @@ The open scoop contributes its mirrored skin and recessed duct to the thermal pr
 | None | 8.411 | 0.000 |
 
 Each loss removed 15 kg and about 154 N of drag, leaving the cockpit intact. This verifies the failure response, not that normal flight at Mach 0.70 causes overheating. A separate cockpit and tank without a motor gained 1.743 kN of head-on resistance from one solid scoop at the same speed and altitude. Stock designs are unchanged.
+
+##### A11.4 — intake feedback (complete)
+
+![Hangar supply and recovery above, flight warnings below](docs/images/intake-feedback.png)
+
+**Stages.** Demand counts running turbojets. Capacity counts connected units, including surplus wall capacity, not dedicated ducts on stopped engines. The integral fuselage displays its effective supply. Actual supply is capped per engine before averaging. A zero-power stage stays visible for diagnosis but does not qualify as a powered stage for launch. Shortages include advice on how many scoops to install.
+
+**Jet preview.** Recovery is the mean inlet power multiplier at the selected Mach, after supply limits and before density and boost. It can exceed one. A single SI-1 and a shared adjustable cone on one jet give full supply with 0.93× recovery at rest and 1.17× at Mach 2.4. A lone SI-1 instead shows an intake cutoff there. The static launch figures remain unchanged.
+
+**Flight.** The right panel shows an orange `LOW` percentage or red `NO SUPPLY` when a running, fuelled jet requests power in usable air. The row disappears at full supply or zero throttle. A Mach cutoff alone does not indicate missing hardware. Tested after successive thermal failures, alongside the airbrake and chute rows. Stock aircraft were unchanged at A11.4.
+
+##### A11.5 — stock installations (complete)
+
+![Stock Peregrine, Raven and Raven Mk II with their modular intakes](docs/images/intake-stock.jpg)
+
+New ready-made jets use the clean 650 kg fuel tank. Peregrine mounts two linked SI-1s at the 4.70 m station. Each Raven retains one adjustable cone directly on each turbojet, with no fuselage scoops. All three have 100% supply with no excess. Skylark, saved blueprints and older name-only layouts are unchanged.
+
+| Aircraft | Full mass (kg) | Change (kg) | Static dry / boost (kN) | Full-tank trim pitch | Runway left at 12 m |
+|---|---:|---:|---:|---:|---:|
+| Peregrine | 2,443.49 | 0 | 40 / 62 | 1.43° | 215.1 m |
+| Raven | 3,356.51 | −30 | 72 / 111.6 | 1.31° | 229.0 m |
+| Raven Mk II | 3,356.26 | −30 | 72 / 111.6 | 1.42° | 230.4 m |
+
+**Handling.** With the original control settings the new Peregrine lost 581 m recovering from a 30° dive at 340 m/s and retained 12.7°/s left roll one second after release. Increasing elevator travel from 22° to 26° and reducing main-wing dihedral from 3° to 1° gave 444 m and 8.9°/s with attitude hold off. Both manual test groups passed with and without attitude hold. No shared control law or global coefficient changed. A11.6 should distinguish these layout changes from intake-only drag changes.
+
+**Checks.** At 300 m and 120 m/s, all three trimmed power-off with gear up and their centres of mass ahead of the main axle at full, quarter and empty tanks. The hangar found no conflicts after blueprint reload. Airbrakes swept clear of the airframes and chute outlets; minimum ground clearances at 5° flare and full strut compression remained 0.783 m on Peregrine and 0.077 m on both Ravens. Runway figures are scripted boosted departures on the 500 m strip. All three passed the two-stop test. Peregrine and Raven also restarted straight after reboarding.
 
 ### 6.10 Map, manoeuvres and transfers
 

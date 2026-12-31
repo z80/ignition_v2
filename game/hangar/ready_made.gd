@@ -17,14 +17,16 @@ static func get_titles() -> Array:
 
 
 ## Name-only saves predate both brakes. A9 reference flights use chutes alone.
+## Both historical layouts require the original integral-scoop tank and part names.
 static func get_design(title: StringName, with_brake_chutes := true, with_airbrakes := true) -> VesselDesign:
 	var panels := with_airbrakes and with_brake_chutes
+	var tank := &"jet_fuselage_clean" if panels else &"jet_fuselage"
 	if title == &"Raven Mk II":
-		return _raven(true, with_brake_chutes, panels)
+		return _raven(true, with_brake_chutes, panels, tank)
 	if title == &"Raven":
-		return _raven(false, with_brake_chutes, panels)
+		return _raven(false, with_brake_chutes, panels, tank)
 	if title == &"Peregrine":
-		return _peregrine(with_brake_chutes, panels)
+		return _peregrine(with_brake_chutes, panels, tank)
 	if title == &"Skylark":
 		return _skylark()
 	var vessel: Vessel = load(SCENES[title]).instantiate()
@@ -74,23 +76,26 @@ static func _pair(plane: VesselDesign, parent: int, id: StringName, angle: float
 			plane.parts[index].variant = info.on_mount(plane.parts[index].at)
 
 
-static func _peregrine(with_brake_chutes: bool, panels: bool) -> VesselDesign:
+static func _peregrine(with_brake_chutes: bool, panels: bool, tank: StringName) -> VesselDesign:
 	var plane := VesselDesign.new()
 	plane.title = "Peregrine"
 	plane.horizontal = true
 	plane.add(&"jet_cockpit", -1, Transform3D.IDENTITY)
-	var body := plane.attach(&"jet_fuselage", &"Top", 0, &"Bottom")
+	var body := plane.attach(tank, &"Top", 0, &"Bottom")
 	var rear := plane.attach(&"airbrake_2", &"Top", body, &"Bottom") if panels else body
 	var engine := plane.attach(&"turbojet", &"Top", rear, &"Bottom")
 	plane.attach(&"afterburner", &"Top", engine, &"Bottom")
+	# The clean jet needs more elevator authority for dive recovery and
+	# less dihedral to damp the residual roll after stick release.
+	var modular := tank == &"jet_fuselage_clean"
 	_pair(plane, body, &"wing_swept", 0, 3.25 if panels else 3.57, {
-		"span": 4.25, "chord": 3.15, "tip": 1.05, "sweep": 38, "incidence": 1, "dihedral": 3,
+		"span": 4.25, "chord": 3.15, "tip": 1.05, "sweep": 38, "incidence": 1, "dihedral": 1 if modular else 3,
 		"role": 1, "start": 43, "end": 96, "depth": 30, "travel": 12})
 	# Keep the elevator roots behind the moving panels. The longer tail
 	# also moves the engine aft, so shift the wing and main axle with the CG.
 	_pair(plane, engine if panels else body, &"wing_swept", 0, 1.00 if panels else 0.55, {
 		"span": 2.10, "chord": 1.55, "tip": 0.65, "sweep": 39, "incidence": 0,
-		"role": 2, "start": 6, "end": 97, "depth": 44, "travel": 22, "trim": 0})
+		"role": 2, "start": 6, "end": 97, "depth": 44, "travel": 26 if modular else 22, "trim": 0})
 	var tail := plane.put_around(&"wing_swept", body, 1, PI / 2, 0.95)[0]
 	var fin := plane.parts[tail]
 	fin.variant = fin.get_info().resized({"span": 2.2, "chord": 2.4, "tip": 0.85, "sweep": 45,
@@ -100,12 +105,15 @@ static func _peregrine(with_brake_chutes: bool, panels: bool) -> VesselDesign:
 	if with_brake_chutes:
 		# Leave the centreline clear for the fin and afterburner. Balance the pull.
 		_pair(plane, body, &"brake_chute_pod", deg_to_rad(60), 0.25, {})
+	if modular:
+		# Mirror rather than rotating: both canted lips must rake the same way.
+		_pair(plane, body, &"intake_side", 0.0, 4.70, {})
 	plane.order_stages()
 	return plane
 
 
 ## Twin nacelles with shock cones, outboard elevons and canted fins.
-static func _raven(cranked: bool, with_brake_chutes: bool, panels: bool) -> VesselDesign:
+static func _raven(cranked: bool, with_brake_chutes: bool, panels: bool, tank: StringName) -> VesselDesign:
 	var plane := VesselDesign.new()
 	plane.title = "Raven Mk II" if cranked else "Raven"
 	var wing_id := &"wing_cranked" if cranked else &"wing_swept"
@@ -116,7 +124,7 @@ static func _raven(cranked: bool, with_brake_chutes: bool, panels: bool) -> Vess
 	var main_wing := PartCatalogue.get_info(wing_id).resized(dimensions)
 	plane.horizontal = true
 	plane.add(&"jet_cockpit", -1, Transform3D.IDENTITY)
-	var body := plane.attach(&"jet_fuselage", &"Top", 0, &"Bottom")
+	var body := plane.attach(tank, &"Top", 0, &"Bottom")
 	var cone := &"brake_chute_tail" if with_brake_chutes else &"tail_cone"
 	# Open between the nacelles, then restore the cone's upright orientation.
 	var clocking := PI / 4 if panels else 0.0

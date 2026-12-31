@@ -41,6 +41,7 @@ var _goals: VBoxContainer
 var _plan: Button
 var _stages: VBoxContainer
 var _power_columns: Dictionary[Label, Dictionary] = {}
+var _recovery_rows: Dictionary[Label, Dictionary] = {}
 var _preview_mach := 0.0
 var _preview_km := 0.0
 var _tunnel: VBoxContainer
@@ -646,6 +647,7 @@ func open_planner() -> void:
 
 func _refresh_stages() -> void:
 	_power_columns.clear()
+	_recovery_rows.clear()
 	for child in _stages.get_children():
 		child.queue_free()
 	var ships := desk.design.get_ships()
@@ -669,7 +671,7 @@ func _refresh_stages() -> void:
 			title.mouse_filter = Control.MOUSE_FILTER_PASS
 		for order in numbers.size():
 			_make_stage(order, numbers[order], by_stage[numbers[order]], ship)
-	if _power_columns.values().any(func(s: Dictionary) -> bool: return s.jet_count > 0):
+	if not _recovery_rows.is_empty():
 		_make_jet_preview()
 	if is_empty:
 		_label(_stages, "Engines, decouplers and parachutes appear here.", 13, DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -741,6 +743,17 @@ func _refresh_power() -> void:
 	for part in desk.nodes:
 		if part.has_meta(&"inlet_drag"):
 			part.call(&"set_intake_mach", _preview_mach)
+	if not _recovery_rows.is_empty() and (_preview_mach > 0.0 or _preview_km > 0.0):
+		preview[false] = _preview_stages(false)
+	for row: Label in _recovery_rows:
+		var base := _recovery_rows[row]
+		var sample: Dictionary = preview[false].get(base.stage, {}) if preview.has(false) else base
+		var factor: float = sample.get("intake_recovery", 0.0)
+		var cutoff: bool = factor <= 0 and base.air_supply > 0 and not sample.is_empty()
+		row.text = "Recovery   %.2f×   ·   Mach %.1f" % [factor, _preview_mach]
+		if cutoff:
+			row.text = "Intake cutoff   ·   Mach %.1f" % _preview_mach
+		row.add_theme_color_override("font_color", ORANGE if cutoff else DIM)
 	for column: Label in _power_columns:
 		var stage := _power_columns[column]
 		if stage.jet_count > 0 and (_preview_mach > 0.0 or _preview_km > 0.0):
@@ -748,9 +761,9 @@ func _refresh_power() -> void:
 			if not preview.has(boost):
 				preview[boost] = _preview_stages(boost)
 			stage = preview[boost].get(stage.stage, {})
-			if stage.is_empty() or stage.duration <= 0.0:
-				column.text = "0.0 kN\n0.00\n0.00 kg/s\nNo power"
-				continue
+		if stage.is_empty() or stage.duration <= 0.0:
+			column.text = "0.0 kN\n0.00\n0.00 kg/s\nNo power"
+			continue
 		var mass: float = stage.ground_mass - (1.0 - fuel) * stage.ground_fuel
 		var thrust: float = stage.thrust_ground if fuel > 0.0 else 0.0
 		var flow: float = stage.ground_flow if fuel > 0.0 else 0.0
@@ -768,15 +781,26 @@ func _make_stage(order: int, number: int, members: Array, ship: int) -> void:
 	var head := HBoxContainer.new()
 	box.add_child(head)
 	_label(head, "%d." % (order + 1), 15, ORANGE).custom_minimum_size.x = 26.0
-	if ship == 0 and not about.is_empty() and about.thrust_space == 0.0 and about.thrust_ground > 0.0:
-		if about.jet_count > 0:
-			var system := "Integral" if not desk.design.parts.any(func(p: VesselDesign.Part) -> bool: return p.get_info().intake > 0) else "Intake"
-			var bypass := "  ·  Bypass" if about.adjustable > 0.0 else ""
-			var supply := _label(head, "%s supply %d%%%s" % [system, roundi(100.0 * about.air_supply), bypass], 14)
-			supply.tooltip_text = "Each jet needs two SI-1 scoops or one full intake. Nose intakes feed only their own jet. Wall intakes share the remaining demand."
-			supply.mouse_filter = Control.MOUSE_FILTER_PASS
-		else:
-			_label(head, "Static  ·  Sea level  ·  Full throttle", 14)
+	if ship == 0 and facts.jet_stages.has(number):
+		about = facts.jet_stages[number]
+		var fraction: float = about.air_supply
+		var color := RED if fraction <= 0.0 else (ORANGE if fraction < 1.0 else GREEN)
+		var source := "Integral" if about.integral_intakes else "Intake"
+		var supply := _label(head, "%s supply  %d%%" % [source, roundi(100 * fraction)], 14, color)
+		supply.tooltip_text = "One unit per jet. A nose intake serves only its own jet. Each SI-1 supplies half a unit."
+		supply.mouse_filter = Control.MOUSE_FILTER_PASS
+		if about.adjustable > 0.0:
+			_label(head, " · Bypass", 14, DIM)
+		_label(box, "Capacity %.1f   /   Demand %d" % [about.intake_capacity, about.jet_count], 14)
+		if fraction < 1.0:
+			_label(box, "No intake air" if fraction <= 0.0 else "Low supply · reduced thrust", 14, color)
+		var recovery := _label(box, "", 14, DIM)
+		recovery.tooltip_text = "Average jet power factor at the selected Mach, including supply and ram effect, before air density and boost."
+		recovery.mouse_filter = Control.MOUSE_FILTER_PASS
+		_recovery_rows[recovery] = about
+	if ship == 0 and not about.is_empty() and about.thrust_space == 0.0 and (about.thrust_ground > 0.0 or about.jet_count > 0):
+		if about.jet_count == 0:
+			_label(head, "Static  ·  Sea level  ·  Full throttle", 14, DIM)
 		_make_power(box, about)
 	elif not about.is_empty():
 		var strong: float = (about["thrust_ground"] if order == 0 and ship == 0 else about["thrust_space"]) / (about["mass"] * 9.81)

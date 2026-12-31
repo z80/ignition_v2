@@ -1130,6 +1130,9 @@ Array IgnVessel::get_stages(double mach, double height) const {
 		d["ground_fuel"] = info.ground_fuel;
 		d["ground_flow"] = info.ground_flow;
 		d["jet_count"] = info.jets;
+		d["intake_capacity"] = info.intake_capacity;
+		d["integral_intakes"] = info.integral;
+		d["intake_recovery"] = info.recovery / std::max(1, info.jets);
 		d["air_supply"] = info.supply / std::max(1, info.jets);
 		d["adjustable"] = info.adjustable / std::max(1, info.jets);
 		d["mass"] = info.mass;
@@ -1182,6 +1185,9 @@ Dictionary IgnVessel::get_instruments(IgnWorldView *world) const {
 	const ign::AirState air = engine_air(world, f);
 	const auto relative = vessel.q.conjugate() * (f.motion.v - air.velocity);
 	d["air_velocity"] = to_godot(relative);
+	if (controls.throttle > 0.0) {
+		d["air_supply"] = vessel.flight_air_supply(air, relative.y);
+	}
 	const double forward = relative.y;
 	double strongest = 0.0, total_fuel = 0.0, total_capacity = 0.0;
 	bool installed = false, reheat = false;

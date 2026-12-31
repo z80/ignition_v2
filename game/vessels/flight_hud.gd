@@ -134,7 +134,7 @@ func _draw() -> void:
 
 	var right := size.x - 270 * s
 	var rows: Array[Dictionary] = []
-	for line: Dictionary in [airbrake_line(pilot.vessel), brake_chute_line(pilot.vessel)]:
+	for line: Dictionary in [intake_line(i), airbrake_line(pilot.vessel), brake_chute_line(pilot.vessel)]:
 		if not line.is_empty():
 			rows.append(line)
 	if pilot.vessel.aircraft:
@@ -155,7 +155,7 @@ func _draw() -> void:
 		_text(Vector2(right + 12 * s, row), "Orbit speed", 15 * s, DIM)
 		_text(Vector2(right + 104 * s, row), speed(i["orbit_speed"]), 19 * s, PALE, HORIZONTAL_ALIGNMENT_RIGHT, 144 * s)
 
-		_draw_brake_rows(s, right, 152, rows)
+		_draw_status_rows(s, right, 152, rows)
 		_draw_plan(s, right, 146 + extra)
 
 	# Time, top left.
@@ -530,6 +530,16 @@ func _draw_bar(rect: Rect2, part: float, color: Color, s: float) -> void:
 	draw_rect(Rect2(rect.position.x, rect.end.y - high, rect.size.x, high), color)
 
 
+## A11.4: the core reports a shortage only under power on a fuelled jet.
+static func intake_line(instruments: Dictionary) -> Dictionary:
+	var supply: float = instruments.get("air_supply", 1.0)
+	if supply >= 1.0:
+		return {}
+	if supply <= 0.0:
+		return {"label": "Intake air", "status": "NO SUPPLY", "color": Color(1.0, 0.4, 0.3)}
+	return {"label": "Intake air", "status": "LOW  %d%%" % clampi(roundi(supply * 100), 1, 99), "color": ORANGE}
+
+
 static func airbrake_line(ship: Vessel) -> Dictionary:
 	var travel := ship.airbrake_extension()
 	if travel < 0.0:
@@ -573,7 +583,7 @@ static func brake_chute_line(ship: Vessel) -> Dictionary:
 	return {"label": label, "status": status, "color": color}
 
 
-func _draw_brake_rows(s: float, right: float, row: float, rows: Array[Dictionary]) -> void:
+func _draw_status_rows(s: float, right: float, row: float, rows: Array[Dictionary]) -> void:
 	var width := 236 * s
 	for line in rows:
 		var status_width := _font.get_string_size(line.status, HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(int(15 * s), 1)).x
@@ -603,7 +613,7 @@ func _draw_aircraft(s: float, right: float, i: Dictionary, rows: Array[Dictionar
 			var warn: bool = ship.gear_up and i.ground_height < 100 and i.vertical_speed < -1
 			var gear := "LOWER GEAR" if warn else ("UP" if ship.gear_up else "DOWN")
 			_text(Vector2(right + 12 * s, 230 * s), "%s   Wheels   %s" % [Actions.label(&"legs"), gear], 15 * s, ORANGE if warn else PALE)
-	_draw_brake_rows(s, right, 259 if jet else 152, rows)
+	_draw_status_rows(s, right, 259 if jet else 152, rows)
 	var row := 36 * s
 	for pair: Array in [["Heading", "%03d°" % (roundi(heading) % 360)], ["Bank", "%+.1f°" % rad_to_deg(roll)],
 			["Angle of attack", alpha], ["Above ground", "%.1f m" % i.ground_height]]:

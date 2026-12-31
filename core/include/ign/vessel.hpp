@@ -248,6 +248,8 @@ public:
 		double recovery = 0.0, supply = 0.0, adjustable = 0.0;
 	};
 	Inlet inlet(int engine, double mach) const;
+	// Only engines that could run with an intake belong in the pilot warning.
+	double flight_air_supply(const AirState &air, double forward) const;
 	int intake_owner(int intake) const; // Directly connected motor, or -1 for a separate intake.
 	bool open_intake(int intake) const; // Direct inlet or a shared duct on a powered airframe.
 	int exhaust_extension(int engine) const; // Terminal nozzle if fitted, otherwise -1.
@@ -268,6 +270,8 @@ public:
 		double ground_mass = 0.0, ground_fuel = 0.0; // kg at ignition, including all tanks.
 		int jets = 0;
 		double supply = 0.0, adjustable = 0.0;
+		double intake_capacity = 0.0, recovery = 0.0;
+		bool integral = false;
 		double ground_flow = 0.0; // kg/s at ignition, engines with reachable fuel only.
 	};
 	// First the one that burns now. Stages follow as soon as their time has come, so boosters fall off

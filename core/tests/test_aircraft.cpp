@@ -543,6 +543,38 @@ TEST_CASE("aircraft: fractional side intakes meter thrust, reheat and fuel until
 	CHECK_FALSE(v.parts[1].burns);
 }
 
+TEST_CASE("aircraft: intake feedback separates capacity, recovery and power availability") {
+	Vessel v = jet_plane();
+	CHECK(v.stages()[0].integral);
+	v.parts[0].integral_intakes = false;
+	CHECK(v.flight_air_supply(air, 0) == 0);
+	CHECK(v.flight_air_supply({}, 0) == 1); // Not an intake warning in vacuum.
+	CHECK(v.flight_air_supply(air, -100) == 1);
+	VesselPart scoop;
+	scoop.parent = 0;
+	scoop.intake = VesselPart::Side;
+	v.parts.push_back(scoop);
+	CHECK(v.flight_air_supply(air, 0) == 0.5);
+	v.parts[0].fuel = 0;
+	CHECK(v.flight_air_supply(air, 0) == 1);
+	v.parts[0].fuel = 30;
+	v.parts[1].running = false;
+	CHECK(v.flight_air_supply(air, 0) == 1);
+	v.parts[1].running = true;
+	v.parts.push_back(scoop);
+	CHECK(v.flight_air_supply(air, 2.4 * air.sound) == 1);
+	CHECK(v.stage_estimates(false, false, air, 2.4)[0].recovery == 0);
+	v.parts[4].intake = VesselPart::Adjustable;
+	const auto mixed = v.stage_estimates(false, false, air, 2.4)[0];
+	CHECK(mixed.jets == 1);
+	CHECK(mixed.intake_capacity == 1.5);
+	CHECK(mixed.supply == 1.0);
+	CHECK(mixed.recovery == doctest::Approx(v.inlet(1, 2.4).recovery));
+	v.parts[4].member = 2;
+	CHECK(v.stages()[0].intake_capacity == 0.5);
+	CHECK(v.flight_air_supply(air, 0) == 0.5);
+}
+
 TEST_CASE("aircraft: shared intake capacity follows demand, direct ownership and member boundaries") {
 	Vessel v = jet_plane();
 	v.parts[0].integral_intakes = false;
