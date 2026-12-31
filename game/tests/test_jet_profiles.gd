@@ -446,7 +446,6 @@ func _check_airbrake_pose(part: RocketPart, extension: float) -> void:
 		check(rod.basis.is_equal_approx(barrel.basis), "rod slides along barrel")
 
 
-## A10.5: trim the new stock aircraft at three tank levels.
 ## A11.2: use the actual part catalogue, staged preview and flight engine.
 ## Restore progressively damaged saves onto a fresh, fully equipped airframe.
 func test_modular_intake_supply() -> void:
@@ -492,6 +491,120 @@ func test_modular_intake_supply() -> void:
 			state.parts = state.parts.filter(func(p: Dictionary) -> bool: return p.name != lost_name)
 			design.remove([lost])
 	plane.free()
+
+
+## A11.3: isolate the connected pair from the rest of the airframe, then
+## exercise the real thermal breakup path, not just removal in the editor.
+func test_modular_intake_damage() -> void:
+	const HEIGHT := 1500.0
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, HEIGHT - world.get_height_of(Vector3.ZERO))
+	var fleet: Array = JSON.parse_string(FileAccess.get_file_as_string("res://tests/a10_jets.json"))
+	var design := VesselDesign.from_dictionary(fleet[0])
+	design.parts[1].id = &"jet_fuselage_clean"
+	ReadyMade._pair(design, 1, &"intake_side", 0.0, 4.70, {})
+	var right := StringName(design.parts[-2].name)
+	var left := StringName(design.parts[-1].name)
+	var plane := await _prepare_gear_up(design)
+	var core := plane.core
+	var scoop := plane.get_part(right)
+	var spec := scoop.describe(plane._place_of(scoop))
+	var throat: float = PI * spec.mouth_radius * spec.mouth_radius
+	var lip: float = PI * spec.lip_radius * spec.lip_radius
+	check(throat > 0.09 and throat < lip and lip < 0.20, "SI-1 projected throat and lip")
+	var openings := core.get_open_nacelles()
+	check(openings.has(left) and openings.has(right), "connected pair opens without throttle")
+	var hangar := Node3D.new()
+	var facts := RocketFacts.new()
+	facts.read(design, design.build_parts(hangar))
+	while not facts.core.is_shape_ready():
+		await tree.process_frame
+	# The hangar includes wheels. Match the whole geometry before comparing
+	# exposure: changing gear alters the bounds of the projection grid.
+	plane.gear_up = false
+	plane._update_shape()
+	while not core.is_shape_ready():
+		await tree.process_frame
+	var preview := facts.core.get_exposed_areas(Vector3.DOWN)
+	var deployed := core.get_exposed_areas(Vector3.DOWN)
+	check_near(deployed[right], preview[right], 0.005, "hangar and flight exposure")
+	hangar.free()
+	plane.gear_up = true
+	plane._update_shape()
+	while not core.is_shape_ready():
+		await tree.process_frame
+	var front := core.get_exposed_areas(Vector3.DOWN)
+	check(front[right] > 0.05, "open intake still intercepts heat")
+	check_near(front[right], front[left], 0.002, "mirrored frontal exposure")
+	var radius := world.get_body_def().radius_km * 1000.0 + HEIGHT
+	core.activate_stage()
+	core.throttle = 0.0
+	core.hold = IgnVessel.HOLD_OFF
+	_forces(core, 340.0, 0.0, 0.0, radius)
+	core.get_push(world, 0.1)
+	var warm := core.get_part_state(right)
+	check(warm.temperature > 293.15 and warm.aero_flux > 0.0, "recess receives aerodynamic heating")
+	check_near(warm.aero_flux, core.get_part_state(left).aero_flux, 2.0, "mirrored heat flux")
+	for flow: Vector3 in [Vector3.LEFT, Vector3.RIGHT]:
+		var side := core.get_exposed_areas(flow)
+		check((side[left] - side[right]) * flow.x > 0, "windward scoop shields the opposite side")
+	var drag := PackedFloat64Array()
+	var thrust := PackedFloat64Array()
+	var mass := core.get_mass()
+	var removed := 0
+	for lost: StringName in [right, left, &""]:
+		while not core.is_shape_ready():
+			await tree.process_frame
+		core.throttle = 0.0
+		drag.append(-_forces(core, START_SPEED, 0.0, 0.0, radius).x)
+		core.throttle = 1.0
+		_forces(core, START_SPEED, 0.0, 0.0, radius)
+		thrust.append(core.get_instruments(world).jet_thrust)
+		if lost == &"":
+			break
+		var snapshot := core.write()
+		for part: Dictionary in snapshot.parts:
+			if part.name == String(lost):
+				part.temperature = core.get_part_state(lost).failure_temperature + 1.0
+		core.read(snapshot)
+		check(core.overheated(), "test fault reaches thermal failure threshold")
+		plane._break_hot_parts()
+		removed += 1
+		check(plane.is_ship() and not core.overheated(), "surviving cockpit retained")
+		check(not core.get_part_names().has(String(lost)), "failed scoop removed")
+		check_near(core.get_mass(), mass - 15.0 * removed, 0.01, "only the failed intake lost")
+	check(thrust[0] > 0.0, "full air supply before breakup")
+	check_near(thrust[1], 0.5 * thrust[0], 0.1, "half thrust on surviving scoop")
+	check_near(thrust[2], 0.0, 0.01, "no thrust after second loss")
+	var pressure: float = core.get_instruments(world).air_pressure
+	var expected := pressure * (0.035 * throat + 0.08 * (lip - throat))
+	print("A11.3 SI-1 throat %.5f lip %.5f exposure %.5f m² flux %.1f W/m², drag %s N, thrust %s N" % [
+		throat, lip, front[right], warm.aero_flux, drag, thrust])
+	for i in 2:
+		check_near(drag[i] - drag[i + 1], expected, 1.0, "one analytical inlet loss, no extra solid drag")
+	plane.free()
+
+
+## A wall scoop without a turbojet reverts to its solid exterior for both
+## pressure and heat. Compare the same tank with and without the scoop.
+func test_modular_intake_disconnected() -> void:
+	const HEIGHT := 1500.0
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, HEIGHT - world.get_height_of(Vector3.ZERO))
+	var design := VesselDesign.new()
+	design.add(&"jet_cockpit", -1, Transform3D.IDENTITY)
+	var body := design.attach(&"jet_fuselage_clean", &"Top", 0, &"Bottom")
+	var bare := await _prepare_gear_up(design.duplicate())
+	var index := design.put_around(&"intake_side", body, 1, 0, 4.70)[0]
+	var fitted := await _prepare_gear_up(design)
+	var name := StringName(design.parts[index].name)
+	check(not fitted.core.get_open_nacelles().has(name), "no motor to supply")
+	check(fitted.core.get_exposed_areas(Vector3.DOWN)[name] > 0.05, "solid scoop still exposed to heat")
+	var extra := _axial_drag_kn(fitted.core, START_SPEED, HEIGHT) - _axial_drag_kn(bare.core, START_SPEED, HEIGHT)
+	print("A11.3 disconnected scoop adds %.3f kN on the unpowered tank" % extra)
+	check(extra > 0.0, "solid scoop contributes pressure drag")
+	bare.free()
+	fitted.free()
 
 
 ## A11.0: saved A10.5 blueprints, independent of future ReadyMade changes.
@@ -570,6 +683,7 @@ func _axial_drag_kn(core: IgnVessel, speed: float, height: float) -> float:
 	return drag / 1000.0
 
 
+## A10.5: trim the new stock aircraft at three tank levels.
 func test_stock_airbrake_trim() -> void:
 	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
 	var elevation := world.get_height_of(Vector3.ZERO)

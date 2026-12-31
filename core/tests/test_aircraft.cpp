@@ -687,6 +687,51 @@ TEST_CASE("aircraft: nacelle openings follow the physical joint, not shared supp
 	}
 }
 
+TEST_CASE("aircraft: SI-1 inlet losses and moments track the surviving connected scoops") {
+	Vessel v = jet_plane();
+	v.parts[0].integral_intakes = false;
+	v.parts[1].running = false; // Drag depends on the connection, not throttle.
+	VesselPart scoop;
+	scoop.parent = 0;
+	scoop.intake = VesselPart::Side;
+	scoop.radius = 0.23;
+	scoop.mouth_radius = 0.18;
+	scoop.lip_radius = 0.22;
+	scoop.dry_mass = 15;
+	scoop.center = { 0.7, 1.5, 0 };
+	v.parts.push_back(scoop);
+	scoop.center.x = -0.7;
+	v.parts.push_back(scoop);
+	const double scoop_area = pi * (0.035 * 0.18 * 0.18 + 0.08 * (0.22 * 0.22 - 0.18 * 0.18));
+	for (double mach : { 0.5, 1.0, 1.2 }) {
+		v.flight.motion.v = { 0, mach * air.sound, 0 };
+		const auto pair = v.forces(air, stick(), v.mass(), 0);
+		// Remove the terminal nozzle's force and its lever about the shifted CG.
+		Vessel bare = v;
+		bare.parts.resize(3);
+		const double outlet = -bare.forces(air, stick(), bare.mass(), 0).force.y;
+		const double drag = pair.pressure * mach_factor(mach) * scoop_area;
+		CHECK(-pair.force.y - outlet == doctest::Approx(2 * drag));
+		CHECK(pair.torque.z == doctest::Approx(0));
+		for (int lost : { 3, 4 }) {
+			Vessel one = v;
+			one.parts.erase(one.parts.begin() + lost);
+			const auto mass = one.mass();
+			const auto single = one.forces(air, stick(), mass, 0);
+			CHECK(-single.force.y - outlet == doctest::Approx(drag));
+			CHECK(single.torque.z - outlet * mass.center.x == doctest::Approx(-drag * (one.parts[3].center.x - mass.center.x)));
+		}
+	}
+	v.flight.motion.v = { 100, 0, 0 };
+	const auto side = v.forces(air, stick(), v.mass(), 0);
+	CHECK(-side.force.x == doctest::Approx(side.pressure * pi * 0.23 * 0.23));
+	CHECK(v.forces({}, stick(), v.mass(), 0).force.length() == 0);
+	v.parts[1].member = 2;
+	CHECK_FALSE(v.open_intake(3));
+	CHECK_FALSE(v.open_intake(4));
+	CHECK(v.forces(air, stick(), v.mass(), 0).force.length() == 0); // No analytical loss on a solid scoop.
+}
+
 TEST_CASE("aircraft: nacelle drag charges one inlet, one terminal outlet and their rims") {
 	Vessel v = jet_plane();
 	VesselPart intake;

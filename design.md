@@ -1323,7 +1323,7 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 
 `test_stock_airbrake_fit` sweeps the panel hulls against the other parts’ collision shapes in 1° steps, checks the aft chute exit paths and measures panel clearance above a flat runway at 5° nose up with fully compressed main struts. This is not a guarantee on uneven terrain or at higher pitch. `test_stock_airbrake_trim` checks power-off trim at 120 m/s and 300 m with gear up. The centre of mass stayed ahead of the main axle at full, quarter and empty tanks. Runway figures are from scripted boosted departures on the 500 m strip, not minimum takeoff distances. All three also completed the two-stop test; the test pilot eases off during the twins’ initial climb to keep the hop low. A10.6 will compare braking performance on the fitted jets.
 
-**A11 — modular jet air intakes (complete through A11.2; scoop drag and heating next).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. Finish airbrake balancing and combined landing tests before changing the stock airframes.
+**A11 — modular jet air intakes (complete through A11.3; hangar and flight feedback next).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. Finish airbrake balancing and combined landing tests before changing the stock airframes.
 
 | Stage | Work and acceptance checks |
 |---|---|
@@ -1331,7 +1331,7 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 | A11.1a | **Complete:** clean jet fuselage with cylindrical skin, wind mesh and collision shape. Preserved sockets, wall mounting and the original integral-scoop part for existing aircraft. |
 | A11.1b | **Complete:** SI-1 wall scoop with recessed duct, orange lip trim and independent convex hull. Verified mirrored installation, independent removal and blueprint reload. |
 | A11.2 | **Complete:** SI-1 half units, dedicated and shared supply, capacity-weighted recovery, proportional fuel and thrust. Tested shutdown, starvation, surplus, separation, docking isolation and reload. |
-| A11.3 | **Drag, heating and intake loss.** Use A8.2 analytical inlet and crossflow resistance at each scoop, with separate thermal exposure. Check mirrored moments, asymmetric loss and restored solid drag on disconnected parts. Never charge both solid frontal drag and inlet loss. |
+| A11.3 | **Complete:** analytical SI-1 mouth, rim and crossflow losses with separate thermal exposure. Verified mirrored moments, asymmetric thermal breakup and solid resistance on disconnected scoops. |
 | A11.4 | **Hangar and flight feedback.** Show jet demand, intake capacity and supply percentage in the hangar. Preview mixed recovery curves at the selected Mach. Warn about insufficient supply in flight only when relevant. No new keys or manual duct routing. |
 | A11.5 | **Stock installations.** Fit two mirrored SI-1s to Peregrine and only the existing nacelle cones to both Ravens. Check wing roots, gear, airbrakes, chute clearances and centre of mass across fuel loads. Leave Skylark unchanged. |
 | A11.6 | **Flight tests and balance.** Repeat A11.0 and compare drag at matched speed and attitude separately from acceleration at the new masses. Measure any Raven improvement rather than assuming it. Check Peregrine handling with two scoops and after losing one. |
@@ -1379,7 +1379,7 @@ All six runs finished without impact, overheating or fuel exhaustion. Maximum al
 
 **Hangar → Engines.** The 15 kg SI-1 (`intake_side`) mounts on a wall, not a stack socket. For the original Peregrine fit, enable Mirror and place the right scoop 4.70 m forward of the clean tank’s aft socket, on the horizontal side centreline. Both contact hulls match the integral pair. The tank and two scoops together retain the original 275 kg dry mass and price of 390. Mirrored parts move and come off together; place with Mirror off for independent removal.
 
-**Scope.** The installed views are fit checks, not new stock aircraft. The SI-1 contributes mass, collision and ordinary mesh resistance. A11.2 adds supply; A11.3 will replace the solid pressure surface of a working scoop with analytical drag and separate thermal exposure. The A11.0 reference fleet reproduced all six powered runs with the original parts.
+**Scope.** The installed views are fit checks, not new stock aircraft. The SI-1 has independent mass and collision. A11.2 supplies the engine; A11.3 separates opening resistance from thermal exposure. The A11.0 reference fleet reproduced all six powered runs with the original parts.
 
 ##### A11.2 — fractional intake capacity and engine air supply (complete)
 
@@ -1396,6 +1396,22 @@ Each SI-1 provides 0.5 units on the standard curve. Standard circular, fixed and
 These are full-throttle, static sea-level values with an aligned afterburner. Core tests cover up to four scoops, mixed curves, separate members, shutdown and loss of the final scoop. `test_modular_intake_supply` checks the dry figures and compares the hangar prediction at 300 m with thrust and actual fuel drain after reloading two, one and zero surviving scoops.
 
 Only the original `jet_fuselage` carries the integral-supply flag. On its member, fitting a separate system replaces the original supply as before. The clean body and bare turbojets never gain free air on removal or reload. Existing custom builds that relied on free air without either the original body or an intake now need an intake.
+
+##### A11.3 — SI-1 aerodynamics, heating and damage (complete)
+
+An SI-1 connected to a turbojet on its own vessel member uses the A8.2 inlet model even with the engine off. Project the rounded throat and widest lip rings along the duct axis, clipping their inboard vertices to the fuselage skin. Their equivalent areas are 0.10497 and 0.15370 m². Use the standard 0.035 inlet coefficient, 0.08 rim term and existing housing crossflow model. Apply the force at each part centre. Half-unit engine capacity does not halve drag again. Mirrored scoops cancel axial yaw; a lone scoop produces a moment toward its side.
+
+The open scoop contributes its mirrored skin and recessed duct to the thermal projection only. Without a connected motor it returns to ordinary solid pressure and thermal geometry, with no analytical inlet charge. The hangar and flight tests compare identical gear positions because wheel geometry changes the bounds of the exposure grid. At 1,500 m and Mach 1 head-on, the gear-up test pair intercepted about 0.235 m² per scoop with initial skin-averaged heating of 1,963 W/m² each. In crossflow the windward scoop received more exposure.
+
+**Forced thermal failure test.** On a modular Peregrine fixture, raise one scoop at a time above its existing failure threshold and run the normal breakup and shape rebuild. Sample at 1,500 m, Mach 0.70, gear up, neutral controls and zero pitch. Measure resistance with throttle closed and thrust separately at full dry power.
+
+| Surviving SI-1s | Whole-aircraft resistance (kN) | Dry thrust (kN) |
+|---|---:|---:|
+| Two | 8.719 | 28.228 |
+| One | 8.565 | 14.114 |
+| None | 8.411 | 0.000 |
+
+Each loss removed 15 kg and about 154 N of drag, leaving the cockpit intact. This verifies the failure response, not that normal flight at Mach 0.70 causes overheating. A separate cockpit and tank without a motor gained 1.743 kN of head-on resistance from one solid scoop at the same speed and altitude. Stock designs are unchanged.
 
 ### 6.10 Map, manoeuvres and transfers
 

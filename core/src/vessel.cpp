@@ -608,9 +608,10 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 		};
 		for (int i = 0; i < static_cast<int>(parts.size()); ++i) {
 			const VesselPart &p = parts[i];
-			// Side scoops still use their solid wind mesh until the A11.3 drag pass.
-			if (p.intake != VesselPart::None && p.intake != VesselPart::Side && open_intake(i)) {
-				const double cd = p.intake == VesselPart::Standard ? 0.035 : (p.intake == VesselPart::Fixed ? 0.041 : 0.048);
+			if (p.intake != VesselPart::None && open_intake(i)) {
+				// SI-1 shares the standard recovery and loss coefficient. Its smaller
+				// projected opening already sets the area; don't scale by supply again.
+				const double cd = p.intake == VesselPart::Adjustable ? 0.048 : (p.intake == VesselPart::Fixed ? 0.041 : 0.035);
 				opening_drag(p, cd, true);
 			}
 			if (p.turbojet) {

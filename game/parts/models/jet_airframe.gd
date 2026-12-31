@@ -52,6 +52,8 @@ const INTAKE := [
 
 @export var form := Form.COCKPIT
 
+# Equivalent circular radii of the SI-1 throat and outer lip, cached with its mesh.
+static var _scoop_opening := Vector2.ZERO
 static var _spikes: Dictionary[int, ArrayMesh] = {}
 static var _skins: Dictionary[int, ArrayMesh] = {}
 static var _jackets: Dictionary[int, PackedVector3Array] = {}
@@ -73,6 +75,8 @@ func describe(place: Transform3D) -> Dictionary:
 		part["integral_intakes"] = true
 	elif form == Form.SIDE:
 		part["intake"] = 4 # VesselPart::Side, wall-only and half a standard unit.
+		part["mouth_radius"] = _scoop_opening.x
+		part["lip_radius"] = _scoop_opening.y
 	elif _is_axial_intake():
 		part["intake"] = form - Form.STANDARD + 1
 		var opening := STANDARD_MOUTH if form == Form.STANDARD else DUCT_MOUTH
@@ -91,7 +95,7 @@ func set_intake_mach(mach: float) -> void:
 
 
 func wind_faces_of(model: MeshInstance3D, open_joint := false) -> PackedVector3Array:
-	if _is_axial_intake():
+	if form == Form.SIDE or _is_axial_intake():
 		# Active ducts already have analytical drag. A disconnected intake is a solid part.
 		return PackedVector3Array() if open_joint else model.mesh.get_faces()
 	if form == Form.AFTERBURNER and not open_joint:
@@ -142,6 +146,7 @@ func _build_skin() -> void:
 		var origin := Vector3(SCOOP_SKIN_RADIUS + wall_distance, INTAKE[0].x, 0)
 		_hulls[form] = _build_intake(surface, 1, origin)
 		_finish_skin(surface, origin)
+		_heat_skins[form] = _skins[form].get_faces()
 		return
 	var stations := NOSE
 	match form:
@@ -278,6 +283,19 @@ func _build_spike() -> void:
 	_spikes[form] = surface.commit()
 
 
+# Project the rounded rectangle along the duct axis. Clip the inboard
+# points to the host cylinder so buried lip material adds no frontal area.
+static func _scoop_radius(ring: PackedVector3Array, origin: Vector3) -> float:
+	var outline := PackedVector2Array()
+	for point in ring:
+		var skin := sqrt(SCOOP_SKIN_RADIUS * SCOOP_SKIN_RADIUS - point.z * point.z)
+		outline.append(Vector2(maxf(point.x + origin.x, skin), point.z))
+	var twice_area := 0.0
+	for i in outline.size():
+		twice_area += outline[i - 1].cross(outline[i])
+	return sqrt(absf(twice_area) / TAU)
+
+
 func _build_intake(surface: SurfaceTool, side: int, origin := Vector3.ZERO) -> ConvexPolygonShape3D:
 	var skin_radius := SCOOP_SKIN_RADIUS if form == Form.SIDE else radius
 	var contacts := PackedVector3Array()
@@ -297,6 +315,11 @@ func _build_intake(surface: SurfaceTool, side: int, origin := Vector3.ZERO) -> C
 			ring.append(p)
 			if k <= 5 and i % 2 == 0:
 				contacts.append(p)
+		if form == Form.SIDE:
+			if k == 3: # Widest part of the rolled lip.
+				_scoop_opening.y = _scoop_radius(ring, origin)
+			elif k == 6: # First ring inside the duct.
+				_scoop_opening.x = _scoop_radius(ring, origin)
 		var finish := Finish.SCOOP if k <= 5 else Finish.DUCT
 		surface.set_uv2(Vector2(finish, 0))
 		if form == Form.SIDE and k == 0:
