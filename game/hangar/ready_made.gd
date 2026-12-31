@@ -96,15 +96,17 @@ static func _peregrine(with_brake_chutes: bool, panels: bool, tank: StringName) 
 	_pair(plane, engine if panels else body, &"wing_swept", 0, 1.00 if panels else 0.55, {
 		"span": 2.10, "chord": 1.55, "tip": 0.65, "sweep": 39, "incidence": 0,
 		"role": 2, "start": 6, "end": 97, "depth": 44, "travel": 26 if modular else 22, "trim": 0})
-	var tail := plane.put_around(&"wing_swept", body, 1, PI / 2, 0.95)[0]
+	# The dorsal fin and twin housings share the fixed jet jacket behind the AB-2.
+	var tail_mount := engine if modular else body
+	var tail := plane.put_around(&"wing_swept", tail_mount, 1, PI / 2, 1.35 if modular else 0.95)[0]
 	var fin := plane.parts[tail]
 	fin.variant = fin.get_info().resized({"span": 2.2, "chord": 2.4, "tip": 0.85, "sweep": 45,
-		"role": 3, "start": 9, "depth": 36, "travel": 16 if panels else 18}).on_mount(fin.at)
+		"role": 3, "start": 9, "depth": 36, "travel": 24 if modular else 18}).on_mount(fin.at)
 	_pair(plane, body, &"main_gear", -PI / 4, 1.65 if panels else 2.05, {})
 	plane.put_around(&"nose_gear", 0, 1, -PI / 2, 1.05)
 	if with_brake_chutes:
 		# Leave the centreline clear for the fin and afterburner. Balance the pull.
-		_pair(plane, body, &"brake_chute_pod", deg_to_rad(60), 0.25, {})
+		_pair(plane, tail_mount, &"brake_chute_pod", deg_to_rad(60), 0.65 if modular else 0.25, {})
 	if modular:
 		# Mirror rather than rotating: both canted lips must rake the same way.
 		_pair(plane, body, &"intake_side", 0.0, 4.70, {})

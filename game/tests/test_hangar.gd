@@ -1363,8 +1363,14 @@ func test_brake_chute_fit() -> void:
 			check_equal(design.get_twins(mounts[0]), mounts, "move or remove both pods together")
 			check(right.mirror_pair and left.mirror_pair and not right.reflected and left.reflected, "linked by reflection")
 			check(left.at.is_equal_approx(VesselDesign.mirror_at(right.at)), "symmetric about fuselage")
-			var body := design.parts[1]
-			var at := VesselDesign.on_wall(body.at, deg_to_rad(60), 0.25, body.get_info().radius + 0.025)
+			var jacket := design.parts[right.parent]
+			check(jacket.id == &"turbojet" and left.parent == right.parent, "both pods on the fixed jet jacket")
+			var fin_index := design.parts.find_custom(func(p: VesselDesign.Part) -> bool:
+				return p.get_info().wing.get("role") == 3)
+			var fin := design.parts[fin_index]
+			check(fin.parent == right.parent, "rudder on the same aft section")
+			check_near((jacket.at.affine_inverse() * fin.at).origin.y, 1.35, 0.0001, "aft fin station")
+			var at := VesselDesign.on_wall(jacket.at, deg_to_rad(60), 0.65, jacket.get_info().radius + 0.025)
 			check(right.at.is_equal_approx(at), "right shoulder including 25 mm standoff")
 			old.put_around(&"brake_chute_pod", 1, 1, PI / 2, 0.25)
 			check(not old.find_conflicts().is_empty(), "centreline pod fouls fin")
@@ -1399,7 +1405,7 @@ func test_brake_chute_fit() -> void:
 			var housing := design.parts[index]
 			var outlet: Vector3 = housing.at * parts[index].get_node("Hatch").position
 			check_equal(housing.id, &"brake_chute_pod" if pods else &"brake_chute_tail", title)
-			check(housing.stage < 0 and (housing.parent == 1 if pods else design.parts[housing.parent].id == &"airbrake_4"), title + ": attached and unstaged")
+			check(housing.stage < 0 and design.parts[housing.parent].id == (&"turbojet" if pods else &"airbrake_4"), title + ": attached and unstaged")
 			check(exposed.get(housing.name, 0.0) > 0.01, title + ": housing exposed from aft")
 			query.transform = plane.global_transform * Transform3D(housing.at.basis, outlet - housing.at.basis.y * 2.04)
 			check(space.intersect_shape(query).is_empty(), title + ": clear path aft of hatch")

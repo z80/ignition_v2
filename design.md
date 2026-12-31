@@ -1439,6 +1439,14 @@ New ready-made jets use the clean 650 kg fuel tank. Peregrine mounts two linked 
 
 **Checks.** At 300 m and 120 m/s, all three trimmed power-off with gear up and their centres of mass ahead of the main axle at full, quarter and empty tanks. The hangar found no conflicts after blueprint reload. Airbrakes swept clear of the airframes and chute outlets; minimum ground clearances at 5° flare and full strut compression remained 0.783 m on Peregrine and 0.077 m on both Ravens. Runway figures are scripted boosted departures on the 500 m strip. All three passed the two-stop test. Peregrine and Raven also restarted straight after reboarding.
 
+##### Peregrine tail revision before A11.6
+
+![Peregrine before and after moving its fin and brake chute pods aft](docs/images/peregrine-aft.jpg)
+
+The current ready-made Peregrine moves the vertical fin and mirrored chute pods 2.40 m aft onto the fixed turbojet jacket behind the AB-2. The fin mounts 1.35 m forward of the jacket’s rear socket, the pods 0.65 m forward at the original shoulder angles. The airbrake sweep and both chute exit corridors remain clear. Saved aircraft and the A11.0 control group retain their original mounts.
+
+At 340 m/s the original 16° rudder travel no longer met the manual track-change test. With 24° travel, both directions pass with attitude hold on and off. Full-tank centre of mass moved 0.103 m aft; the centre remains ahead of the main axle even when empty. Full-tank trim pitch is now 1.37° and the boosted departure reached 12 m with 237.1 m of runway left. Use this revision for A11.6, distinguishing the tail change from the intake-only comparison.
+
 ### 6.10 Map, manoeuvres and transfers
 
 ![Transfer planner prototype](docs/images/transfer_prototype.png)
