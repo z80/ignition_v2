@@ -1093,7 +1093,7 @@ All 72 original 10°/15° dives per mode recovered (previously 69 off and 23 on)
 
 **Stopping targets.** From 50 m/s, aim for 100–150 m with chute and wheel brakes together and at least 35% less distance than wheel brakes alone. Measure from the brake command, including inflation time. Check that the aircraft remains controllable and the canopy clears the tail.
 
-**Later:** A10 covers conventional airbrakes after the parachutes are ready. A9 does not include automatic touchdown deployment, manual repacking, consumables, canopy damage, flaps, spoilers or thrust reversers.
+**Scope:** A10 below covers conventional airbrakes. A9 does not include automatic touchdown deployment, manual repacking, consumables, canopy damage, flaps, spoilers or thrust reversers.
 
 ##### A9.0 — jet rollout baseline (complete)
 
@@ -1220,6 +1220,38 @@ These are measurements from one run. Roll starts at wheel contact. Height and ru
 |---|---:|---:|---:|
 | Peregrine | 172.71° | 0.01° | 50.24 m |
 | Raven | 179.92° | 0.01° | 50.34 m |
+
+**A10 — retractable fuselage airbrakes (planned).** Give the pilot a way to slow down throughout descent and final approach without committing to a brake chute. Hold the existing remappable **B** brake key to extend all fitted panels, release to retract and tap to modulate drag. **C** remains independent. Airbrakes can cycle repeatedly without stopping to repack.
+
+| Step | Scope and acceptance checks |
+|---|---|
+| A10.0 | **Baseline.** Record power-off deceleration from 120 to 70 m/s for Peregrine, Raven and Raven Mk II. Define repeatable starting altitude, fuel load, gear position and flight path for comparisons. |
+| A10.1a | **Single panel.** Build the common cylindrical segment, axial attachment points, recessed bay, curved AB-1 panel, forward hinge and hydraulic actuator. Check the flush fit and full travel. |
+| A10.1b | **Twin and quad panels.** Repeat the same mechanism around the segment for AB-2 and AB-4. Check rotation in the hangar and clearance between moving parts. |
+| A10.2 | **Flight physics.** Add a shared airbrake module with reversible travel, local drag and torque. Test partial extension, symmetry, multiple segments and zero drag in vacuum. |
+| A10.3 | **Animation.** Drive the panels and actuators from actual extension. Check intermediate positions and reversal mid-stroke without snapping. |
+| A10.4 | **Controls, HUD and saves.** Share the brake binding, preserve immediate wheel braking and independent chute operation, and display extension. Check remapping and save/load partway through travel. |
+| A10.5 | **Stock jets.** Trial the installations below. Check panel clearance, centre of mass, trim and takeoff performance. Preserve existing saved designs. |
+| A10.6 | **Flight tests and balance.** Compare closed, partial and full deployment. Measure deceleration, pitch, yaw and roll on approach and at high speed. Tune drag and travel times. |
+| A10.7 | **Combined braking and documentation.** Test touchdown with B held, wheel braking with and without the chute, go-arounds and takeoff after a stop and reboarding. Repeat A9 regressions, publish results by jet and update the flying guide. |
+
+**Segment family.** Start with a 1.2 m diameter and 1.2 m length to match the aircraft fuselage diameter. All dimensions, masses, angles and timings below are provisional tuning values, not measured results.
+
+| Part | Panel arrangement | Dry mass | Proposed use |
+|---|---|---:|---|
+| AB-1 | One large dorsal panel | 35 kg | Light aircraft and custom builds. Measure the pitching moment from the offset drag. |
+| AB-2 | Two opposing panels, normally left and right | 55 kg | Peregrine, between the jet fuselage and turbojet. |
+| AB-4 | Four panels spaced at 90° | 90 kg | Both Ravens, between the jet fuselage and brake chute tail cone. Try rotating the segment 45° to clear the nacelles. |
+
+Keep stock Skylark unchanged. The segment adds length rather than replacing the existing fuel and intake section. Check the full opening arc against wings, fins, nacelles, gear, ground and deployed chute lines before adopting any stock layout. Use flush white panels, fine seams and orange safety markings. The rear edges lift into the airflow, exposing dark bays, metallic ribs, hinges and actuators.
+
+**Control response.** Start with linear travel from closed to 65° in 1.0 s and back in 1.5 s. From closed, a 0.2 s press gives 20% extension and a 0.5 s press gives 50%. Releasing or pressing again immediately reverses travel from the current position. Slower retraction lets repeated taps sustain partial braking. No toggle, minimum cycle or cooldown. Holding **B** through touchdown keeps the panels extended and applies wheel brakes as soon as the tyres make contact. Releasing **B** releases wheel braking immediately while the panels retract. Aircraft without panels retain ordinary wheel braking.
+
+**HUD.** Only when fitted, show the current binding and **Airbrakes** between the wheels and brake chute rows. Display **CLOSED**, the current percentage of mechanical travel or **FULL**. Highlight any nonzero extension in orange. The percentage describes panel travel, not braking force.
+
+**Aerodynamics.** For the first model, use projected panel area \(A_{\mathrm{eff}} = A_{\mathrm{panel}}\sin\theta\) and drag magnitude \(F_D = \tfrac{1}{2}\rho v^2 C_D A_{\mathrm{eff}}\), where \(\theta\) is the opening angle and \(v\) is local airspeed. Apply drag opposite local airflow-relative motion at each panel, including its moment about the centre of mass. Sum the contributions from all panels without counting the closed fuselage drag twice. Do not directly reduce velocity or add aircraft-specific braking bonuses. Start without deployment locks, damage or jams. Consider pressure-dependent travel limits only if high-speed tests show excessive loads or loss of control.
+
+**Initial targets.** With power off, each fitted stock jet should cover at least 25% less distance slowing from 120 to 70 m/s with panels fully extended than with them closed on the same aircraft under matched conditions. Record deployment time separately. Compare closed drag with an equivalent plain segment; the difference should be negligible. Symmetric installations should introduce no significant yaw or roll, and pitch changes must remain controllable through the flare. Verify smooth modulation by tapping **B** and a clean go-around when the pilot releases **B**, retracts any open chute with **C** and reapplies power.
 
 ### 6.10 Map, manoeuvres and transfers
 
