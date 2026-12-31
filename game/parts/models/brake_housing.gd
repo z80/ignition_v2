@@ -1,6 +1,6 @@
 @tool
 extends "res://parts/rocket_part.gd"
-## Stowed brake chute housings. As on the jet skins, +Y points forward.
+## Brake chute housings. As on the jet skins, +Y points forward.
 ## The hatch origin is the centre of the aft opening, not the wall mount.
 
 const SKIN := preload("res://parts/models/airframe.gd")
@@ -48,6 +48,14 @@ func describe(place: Transform3D) -> Dictionary:
 	var part := super.describe(place)
 	part.center = place * ($Model.position + Vector3.UP * (height * 0.5))
 	return part
+
+
+# The lid and shell share an origin when shut. Keep this skin unchanged even
+# if the pilot cycles the gear (and rebuilds the wind table) during deployment.
+func wind_faces_of(model: MeshInstance3D, _open_joint := false) -> PackedVector3Array:
+	if model != $Model:
+		return PackedVector3Array()
+	return model.mesh.get_faces() + $Hatch.mesh.get_faces()
 
 
 static func _ring(station: Vector2) -> PackedVector3Array:

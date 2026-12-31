@@ -1069,7 +1069,7 @@ All 72 original 10°/15° dives per mode recovered (previously 69 off and 23 on)
 
 **Later:** Structural failure (A7.2) remains deferred. Wing fuel storage, engine groups and spaceplanes remain future work.
 
-**A9 — reusable aircraft braking parachutes (physics complete through A9.2; visuals and controls planned).** Planned controls: press **C** to deploy all fitted brake chutes on final approach or during rollout. Hold **B** independently for wheel brakes. At `Vessel.State.RESTING`, the same condition that lets the pilot get out, the chutes automatically repack for the next landing. The pilot need not leave the aircraft or return to the hangar.
+**A9 — reusable aircraft braking parachutes (physics and visuals complete through A9.3b; player controls next).** Planned controls: press **C** to deploy all fitted brake chutes on final approach or during rollout. Hold **B** independently for wheel brakes. At `Vessel.State.RESTING`, the same condition that lets the pilot get out, the chutes automatically repack for the next landing. The pilot need not leave the aircraft or return to the hangar.
 
 | Step | Scope and acceptance checks |
 |---|---|
@@ -1077,8 +1077,8 @@ All 72 original 10°/15° dives per mode recovered (previously 69 off and 23 on)
 | A9.1a | **Complete:** wall-mounted brake chute pod with a separate rear hatch. Checked the fin and exhaust clearance on Peregrine's upper shoulder. |
 | A9.1b | **Complete:** brake chute tail cone with a recessed circular hatch. Fits both Ravens' existing forward socket and retains the plain cone's 1.20 m length and 1.20 m base diameter. The lighter plain cone remains available. |
 | A9.2 | **Complete:** shared `BrakeChuteModule`, local tether drag and torque, timed inflation, abort lockout and automatic repacking. Test commands only until A9.4. Initial rollout results below; balancing remains open. |
-| A9.3a | **Canopy and lines.** Share an orange-and-white, vented round canopy with visible seams, suspension lines and a central tether. Use procedural geometry rather than simulated cloth or rope joints. |
-| A9.3b | **Animation.** Open the hatch, extend the tether and inflate the canopy in step with the drag. Trail with the airflow, sag as the aircraft slows, then collapse, retract and close the hatch at rest. Aim for about one second each for deployment and repacking. |
+| A9.3a | **Complete:** shared orange-and-white vented canopy, reinforced seams, suspension lines and central tether. |
+| A9.3b | **Complete:** animated hatch, extraction, inflation, airflow alignment, low-speed sag and automatic retraction. One second each for deployment and repacking. |
 | A9.4 | **Controls, HUD and saves.** Make **C** remappable. Allow manual deployment while moving in sufficient air, subject to a safe dynamic-pressure limit. Show why a command is blocked. A second press retracts the chutes for a go-around; they cannot deploy again until repacked at rest. Show status only when fitted. Preserve deployment and reuse state across save/load. |
 | A9.5 | **Ready-made aircraft.** Fit the pod to Peregrine and the brake chute tail cone to Raven and Raven Mk II. Leave Skylark unchanged. Both parts are editable hangar parts available to custom designs. Do not retrofit existing saves. |
 | A9.6 | **Flight tests and balancing.** Compare coasting, wheels alone, chute alone and both together under matched A9.0 conditions. Test airborne deployment, touchdown, an aborted landing, the A5 stone rollout and two consecutive landings with the same chute. Repeat after leaving and reboarding, and after save/load. Retain runway, supersonic flight and spacecraft recovery checks. |
@@ -1136,7 +1136,18 @@ Each attachment sees the air-relative motion of the mass centre plus the local v
 | Raven, centreline cone | 233.28 m | 183.28 m | 21.4% | 0.078 m |
 | Raven Mk II, centreline cone | 231.11 m | 182.17 m | 21.2% | 0.035 m |
 
-**Decision for A9.3–6:** avoid the unbalanced single shoulder pull on stock Peregrine. The mirrored pair tracks straight, but two full canopies need separation; check the deployment paths before choosing that installation. None of the initial fits meets the 100–150 m and 35% targets. Keep these measurements for tuning rather than applying an aircraft-specific correction. `test_brake_chute_in_flight` checks extraction, partial inflation, abort, snapshot restore and one second of free flight, not a complete airborne approach.
+**Decision for A9.5–6:** prefer the mirrored pair on Peregrine over the unbalanced single shoulder pull. The pair tracks straight and the level deployment check below shows room for both canopies. None of the initial fits meets the 100–150 m and 35% targets. Keep these measurements for tuning rather than applying an aircraft-specific correction. `test_brake_chute_in_flight` checks extraction, partial inflation, abort, snapshot restore and one second of free flight, not a complete airborne approach.
+
+##### A9.3a–b — canopy, lines and animation (complete)
+
+![Brake chute cycle on test fits of Peregrine and Raven, with a close-up of each hatch](docs/images/brake-chute-cycle.gif)
+
+The preview uses Godot renders at a fixed aircraft position, with a shortened slowdown and pauses for inspection. It shows the sequence, not a timed ground roll or a stock loadout.
+
+- **A9.3a:** Both packs share a vented, scalloped canopy with 16 orange and ivory panels. Each reinforced seam has a suspension line leading to the central tether. The lines and cloth are procedural visuals, not additional physics bodies. The moving lid does not change the housing's wind mesh.
+- **A9.3b:** The hatch lifts and swings clear before the folded bundle emerges. The skirt opens with the core's radius fraction, reaching full size one second after deployment at speed. The canopy trails the relative wind and loses shape below 14 m/s. At `RESTING` the fabric gathers, the lines reel in and the lid closes over one second. An aborted pack stays hidden during repacking.
+- **Clearance:** Mirrored pods fan out to opposite sides without changing the A9.2 forces. At 20 samples per second in the level, straight-ahead preview, Peregrine's fully open skirts had about 0.78 m between their rims. The sampled lines cleared the tail beyond the first 40 mm at the outlet. Both test aircraft's canopies stayed above the strip. This does not establish clearance for arbitrary installations, banked approaches, uneven ground or exhaust plumes.
+- **Regression:** `test_brake_chute_visuals` exercises the core timers on Peregrine and both Ravens, including partial opening, sideslip, sag, retraction, reuse and abort. A9.4 adds player controls; A9.5 changes the ready-made designs.
 
 ### 6.10 Map, manoeuvres and transfers
 

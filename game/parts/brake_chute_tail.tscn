@@ -21,6 +21,8 @@ height = 1.2
 [node name="BrakeChute" type="Node3D" parent="."]
 script = ExtResource("brake")
 drag_area = 10.0
+canopy_radius = 2.1
+tether_length = 9.0
 
 [node name="Collision" type="CollisionShape3D" parent="."]
 

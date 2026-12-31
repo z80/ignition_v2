@@ -368,6 +368,90 @@ func test_brake_chute_in_flight() -> void:
 	plane.free()
 
 
+## Hold the aircraft over the strip. Step the real pack timers without moving
+## the camera, including frames skipped between deployment and repacking.
+func test_brake_chute_visuals() -> void:
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.24)
+	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
+		var design := ReadyMade.get_design(title)
+		if title == &"Peregrine":
+			var right := design.put_around(&"brake_chute_pod", 1, 1, deg_to_rad(60), 0.25)[0]
+			_mirror_pod(design, right)
+		else:
+			design.remove([2])
+			design.attach(&"brake_chute_tail", &"Top", 1, &"Bottom")
+		design.order_stages()
+		var plane := design.build()
+		plane.world = world
+		world.add_child(plane)
+		plane.set_process(false)
+		plane.set_physics_process(false)
+		while not plane.core.is_shape_ready():
+			await tree.process_frame
+		var pose := Transform3D(Basis(Vector3.RIGHT, Vector3.FORWARD, Vector3.UP), Vector3.UP * 1.47)
+		plane.put(pose)
+		var core := plane.core
+		core.from_body(world, pose, Vector3.FORWARD * 50.0, Vector3.ZERO)
+		var packs := plane.find_children("*", "BrakeChuteModule", true, false)
+		var pack := packs[0] as BrakeChuteModule
+		var housing := pack.get_parent() as RocketPart
+		var door := housing.get_node("Hatch") as MeshInstance3D
+		var closed := door.transform
+		var skin := housing.wind_faces_of(housing.get_node("Model"))
+		check(not pack._rig and core.set_brake_chutes(true), title + ": deploy from stowed")
+		for step in range(1, 21):
+			core.get_push(world, 0.05)
+			plane.instruments = core.get_instruments(world)
+			for chute: BrakeChuteModule in packs:
+				chute.show_state(core.get_part_state(chute.get_parent().name), plane)
+			if step == 1:
+				check(not door.transform.is_equal_approx(closed) and not pack._rig.visible, "lid first")
+			if step < 3:
+				continue
+			var cloth := pack._rig.cloth
+			var width := cloth.global_basis.x.length()
+			check(cloth.visible and cloth.global_position.y > cloth.global_basis.y.length(), title + ": skirt above strip")
+			if packs.size() == 2:
+				var other: MeshInstance3D = packs[1]._rig.cloth
+				check(cloth.mesh == other.mesh and absf(cloth.global_position.x - other.global_position.x) > 2.0 * width, "separate mirrored skirts")
+			if step == 4:
+				check(width < 0.10, "extracted but still folded")
+			if step == 12:
+				check_near(width / pack.canopy_radius, 0.5, 0.02, "radius follows half inflation")
+		var full := pack._rig.cloth.global_transform
+		check_near(full.basis.x.length(), pack.canopy_radius, 0.001, "full radius")
+		check(housing.get_own("MeshInstance3D").size() == 2 and skin == housing.wind_faces_of(housing.get_node("Model")), "wind skin unchanged")
+		plane.instruments.air_velocity = Vector3(18, 50, 0)
+		pack.show_state(core.get_part_state(housing.name), plane)
+		check(pack._rig.cloth.global_basis.z.normalized().x < -0.3, "trails the relative wind")
+		plane.instruments.air_velocity = Vector3.ZERO
+		pack.show_state(core.get_part_state(housing.name), plane)
+		var low := pack._rig.cloth.global_transform
+		check(low.origin.y < full.origin.y and low.basis.y.length() < full.basis.y.length() * 0.2, "sag before parking")
+		core.begin_rest(world)
+		core.get_push(world, 0.6)
+		pack.show_state(core.get_part_state(housing.name), plane)
+		check(pack._rig.cloth.global_position.z < low.origin.z and pack._rig.visible, "reeling in")
+		core.get_push(world, 0.4)
+		pack.show_state(core.get_part_state(housing.name), plane)
+		check(not pack._rig and door.transform.is_equal_approx(closed), "closed after one second")
+		check(core.set_brake_chutes(true), "second cycle")
+		core.get_push(world, 0.4)
+		pack.show_state(core.get_part_state(housing.name), plane)
+		check(pack._rig.visible and core.set_brake_chutes(false), "abort during inflation")
+		pack.show_state(core.get_part_state(housing.name), plane)
+		core.begin_rest(world)
+		pack.show_state(core.get_part_state(housing.name), plane)
+		check(not pack._rig and door.transform.is_equal_approx(closed), "spent canopy stays hidden on parking")
+		plane.free()
+
+
+func _mirror_pod(design: VesselDesign, right: int) -> void:
+	var left := design.add(&"brake_chute_pod", 1, VesselDesign.mirror_at(design.parts[right].at))
+	design.parts[left].reflected = true
+	design.link_mirror(right, left, 1)
+
+
 ## A9.0: measure unpowered rollout at the home airfield. The game runway is
 ## too short for a coast. Repeat its centre 400 m and widen only the test slab
 ## so the aircraft can drift without steering or running onto the grass.
@@ -416,9 +500,7 @@ func _compare_rollouts(fitted: bool) -> void:
 				var single := await _rollout(design, start, true)
 				var pulled := await _rollout(design, start, true, true)
 				check(pulled > 0.0 and pulled < single, "single pod shortens the roll")
-				var left := design.add(&"brake_chute_pod", 1, VesselDesign.mirror_at(design.parts[right].at))
-				design.parts[left].reflected = true
-				design.link_mirror(right, left, 1)
+				_mirror_pod(design, right)
 				check(design.find_conflicts().is_empty(), "paired pods fit beside the fin")
 			else:
 				design.remove([2])
