@@ -1221,7 +1221,7 @@ These are measurements from one run. Roll starts at wheel contact. Height and ru
 | Peregrine | 172.71° | 0.01° | 50.24 m |
 | Raven | 179.92° | 0.01° | 50.34 m |
 
-**A10 — retractable fuselage airbrakes (complete through A10.2; animation next).** Give the pilot a way to slow down throughout descent and final approach without committing to a brake chute. Hold the existing remappable **B** brake key to extend all fitted panels, release to retract and tap to modulate drag. **C** remains independent. Airbrakes can cycle repeatedly without stopping to repack.
+**A10 — retractable fuselage airbrakes (complete through A10.3; controls and HUD next).** Give the pilot a way to slow down throughout descent and final approach without committing to a brake chute. Hold the existing remappable **B** brake key to extend all fitted panels, release to retract and tap to modulate drag. **C** remains independent. Airbrakes can cycle repeatedly without stopping to repack.
 
 | Step | Scope and acceptance checks |
 |---|---|
@@ -1229,7 +1229,7 @@ These are measurements from one run. Roll starts at wheel contact. Height and ru
 | A10.1a | **Complete:** AB-1 cylindrical segment, axial sockets, recessed bay, curved panel, forward hinge and telescoping actuator. Verified flush fit and full travel. |
 | A10.1b | **Complete:** AB-2 and AB-4 share the AB-1 mechanism. Verified opposing and quad layouts, rotation, save/load and travel within each bay. |
 | A10.2 | **Complete:** reversible travel, local drag and torque. Tested partial extension, symmetry, stacked segments, spin damping and vacuum. |
-| A10.3 | **Animation.** Drive the panels and actuators from actual extension. Check intermediate positions and reversal mid-stroke without snapping. |
+| A10.3 | **Complete:** panels and hydraulic actuators follow actual extension. Verified mid-stroke reversals, both stops and restoration at half travel. |
 | A10.4 | **Controls, HUD and saves.** Share the brake binding, preserve immediate wheel braking and independent chute operation, and display extension. Check remapping and save/load partway through travel. |
 | A10.5 | **Stock jets.** Trial the installations below. Check panel clearance, centre of mass, trim and takeoff performance. Preserve existing saved designs. |
 | A10.6 | **Flight tests and balance.** Compare closed, partial and full deployment. Measure deceleration, pitch, yaw and roll on approach and at high speed. Tune drag and travel times. |
@@ -1271,13 +1271,13 @@ Integrate horizontal ground speed between ticks and interpolate the final tick t
 
 ![AB-1, AB-2 and AB-4 in Godot, closed and posed at 65 degrees](docs/images/airbrake-segments.png)
 
-**Hangar → Air.** All three segments are 1.2 m long and 1.2 m in diameter, with forward and aft stack sockets. Keep the sides clear: the bays cannot accept wall-mounted parts. A single mechanism is repeated about the fuselage axis. Each curved panel pivots about its forward hinge and a telescoping ram follows the moving pin without stretching the fittings. The shared `pose_panels()` function sets a mechanical position for tests and previews; it has no timer or pilot input. The collision hull and wind table still use the closed cylinder. The flight core drives extension in A10.2; animation and controls follow in A10.3–4. No stock aircraft changed.
+**Hangar → Air.** All three segments are 1.2 m long and 1.2 m in diameter, with forward and aft stack sockets. Keep the sides clear: the bays cannot accept wall-mounted parts. A single mechanism is repeated about the fuselage axis. Each curved panel pivots about its forward hinge and a telescoping ram follows the moving pin without stretching the fittings. The shared `pose_panels()` function sets a mechanical position for tests and previews; it has no timer or pilot input. The collision hull and wind table still use the closed cylinder. A10.2 supplies the extension and A10.3 drives the visible mechanism. No stock aircraft changed.
 
 `test_airbrake_segments` builds and reloads a fuselage, segment and tail cone with the segment rotated 45°. It checks the axial fit, tail orientation, bay spacing and full opening of every panel. At 1° intervals through 65° it checks the shared mechanism against the bay walls, floor and ends, verifies the pins and piston overlap, and checks return to the flush position. Clearance against other components on each stock jet remains an A10.5 check.
 
 ##### A10.2 — reversible airbrake physics (complete)
 
-The `airbrakes` command on `IgnVessel` extends all fitted segments in 1.0 s and retracts them in 1.5 s on release, reversing from the current position. Each segment reports `airbrake_extension` from 0 to 1. Ground physics and free flight advance it with simulation time; parked vessels use elapsed time. Force sampling alone does not move a panel. Saves retain the position, not a held input. Visual synchronisation and the player binding follow in A10.3 and A10.4.
+The `airbrakes` command on `IgnVessel` extends all fitted segments in 1.0 s and retracts them in 1.5 s on release, reversing from the current position. Each segment reports `airbrake_extension` from 0 to 1. Ground physics and free flight advance it with simulation time; parked vessels use elapsed time. Force sampling alone does not move a panel. Saves retain the position, not a held input. The visual mechanism uses this position directly; the player binding follows in A10.4.
 
 The model supplies each hinge and the projected centroid of the closed sheet. The core rotates that centre with the panel and uses the local relative air velocity there, including body rotation. Panel forces and moments add to those of any open brake chutes before the existing excessive-impulse safeguard. Closed panels add no extra drag. Vacuum and immersion produce no panel force. The initial shared drag coefficient is 1.2, pending A10.6.
 
@@ -1288,6 +1288,14 @@ The model supplies each hinge and the projected centroid of the closed sheet. Th
 | AB-1 | 1,794.0 | 3,026.1 | 2,919 N·m nose up |
 | AB-2 | 3,588.0 | 6,052.2 | Below 0.01 N·m |
 | AB-4 | 7,176.0 | 12,104.4 | Below 0.01 N·m |
+
+##### A10.3 — synchronised airbrake animation (complete)
+
+![AB-1, AB-2 and AB-4 reversing partway through travel, opening fully and closing](docs/images/airbrake-motion.gif)
+
+Each visible segment reads its own `airbrake_extension` from the flight core. The panel angle and the ram position use that same value, not the brake command or a separate timer. A skipped frame or restored save therefore resumes at the current mechanical position. The readout in the preview is for verification, not the flight HUD.
+
+`test_airbrake_visuals` exercises the vessel render pass on all three variants. It opens to 50%, reverses to 30%, extends fully, closes and reloads the half-open state. It checks every panel angle, hinge, actuator pin and rod alignment. The player binding and HUD remain A10.4 work.
 
 ### 6.10 Map, manoeuvres and transfers
 

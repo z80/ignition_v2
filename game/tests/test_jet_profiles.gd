@@ -389,6 +389,51 @@ func test_airbrake_physics() -> void:
 		plane.free()
 
 
+## A10.3: exercise the vessel's render pass, not the model's pose helper.
+func test_airbrake_visuals() -> void:
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 300.0)
+	for count in [1, 2, 4]:
+		var design := VesselDesign.new()
+		var id := StringName("airbrake_%d" % count)
+		design.add(id, -1, Transform3D(Basis(Vector3.UP, PI / 4), Vector3.ZERO))
+		var plane := design.build()
+		plane.world = world
+		tree.root.add_child(plane)
+		plane.set_process(false)
+		plane.set_physics_process(false)
+		while not plane.core.is_shape_ready():
+			await tree.process_frame
+		plane.put(Transform3D.IDENTITY)
+		var part := plane.get_part(design.parts[0].name)
+		var core := plane.core
+		var halfway := {}
+		# Hold, reverse twice, reach both stops. Skip renders between steps.
+		for sample: Vector3 in [Vector3(1, 0.5, 0.5), Vector3(0, 0.3, 0.3), Vector3(1, 0.7, 1), Vector3(0, 1.5, 0)]:
+			core.airbrakes = sample.x > 0.0
+			core.get_push(world, sample.y)
+			plane._process(0.0)
+			_check_airbrake_pose(part, sample.z)
+			if sample.z == 0.5:
+				halfway = core.write()
+		core.read(halfway)
+		plane._process(0.0)
+		_check_airbrake_pose(part, 0.5)
+		plane.free()
+
+
+func _check_airbrake_pose(part: RocketPart, extension: float) -> void:
+	for bay: Node3D in part.bays:
+		var panel: Node3D = bay.get_node("Panel")
+		var barrel: Node3D = bay.get_node("Barrel")
+		var rod: Node3D = bay.get_node("Rod")
+		check_near(-rad_to_deg(panel.rotation.x), 65.0 * extension, 0.001, "angle follows core travel")
+		check((panel.transform * part.HINGE).is_equal_approx(part.HINGE), "hinge stays fixed")
+		check(rod.position.is_equal_approx(panel.transform * part.EYE), "rod follows moving pin")
+		var direction := (rod.position - barrel.position).normalized()
+		check(barrel.position.is_equal_approx(part.BASE) and barrel.basis.y.is_equal_approx(direction), "barrel follows pin")
+		check(rod.basis.is_equal_approx(barrel.basis), "rod slides along barrel")
+
+
 ## A10.0: stock jets before adding airbrake segments. Measure an unpowered,
 ## gear-up slowdown, not a descent or the A9 braking roll on the runway.
 func test_airbrake_baseline() -> void:

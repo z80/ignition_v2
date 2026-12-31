@@ -5,6 +5,8 @@ extends PartModule
 
 @export var drag_coefficient := 1.2 ## Initial gameplay value, shared by all AB variants.
 
+var _shown := -1.0
+
 
 func describe(part: Dictionary, place: Transform3D) -> void:
 	var segment := get_parent() as RocketPart
@@ -20,3 +22,12 @@ func describe(part: Dictionary, place: Transform3D) -> void:
 	part["airbrake_panels"] = panels
 	part["airbrake_area"] = segment.panel_area() * drag_coefficient
 	part["airbrake_travel"] = segment.TRAVEL
+
+
+## Use the measured position, not the command or a second animation clock.
+## The next visible frame also catches up after a reload or a skipped update.
+func show_state(state: Dictionary, _vessel: Vessel) -> void:
+	var extension: float = state.get("airbrake_extension", 0.0)
+	if extension != _shown:
+		get_parent().pose_panels(extension)
+		_shown = extension
