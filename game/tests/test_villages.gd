@@ -490,6 +490,29 @@ func test_animal_preview_is_separate() -> void:
 	preview.free()
 
 
+func test_villager_hair_and_hats() -> void:
+	var women := ["Greta", "Lotte", "Wilma", "Anouk", "Freya", "Imani", "Carmen"] + Figure.FOX_ORIGINAL.keys()
+	for who: String in women:
+		for outfit: String in ["summer"] + Figure.winter_options(who):
+			var cold := outfit != "summer"
+			var figure := Figure.make(who, false, false, cold, outfit if cold else "")
+			var label := "%s %s" % [who, outfit]
+			var skeleton: Skeleton3D = figure.find_child("Skeleton3D")
+			var last := 0
+			while skeleton.find_bone("hair%d" % (last + 1)) >= 0:
+				last += 1
+			check(last >= 3 and figure.find_child("Hair", true, false) != null, label + ": long hair")
+			if last >= 3:
+				var a := skeleton.get_bone_global_rest(skeleton.find_bone("hair%d" % (last - 1))).origin
+				var b := skeleton.get_bone_global_rest(skeleton.find_bone("hair%d" % last)).origin
+				check(2 * b.y - a.y < 0.60, label + ": hair extends below the waist")
+			var knit := who == "Freya" or outfit == "short" or who in Figure.FOX_ORIGINAL
+			if cold and knit and not (who == "Sakura" and outfit == "quilted"):
+				var fur: MeshInstance3D = figure.find_child("Fur", true, false)
+				check(fur != null and fur.mesh.get_aabb().end.y > 1.90, label + ": full-size pompom")
+			figure.free()
+
+
 func test_parade_coats() -> void:
 	var parade := preload("res://world/residents/parade.tscn").instantiate()
 	tree.root.add_child(parade)

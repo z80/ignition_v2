@@ -825,8 +825,9 @@ class Person:
         if o.get("hat") and not o.get("suit"):
             band = srgb(o.get("band", o["accent"]))
             cap_colour = srgb(o.get("hat_colour", "#e3c178"))
-            middle = V(0, hc + .125, -.030)
-            tilt = -.16  # Pushed back, so the face is free.
+            # Lift the front of the brim and settle the crown towards the nape.
+            middle = V(0, hc + .125, -.068)
+            tilt = .36
 
             def in_hat(p):
                 q_ = p - middle
@@ -850,7 +851,7 @@ class Person:
                 if o["hat"] == "straw":
                     c[(q_[:, 1] > .012) & (q_[:, 1] < .058) & (np.hypot(q_[:, 0], q_[:, 2]) < .262)] = band
                 return c
-            self.add(hat, (-.43, hc - .06, -.47), (.43, hc + .37, .42), .0105, hat_colour, ["head"], .85)
+            self.add(hat, (-.43, hc - .10, -.52), (.43, hc + .37, .42), .0105, hat_colour, ["head"], .85)
 
         if o.get("suit"):
             self.suit(o, fem, wide)
@@ -1394,13 +1395,14 @@ class Person:
         else:
             # Knitted, with a pompom.
             wool = srgb(o.get("hat_colour", o["accent"]))
-            big, lean, out_ = (1.42, .46, 1.05) if fluffy else (1.0, .30, 1.0)
-            middle = V(0, hc + .130, -.028) + (V(0, .004, -.046) if fluffy else 0)
+            # A quilted coat still gets the full-size women's hat.
+            big, lean, out_ = (1.42, .46, 1.05) if fem else (1.0, .30, 1.0)
+            middle = V(0, hc + .130, -.028) + (V(0, .004, -.046) if fem else 0)
 
             def cap_of_wool(p):
                 q_ = (p - middle)/big
                 d = smax(ell(q_, (0, .020, 0), (.243, .205, .245)), -q_[..., 1] - .020 + lean*q_[..., 2], k=.02)
-                return (d - (.0 if fluffy else .004)*np.cos(np.arctan2(q_[..., 0], q_[..., 2] + 1e-9)*20))*big
+                return (d - (.0 if fem else .004)*np.cos(np.arctan2(q_[..., 0], q_[..., 2] + 1e-9)*20))*big
 
             def turned_up(p):
                 """The rim, around the outside of the hat."""
@@ -1409,13 +1411,13 @@ class Person:
 
             def rim_fur(v):
                 return .080 - .040*np.clip((v[:, 2] - .10)/.10, 0, 1)*np.clip((hc + .31 - v[:, 1])/.06, 0, 1)  # Short above the eyes.
-            ball = .215 if fluffy else .050
+            ball = .215 if fem else .050
             axis_ = V(0, 1, -lean)/np.hypot(1, lean)  # Of the tilted hat. The pompom sits in the middle of its crown.
             crown = 1/np.hypot(axis_[1]/.205, axis_[2]/.245)
             top = middle + V(0, .020, 0)*big + axis_*(crown*big + .62*ball)
             self.add(cap_of_wool, (-.42, hc - .04, -.50), (.42, hc + .56, .36), .0095, wool, ["head"], .95)
-            self.add(turned_up, (-.44, hc - .16, -.52), (.44, hc + .42, .38), .0095, fur_colour(trim), ["head"], .95, fur=rim_fur if fluffy else .026)
-            self.add(lambda p: np.linalg.norm(p - top, axis=-1) - ball, top - ball - .05, top + ball + .05, .0095, fur_colour(trim), ["head"], .95, fur=.150 if fluffy else .042)
+            self.add(turned_up, (-.44, hc - .16, -.52), (.44, hc + .42, .38), .0095, fur_colour(trim), ["head"], .95, fur=rim_fur if fem else .026)
+            self.add(lambda p: np.linalg.norm(p - top, axis=-1) - ball, top - ball - .05, top + ball + .05, .0095, fur_colour(trim), ["head"], .95, fur=.150 if fem else .042)
         if o.get("scarf"):
             def scarf(p):
                 far, down = (.128, .095) if fluffy else (.108, 0)
@@ -2452,7 +2454,7 @@ def fox_coats(winter):
             outfit.update(fur=True, cover=FOX_FUR_HATS[winter['name']], hem_of_coat=.455,
                           flare=.055, collar=winter['trim'], hat_colour=winter['coat_colour'])
         elif cut == 'quilted':
-            outfit.update(fur=False, cover='earband', hem_of_coat=.475, flare=.035,
+            outfit.update(fur=False, cover='pompom', hem_of_coat=.475, flare=.035,
                           scarf=winter['accent'])
         else:
             outfit.update(cover='pompom', fitted_jacket=True, hem_of_coat=.545,
@@ -2531,7 +2533,8 @@ def resident_tasks(folder):
         animal_folder = folder / look['animal']
         animal_folder.mkdir(exist_ok=True)
         style = STYLES[1 if look['sex'] == 'f' else 0]
-        winter = {**look, 'winter': True, 'cover': 'earband', **ANIMAL_WINTER[look['name']]}
+        cover = 'pompom' if look['sex'] == 'f' else 'earband'
+        winter = {**look, 'winter': True, 'cover': cover, **ANIMAL_WINTER[look['name']]}
         stem = look['name'].lower()
         tasks.append((look, style, '', 16000, animal_folder / f'{stem}.glb'))
         coats = fox_coats(winter) if look['animal'] == 'fox' and look['sex'] == 'f' else [('', winter)]
