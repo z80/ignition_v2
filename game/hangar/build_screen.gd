@@ -787,7 +787,7 @@ func _make_stage(order: int, number: int, members: Array, ship: int) -> void:
 		var color := RED if fraction <= 0.0 else (ORANGE if fraction < 1.0 else GREEN)
 		var source := "Integral" if about.integral_intakes else "Intake"
 		var supply := _label(head, "%s supply  %d%%" % [source, roundi(100 * fraction)], 14, color)
-		supply.tooltip_text = "One unit per jet. A nose intake serves only its own jet. One SI-4 or two SI-1s supply one unit."
+		supply.tooltip_text = "One unit per jet. A nose intake serves only its own jet. SI-1 and SI-2: ½ unit each. SI-3: ¼ unit. SI-4: one unit."
 		supply.mouse_filter = Control.MOUSE_FILTER_PASS
 		if about.adjustable > 0.0:
 			_label(head, " · Bypass", 14, DIM)

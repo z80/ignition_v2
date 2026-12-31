@@ -772,6 +772,111 @@ func test_modular_intake_comparison() -> void:
 			check_near(wings.mass, stock.mass, 0.05, "tail relocation preserves total mass")
 
 
+## A11.13: same tank and airframe, two mirror groups instead of the SI-1 pair.
+func test_recessed_intake_drag() -> void:
+	const HEIGHT := 1500.0
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, HEIGHT - world.get_height_of(Vector3.ZERO))
+	var design := _design(&"Peregrine")
+	var side := design.parts.find_custom(func(p: VesselDesign.Part) -> bool: return p.id == &"intake_side")
+	design.remove(design.get_twins(side))
+	var bare := await _prepare_gear_up(design)
+	var pair := await _prepare_gear_up(_design(&"Peregrine"))
+	var first := design.parts.size()
+	for angle in [30, -30]:
+		ReadyMade._pair(design, 1, &"intake_recessed", deg_to_rad(angle), 4.60, {})
+	design.order_stages()
+	var plane := await _prepare_gear_up(design)
+	var core := plane.core
+	check_near(core.get_mass() - bare.core.get_mass(), 32.0, 0.01, "four 8 kg ducts")
+	for speed: float in [START_SPEED, 408.0]:
+		var clean := _axial_drag_kn(bare.core.copy(), speed, HEIGHT)
+		var stock := _axial_drag_kn(pair.core.copy(), speed, HEIGHT)
+		var ducts := _axial_drag_kn(core.copy(), speed, HEIGHT)
+		print("A11.13 %.0f m/s drag kN: clean %.5f SI-1 %.5f SI-3 %.5f" % [speed, clean, stock, ducts])
+		check(ducts > clean and ducts < stock, "lower axial loss than SI-1, not free")
+	bare.free()
+	pair.free()
+	var root := Node3D.new()
+	var facts := RocketFacts.new()
+	facts.read(design, design.build_parts(root))
+	var radius := world.get_body_def().radius_km * 1000.0 + HEIGHT
+	core.activate_stage()
+	core.hold = IgnVessel.HOLD_OFF
+	core.throttle = 1.0
+	core.afterburner = false
+	for mach: float in [0.0, 0.7, 1.0, 1.3, 1.6]:
+		_forces(core, mach * 340.0, 0.0, 0.0, radius)
+		var at := core.get_instruments(world)
+		var stage: Dictionary = facts.core.get_stages(mach, HEIGHT).filter(func(s: Dictionary) -> bool: return s.jet_count > 0)[0]
+		check_equal(stage.intake_capacity, 1.0, "four quarter ducts supply one jet")
+		check_near(at.jet_thrust, stage.thrust_ground, 1.0, "SI-3 preview matches flight")
+		check_equal(at.jet_thrust > 1.0, mach < 1.6, "SI-3 cutoff")
+	root.free()
+	var front := core.get_exposed_areas(Vector3.DOWN)
+	_forces(core, 340.0, 0.0, 0.0, radius)
+	core.get_push(world, 0.1)
+	for i in range(first, first + 4):
+		var name := StringName(design.parts[i].name)
+		var scoop := plane.get_part(name)
+		var spec := scoop.describe(plane._place_of(scoop))
+		var throat: float = PI * spec.mouth_radius * spec.mouth_radius
+		var lip: float = PI * spec.lip_radius * spec.lip_radius
+		check(throat > 0.010 and throat < lip and lip < 0.025, "SI-3 inlet projection")
+		var warm := core.get_part_state(name)
+		print("A11.13 %s throat %.5f lip %.5f exposure %.5f flux %.1f" % [name, throat, lip, front[name], warm.aero_flux])
+		check(front[name] > 0.001 and warm.aero_flux > 0.0, "shallow duct still exposed to heat")
+		if (i - first) % 2 == 1:
+			check_near(front[name], front[design.parts[i - 1].name], 0.002, "mirrored thermal exposure")
+	plane.free()
+
+
+## A11.12: same airframe and fuel, shoulder-mounted SI-2s instead of SI-1s.
+func test_ramp_intake_comparison() -> void:
+	const HEIGHT := 1500.0
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, HEIGHT - world.get_height_of(Vector3.ZERO))
+	var stock := _design(&"Peregrine")
+	var ramps := _design(&"Peregrine")
+	var side := ramps.parts.find_custom(func(p: VesselDesign.Part) -> bool: return p.id == &"intake_side")
+	ramps.remove(ramps.get_twins(side))
+	ReadyMade._pair(ramps, 1, &"intake_ramp", deg_to_rad(30), 4.40, {})
+	ramps.order_stages()
+	var pair := await _intake_trial(stock, "SI-1", HEIGHT)
+	var ramp := await _intake_trial(ramps, "SI-2", HEIGHT)
+	check_near(ramp.mass - pair.mass, 14.0, 0.01, "SI-2 mass premium")
+	for mode in ["dry", "boost"]:
+		check(ramp[mode].accel < pair[mode].accel, mode + ": slower initial acceleration")
+		check(ramp[mode].crossing > 0.0, mode + ": still breaks Mach 1")
+	var radius := world.get_body_def().radius_km * 1000.0 + HEIGHT
+	var baseline := {}
+	for design: VesselDesign in [stock, ramps]:
+		var plane := await _prepare_gear_up(design)
+		var core := plane.core
+		core.activate_stage()
+		core.hold = IgnVessel.HOLD_OFF
+		core.throttle = 1.0
+		core.afterburner = false
+		var root := Node3D.new()
+		var facts := RocketFacts.new()
+		facts.read(design, design.build_parts(root))
+		for mach: float in [0.0, 1.0, 1.2, 1.3, 1.6, 2.2, 2.6, 3.0]:
+			_forces(core, mach * 340.0, 0.0, 0.0, radius)
+			var at := core.get_instruments(world)
+			var preview: Dictionary = facts.core.get_stages(mach, HEIGHT).filter(func(s: Dictionary) -> bool: return s.jet_count > 0)[0]
+			check_near(at.jet_thrust, preview.thrust_ground, 1.0, "Mach %.1f: flight and preview agree" % mach)
+			if design == stock:
+				baseline[mach] = at.jet_thrust
+			elif mach <= 1.2:
+				check(at.jet_thrust < baseline[mach], "SI-1 leads at low speed")
+			elif mach < 3.0:
+				check(at.jet_thrust > baseline[mach], "SI-2 wins at high Mach")
+			else:
+				check_near(at.jet_thrust, 0.0, 1.0, "Mach 3 cutoff")
+		root.free()
+		plane.free()
+
+
 func _intake_trial(design: VesselDesign, variant: String, height: float) -> Dictionary:
 	var label := "%s %s" % [design.title, variant]
 	var plane := await _prepare_gear_up(design)

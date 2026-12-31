@@ -32,7 +32,52 @@ void fragment() {
 	float rough = 0.44;
 	float metal = 0.095;
 	vec3 paint = IVORY;
-	if (form == 9) {
+	if (form == 11) {
+		// SI-3: bright rolled lip, dark diffuser, narrow edge stripe.
+		float station = y + 0.22 * abs(z);
+		if (finish == 4) {
+			float depth = smoothstep(0.34, 0.84, y);
+			paint = mix(INK * 0.14, GRAPHITE * 1.65, depth);
+			paint = mix(paint, IVORY, smoothstep(0.64, 0.84, y));
+			rough = 0.73;
+		} else if (finish == 3) {
+			paint = ALLOY;
+			metal = 0.80;
+			rough = 0.25;
+		} else {
+			float trim = abs(z) - 0.131 + 0.084 * smoothstep(0.37, 0.82, y);
+			float edge = smoothstep(0.20, 0.34, y) * (1.0 - smoothstep(0.79, 0.91, y));
+			paint = mix(IVORY, GRAPHITE, band(trim - 0.004, 0.014) * edge);
+			paint = mix(paint, ORANGE, band(trim, 0.008) * edge);
+			paint = mix(paint, GRAPHITE, band(station - 0.299, 0.046));
+			paint = mix(paint, ORANGE, band(station - 0.288, 0.019));
+			paint *= 1.0 - 0.39 * band(station - 0.166, 0.003);
+		}
+	} else if (form == 10) {
+		// SI-2. The swept metal edge follows the same rake as the inlet rings.
+		float station = y + (0.44 * (across + 0.16) - 0.15 * z) * smoothstep(0.54, 0.97, y);
+		if (finish == 2) {
+			paint = mix(GRAPHITE, ALLOY, 0.58);
+			paint = mix(paint, INK, band(abs(z) - 0.154, 0.005));
+			paint = mix(paint, GRAPHITE, band(y + 0.052, 0.022));
+			paint = mix(paint, ORANGE, band(y + 0.313, 0.013));
+			metal = 0.64;
+		} else if (finish == 4) {
+			paint = mix(INK * 0.3, GRAPHITE, smoothstep(0.53, 1.12, station));
+			rough = 0.72;
+		} else if (finish == 3) {
+			paint = ALLOY;
+			metal = 0.78;
+			rough = 0.26;
+		} else {
+			float stripe = z - 0.135 * y + 0.077;
+			paint = mix(IVORY, GRAPHITE, band(stripe + 0.017, 0.049));
+			paint = mix(paint, ORANGE, band(stripe, 0.034));
+			paint *= 1.0 - 0.4 * band(y - 0.56 + z * 0.23, 0.004);
+			paint = mix(paint, GRAPHITE, smoothstep(0.969, 0.974, station));
+			paint = mix(paint, ORANGE, band(station - 1.02, 0.025));
+		}
+	} else if (form == 9) {
 		// SI-4: follow the raked lip; original UVs keep the trim symmetric.
 		float station = y + 0.23 * (across + 0.115);
 		if (finish == 4) {

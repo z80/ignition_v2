@@ -1190,13 +1190,36 @@ func test_modular_intake_flight_reload() -> void:
 	_check_intake_reload("mixed", 1.0)
 	check_equal(vessel.design.parts[cone].id, &"intake_fixed", "custom cone retained")
 	check_equal(vessel.design.title, custom.title, "custom title retained")
-	_start_intake_flight(ReadyMade.get_design(&"Peregrine"))
+	_check_duct_loss_and_reload(ReadyMade.get_design(&"Peregrine"), &"intake_side", 2)
+
+
+func test_ramp_intake_flight_reload() -> void:
+	var design := ReadyMade.get_design(&"Peregrine")
+	var side := design.parts.find_custom(func(p: VesselDesign.Part) -> bool: return p.id == &"intake_side")
+	design.remove(design.get_twins(side))
+	ReadyMade._pair(design, 1, &"intake_ramp", deg_to_rad(30), 4.40, {})
+	design.order_stages()
+	_check_duct_loss_and_reload(design, &"intake_ramp", 2)
+
+
+func test_recessed_intake_flight_reload() -> void:
+	var design := ReadyMade.get_design(&"Peregrine")
+	var side := design.parts.find_custom(func(p: VesselDesign.Part) -> bool: return p.id == &"intake_side")
+	design.remove(design.get_twins(side))
+	for angle in [30, -30]:
+		ReadyMade._pair(design, 1, &"intake_recessed", deg_to_rad(angle), 4.60, {})
+	design.order_stages()
+	_check_duct_loss_and_reload(design, &"intake_recessed", 4)
+
+
+func _check_duct_loss_and_reload(design: VesselDesign, intake: StringName, count: int) -> void:
+	_start_intake_flight(design)
 	var names: Array[StringName] = []
 	for part in vessel.design.parts:
-		if part.id == &"intake_side":
+		if part.id == intake:
 			names.append(StringName(part.name))
-	check_equal(names.size(), 2, "fresh paired scoops")
-	_check_intake_reload("paired", 1.0)
+	check_equal(names.size(), count, "all wall ducts installed")
+	_check_intake_reload("all ducts", 1.0)
 	for i in names.size():
 		var snapshot := vessel.core.write()
 		for part: Dictionary in snapshot.parts:
@@ -1204,11 +1227,11 @@ func test_modular_intake_flight_reload() -> void:
 				part.temperature = vessel.core.get_part_state(names[i]).failure_temperature + 1.0
 		vessel.core.read(snapshot)
 		vessel._break_hot_parts()
-		_check_intake_reload("lost %d" % (i + 1), 0.5 if i == 0 else 0.0)
+		_check_intake_reload("lost %d" % (i + 1), float(count - i - 1) / count)
 		for j in names.size():
 			check_equal(vessel.core.get_part_names().has(String(names[j])), j > i, "only surviving scoops restored")
 			check_equal(vessel.core.get_open_nacelles().has(names[j]), j > i, "only surviving ducts open")
-		check_equal(scene.design.parts.filter(func(p: VesselDesign.Part) -> bool: return p.id == &"intake_side").size(), 2,
+		check_equal(scene.design.parts.filter(func(p: VesselDesign.Part) -> bool: return p.id == intake).size(), count,
 			"damage does not rewrite the launch blueprint")
 
 

@@ -51,7 +51,7 @@ ign::VesselPart to_part(const Dictionary &d) {
 	p.propeller = d.get("propeller", false);
 	p.turbojet = d.get("turbojet", false);
 	const int kind = d.get("intake", 0);
-	p.intake = kind >= 0 && kind <= ign::VesselPart::Heavy ? static_cast<ign::VesselPart::Intake>(kind) : ign::VesselPart::None;
+	p.intake = kind >= 0 && kind <= ign::VesselPart::Recessed ? static_cast<ign::VesselPart::Intake>(kind) : ign::VesselPart::None;
 	p.integral_intakes = d.get("integral_intakes", false);
 	p.afterburner = d.get("afterburner", false);
 	p.mouth_radius = number("mouth_radius", 0.0);

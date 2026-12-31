@@ -1323,7 +1323,7 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 
 `test_stock_airbrake_fit` sweeps the panel hulls against the other parts’ collision shapes in 1° steps, checks the aft chute exit paths and measures panel clearance above a flat runway at 5° nose up with fully compressed main struts. This is not a guarantee on uneven terrain or at higher pitch. `test_stock_airbrake_trim` checks power-off trim at 120 m/s and 300 m with gear up. The centre of mass stayed ahead of the main axle at full, quarter and empty tanks. Runway figures are from scripted boosted departures on the 500 m strip, not minimum takeoff distances. All three also completed the two-stop test; the test pilot eases off during the twins’ initial climb to keep the hop low. A10.6 will compare braking performance on the fitted jets.
 
-**A11 — modular jet air intakes (complete through A11.11; SI-2 supersonic ramp next).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. A10.6–7 remain separate; the A11.0 snapshot preserves the pre-conversion control group.
+**A11 — modular jet air intakes (complete through A11.13; regressions and guides next).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. A10.6–7 remain separate; the A11.0 snapshot preserves the pre-conversion control group.
 
 | Stage | Work and acceptance checks |
 |---|---|
@@ -1340,8 +1340,8 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 | A11.9 | **Complete:** SI-4 supplies one full unit on the standard curve. Verified inlet and crossflow losses, heating, mixed supply, loss of the sole scoop and reload. |
 | A11.10 | **Complete:** Peregrine Mk II with a single SI-4 behind the nose gear. Original Peregrine retained. Checked installation, trim, powered departure and reload. |
 | A11.11 | **Complete:** matched both Peregrines, tested powered handling, simulated SI-4 loss, and checked full compression, flare, stone crossings and field landings. Retained current tuning. |
-| A11.12 | **SI-2 supersonic ramp.** Add a swept wall intake with a compression ramp. Start at 22 kg and half a unit. Compare low-speed losses and high-Mach recovery against paired SI-1s. |
-| A11.13 | **SI-3 recessed duct.** Add a shallow wall intake. Start at 8 kg and a quarter unit. Verify seating, exposure, low drag and supply from multiple ducts. |
+| A11.12 | **Complete:** SI-2 automatic supersonic ramp, 22 kg and half a unit per scoop. Compared paired SI-1 and SI-2 installations, verified recovery through Mach 3, damage and reload. |
+| A11.13 | **Complete:** SI-3 recessed wall duct, 8 kg and a quarter unit each. Verified four-duct fit, lower drag, heating, mixed supply and sequential losses through reload. |
 | A11.14 | **Regressions and guides.** Repeat hangar, save, staging, damage, flight and landing checks across all variants and mixed installations. Publish the trade-offs and update both guides. |
 
 **Sizing assumptions for testing.** Start with a 245 kg dry fuselage and 15 kg per SI-1. This preserves Peregrine’s original 275 kg combined dry mass but moves some mass to the scoops. Each Raven would shed 30 kg. Verify balance rather than assuming the centre of mass stays fixed.
@@ -1566,6 +1566,65 @@ Open **Peregrine Mk II** beside the original Peregrine. Both use the same airfra
 Both jets also landed from a 60 m/s short final on airfield soil 34 m off the runway. After touchdown a fixed 140 mm stone was placed six metres ahead on the projected nose-wheel track, at the measured terrain height. The tyre ray confirmed a crossing on both passes, at 35.3 m/s for Peregrine and 33.6 m/s for Mk II in the final run. Both parked on three wheels and repacked. This tests a small obstacle on level soil, not steep slopes, large rocks or a guaranteed clearance at every pitch.
 
 **Regression:** 12 selected Godot tests, 1,678 checks. The comparison, failure, flare and field-stone scenarios are repeatable alongside the existing jet controls and landing tests.
+
+##### A11.12 — SI-2 supersonic ramp (complete)
+
+![SI-2, mirrored test installation on Peregrine and automatic ramp travel](docs/images/si2-ramp.jpg)
+
+**Hangar → Engines.** The SI-2 (`intake_ramp`) is a swept wall intake with a recessed rectangular duct. Each costs 85, weighs 22 kg and supplies half a unit. For the test aircraft, remove Peregrine’s SI-1 pair and use Mirror at the 4.40 m station, 30° above the horizontal on each side. The longer housings foul the wing roots on the horizontal centreline. No stock design changed.
+
+**Capacity and recovery.** Two ramps meet one jet’s full demand, but deliver 94% static power. Each internal plate swings from 0° at Mach 1 to 16° at Mach 2.2, following the same smooth transition in the hangar and in flight. Recovery peaks at full travel, then falls to zero at Mach 3. The cutoff is a limit on engine operation, not a predicted top speed.
+
+| Full-supply recovery | SI-1 pair | SI-2 pair |
+|---|---:|---:|
+| Static | 1.000× | 0.940× |
+| Mach 1.2 | 1.605× | 1.600× |
+| Mach 1.3 | 1.605× | 1.613× |
+| Mach 1.6 | 1.605× | 1.668× |
+| Mach 2.2 | 0 | 1.748× |
+| Mach 2.6 | 0 | 0.874× |
+| Mach 3.0 | 0 | 0 |
+
+**Aerodynamics and heat.** The projected opening uses the fixed cone’s loss coefficient of 0.041, with separate rim and crossflow drag. An open duct does not also receive solid-face pressure drag. The hull follows the housing and the thermal mesh includes the retracted plate, so moving the ramp does not rebuild the exposure table. The standard thermal breakup path removes each scoop independently. Supply falls to 50% after the first loss and zero after the second, including after flight reload.
+
+**Matched Peregrine runs.** Repeat A11.11 at 1,500 m with 650 kg of fuel, starting in level trim at Mach 0.70. Drag is measured separately with no thrust. Sample high-Mach thrust at imposed speeds and compare with the hangar preview, independently of the 60-second acceleration runs.
+
+| Measurement | SI-1 pair | SI-2 pair |
+|---|---:|---:|
+| Full mass (kg) | 2,443.49 | 2,457.49 |
+| Sea-level static thrust, dry / boost (kN) | 40.00 / 62.00 | 37.60 / 58.28 |
+| Drag, Mach 0.70 / 1.20 (kN) | 8.613 / 50.707 | 8.653 / 50.946 |
+| First 5 s acceleration, dry / boost (m/s²) | 7.776 / 13.739 | 7.335 / 13.123 |
+| Mach 1 crossing, dry / boost (s) | 25.48 / 8.33 | 31.63 / 8.82 |
+| Speed after 60 s, dry / boost (m/s) | 345.03 / 449.04 | 342.33 / 449.19 |
+| Fuel used, dry / boost (kg) | 61.22 / 162.88 | 59.52 / 161.87 |
+
+**Decision:** retain the SI-1 on Peregrine. The SI-2 delivers more thrust by Mach 1.3, but its 14 kg mass penalty, higher drag and weaker launch thrust leave the two aircraft nearly tied after a minute on boost. Choose the ramp for sustained high Mach rather than a quicker takeoff.
+
+**Regression:** 33 aircraft core tests and 22 selected Godot tests passed. Coverage includes mixed intake supply, mirrored mounting and blueprint reload, plate travel, thermal geometry, failure and flight reload, matched acceleration runs and preview agreement through cutoff.
+
+
+##### A11.13 — SI-3 recessed duct (complete)
+
+![SI-3 recessed channel, forward opening and mirrored pairs on Peregrine](docs/images/si3-recessed.jpg)
+
+**Hangar → Engines.** The SI-3 (`intake_recessed`) weighs 8 kg, costs 25 and supplies a quarter unit. The channel widens from a narrow entry into a shadowed throat under the aft lip. The recess is in the removable fairing, not a cut through the fuel tank. Its curved saddle seats 10 mm into the clean fuselage and the outer lip rises 74 mm above the skin. The housing is 0.94 m long and 0.31 m wide.
+
+**Test fit.** Remove Peregrine’s SI-1 pair. Using normal snap and Mirror, place one pair 30° above the horizontal and another 30° below, both 4.60 m forward of the tank’s aft socket. The two mirror groups clear the cockpit, wings and each other. Both survive blueprint reload. No stock design changed.
+
+**Supply and balance.** Four ducts deliver full static power (40 kN dry, 62 kN boosted) at 32 kg and a total price of 100. Their recovery peaks at 1.24× at Mach 1, then falls linearly to zero at Mach 1.6. Choose them for a low profile and partial redundancy, not high-speed thrust. One SI-1 and two SI-3s also supply a full unit; recovery is weighted by capacity. Extra ducts cannot raise static power above the engine rating.
+
+**Measured axial drag.** Compare otherwise identical Peregrines at 1,500 m, gear up, zero thrust and zero pitch. The clean control has no intake hardware. The last column subtracts that control to isolate intake losses.
+
+| Speed | Clean control | SI-1 pair | Four SI-3s | Intake drag reduction |
+|---|---:|---:|---:|---:|
+| Mach 0.70 | 8.306 kN | 8.613 kN | 8.400 kN | 69.5% |
+| Mach 1.20 | 48.860 kN | 50.707 kN | 49.424 kN | 69.5% |
+
+That is about **2.5% less whole-aircraft drag** at each sample. The SI-3 uses the standard open-duct coefficients with a smaller projected throat (0.01165 m²) and lip (0.02100 m²). The separate thermal mesh remains exposed: all four measured 0.0588 m² frontal exposure and 746 W/m² aerodynamic heat flux at Mach 1. Forced thermal failures left 75%, 50%, 25% and finally zero supply, preserved after each flight reload.
+
+**Regression:** 34 aircraft core tests and 25 selected Godot tests passed (5,410 Godot checks). Coverage includes the snapped fit, mirrored thermal geometry, mixed and excess capacity, hangar and flight thrust agreement, drag, heat and sequential loss.
+
 
 ### 6.10 Map, manoeuvres and transfers
 

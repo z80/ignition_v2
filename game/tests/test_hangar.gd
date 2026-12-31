@@ -1585,6 +1585,83 @@ func test_modular_intake_feedback() -> void:
 	Actions.activate(Actions.Set.MAP)
 
 
+func test_recessed_intake_mount() -> void:
+	var design := ReadyMade.get_design(&"Peregrine")
+	var side := design.parts.find_custom(func(p: VesselDesign.Part) -> bool: return p.id == &"intake_side")
+	design.remove(design.get_twins(side))
+	var desk := BuildDesk.new()
+	tree.root.add_child(desk)
+	desk.set_design(design)
+	var first := design.parts.size()
+	for angle in [30, -30]:
+		desk.take_new(&"intake_recessed")
+		desk.put_on_wall(1, deg_to_rad(angle), 4.60, 0.6)
+		check_equal(desk.get_problem(), "", "SI-3 clears adjacent duct, cockpit and wing")
+		if not desk.place():
+			check(false, "SI-3 pair can be installed")
+			desk.free()
+			return
+	var copy := VesselDesign.from_dictionary(JSON.parse_string(JSON.stringify(desk.design.to_dictionary())))
+	desk.set_design(copy)
+	check_equal(copy.parts.size(), first + 4, "two pairs survive blueprint reload")
+	check(copy.find_loose().is_empty() and copy.find_conflicts().is_empty(), "valid duct attachments")
+	var axis := copy.parts[1].at.affine_inverse()
+	for i in range(first, first + 4):
+		check_equal(copy.get_twins(i).size(), 2, "two independent mirror groups")
+		var at := axis * copy.parts[i].at
+		var hull: ConvexPolygonShape3D = desk.nodes[i].get_node("Collision").shape
+		var depth := INF
+		var rise := -INF
+		for p: Vector3 in hull.points:
+			var q := at * p
+			var gap := Vector2(q.x, q.z).length() - 0.60
+			depth = minf(depth, gap)
+			rise = maxf(rise, gap)
+		check_near(depth, -0.010, 0.001, "curved saddle seats on tank")
+		check_near(rise, 0.074, 0.002, "shallow outer lip")
+	desk.free()
+
+
+func test_ramp_intake_preview() -> void:
+	var hall := Hangar.new()
+	tree.root.add_child(hall)
+	var design := ReadyMade.get_design(&"Peregrine")
+	var side := design.parts.find_custom(func(p: VesselDesign.Part) -> bool: return p.id == &"intake_side")
+	design.remove(design.get_twins(side))
+	hall.open(design)
+	var desk := hall.desk
+	var first := desk.design.parts.size()
+	desk.take_new(&"intake_ramp")
+	desk.put_on_wall(1, deg_to_rad(30), 4.40, 0.6)
+	check_equal(desk.get_problem(), "", "SI-2 shoulders clear the wing roots")
+	if not desk.place():
+		check(false, "SI-2 pair can be installed")
+	else:
+		var saved := VesselDesign.from_dictionary(JSON.parse_string(JSON.stringify(desk.design.to_dictionary())))
+		desk.set_design(saved)
+		await tree.process_frame
+		await tree.process_frame
+		check_equal(saved.get_twins(first).size(), 2, "mirrored ramps survive reload")
+		var screen := hall.screen
+		check_equal(screen.facts.get_mistake(), "", "paired SI-2 installation ready")
+		var stage: Dictionary = screen.facts.stages[0]
+		check_equal(stage.intake_capacity, 1.0, "paired capacity")
+		check_equal(stage.air_supply, 1.0, "static penalty is recovery, not starvation")
+		check_near(stage.thrust_ground, 37600, 0.01, "ramp dry thrust")
+		check_near(stage.boosted.thrust_ground, 58280, 0.01, "ramp boosted thrust")
+		var slider: HSlider = screen._stages.find_children("*", "HSlider", true, false)[0]
+		var dry: Label = screen._power_columns.keys()[0]
+		for mach: float in [0.0, 1.0, 1.6, 2.2, 3.0, 0.0]:
+			slider.value = mach
+			for i in [first, first + 1]:
+				var plate: MeshInstance3D = desk.nodes[i].get_node("Ramp")
+				check_near(plate.rotation_degrees.z, 16.0 * smoothstep(1.0, 2.2, mach), 0.01, "ramp travel")
+			check_equal(dry.text.contains("No power"), mach >= 3.0, "cutoff and restart")
+	hall.close()
+	hall.free()
+	Actions.activate(Actions.Set.MAP)
+
+
 func test_jet_intake_preview() -> void:
 	var hall := Hangar.new()
 	tree.root.add_child(hall)
@@ -1885,7 +1962,7 @@ func test_nacelle_wind_geometry() -> void:
 
 
 func test_nacelle_thermal_geometry() -> void:
-	for id: StringName in [&"intake_standard", &"intake_fixed", &"intake_adjustable", &"intake_side", &"intake_heavy"]:
+	for id: StringName in [&"intake_standard", &"intake_fixed", &"intake_adjustable", &"intake_side", &"intake_heavy", &"intake_ramp", &"intake_recessed"]:
 		var part := PartCatalogue.make(id)
 		var exterior := part.thermal_faces(true)
 		check(not exterior.is_empty() and part.thermal_faces(false).is_empty(), "only open ducts need extra thermal faces")

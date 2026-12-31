@@ -3,7 +3,7 @@ extends "res://parts/rocket_part.gd"
 ## One indexed skin per part, including the recesses. UV is the original side elevation
 ## even after reflection; UV2 selects finishes without adding surfaces to the wind mesh.
 
-enum Form { COCKPIT, FUSELAGE, TURBOJET, AFTERBURNER, STANDARD, FIXED, ADJUSTABLE, CLEAN, SIDE, HEAVY }
+enum Form { COCKPIT, FUSELAGE, TURBOJET, AFTERBURNER, STANDARD, FIXED, ADJUSTABLE, CLEAN, SIDE, HEAVY, RAMP, RECESSED }
 enum Finish { SKIN, BORE, PETALS, SCOOP, DUCT }
 
 const AIRFRAME := preload("res://parts/models/airframe.gd")
@@ -74,6 +74,50 @@ const CHIN := [
 const CHIN_LIP := 10
 const CHIN_THROAT := 12
 
+# SI-3: axial station, saddle half-width, channel half-width, shoulder rise.
+# The entry narrows towards the nose (+Y). The aft lip rolls over the throat.
+const RECESS := [
+	Vector4(0.000, 0.041, 0.018, 0.001),
+	Vector4(0.060, 0.095, 0.055, 0.009),
+	Vector4(0.160, 0.132, 0.092, 0.039),
+	Vector4(0.260, 0.151, 0.110, 0.067),
+	Vector4(0.300, 0.155, 0.113, 0.074),
+	Vector4(0.316, 0.155, 0.113, 0.073),
+	Vector4(0.325, 0.155, 0.113, 0.071),
+	Vector4(0.332, 0.155, 0.113, 0.070),
+	Vector4(0.344, 0.155, 0.113, 0.068),
+	Vector4(0.385, 0.153, 0.111, 0.064),
+	Vector4(0.470, 0.142, 0.099, 0.055),
+	Vector4(0.570, 0.119, 0.078, 0.042),
+	Vector4(0.680, 0.090, 0.052, 0.030),
+	Vector4(0.770, 0.074, 0.037, 0.020),
+	Vector4(0.840, 0.066, 0.030, 0.012),
+	Vector4(0.900, 0.054, 0.026, 0.006),
+	Vector4(0.940, 0.035, 0.015, 0.001),
+]
+const RECESS_LIP := 4
+const RECESS_FLOOR := 8
+
+# SI-2: axial station, inboard and outboard offsets from the wall, half-height.
+# The narrow return after the rolled rim leads into the recessed diffuser.
+const RAMP_SECTIONS := [
+	Vector4(0.00, -0.055, -0.008, 0.135),
+	Vector4(0.18, -0.058, 0.050, 0.173),
+	Vector4(0.46, -0.055, 0.207, 0.225),
+	Vector4(0.68, -0.036, 0.308, 0.249),
+	Vector4(0.89, 0.008, 0.351, 0.255),
+	Vector4(1.075, 0.017, 0.351, 0.255),
+	Vector4(1.120, 0.021, 0.347, 0.251),
+	Vector4(1.130, 0.030, 0.338, 0.242),
+	Vector4(1.116, 0.044, 0.324, 0.228),
+	Vector4(0.890, 0.041, 0.314, 0.226),
+	Vector4(0.650, 0.024, 0.253, 0.208),
+	Vector4(0.480, 0.006, 0.164, 0.180),
+]
+const RAMP_HINGE := Vector3(0.058, 1.010, 0.0) # From the host tangent.
+const RAMP_ANGLE := 16.0
+static var _plate: ArrayMesh
+
 @export var form := Form.COCKPIT
 
 # Equivalent circular radii of each wall scoop's throat and outer lip.
@@ -97,8 +141,8 @@ func describe(place: Transform3D) -> Dictionary:
 		part["afterburner"] = true
 	if form == Form.FUSELAGE:
 		part["integral_intakes"] = true
-	elif form in [Form.SIDE, Form.HEAVY]:
-		part["intake"] = 4 if form == Form.SIDE else 5 # VesselPart::Side / Heavy
+	elif form in [Form.SIDE, Form.HEAVY, Form.RAMP, Form.RECESSED]:
+		part["intake"] = form - Form.SIDE + 4 # Wall intake forms follow VesselPart::Side onward.
 		part["mouth_radius"] = _scoop_openings[form].x
 		part["lip_radius"] = _scoop_openings[form].y
 	elif _is_axial_intake():
@@ -116,10 +160,12 @@ func describe(place: Transform3D) -> Dictionary:
 func set_intake_mach(mach: float) -> void:
 	if form == Form.ADJUSTABLE:
 		$Spike.position.y = -0.56 * smoothstep(1.2, 3.2, mach)
+	elif form == Form.RAMP:
+		$Ramp.rotation.z = deg_to_rad(RAMP_ANGLE) * smoothstep(1.0, 2.2, mach)
 
 
 func wind_faces_of(model: MeshInstance3D, open_joint := false) -> PackedVector3Array:
-	if form in [Form.SIDE, Form.HEAVY] or _is_axial_intake():
+	if form in [Form.SIDE, Form.HEAVY, Form.RAMP, Form.RECESSED] or _is_axial_intake():
 		# Active ducts already have analytical drag. A disconnected intake is a solid part.
 		return PackedVector3Array() if open_joint else model.mesh.get_faces()
 	if form == Form.AFTERBURNER and not open_joint:
@@ -147,13 +193,16 @@ func thermal_faces(open_joint: bool) -> PackedVector3Array:
 func _notification(what: int) -> void:
 	if what != NOTIFICATION_SCENE_INSTANTIATED:
 		return
-	if _is_axial_intake():
+	if _is_axial_intake() or form == Form.RAMP:
 		set_meta(&"inlet_drag", true)
 	if not _skins.has(form):
 		_build_skin()
 	$Model.mesh = _skins[form]
 	if form in [Form.FIXED, Form.ADJUSTABLE]:
 		$Spike.mesh = _spikes[form]
+	elif form == Form.RAMP:
+		$Ramp.mesh = _plate
+		$Ramp.position = _ramp_pivot()
 	if form == Form.FUSELAGE:
 		$LeftIntake.shape = _intakes[-1]
 		$RightIntake.shape = _intakes[1]
@@ -164,6 +213,12 @@ func _notification(what: int) -> void:
 func _build_skin() -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	if form == Form.RECESSED:
+		_build_recessed(surface)
+		return
+	if form == Form.RAMP:
+		_build_ramp(surface)
+		return
 	if form == Form.HEAVY:
 		_build_chin(surface)
 		return
@@ -285,6 +340,146 @@ func _finish_skin(surface: SurfaceTool, origin := Vector3.ZERO) -> void:
 	surface.generate_normals()
 	surface.index()
 	_skins[form] = surface.commit()
+
+
+# One closed loft. The underside follows the tank; the channel is recessed
+# into the removable fairing, not through the host's collision or fuel skin.
+func _build_recessed(surface: SurfaceTool) -> void:
+	var origin := Vector3(SCOOP_SKIN_RADIUS + wall_distance, 0, 0)
+	var contacts := PackedVector3Array()
+	var previous := PackedVector3Array()
+	var opening := Vector2.ZERO
+	var throat := PackedVector3Array()
+	var floor_edge := PackedVector3Array()
+	for k in RECESS.size():
+		var section: Vector4 = RECESS[k]
+		var width := section.y
+		var channel := section.z
+		var rise := section.w
+		var floor_height := rise
+		var setback := 0.0
+		if k == RECESS_LIP + 2:
+			floor_height = 0.062
+		elif k == RECESS_LIP + 3:
+			floor_height = 0.014
+			setback = 0.049
+		elif k >= RECESS_FLOOR:
+			floor_height = lerpf(0.006, rise, smoothstep(0.43, 0.88, section.x))
+		var half := [Vector2(width, -0.010), Vector2(width, 0.0),
+			Vector2(lerpf(width, channel, 0.42), rise * 0.78),
+			Vector2(channel + 0.006, rise), Vector2(channel, maxf(0.001, rise - 0.002)),
+			Vector2(channel - 0.009, floor_height), Vector2(channel * 0.5, floor_height)]
+		var ring := PackedVector3Array()
+		for i in range(-half.size(), half.size() + 1):
+			var sample: Vector2 = half[half.size() - absi(i)] if i else Vector2(0.0, floor_height)
+			var z := -signi(i) * sample.x
+			var skin := sqrt(SCOOP_SKIN_RADIUS * SCOOP_SKIN_RADIUS - z * z) - origin.x
+			var y := section.x - (setback if absi(i) <= 2 else 0.0)
+			var point := Vector3(skin + sample.y, y, z)
+			ring.append(point)
+			if k == RECESS_LIP + 2 and absi(i) <= 2:
+				throat.append(point)
+			elif k == RECESS_FLOOR and absi(i) <= 2:
+				floor_edge.append(point)
+		# Return under the skin so the two edges seat on the curved wall.
+		for step in range(-3, 4):
+			var z := width * step / 4.0
+			var x := sqrt(SCOOP_SKIN_RADIUS * SCOOP_SKIN_RADIUS - z * z) - origin.x
+			ring.append(Vector3(x - 0.010, section.x, z))
+		contacts.append_array(ring)
+		if k == RECESS_LIP:
+			opening.y = _scoop_radius(ring, origin)
+		elif k == RECESS_FLOOR:
+			floor_edge.reverse()
+			throat.append_array(floor_edge)
+			opening.x = _scoop_radius(throat, origin)
+		surface.set_uv2(Vector2(Finish.SKIN, 0))
+		if k == 0 or k == RECESS.size() - 1:
+			AIRFRAME._cap(surface, ring, Vector3(-wall_distance - 0.006, section.x, 0), k == 0)
+		if not previous.is_empty():
+			for i in ring.size():
+				var j := (i + 1) % ring.size()
+				var finish := Finish.SKIN
+				if i >= 4 and i < 10 and k >= RECESS_LIP + 2 and k <= 14:
+					finish = Finish.SCOOP if k == RECESS_LIP + 2 else Finish.DUCT
+				surface.set_uv2(Vector2(finish, 0))
+				surface.set_smooth_group(2 + finish)
+				for point: Vector3 in [previous[i], ring[i], previous[j], previous[j], ring[i], ring[j]]:
+					AIRFRAME._vertex(surface, point)
+		previous = ring
+	_scoop_openings[form] = opening
+	_hulls[form] = _hull(contacts)
+	_finish_skin(surface)
+	_heat_skins[form] = _skins[form].get_faces()
+
+
+# Clockwise in the X-Z plane when viewed from the nose, as for the round ducts.
+static func _ramp_ring(section: Vector4, bevel: float) -> PackedVector3Array:
+	var a := section.y
+	var b := section.z
+	var h := section.w
+	var ring := PackedVector3Array()
+	for corner: Vector2 in [Vector2(a + bevel, h), Vector2(b - bevel, h),
+			Vector2(b, h - bevel), Vector2(b, -h + bevel), Vector2(b - bevel, -h),
+			Vector2(a + bevel, -h), Vector2(a, -h + bevel), Vector2(a, h - bevel)]:
+		ring.append(Vector3(corner.x, section.x, corner.y))
+	return ring
+
+
+func _build_ramp(surface: SurfaceTool) -> void:
+	var origin := Vector3(SCOOP_SKIN_RADIUS + wall_distance, 0, 0)
+	var contacts := PackedVector3Array()
+	var previous := PackedVector3Array()
+	var opening := Vector2.ZERO
+	for k in RAMP_SECTIONS.size():
+		var section: Vector4 = RAMP_SECTIONS[k]
+		var ring := _ramp_ring(section, minf(0.034, (section.z - section.y) * 0.30))
+		for i in ring.size():
+			var p := ring[i]
+			var curve := sqrt(SCOOP_SKIN_RADIUS * SCOOP_SKIN_RADIUS - p.z * p.z) - SCOOP_SKIN_RADIUS
+			p.y += (0.15 * p.z - 0.44 * p.x) * smoothstep(0.61, 1.05, section.x)
+			p.x += curve * (1.0 - smoothstep(0.12, 0.89, section.x)) - wall_distance
+			ring[i] = p
+		if k <= 7:
+			contacts.append_array(ring)
+		if k == 5:
+			opening.y = _scoop_radius(ring, origin)
+		elif k == 8:
+			opening.x = _scoop_radius(ring, origin)
+		var finish := Finish.DUCT if k > 8 else (Finish.SCOOP if k >= 6 else Finish.SKIN)
+		surface.set_uv2(Vector2(finish, 0))
+		if k == 0 or k == RAMP_SECTIONS.size() - 1:
+			AIRFRAME._cap(surface, ring, (ring[0] + ring[4]) * 0.5, k == 0)
+		if not previous.is_empty():
+			surface.set_smooth_group(2 + finish)
+			AIRFRAME._join(surface, previous, ring)
+		previous = ring
+	_scoop_openings[form] = opening
+	_hulls[form] = _hull(contacts)
+	_finish_skin(surface)
+	# Hinge along local Z. Positive rotation swings the trailing edge out
+	# into the flow on either wall, without reflecting the actuator angle.
+	var plate := SurfaceTool.new()
+	plate.begin(Mesh.PRIMITIVE_TRIANGLES)
+	plate.set_uv2(Vector2(Finish.PETALS, 0))
+	var aft := _ramp_ring(Vector4(-0.350, -0.008, 0.008, 0.182), 0.004)
+	var front := _ramp_ring(Vector4(0.0, -0.008, 0.008, 0.182), 0.004)
+	AIRFRAME._cap(plate, aft, Vector3.DOWN * 0.350, true)
+	AIRFRAME._join(plate, aft, front)
+	AIRFRAME._cap(plate, front, Vector3.ZERO, false)
+	plate.set_material(_skins[form].surface_get_material(0))
+	plate.generate_normals()
+	plate.index()
+	_plate = plate.commit()
+	# Freeze the thermal envelope at the retracted pose. No table rebuilds
+	# while the ramp moves, and no extra pressure surface inside the duct.
+	var heat := _skins[form].get_faces()
+	heat.append_array(Transform3D(Basis.IDENTITY, _ramp_pivot()) * _plate.get_faces())
+	_heat_skins[form] = heat
+
+
+func _ramp_pivot() -> Vector3:
+	return RAMP_HINGE - Vector3.RIGHT * wall_distance
 
 
 func _build_chin(surface: SurfaceTool) -> void:

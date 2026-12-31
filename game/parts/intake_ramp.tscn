@@ -1,0 +1,22 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/models/jet_airframe.gd" id="1"]
+
+[node name="RampIntake" type="Node3D"]
+script = ExtResource("1")
+title = "SI-2 supersonic ramp"
+description = "Mount a mirrored pair on a wall for one turbojet. Less thrust at takeoff, automatic compression ramps at speed. Cuts out at Mach 3.0."
+category = 2
+price = 85.0
+dry_mass = 22.0
+radius = 0.255
+height = 1.16
+goes_on_walls = true
+wall_distance = 0.16
+form = 10
+
+[node name="Model" type="MeshInstance3D" parent="."]
+
+[node name="Ramp" type="MeshInstance3D" parent="."]
+
+[node name="Collision" type="CollisionShape3D" parent="."]

@@ -227,6 +227,16 @@ Vessel::Inlet Vessel::inlet(int engine, double mach) const {
 	}
 	const auto recovery = [mach](VesselPart::Intake kind) {
 		const double ram = std::min(mach * mach, 1.44);
+		if (kind == VesselPart::Recessed) {
+			// SI-3: full static power, limited ram rise and early transonic losses.
+			return (1.0 + 0.24 * std::min(ram, 1.0)) * std::clamp((1.6 - mach) / 0.6, 0.0, 1.0);
+		}
+		if (kind == VesselPart::Ramp) {
+			// SI-2: match the automatic plate's smooth 1.0–2.2 Mach stroke.
+			const double t = std::clamp((mach - 1.0) / 1.2, 0.0, 1.0);
+			const double ramp = t * t * (3.0 - 2.0 * t);
+			return (0.94 + 0.45 * ram + 0.16 * ramp) * std::clamp((3.0 - mach) / 0.8, 0.0, 1.0);
+		}
 		if (kind == VesselPart::Fixed) {
 			return (0.95 + 0.48 * ram) * std::clamp((2.8 - mach) / 0.9, 0.0, 1.0);
 		}
@@ -628,9 +638,13 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 		for (int i = 0; i < static_cast<int>(parts.size()); ++i) {
 			const VesselPart &p = parts[i];
 			if (p.intake != VesselPart::None && open_intake(i)) {
-				// Wall scoops use the standard loss coefficient. The projected
-				// opening sets the area; don't scale by supply again.
-				const double cd = p.intake == VesselPart::Adjustable ? 0.048 : (p.intake == VesselPart::Fixed ? 0.041 : 0.035);
+				// The projected opening sets the area; don't scale by supply again.
+				double cd = 0.035;
+				if (p.intake == VesselPart::Adjustable) {
+					cd = 0.048;
+				} else if (p.intake == VesselPart::Fixed || p.intake == VesselPart::Ramp) {
+					cd = 0.041;
+				}
 				opening_drag(p, cd, true);
 			}
 			if (p.turbojet) {

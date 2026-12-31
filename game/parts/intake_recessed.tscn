@@ -1,0 +1,20 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://parts/models/jet_airframe.gd" id="1"]
+
+[node name="RecessedDuct" type="Node3D"]
+script = ExtResource("1")
+title = "SI-3 recessed duct"
+description = "Shallow, low-drag wall duct. Fit four per jet for full static thrust. Recovery falls above Mach 1 and stops at Mach 1.6."
+category = 2
+price = 25.0
+dry_mass = 8.0
+radius = 0.155
+height = 0.94
+goes_on_walls = true
+wall_distance = 0.035
+form = 11
+
+[node name="Model" type="MeshInstance3D" parent="."]
+
+[node name="Collision" type="CollisionShape3D" parent="."]

@@ -719,6 +719,68 @@ TEST_CASE("aircraft: nacelle openings follow the physical joint, not shared supp
 	}
 }
 
+TEST_CASE("aircraft: SI-3 recessed wall ducts add in quarters and mix by capacity") {
+	Vessel v = jet_plane();
+	v.parts[0].integral_intakes = false;
+	VesselPart duct;
+	duct.parent = 0;
+	duct.intake = VesselPart::Recessed;
+	duct.dry_mass = 8;
+	for (int count = 1; count <= 5; ++count) {
+		v.parts.push_back(duct);
+		const double share = std::min(1.0, count * 0.25);
+		const auto stage = v.stages()[0];
+		CHECK(stage.intake_capacity == count * 0.25);
+		CHECK(v.inlet(1, 0).supply == share);
+		CHECK(stage.thrust_ground == doctest::Approx(40000 * share));
+		CHECK(stage.ground_flow == doctest::Approx(1.25 * share));
+		CHECK(v.inlet(1, 1.0).recovery == doctest::Approx(1.24 * share));
+		CHECK(v.inlet(1, 1.3).recovery == doctest::Approx(0.62 * share));
+		CHECK(v.inlet(1, 1.6).recovery == 0.0);
+	}
+	v.parts.resize(6); // Two recessed ducts plus one half-unit scoop.
+	v.parts.back().intake = VesselPart::Side;
+	CHECK(v.inlet(1, 0).supply == 1.0);
+	CHECK(v.inlet(1, 1.0).recovery == doctest::Approx(1.33));
+	CHECK(v.inlet(1, 1.6).recovery == doctest::Approx(0.8024));
+	v.parts.back().member = 1;
+	CHECK(v.inlet(1, 0).supply == 0.5);
+	CHECK(v.intake_owner(3) == -1);
+}
+
+TEST_CASE("aircraft: SI-2 wall ramps exchange low-speed power for supersonic recovery") {
+	Vessel v = jet_plane();
+	v.parts[0].integral_intakes = false;
+	VesselPart duct;
+	duct.parent = 0;
+	duct.intake = VesselPart::Ramp;
+	duct.dry_mass = 22;
+	duct.radius = 0.255;
+	v.parts.push_back(duct);
+	CHECK(v.inlet(1, 0).supply == 0.5);
+	CHECK(v.stages()[0].thrust_ground == doctest::Approx(18800));
+	v.parts.push_back(duct);
+	CHECK(v.stages()[0].intake_capacity == 1.0);
+	CHECK(v.stages()[0].thrust_ground == doctest::Approx(37600));
+	CHECK(v.stages(true)[0].thrust_ground == doctest::Approx(58280));
+	CHECK(v.inlet(1, 1.0).recovery == doctest::Approx(1.39));
+	CHECK(v.inlet(1, 1.6).recovery == doctest::Approx(1.668));
+	CHECK(v.inlet(1, 2.2).recovery == doctest::Approx(1.748));
+	CHECK(v.inlet(1, 2.6).recovery == doctest::Approx(0.874));
+	CHECK(v.inlet(1, 3.0).supply == 1.0);
+	CHECK(v.engine_output(1, air, 3.0 * air.sound, 1, true).flow == 0.0);
+	v.parts[4].intake = VesselPart::Side;
+	CHECK(v.inlet(1, 0).recovery == doctest::Approx(0.97));
+	CHECK(v.inlet(1, 2.2).recovery == doctest::Approx(0.874));
+	v.parts[4].member = 2;
+	v.parts[3].parent = 1;
+	CHECK(v.intake_owner(3) == -1);
+	CHECK(v.inlet(1, 0).supply == 0.5);
+	v.parts.pop_back();
+	v.parts.pop_back();
+	CHECK(v.inlet(1, 0).supply == 0.0);
+}
+
 TEST_CASE("aircraft: SI-4 is a full standard wall supply, not a motor opening") {
 	Vessel v = jet_plane();
 	v.parts[0].integral_intakes = false;
