@@ -139,7 +139,7 @@ This is one test at 40 m/s in sea-level air and 5° angle of attack, without eng
 
 **Stock jets.** Peregrine uses two mirrored SI-1s just behind the cockpit. Raven and Raven Mk II each use one adjustable cone per engine and no fuselage scoops. Open a new ready-made jet to try these layouts; existing saved aircraft keep their original parts. The photo shows the intake layout before the Peregrine fin and chute pods moved aft.
 
-**Open → Peregrine Mk II** to fly the single-intake version. It keeps the original’s weight, afterburner, airbrakes and twin chute pods. The low scoop sits behind the steerable nose wheel. Prefer a level runway until rough-field testing is complete.
+**Open → Peregrine Mk II** to fly the single-intake version. It keeps the original’s weight, afterburner, airbrakes and twin chute pods. The low scoop sits behind the steerable nose wheel. It flies at nearly the same speed as the original, but losing its only scoop means losing all thrust. The original still has half thrust if it loses one scoop. Both jets crossed a 14 cm stone on level soil in testing. The Mk II has only 24 cm under the scoop with the gear fully compressed on level ground, so avoid rocks and sharp rises. [Flight and landing comparison](../design.md#a1111--peregrine-comparison-and-balance-complete).
 
 ![Peregrine Mk II and its chin intake](images/peregrine-mk-ii.jpg)
 

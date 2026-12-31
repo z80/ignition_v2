@@ -1323,7 +1323,7 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 
 `test_stock_airbrake_fit` sweeps the panel hulls against the other parts’ collision shapes in 1° steps, checks the aft chute exit paths and measures panel clearance above a flat runway at 5° nose up with fully compressed main struts. This is not a guarantee on uneven terrain or at higher pitch. `test_stock_airbrake_trim` checks power-off trim at 120 m/s and 300 m with gear up. The centre of mass stayed ahead of the main axle at full, quarter and empty tanks. Runway figures are from scripted boosted departures on the 500 m strip, not minimum takeoff distances. All three also completed the two-stop test; the test pilot eases off during the twins’ initial climb to keep the hop low. A10.6 will compare braking performance on the fitted jets.
 
-**A11 — modular jet air intakes (complete through A11.10; comparative testing next).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. A10.6–7 remain separate; the A11.0 snapshot preserves the pre-conversion control group.
+**A11 — modular jet air intakes (complete through A11.11; SI-2 supersonic ramp next).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. A10.6–7 remain separate; the A11.0 snapshot preserves the pre-conversion control group.
 
 | Stage | Work and acceptance checks |
 |---|---|
@@ -1339,7 +1339,7 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 | A11.8 | **Complete:** SI-4 heavy scoop geometry, recessed duct, collision hull and Engines catalogue entry. Verified centreline and mirrored wall placements and blueprint reload. |
 | A11.9 | **Complete:** SI-4 supplies one full unit on the standard curve. Verified inlet and crossflow losses, heating, mixed supply, loss of the sole scoop and reload. |
 | A11.10 | **Complete:** Peregrine Mk II with a single SI-4 behind the nose gear. Original Peregrine retained. Checked installation, trim, powered departure and reload. |
-| A11.11 | **Compare and balance.** Repeat the A11.6 matched profiles. Check pitch under power, flare and compressed-gear clearance, small-rock and rough-field landings, and power loss. Measure rather than assume a drag advantage. |
+| A11.11 | **Complete:** matched both Peregrines, tested powered handling, simulated SI-4 loss, and checked full compression, flare, stone crossings and field landings. Retained current tuning. |
 | A11.12 | **SI-2 supersonic ramp.** Add a swept wall intake with a compression ramp. Start at 22 kg and half a unit. Compare low-speed losses and high-Mach recovery against paired SI-1s. |
 | A11.13 | **SI-3 recessed duct.** Add a shallow wall intake. Start at 8 kg and a quarter unit. Verify seating, exposure, low drag and supply from multiple ducts. |
 | A11.14 | **Regressions and guides.** Repeat hangar, save, staging, damage, flight and landing checks across all variants and mixed installations. Publish the trade-offs and update both guides. |
@@ -1541,7 +1541,31 @@ One SI-4 supplies one unit to the shared wall system. It cannot own an axial eng
 
 Open **Peregrine Mk II** beside the original Peregrine. Both use the same airframe, wing settings, aft fin, AB-2 and shoulder chute pods. The Mk II replaces the linked SI-1 pair with a single SI-4 underneath the clean tank at the 3.95 m station. Full mass (2,443.49 kg), price and rated air supply are unchanged. Losing the sole intake stops thrust, including after reload.
 
-**Fit and balance.** On a level plane the scoop retains 238 mm clearance with fully compressed suspension. The lip is 890 mm aft of the conservative nose-wheel steering envelope. Airbrake travel and chute exit paths are clear. At 120 m/s and 300 m, power-off trim pitch was 1.37°, 0.80° and 0.61° at full, quarter and empty fuel respectively. The centre of mass remained ahead of the main axle. The scripted boosted takeoff reached 12 m with 233.5 m of runway remaining. Gear retraction, supersonic climb, in-flight reload and gear extension passed. A11.11 still needs to test rough surfaces, rocks, flare clearance and the matched performance comparison.
+**Fit and balance.** On a level plane the scoop retains 238 mm clearance with fully compressed suspension. The lip is 890 mm aft of the conservative nose-wheel steering envelope. Airbrake travel and chute exit paths are clear. At 120 m/s and 300 m, power-off trim pitch was 1.37°, 0.80° and 0.61° at full, quarter and empty fuel respectively. The centre of mass remained ahead of the main axle. The scripted boosted takeoff reached 12 m with 233.5 m of runway remaining. Gear retraction, supersonic climb, in-flight reload and gear extension passed. See A11.11 for the matched profiles, flare clearance and stone trials.
+
+##### A11.11 — Peregrine comparison and balance (complete)
+
+**Decision:** keep both installations and their existing coefficients. The SI-4 frees the fuselage sides but gives no head-on drag advantage. Its measured penalty was about 0.055% at both speeds. Both jets passed the manual pitch and lateral checks with and without attitude hold. No global flight-model, control or collision changes were needed.
+
+**Matched conditions.** At 1,500 m with 650 kg fuel and a full mass of 2,443.49 kg, stow the wheels, close the airbrakes and pack the chute. Measure axial drag separately at zero pitch, neutral controls and zero thrust. For each powered run, start in level trim at Mach 0.70 and use the A11.6 pilot for 60 seconds. Acceleration is the average over the first five seconds. Speeds are not maxima. The greatest altitude error was 0.33 m.
+
+| Measurement | Peregrine, paired SI-1 | Peregrine Mk II, one SI-4 |
+|---|---:|---:|
+| Mach 0.70 drag (kN) | 8.6131 | 8.6178 |
+| Mach 1.20 drag (kN) | 50.7070 | 50.7352 |
+| Entry pitch, dry / boost (°) | −0.165 / −0.166 | −0.162 / −0.162 |
+| Acceleration, dry / boost (m/s²) | 7.776 / 13.739 | 7.773 / 13.734 |
+| Mach 1 crossing, dry / boost (s) | 25.48 / 8.33 | 25.61 / 8.34 |
+| Final speed, dry / boost (m/s) | 345.03 / 449.04 | 344.91 / 448.75 |
+| Fuel used, dry / boost (kg) | 61.22 / 162.88 | 61.21 / 162.87 |
+
+**Power loss.** Force the SI-4 above its thermal limit through the existing breakup path. With throttle commanded, the Mk II lost 30 kg, delivered zero thrust and consumed no more fuel. After one second on the original trim, the level-flight controller exchanged speed for altitude control. After 20 seconds, entries of 120, 238 and 340 m/s had slowed to 90.07, 183.74 and 231.37 m/s. Peak bank was 0.271° and height error at most 1.38 m. The rudder still worked in both directions. This short deceleration check does not establish sustained level flight or a safe engine-out landing. The original retains half thrust after one scoop fails.
+
+**Ground tests.** With fully compressed suspension, the Mk II chin cleared the level plane by 238 mm. The geometric sweep in one-degree steps about the compressed main wheels remained clear through 5° nose-up, reaching 554 mm. In separate 50 m/s runway tests the nose and main wheel each crossed a stone protruding 140 mm. The main-wheel trial included an open chute and braking to a stop. Peak centre rise was 0.02 m on the nose pass and 0.26 m on the main pass.
+
+Both jets also landed from a 60 m/s short final on airfield soil 34 m off the runway. After touchdown a fixed 140 mm stone was placed six metres ahead on the projected nose-wheel track, at the measured terrain height. The tyre ray confirmed a crossing on both passes, at 35.3 m/s for Peregrine and 33.6 m/s for Mk II in the final run. Both parked on three wheels and repacked. This tests a small obstacle on level soil, not steep slopes, large rocks or a guaranteed clearance at every pitch.
+
+**Regression:** 12 selected Godot tests, 1,678 checks. The comparison, failure, flare and field-stone scenarios are repeatable alongside the existing jet controls and landing tests.
 
 ### 6.10 Map, manoeuvres and transfers
 

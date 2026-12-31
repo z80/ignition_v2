@@ -948,17 +948,15 @@ func test_brake_chute_small_rock() -> void:
 	await _roll_over_stone(&"Peregrine", 50.0, 0.14, 27.0, 1, true)
 
 
-func _roll_over_stone(craft: StringName, speed: float, height: float, distance: float, index: int, deploy := false) -> void:
-	scene.design = ReadyMade.get_design(craft)
-	scene.start_again()
-	var strip: Node3D = scene._strip
-	for i in 12:
-		await tree.physics_frame
-	vessel.core.is_shape_ready()
-	scene.pilot.set_process(false)
-	var wheel := vessel.landing_gear[index]
-	check(wheel.nose == (index == 2), "expected nose or main wheel")
-	var hub := strip.to_local(wheel.global_transform * Vector3(wheel.axle))
+func test_chin_small_rock() -> void:
+	await _roll_over_stone(&"Peregrine Mk II", 50.0, 0.14, 27.0, 2)
+
+
+func test_chin_braked_rock() -> void:
+	await _roll_over_stone(&"Peregrine Mk II", 50.0, 0.14, 27.0, 1, true)
+
+
+func _place_test_stone(strip: Node3D, target: Vector3, height: float) -> StaticBody3D:
 	var mesh: Mesh = preload("res://world/nature/stone_1.res")
 	var hull := mesh.create_convex_shape(true, true)
 	var top := Vector3.ZERO
@@ -974,9 +972,24 @@ func _roll_over_stone(craft: StringName, speed: float, height: float, distance: 
 	var collision := CollisionShape3D.new()
 	collision.shape = hull
 	stone.add_child(collision)
-	var target := Vector3(hub.x, height, hub.z - distance)
 	stone.position = target - top * scale
 	strip.add_child(stone)
+	return stone
+
+
+func _roll_over_stone(craft: StringName, speed: float, height: float, distance: float, index: int, deploy := false) -> void:
+	scene.design = ReadyMade.get_design(craft)
+	scene.start_again()
+	var strip: Node3D = scene._strip
+	for i in 12:
+		await tree.physics_frame
+	vessel.core.is_shape_ready()
+	scene.pilot.set_process(false)
+	var wheel := vessel.landing_gear[index]
+	check(wheel.nose == (index == 2), "expected nose or main wheel")
+	var hub := strip.to_local(wheel.global_transform * Vector3(wheel.axle))
+	var target := Vector3(hub.x, height, hub.z - distance)
+	_place_test_stone(strip, target, height)
 
 	var forward := -strip.global_basis.z
 	vessel.core.from_body(world, vessel.global_transform, forward * speed, Vector3.ZERO)
@@ -1575,6 +1588,37 @@ func test_brake_chute_field() -> void:
 	Engine.physics_ticks_per_second = rate
 
 
+## A11.11: land both aircraft on the same soil lane, with a stone in the
+## nose-wheel track after touchdown. Probe the terrain rather than assuming
+## that the field is at the height of the runway slab.
+func test_chin_field_landing() -> void:
+	var rate := Engine.physics_ticks_per_second
+	Engine.physics_ticks_per_second = rate * 4
+	Engine.time_scale = 4.0
+	for title: StringName in [&"Peregrine", &"Peregrine Mk II"]:
+		_start_chute_trials(title)
+		await _chute_final("field stone", true, 34.0, true)
+	Engine.time_scale = 1.0
+	Engine.physics_ticks_per_second = rate
+
+
+# Drift on soil varies. Once the nose wheel is down, place one fixed stone
+# six metres ahead on its projected track. Do not move the aircraft or stone.
+func _field_stone(strip: Node3D, hub: Vector3) -> StaticBody3D:
+	var velocity := strip.global_basis.inverse() * vessel.ground_velocity
+	if velocity.z >= -5.0:
+		return null
+	var target := hub + velocity * (6.0 / -velocity.z)
+	var site := strip.to_global(target)
+	var vertical := 5.0 * strip.global_basis.y
+	var ray := PhysicsRayQueryParameters3D.create(site + vertical, site - vertical, 1, [vessel.get_rid()])
+	var hit := strip.get_world_3d().direct_space_state.intersect_ray(ray)
+	if hit.is_empty():
+		return null
+	target.y = strip.to_local(hit.position).y + 0.14
+	return _place_test_stone(strip, target, 0.14)
+
+
 func test_brake_chute_go_around() -> void:
 	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
 		_start_chute_trials(title)
@@ -1631,7 +1675,7 @@ func _start_final(pitch: float, height: float, lane := 0.0, along := 227.0, spee
 	vessel._update_instruments()
 
 
-func _chute_final(pass_name: String, airborne: bool, lane := 0.0) -> bool:
+func _chute_final(pass_name: String, airborne: bool, lane := 0.0, rocky := false) -> bool:
 	var strip: Node3D = scene._strip
 	var label := "%s %s" % [vessel.vessel_name, pass_name]
 	await _wait_until(vessel.core.is_shape_ready, 600, label + ": wind table ready")
@@ -1639,7 +1683,7 @@ func _chute_final(pass_name: String, airborne: bool, lane := 0.0) -> bool:
 	# The test pilot needs more back stick on the twin jets' elevons than
 	# on Peregrine's conventional elevators. The initial glide is identical.
 	var target := deg_to_rad(5.0)
-	var flare := 0.58 if vessel.design.title == "Peregrine" else 0.95
+	var flare := 0.58 if vessel.design.title.begins_with("Peregrine") else 0.95
 	_start_final(target, 5.0, lane)
 	var touched := false
 	var contact := Vector3.ZERO
@@ -1648,6 +1692,12 @@ func _chute_final(pass_name: String, airborne: bool, lane := 0.0) -> bool:
 	var pos := Vector3.ZERO
 	var drift := 0.0
 	var deployed := false
+	var stone: StaticBody3D
+	var crossed := false
+	var stone_speed := 0.0
+	var nose: RocketPart
+	if rocky:
+		nose = vessel.landing_gear.filter(func(g: RocketPart) -> bool: return g.nose)[0]
 	for tick in 3000:
 		await tree.physics_frame
 		if vessel.state == Vessel.State.DESTROYED:
@@ -1656,6 +1706,20 @@ func _chute_final(pass_name: String, airborne: bool, lane := 0.0) -> bool:
 			continue
 		var t := strip.global_transform.affine_inverse() * vessel.global_transform
 		pos = t.origin
+		if rocky and touched:
+			var axle := nose.global_transform * Vector3(nose.axle)
+			var hub := strip.to_local(axle)
+			if not stone and hub.z < 110.0 and nose.touching and vessel.ground_velocity.length() > 10:
+				stone = _field_stone(strip, hub)
+			elif stone and not crossed:
+				# Same ray as the tyre, including the aircraft exclusion.
+				var up := vessel.global_basis.z
+				var ray := PhysicsRayQueryParameters3D.create(axle + up * 0.32, axle - up * nose.TYRE)
+				ray.exclude = [vessel.get_rid()]
+				var hit := vessel.get_world_3d().direct_space_state.intersect_ray(ray)
+				if hit.get("collider") == stone:
+					crossed = true
+					stone_speed = vessel.ground_velocity.length()
 		drift = maxf(drift, absf(pos.x - lane))
 		var vy := vessel.ground_velocity.dot(strip.global_basis.y)
 		if not touched and vessel.wheels_down > 0:
@@ -1685,6 +1749,9 @@ func _chute_final(pass_name: String, airborne: bool, lane := 0.0) -> bool:
 		return false
 	check(absf(contact.z) < 240 and sink < 5.0, label + ": controlled touchdown")
 	check(absf(pos.z) < 245 and drift < 14, label + ": stopped within the chosen lane")
+	if rocky:
+		print(label, ": nose tyre hit ", crossed, " at ", stone_speed, " m/s")
+		check(crossed and pos.z < stone.position.z - 8.0, label + ": crossed stone on rollout")
 	if lane != 0.0:
 		check(absf(lane) - drift > 17.0 + 5.0, label + ": all wheels outside the runway")
 	check(vessel.brake_chute_status().brake_chute_state == BrakeChuteModule.State.REPACKING, label + ": auto-repack")

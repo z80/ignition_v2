@@ -1385,6 +1385,7 @@ func test_peregrine_mk_ii_fit() -> void:
 	check_near(chin.at.origin.x, 0.0, 0.0001, "on centreline")
 	var clearance := INF
 	var nose_gap := INF
+	var main_contact := Vector3.ZERO
 	for i in nodes.size():
 		var gear := nodes[i]
 		if not gear.has_method("align_axle"):
@@ -1395,7 +1396,18 @@ func test_peregrine_mk_ii_fit() -> void:
 		if gear.nose:
 			# Bound the rotating tyre and hub width at every steering angle.
 			nose_gap = hub.y - Vector2(gear.TYRE, 0.10).length() - lip
-	print("Mk II: %.3f m compressed clearance, %.3f m nose wheel gap" % [clearance, nose_gap])
+		else:
+			main_contact = hub - Vector3.BACK * (gear.TYRE - gear.STROKE)
+	# Rotate the actual scoop around fully compressed mains. Positive pitch
+	# raises the chin. The level check above also accounts for the nose gear.
+	var flare := INF
+	for degree in range(6):
+		var gap := INF
+		for point in outline:
+			gap = minf(gap, (point - main_contact).rotated(Vector3.RIGHT, deg_to_rad(degree)).z)
+		check(gap >= clearance - 0.001, "chin clears runway at %d degrees" % degree)
+		flare = gap
+	print("Mk II: %.3f m compressed clearance, %.3f m at 5 degrees, %.3f m nose wheel gap" % [clearance, flare, nose_gap])
 	check(clearance > 0.20, "chin above compressed wheel plane")
 	check(nose_gap > 0.5 and is_finite(nose_gap), "steered nose wheel ahead of scoop")
 	root.free()

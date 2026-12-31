@@ -172,7 +172,7 @@ func _profile(title: StringName, core: IgnVessel, height: float, boosted: bool) 
 func test_jet_manual_pitch() -> void:
 	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
 	var elevation := world.get_height_of(Vector3.ZERO)
-	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
+	for title: StringName in [&"Peregrine", &"Peregrine Mk II", &"Raven", &"Raven Mk II"]:
 		var pilot := await _manual_pilot(title)
 		var plane := pilot.vessel
 		var initial := plane.core
@@ -270,7 +270,7 @@ func _manual_pilot(title: StringName) -> Pilot:
 func test_jet_manual_lateral() -> void:
 	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
 	var elevation := world.get_height_of(Vector3.ZERO)
-	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
+	for title: StringName in [&"Peregrine", &"Peregrine Mk II", &"Raven", &"Raven Mk II"]:
 		var pilot := await _manual_pilot(title)
 		var plane := pilot.vessel
 		var initial := plane.core
@@ -800,8 +800,31 @@ func test_modular_intake_handling() -> void:
 			await _scoop_loss_run(HEIGHT, speed, side)
 
 
-func _scoop_loss_run(height: float, speed: float, side: int) -> void:
-	var design := _design(&"Peregrine")
+## A11.11: compare like-for-like. Equal supply is not a promise of lower drag.
+func test_chin_comparison() -> void:
+	const HEIGHT := 1500.0
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, HEIGHT - world.get_height_of(Vector3.ZERO))
+	var pair := await _intake_trial(_design(&"Peregrine"), "paired", HEIGHT)
+	var chin := await _intake_trial(_design(&"Peregrine Mk II"), "chin", HEIGHT)
+	check_near(chin.mass, pair.mass, 0.01, "matched mass")
+	for field in ["low", "high"]:
+		check_near(chin[field], pair[field], 0.03 * pair[field], field + ": comparable head-on resistance")
+	for mode in ["dry", "boost"]:
+		var a: Dictionary = pair[mode]
+		var b: Dictionary = chin[mode]
+		check_near(b.pitch, a.pitch, 0.2, mode + ": similar powered trim")
+		check_near(b.stick, a.stick, 0.05, mode + ": trim authority")
+		check_near(b.accel, a.accel, 0.05 * a.accel, mode + ": acceleration")
+		check_near(b.speed, a.speed, 0.05 * a.speed, mode + ": timed speed")
+		check_near(b.used, a.used, 0.05 * a.used, mode + ": fuel cost")
+		check(b.crossing > 0.0 and b.final > 1.0, mode + ": still supersonic")
+	for speed: float in [120.0, START_SPEED, 340.0]:
+		await _scoop_loss_run(HEIGHT, speed, 0, true)
+
+
+func _scoop_loss_run(height: float, speed: float, side: int, chin := false) -> void:
+	var design := _design(&"Peregrine Mk II" if chin else &"Peregrine")
 	var plane := await _prepare_gear_up(design)
 	plane.design = design
 	plane._change_state(Vessel.State.FLYING)
@@ -814,10 +837,12 @@ func _scoop_loss_run(height: float, speed: float, side: int) -> void:
 	var trim := _trim(core, speed, radius)
 	var entry := core.get_instruments(world)
 	var label := "Peregrine %.0f m/s, lost %s" % [speed, {0: "none", -1: "left", 1: "right"}[side]]
-	if side != 0:
+	if chin:
+		label = "Mk II %.0f m/s, lost SI-4" % speed
+	if chin or side != 0:
 		var snapshot := core.write()
 		for part in plane.design.parts:
-			if part.id == &"intake_side" and signf(part.at.origin.x) == side:
+			if part.id == &"intake_heavy" or (part.id == &"intake_side" and signf(part.at.origin.x) == side):
 				for saved: Dictionary in snapshot.parts:
 					if saved.name == part.name:
 						saved.temperature = core.get_part_state(part.name).failure_temperature + 1.0
@@ -830,10 +855,10 @@ func _scoop_loss_run(height: float, speed: float, side: int) -> void:
 		core.hold = IgnVessel.HOLD_OFF
 	core.get_push(world, 0.0)
 	var at := core.get_instruments(world)
-	var fraction := 1.0 if side == 0 else 0.5
+	var fraction := 0.0 if chin else (1.0 if side == 0 else 0.5)
 	check_near(at.jet_thrust, fraction * entry.jet_thrust, 1.0, label + ": immediate thrust")
 	check_near(at.surface_speed, speed, 0.01, label + ": continuous speed")
-	check_near(at.mass, entry.mass - 15.0 * absi(side), 0.01, label + ": mass")
+	check_near(at.mass, entry.mass - 30.0 * (1.0 - fraction), 0.01, label + ": mass")
 	var bank := 0.0
 	var slip := 0.0
 	var deviation := 0.0
@@ -861,6 +886,10 @@ func _scoop_loss_run(height: float, speed: float, side: int) -> void:
 	check(bank < 10.0 and slip < 4.0, label + ": bounded bank and slip")
 	check(deviation < 5.0 and at.ground_height > 1000.0, label + ": maintains altitude")
 	check(track < 2.0, label + ": limited uncommanded track change")
+	if chin:
+		check(at.jet_thrust == 0 and not at.reheat, label + ": flameout persists")
+		check_near(at.total_fuel, entry.total_fuel, 0.001, label + ": no fuel burn after loss")
+		check(at.surface_speed < speed, label + ": losing speed in unpowered flight")
 	if speed == 340.0:
 		# Separate matched manual inputs on the surviving airframe, starting
 		# in Mach 1 trim rather than at different end speeds of the loss runs.
