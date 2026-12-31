@@ -51,6 +51,7 @@ const LIST := {
 	&"throttle_down": [Set.FLIGHT, "Less thrust", "key:Ctrl", "axis:4+"],
 	&"throttle_full": [Set.FLIGHT, "Full thrust", "key:Z", ""],
 	&"wheel_brake": [Set.FLIGHT, "Hold wheel brakes", "key:B", ""],
+	&"brake_chute": [Set.FLIGHT, "Deploy / retract brake chute", "key:C", ""],
 	&"throttle_cut": [Set.FLIGHT, "Engines off", "key:X", "joy:1"],
 	&"stage": [Set.FLIGHT, "Next stage", "key:Space", "joy:0"],
 	&"stabilise": [Set.FLIGHT, "ATT: hold the attitude", "key:T", "joy:3"],

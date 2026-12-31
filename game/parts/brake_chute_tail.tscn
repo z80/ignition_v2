@@ -7,7 +7,7 @@
 [node name="BrakeChuteTail" type="Node3D"]
 script = ExtResource("housing")
 title = "Brake chute tail cone"
-description = "Replaces the plain tail cone. Keep the rear hatch clear between the jets. Brake chute controls not yet available."
+description = "Replaces the plain tail cone. Keep the rear hatch clear between the jets. Deploy on approach or rollout. Repacks automatically at a full stop."
 category = 4
 price = 145.0
 dry_mass = 50.0

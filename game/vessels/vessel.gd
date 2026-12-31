@@ -96,6 +96,7 @@ var running_jets: Array[EngineModule] = []
 var landing_gear: Array[RocketPart] = []
 var running_propellers: Array[EngineModule] = []
 var brakes := false
+var _brake_chutes: Dictionary[StringName, BrakeChuteModule] = {}
 var wheels_down := 0
 var _parts: Dictionary[StringName, RocketPart] = {}
 var _seat_of: Dictionary[String, StringName] = {} ## In which part everybody sits.
@@ -247,12 +248,81 @@ func _update_shape() -> void:
 		lowest.y = 0.0
 	_update_mass()
 	has_ports = false
+	_brake_chutes.clear()
 	for part in _parts.values():
 		for module in part.get_modules():
 			has_ports = has_ports or module is PortModule
+			if module is BrakeChuteModule:
+				_brake_chutes[part.name] = module
 	radius = 0.5
 	for corner in faces:
 		radius = maxf(radius, corner.distance_to(center_of_mass))
+
+
+## Fitted packs share a command. When assemblies are joined, an extended
+## pack takes priority over ready ones so a go-around always cancels drag.
+func brake_chute_status() -> Dictionary:
+	var status := {}
+	for part_name in _brake_chutes:
+		var pack := core.get_part_state(part_name)
+		match pack.get("brake_chute_state"):
+			BrakeChuteModule.State.OPENING, BrakeChuteModule.State.OPEN:
+				return pack
+			BrakeChuteModule.State.REPACKING:
+				status = pack
+			BrakeChuteModule.State.SPENT:
+				if status.get("brake_chute_state") != BrakeChuteModule.State.REPACKING:
+					status = pack
+			BrakeChuteModule.State.READY:
+				if status.is_empty():
+					status = pack
+	return status
+
+
+## Use the current air-relative velocity, not ground speed or the pressure
+## from the last force step (zero just after loading a flight).
+func brake_chute_limit() -> String:
+	if state != State.FLYING and state != State.TOUCHING:
+		return "PARKED"
+	if instruments.get("height", 0.0) < 0.0 and world.has_sea():
+		return "UNDERWATER"
+	var density: float = instruments.get("air_density", 0.0)
+	if density < BrakeChuteModule.MIN_DENSITY:
+		return "THIN AIR"
+	var air: Vector3 = instruments.get("air_velocity", Vector3.ZERO)
+	if air.length() < BrakeChuteModule.MIN_SPEED:
+		return "TOO SLOW"
+	if 0.5 * density * air.length_squared() > BrakeChuteModule.MAX_PRESSURE:
+		return "TOO FAST"
+	return ""
+
+
+## Returns a temporary pilot message. Successful deployment speaks for itself
+## on the dedicated instruments line.
+func toggle_brake_chutes() -> String:
+	var status := brake_chute_status()
+	match status.get("brake_chute_state"):
+		null:
+			return "No brake chute fitted."
+		BrakeChuteModule.State.OPENING, BrakeChuteModule.State.OPEN:
+			core.set_brake_chutes(false)
+			return "Brake chute retracted. Stop to repack."
+		BrakeChuteModule.State.SPENT:
+			return "Brake chute spent. Stop to repack."
+		BrakeChuteModule.State.REPACKING:
+			return "Brake chute is repacking."
+	match brake_chute_limit():
+		"PARKED", "TOO SLOW":
+			return "Brake chute needs at least %.0f m/s of airspeed." % BrakeChuteModule.MIN_SPEED
+		"UNDERWATER":
+			return "Cannot deploy a brake chute underwater."
+		"THIN AIR":
+			return "Air too thin for the brake chute."
+		"TOO FAST":
+			return "Slow down first. Brake chute limit: %.1f kPa dynamic pressure." % (BrakeChuteModule.MAX_PRESSURE / 1000.0)
+	stop_warp()
+	core.set_brake_chutes(true)
+	return ""
 
 
 ## Stow the gear only once clear of the ground; extension is always available.
@@ -1599,6 +1669,12 @@ func destroy(speed: float) -> void:
 
 func write() -> Dictionary:
 	var out := core.write()
+	# State and timer live in the core. Only a repack needs an extra visual bit.
+	for part_name in _brake_chutes:
+		if _brake_chutes[part_name].has_rig() and core.get_part_state(part_name).brake_chute_state == BrakeChuteModule.State.REPACKING:
+			if not out.has("reeling_in"):
+				out["reeling_in"] = []
+			out.reeling_in.append(String(part_name))
 	if not companions.is_empty():
 		out["companions"] = Array(companions)
 	if gear_up:
@@ -1676,4 +1752,7 @@ func read(data: Dictionary) -> void:
 		core.begin_rest(world)
 		reset_physics_interpolation()
 	_update_instruments()
+	for part_name in data.get("reeling_in", []):
+		if _brake_chutes.has(part_name) and core.get_part_state(part_name).brake_chute_state == BrakeChuteModule.State.REPACKING:
+			_brake_chutes[part_name].prepare_rig(self)
 	set_plan(PackedFloat64Array(data.get("plan", [])))

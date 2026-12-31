@@ -63,6 +63,17 @@ func test_same_key_in_different_situations() -> void:
 	check(_press(KEY_ESCAPE).is_action(&"menu"), "the menu always works")
 
 
+func test_brake_chute_binding() -> void:
+	check(_press(KEY_C).is_action_pressed(&"brake_chute"), "C deploys in flight")
+	check(not _press(KEY_B).is_action(&"brake_chute"), "wheel brakes are independent")
+	Actions.bind(&"brake_chute", 0, "key:I")
+	check(_press(KEY_I).is_action(&"brake_chute") and not _press(KEY_C).is_action(&"brake_chute"), "remappable")
+	check_equal(Actions.label(&"brake_chute"), "I", "hint follows binding")
+	Actions.activate(Actions.Set.ON_FOOT)
+	check(not _press(KEY_I).is_action(&"brake_chute"), "flight only")
+	Actions.reset()
+
+
 func test_home_base_binding() -> void:
 	check(_press(KEY_H).is_action(&"home_base"), "H in flight")
 	check(_press(KEY_N).is_action(&"next_step") and _press(KEY_Y).is_action(&"target"), "pilot controls unchanged")

@@ -133,10 +133,12 @@ func _draw() -> void:
 		_text(Vector2(middle - width * 0.5, 167 * s), label, 17 * s, color, HORIZONTAL_ALIGNMENT_CENTER, width)
 
 	var right := size.x - 270 * s
+	var chute := brake_chute_line(pilot.vessel)
 	if pilot.vessel.aircraft:
-		_draw_aircraft(s, right, i)
+		_draw_aircraft(s, right, i, chute)
 	else:
-		_panel(Rect2(right, 10 * s, 260 * s, 128 * s))
+		var extra := 0 if chute.is_empty() else 29
+		_panel(Rect2(right, 10 * s, 260 * s, (128 + extra) * s))
 		var row := 34 * s
 		for line: Array in [
 			["Highest point", length(i["apoapsis"]) if is_finite(i["apoapsis"]) else "leaves", i["time_to_apoapsis"]],
@@ -150,7 +152,9 @@ func _draw() -> void:
 		_text(Vector2(right + 12 * s, row), "Orbit speed", 15 * s, DIM)
 		_text(Vector2(right + 104 * s, row), speed(i["orbit_speed"]), 19 * s, PALE, HORIZONTAL_ALIGNMENT_RIGHT, 144 * s)
 
-		_draw_plan(s, right)
+		if not chute.is_empty():
+			_draw_chute(s, right, 152, chute)
+		_draw_plan(s, right, 146 + extra)
 
 	# Time, top left.
 	_panel(Rect2(10 * s, 10 * s, 210 * s, (58 + _get_crew_height()) * s))
@@ -394,7 +398,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 ## The next burn, and the next body on the way.
-func _draw_plan(s: float, right: float) -> void:
+func _draw_plan(s: float, right: float, top: float) -> void:
 	var vessel := pilot.vessel
 	var now := vessel.core.get_time()
 	var lines := []
@@ -424,8 +428,8 @@ func _draw_plan(s: float, right: float) -> void:
 			lines.append(["Lowest there", "hits the ground"])
 	if lines.is_empty():
 		return
-	_panel(Rect2(right, 146 * s, 260 * s, (lines.size() * 26 + 14) * s))
-	var row := 172 * s
+	_panel(Rect2(right, top * s, 260 * s, (lines.size() * 26 + 14) * s))
+	var row := (top + 26) * s
 	for line: Array in lines:
 		_text(Vector2(right + 12 * s, row), line[0], 15 * s, DIM)
 		_text(Vector2(right + 104 * s, row), line[1], 18 * s, Color(0.6, 0.85, 1.0), HORIZONTAL_ALIGNMENT_RIGHT, 144 * s)
@@ -524,16 +528,56 @@ func _draw_bar(rect: Rect2, part: float, color: Color, s: float) -> void:
 	draw_rect(Rect2(rect.position.x, rect.end.y - high, rect.size.x, high), color)
 
 
-func _draw_aircraft(s: float, right: float, i: Dictionary) -> void:
+## One row for all fitted packs. The left side names the next action; the
+## right side always describes the current state, even without assistance.
+static func brake_chute_line(ship: Vessel) -> Dictionary:
+	var pack := ship.brake_chute_status()
+	if pack.is_empty():
+		return {}
+	var key := Actions.label(&"brake_chute")
+	var label := "%s   Brake chute" % key
+	var status := "READY"
+	var color := PALE
+	var percent := clampi(floori(pack.brake_chute_progress * 100.0), 0, 99)
+	match pack.brake_chute_state:
+		BrakeChuteModule.State.OPENING, BrakeChuteModule.State.OPEN:
+			label = "%s   Retract chute" % key
+			status = "OPEN" if pack.brake_chute_state == BrakeChuteModule.State.OPEN else "OPENING %d%%" % percent
+			color = ORANGE
+		BrakeChuteModule.State.SPENT:
+			status = "SPENT"
+			color = DIM
+		BrakeChuteModule.State.REPACKING:
+			status = "REPACK %d%%" % percent
+			color = DIM
+		BrakeChuteModule.State.READY:
+			var limit := ship.brake_chute_limit()
+			if limit != "" and limit != "PARKED":
+				status = limit
+				color = DIM
+	return {"label": label, "status": status, "color": color}
+
+
+func _draw_chute(s: float, right: float, row: float, chute: Dictionary) -> void:
+	var width := 236 * s
+	var status_width := _font.get_string_size(chute.status, HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(int(15 * s), 1)).x
+	var at := Vector2(right + 12 * s, row * s)
+	_text(at, chute.label, 15 * s, PALE, HORIZONTAL_ALIGNMENT_LEFT, width - status_width - 6 * s)
+	_text(at, chute.status, 15 * s, chute.color, HORIZONTAL_ALIGNMENT_RIGHT, width)
+
+
+func _draw_aircraft(s: float, right: float, i: Dictionary, chute: Dictionary) -> void:
 	var ship := pilot.vessel
 	var nose: Vector3 = i.nose
 	var heading := fposmod(rad_to_deg(atan2(nose.dot(i.east), nose.dot(i.north))), 360.0)
 	var flight: Vector3 = i.air_velocity
 	var alpha := "–" if flight.y < 2.0 else "%+.1f°" % rad_to_deg(atan2(-flight.z, flight.y))
 	var roll := atan2(-ship.global_basis.x.dot(i.up), ship.global_basis.z.dot(i.up))
-	_panel(Rect2(right, 10 * s, 260 * s, 128 * s))
-	if ship.jet_cockpit or i.has_reheat or i.jet_thrust > 0:
-		_panel(Rect2(right, 145 * s, 260 * s, 100 * s))
+	var jet: bool = ship.jet_cockpit or i.has_reheat or i.jet_thrust > 0
+	var extra := 0 if chute.is_empty() else 29
+	_panel(Rect2(right, 10 * s, 260 * s, (128 if jet else 128 + extra) * s))
+	if jet:
+		_panel(Rect2(right, 145 * s, 260 * s, (100 + extra) * s))
 		_text(Vector2(right + 12 * s, 171 * s), "MACH  %.2f" % i.mach, 20 * s, ORANGE if i.mach >= 1.0 else PALE)
 		var heat := "ACTIVE" if i.reheat else ("ARMED" if ship.core.afterburner else "OFF")
 		var reheat := "%s   Afterburner   %s" % [Actions.label(&"afterburner"), heat] if i.has_reheat else "Dry jet  ·  no afterburner"
@@ -542,6 +586,8 @@ func _draw_aircraft(s: float, right: float, i: Dictionary) -> void:
 			var warn: bool = ship.gear_up and i.ground_height < 100 and i.vertical_speed < -1
 			var gear := "LOWER GEAR" if warn else ("UP" if ship.gear_up else "DOWN")
 			_text(Vector2(right + 12 * s, 230 * s), "%s   Wheels   %s" % [Actions.label(&"legs"), gear], 15 * s, ORANGE if warn else PALE)
+	if not chute.is_empty():
+		_draw_chute(s, right, 259 if jet else 152, chute)
 	var row := 36 * s
 	for pair: Array in [["Heading", "%03d°" % (roundi(heading) % 360)], ["Bank", "%+.1f°" % rad_to_deg(roll)],
 			["Angle of attack", alpha], ["Above ground", "%.1f m" % i.ground_height]]:

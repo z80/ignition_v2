@@ -6,7 +6,7 @@
 [node name="BrakeChutePod" type="Node3D"]
 script = ExtResource("housing")
 title = "Brake chute pod"
-description = "Wall-mounted housing. Leave a clear path aft of the hatch. Brake chute controls not yet available."
+description = "Wall-mounted housing. Leave a clear path aft of the hatch. Deploy on approach or rollout. Repacks automatically at a full stop."
 category = 5
 price = 95.0
 dry_mass = 25.0

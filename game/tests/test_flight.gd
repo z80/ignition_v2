@@ -1117,6 +1117,128 @@ func _jet_key(action: StringName) -> void:
 	scene.pilot._unhandled_input(key)
 
 
+func test_brake_chute_controls() -> void:
+	scene.design = ReadyMade.get_design(&"Raven")
+	scene.start_again()
+	check(FlightHud.brake_chute_line(vessel).is_empty(), "no row without hardware")
+	_jet_key(&"brake_chute")
+	check("No brake chute" in scene.pilot.message, "unfitted command explained")
+	var design := ReadyMade.get_design(&"Peregrine")
+	var right := design.put_around(&"brake_chute_pod", 1, 1, deg_to_rad(60), 0.25)[0]
+	var left := design.add(&"brake_chute_pod", 1, VesselDesign.mirror_at(design.parts[right].at))
+	design.parts[left].reflected = true
+	design.link_mirror(right, left, 1)
+	design.order_stages()
+	scene.design = design
+	scene.start_again()
+	while not vessel.core.is_shape_ready():
+		await tree.process_frame
+	var line := FlightHud.brake_chute_line(vessel)
+	check(line.status == "READY" and line.label.begins_with(Actions.label(&"brake_chute")), "ready row and current binding")
+	_jet_key(&"brake_chute")
+	check(vessel.chute_is_closed() and "airspeed" in scene.pilot.message, "parked")
+	var pose := vessel.global_transform
+	pose.origin += pose.basis.z * 500.0
+	vessel.core.from_body(world, pose, pose.basis.y * 60.0, Vector3.ZERO)
+	vessel._change_state(Vessel.State.FLYING)
+	vessel._update_instruments()
+	for sample in [[1.2, 2.0, "TOO SLOW"], [0.0, 60.0, "THIN AIR"], [1.2, 110.0, "TOO FAST"]]:
+		vessel.instruments.air_density = sample[0]
+		vessel.instruments.air_velocity = Vector3.UP * sample[1]
+		_jet_key(&"brake_chute")
+		check(FlightHud.brake_chute_line(vessel).status == sample[2] and not scene.pilot.message.is_empty(), sample[2])
+		check(vessel.chute_is_closed(), "rejected command leaves both packed")
+	vessel.instruments.air_density = 0.4
+	check(vessel.brake_chute_limit() == "", "same speed allowed at lower dynamic pressure")
+	vessel._update_instruments()
+	vessel.change_warp(1)
+	_jet_key(&"brake_chute")
+	check(not vessel.brakes and vessel.warp_index == 0 and scene.pilot.message == "", "deploy independently at normal time")
+	vessel.core.get_push(world, 0.6)
+	for name in [design.parts[right].name, design.parts[left].name]:
+		check_near(vessel.core.get_part_state(name).brake_chute_open, 0.5, 0.001, "both opening")
+	line = FlightHud.brake_chute_line(vessel)
+	check(line.status == "OPENING 60%" and "Retract" in line.label, "opening time and abort hint")
+	var opening := _reload_chute_flight()
+	check_equal(FlightHud.brake_chute_line(vessel), line, "same row after flight reload")
+	check_near(vessel.brake_chute_status().brake_chute_open, 0.5, 0.001, "restore actual canopy fraction")
+	vessel.instruments.air_velocity = Vector3.UP * 200.0
+	_jet_key(&"brake_chute")
+	check(vessel.chute_is_closed(), "can always abort, even over deployment limit")
+	_reload_chute_flight()
+	_jet_key(&"brake_chute")
+	check(FlightHud.brake_chute_line(vessel).status == "SPENT" and "Stop" in scene.pilot.message, "no reload exploit")
+	scene._read(opening)
+	vessel.core.get_push(world, 0.4)
+	check(FlightHud.brake_chute_line(vessel).status == "OPEN", "full deployment")
+	_reload_chute_flight()
+	check(FlightHud.brake_chute_line(vessel).status == "OPEN", "open on reload")
+	_jet_key(&"brake_chute")
+	check(vessel.chute_is_closed(), "retract both fully open chutes")
+
+
+func _reload_chute_flight() -> Dictionary:
+	check(scene._why_not_save() == "", "game allows save")
+	var saved: Dictionary = bytes_to_var(var_to_bytes(scene._write()))
+	scene._read(saved)
+	return saved
+
+
+func test_brake_chute_rollout_controls() -> void:
+	var design := ReadyMade.get_design(&"Raven")
+	design.remove([2])
+	design.attach(&"brake_chute_tail", &"Top", 1, &"Bottom")
+	design.order_stages()
+	scene.design = design
+	scene.start_again()
+	while not vessel.core.is_shape_ready():
+		await tree.process_frame
+	var pose := vessel.global_transform
+	vessel.core.from_body(world, pose, pose.basis.y * 50.0, Vector3.ZERO)
+	vessel._change_state(Vessel.State.TOUCHING)
+	vessel._update_instruments()
+	Input.action_press(&"wheel_brake")
+	scene.pilot._process(0.01)
+	_jet_key(&"brake_chute")
+	Input.action_release(&"wheel_brake")
+	check(vessel.brakes and not vessel.chute_is_closed(), "B and C work together on rollout")
+	vessel.wheels_down = 3
+	scene.pilot.guide.update(vessel)
+	check("repack" in scene.pilot.guide.text, "no takeoff guidance while braking with the chute")
+	vessel.core.get_push(world, 1.0)
+	var pack := vessel.find_children("*", "BrakeChuteModule", true, false)[0] as BrakeChuteModule
+	pack.show_state(vessel.brake_chute_status(), vessel)
+	check(pack.has_rig(), "visible during rollout")
+	vessel.put(pose)
+	world.time_days += 0.5 / 86400.0
+	vessel.core.keep(world)
+	var status: String = FlightHud.brake_chute_line(vessel).status
+	check(status.begins_with("REPACK"), "stop starts repack")
+	_reload_chute_flight()
+	check_equal(FlightHud.brake_chute_line(vessel).status, status, "parked timer restored")
+	pack = vessel.find_children("*", "BrakeChuteModule", true, false)[0]
+	pack.show_state(vessel.brake_chute_status(), vessel)
+	check(pack.has_rig() and pack._rig.visible, "retraction resumes after loading")
+	_jet_key(&"brake_chute")
+	check("repacking" in scene.pilot.message, "repack cannot be interrupted")
+	world.time_days += 0.51 / 86400.0
+	vessel.core.keep(world)
+	check(FlightHud.brake_chute_line(vessel).status == "READY", "reusable after the remaining half second")
+	pack.show_state(vessel.brake_chute_status(), vessel)
+	pose = vessel.global_transform
+	vessel.core.from_body(world, pose, pose.basis.y * 50.0, Vector3.ZERO)
+	vessel._change_state(Vessel.State.TOUCHING)
+	vessel._update_instruments()
+	_jet_key(&"brake_chute")
+	check(not vessel.chute_is_closed(), "same chute redeploys after parking")
+	_jet_key(&"brake_chute")
+	vessel.put(pose)
+	_reload_chute_flight()
+	pack = vessel.find_children("*", "BrakeChuteModule", true, false)[0]
+	pack.show_state(vessel.brake_chute_status(), vessel)
+	check(not pack.has_rig(), "a retracted chute does not reappear on reload during repacking")
+
+
 ## Only stick inputs, throttle and switches. Climb over the hills north of the field,
 ## then level out before testing the speed of sound (not a dive).
 func test_jet_peregrine() -> void:

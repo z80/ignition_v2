@@ -1069,17 +1069,17 @@ All 72 original 10°/15° dives per mode recovered (previously 69 off and 23 on)
 
 **Later:** Structural failure (A7.2) remains deferred. Wing fuel storage, engine groups and spaceplanes remain future work.
 
-**A9 — reusable aircraft braking parachutes (physics and visuals complete through A9.3b; player controls next).** Planned controls: press **C** to deploy all fitted brake chutes on final approach or during rollout. Hold **B** independently for wheel brakes. At `Vessel.State.RESTING`, the same condition that lets the pilot get out, the chutes automatically repack for the next landing. The pilot need not leave the aircraft or return to the hangar.
+**A9 — reusable aircraft braking parachutes (complete through A9.4; stock installations next).** Press **C** to deploy all fitted brake chutes on final approach or during rollout. Hold **B** independently for wheel brakes. At `Vessel.State.RESTING`, the same condition that lets the pilot get out, the chutes automatically repack for the next landing. The pilot need not leave the aircraft or return to the hangar.
 
 | Step | Scope and acceptance checks |
 |---|---|
 | A9.0 | **Complete:** six coast and wheel-brake runs from 50 m/s with three wheels loaded. See the measured baseline below. |
 | A9.1a | **Complete:** wall-mounted brake chute pod with a separate rear hatch. Checked the fin and exhaust clearance on Peregrine's upper shoulder. |
 | A9.1b | **Complete:** brake chute tail cone with a recessed circular hatch. Fits both Ravens' existing forward socket and retains the plain cone's 1.20 m length and 1.20 m base diameter. The lighter plain cone remains available. |
-| A9.2 | **Complete:** shared `BrakeChuteModule`, local tether drag and torque, timed inflation, abort lockout and automatic repacking. Test commands only until A9.4. Initial rollout results below; balancing remains open. |
+| A9.2 | **Complete:** shared `BrakeChuteModule`, local tether drag and torque, timed inflation, abort lockout and automatic repacking. Initial rollout results below; balancing remains open. |
 | A9.3a | **Complete:** shared orange-and-white vented canopy, reinforced seams, suspension lines and central tether. |
 | A9.3b | **Complete:** animated hatch, extraction, inflation, airflow alignment, low-speed sag and automatic retraction. One second each for deployment and repacking. |
-| A9.4 | **Controls, HUD and saves.** Make **C** remappable. Allow manual deployment while moving in sufficient air, subject to a safe dynamic-pressure limit. Show why a command is blocked. A second press retracts the chutes for a go-around; they cannot deploy again until repacked at rest. Show status only when fitted. Preserve deployment and reuse state across save/load. |
+| A9.4 | **Complete:** remappable **C** to deploy or retract, deployment limits, a dedicated HUD line, blocked-command feedback and save/load checks. |
 | A9.5 | **Ready-made aircraft.** Fit the pod to Peregrine and the brake chute tail cone to Raven and Raven Mk II. Leave Skylark unchanged. Both parts are editable hangar parts available to custom designs. Do not retrofit existing saves. |
 | A9.6 | **Flight tests and balancing.** Compare coasting, wheels alone, chute alone and both together under matched A9.0 conditions. Test airborne deployment, touchdown, an aborted landing, the A5 stone rollout and two consecutive landings with the same chute. Repeat after leaving and reboarding, and after save/load. Retain runway, supersonic flight and spacecraft recovery checks. |
 | A9.7 | **Documentation and playtest.** Record measured results by aircraft, update the flying guide and playtest a short-field landing, stop, takeoff and second landing without hangar service. |
@@ -1148,6 +1148,15 @@ The preview uses Godot renders at a fixed aircraft position, with a shortened sl
 - **A9.3b:** The hatch lifts and swings clear before the folded bundle emerges. The skirt opens with the core's radius fraction, reaching full size one second after deployment at speed. The canopy trails the relative wind and loses shape below 14 m/s. At `RESTING` the fabric gathers, the lines reel in and the lid closes over one second. An aborted pack stays hidden during repacking.
 - **Clearance:** Mirrored pods fan out to opposite sides without changing the A9.2 forces. At 20 samples per second in the level, straight-ahead preview, Peregrine's fully open skirts had about 0.78 m between their rims. The sampled lines cleared the tail beyond the first 40 mm at the outlet. Both test aircraft's canopies stayed above the strip. This does not establish clearance for arbitrary installations, banked approaches, uneven ground or exhaust plumes.
 - **Regression:** `test_brake_chute_visuals` exercises the core timers on Peregrine and both Ravens, including partial opening, sideslip, sag, retraction, reuse and abort. A9.4 adds player controls; A9.5 changes the ready-made designs.
+
+##### A9.4 — controls, HUD and saves (complete)
+
+![The flight HUD during opening, full deployment and automatic repacking on Peregrine](docs/images/brake-chute-hud.png)
+
+- **C** deploys all fitted brake chutes. The binding is under Flight → Deploy / retract brake chute. Hold **B** separately for wheel braking. A second press of **C** during opening or while open immediately cancels the pull, even outside the deployment limits. The packs then stay **SPENT** until the aircraft stops and repacks them. No throttle, altitude or wheels-down prerequisite.
+- **Deployment limits for playtesting:** moving in air at no less than 5 m/s airspeed, density at least 0.05 kg/m³ and dynamic pressure no greater than 5 kPa. The HUD uses air-relative speed, not ground speed. These are game tuning values, not a damage rating. A blocked command explains why and does not use the pack.
+- **HUD:** One row below the jet wheels, or below the primary readings without the jet panel. The row shows the current binding, **READY**, **OPENING**, **OPEN**, **SPENT** or **REPACK**. Percentages show elapsed time in the one-second sequence, not drag. While moving with a ready pack, a blocking reason replaces **READY**. No fitted pack, no row.
+- **Saving:** Flight saves retain the core state and elapsed time. Loading during a normal repack resumes the visual retraction; loading after a go-around does not make the canopy reappear. Existing restrictions on saving while sliding on the ground still apply. `test_brake_chute_binding`, `test_brake_chute_controls` and `test_brake_chute_rollout_controls` cover remapping, deployment limits, the HUD, flight and parked saves, abort and reuse. The screenshot uses a test installation; stock fits are A9.5.
 
 ### 6.10 Map, manoeuvres and transfers
 

@@ -6,6 +6,10 @@ extends PartModule
 ## brake_chute_open is the radius fraction for both drag and the visible skirt.
 
 enum State { READY, OPENING, OPEN, SPENT, REPACKING }
+# Initial deployment envelope for the landing game, not a canopy damage model.
+const MIN_SPEED := 5.0 # m/s
+const MIN_DENSITY := 0.05 # kg/m³
+const MAX_PRESSURE := 5000.0 # Pa
 const Rig := preload("res://parts/models/brake_canopy.gd")
 
 @export var drag_area := 6.0 ## Effective area in m² when fully inflated.
@@ -21,6 +25,21 @@ func describe(part: Dictionary, place: Transform3D) -> void:
 	part["brake_chute_at"] = place.origin
 
 
+## Physics uses REPACKING for both an extended chute and a pack that was
+## already retracted during a go-around. Preserve that visual distinction.
+func has_rig() -> bool:
+	return _rig != null
+
+
+func prepare_rig(vessel: Vessel) -> void:
+	if not _rig:
+		_rig = Rig.new()
+		_rig.hide()
+		_rig.cloth.hide()
+		add_child(_rig)
+		_spread = _pair_offset(vessel)
+
+
 func show_state(state: Dictionary, vessel: Vessel) -> void:
 	var mode: int = state.get("brake_chute_state", State.READY)
 	if mode == State.READY or mode == State.SPENT:
@@ -30,12 +49,9 @@ func show_state(state: Dictionary, vessel: Vessel) -> void:
 			_rig = null
 		return
 	var packing := mode == State.REPACKING
-	if not _rig:
-		if packing:
-			return # A cut-away chute must not reappear on parking.
-		_rig = Rig.new()
-		add_child(_rig)
-		_spread = _pair_offset(vessel)
+	if packing and not _rig:
+		return # A cut-away chute must not reappear on parking.
+	prepare_rig(vessel)
 	var p: float = state.brake_chute_progress
 	var lid := 1.0 - smoothstep(0.88, 1.0, p) if packing else smoothstep(0.0, 0.09, p)
 	var reach := 1.0 - smoothstep(0.24, 0.88, p) if packing else smoothstep(0.09, 0.24, p)

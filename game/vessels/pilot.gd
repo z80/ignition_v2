@@ -446,6 +446,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			vessel.activate_stage()
 	elif event.is_action_pressed(&"throttle_full"):
 		vessel.core.throttle = 1.0
+	elif event.is_action_pressed(&"brake_chute"):
+		message = vessel.toggle_brake_chutes()
+		_message_left = 2.5
 	elif event.is_action_pressed(&"afterburner"):
 		if vessel.instruments.get("has_reheat", false):
 			vessel.core.afterburner = not vessel.core.afterburner
