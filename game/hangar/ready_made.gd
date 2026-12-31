@@ -16,13 +16,14 @@ static func get_titles() -> Array:
 	return SCENES.keys() + [&"Skylark", &"Peregrine", &"Raven", &"Raven Mk II"]
 
 
-static func get_design(title: StringName) -> VesselDesign:
+## Only opt out for old saves with a name but no blueprint, and the pre-A9 baseline.
+static func get_design(title: StringName, with_brake_chutes := true) -> VesselDesign:
 	if title == &"Raven Mk II":
-		return _raven(true)
+		return _raven(true, with_brake_chutes)
 	if title == &"Raven":
-		return _raven()
+		return _raven(false, with_brake_chutes)
 	if title == &"Peregrine":
-		return _peregrine()
+		return _peregrine(with_brake_chutes)
 	if title == &"Skylark":
 		return _skylark()
 	var vessel: Vessel = load(SCENES[title]).instantiate()
@@ -56,7 +57,11 @@ static func _skylark() -> VesselDesign:
 
 static func _pair(plane: VesselDesign, parent: int, id: StringName, angle: float, y: float, settings: Dictionary) -> void:
 	var root := plane.parts[parent]
-	var at := VesselDesign.on_wall(root.at, angle, y, root.get_info().radius)
+	# Wing roots have their own inset. Rigid parts use their catalogue standoff.
+	var wall := root.get_info().radius
+	if settings.is_empty():
+		wall += PartCatalogue.get_info(id).wall_distance
+	var at := VesselDesign.on_wall(root.at, angle, y, wall)
 	var right := plane.add(id, parent, at)
 	var left := plane.add(id, parent, VesselDesign.mirror_at(at))
 	plane.link_mirror(right, left, 1)
@@ -68,7 +73,7 @@ static func _pair(plane: VesselDesign, parent: int, id: StringName, angle: float
 			plane.parts[index].variant = info.on_mount(plane.parts[index].at)
 
 
-static func _peregrine() -> VesselDesign:
+static func _peregrine(with_brake_chutes: bool) -> VesselDesign:
 	var plane := VesselDesign.new()
 	plane.title = "Peregrine"
 	plane.horizontal = true
@@ -88,12 +93,15 @@ static func _peregrine() -> VesselDesign:
 		"role": 3, "start": 9, "depth": 36, "travel": 18}).on_mount(fin.at)
 	_pair(plane, body, &"main_gear", -PI / 4, 2.05, {})
 	plane.put_around(&"nose_gear", 0, 1, -PI / 2, 1.05)
+	if with_brake_chutes:
+		# Leave the centreline clear for the fin and afterburner. Balance the pull.
+		_pair(plane, body, &"brake_chute_pod", deg_to_rad(60), 0.25, {})
 	plane.order_stages()
 	return plane
 
 
 ## Twin nacelles with shock cones, outboard elevons and canted fins.
-static func _raven(cranked := false) -> VesselDesign:
+static func _raven(cranked: bool, with_brake_chutes: bool) -> VesselDesign:
 	var plane := VesselDesign.new()
 	plane.title = "Raven Mk II" if cranked else "Raven"
 	var wing_id := &"wing_cranked" if cranked else &"wing_swept"
@@ -105,7 +113,8 @@ static func _raven(cranked := false) -> VesselDesign:
 	plane.horizontal = true
 	plane.add(&"jet_cockpit", -1, Transform3D.IDENTITY)
 	var body := plane.attach(&"jet_fuselage", &"Top", 0, &"Bottom")
-	plane.attach(&"tail_cone", &"Top", body, &"Bottom")
+	var cone := &"brake_chute_tail" if with_brake_chutes else &"tail_cone"
+	plane.attach(cone, &"Top", body, &"Bottom")
 	var right := plane.parts.size()
 	for side in [0.0, PI]:
 		var jet := plane.put_around(&"turbojet", body, 1, side, 0.45)[0]

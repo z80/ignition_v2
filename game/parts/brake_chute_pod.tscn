@@ -21,6 +21,6 @@ wall_distance = 0.025
 
 [node name="BrakeChute" type="Node3D" parent="."]
 script = ExtResource("brake")
-drag_area = 6.0
+drag_area = 10.5
 
 [node name="Collision" type="CollisionShape3D" parent="."]

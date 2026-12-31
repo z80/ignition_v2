@@ -328,9 +328,8 @@ func _lateral(pilot: Pilot, height: float, speed: float, action: StringName, amo
 func test_brake_chute_in_flight() -> void:
 	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 1000.0)
 	var design := ReadyMade.get_design(&"Raven")
-	design.remove([2])
-	var tail := design.attach(&"brake_chute_tail", &"Top", 1, &"Bottom")
-	var part := design.parts[tail].name
+	var part := design.parts[2].name
+	check(design.parts[2].id == &"brake_chute_tail", "stock Raven carries a centreline chute")
 	var plane := design.build()
 	plane.world = world
 	world.add_child(plane)
@@ -374,13 +373,6 @@ func test_brake_chute_visuals() -> void:
 	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.24)
 	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
 		var design := ReadyMade.get_design(title)
-		if title == &"Peregrine":
-			var right := design.put_around(&"brake_chute_pod", 1, 1, deg_to_rad(60), 0.25)[0]
-			_mirror_pod(design, right)
-		else:
-			design.remove([2])
-			design.attach(&"brake_chute_tail", &"Top", 1, &"Bottom")
-		design.order_stages()
 		var plane := design.build()
 		plane.world = world
 		world.add_child(plane)
@@ -446,12 +438,6 @@ func test_brake_chute_visuals() -> void:
 		plane.free()
 
 
-func _mirror_pod(design: VesselDesign, right: int) -> void:
-	var left := design.add(&"brake_chute_pod", 1, VesselDesign.mirror_at(design.parts[right].at))
-	design.parts[left].reflected = true
-	design.link_mirror(right, left, 1)
-
-
 ## A9.0: measure unpowered rollout at the home airfield. The game runway is
 ## too short for a coast. Repeat its centre 400 m and widen only the test slab
 ## so the aircraft can drift without steering or running onto the grass.
@@ -489,38 +475,35 @@ func _compare_rollouts(fitted: bool) -> void:
 	Engine.physics_ticks_per_second = HZ * 16
 	Engine.time_scale = 16.0
 	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
-		var design := ReadyMade.get_design(title)
+		# A9.0 retains the original airframes. A9.6 compares identical stock fits.
+		var design := ReadyMade.get_design(title, fitted)
 		var start: Vector3 = strip.position + strip.START
-		if fitted:
-			# A9.1 fit fixtures, not changes to the stock aircraft.
-			if title == &"Peregrine":
-				# Test one shoulder first, then cancel its yaw with a mirrored pair.
-				var right := design.put_around(&"brake_chute_pod", 1, 1, deg_to_rad(60), 0.25)[0]
-				design.order_stages()
-				var single := await _rollout(design, start, true)
-				var pulled := await _rollout(design, start, true, true)
-				check(pulled > 0.0 and pulled < single, "single pod shortens the roll")
-				_mirror_pod(design, right)
-				check(design.find_conflicts().is_empty(), "paired pods fit beside the fin")
-			else:
-				design.remove([2])
-				design.attach(&"brake_chute_tail", &"Top", 1, &"Bottom")
-			design.order_stages()
+		if fitted and title == &"Peregrine":
+			# Keep the asymmetric yaw check separate from the balanced stock design.
+			var shoulder := ReadyMade.get_design(title, false)
+			shoulder.put_around(&"brake_chute_pod", 1, 1, deg_to_rad(60), 0.25)
+			shoulder.order_stages()
+			var single := await _rollout(shoulder, start, true)
+			var pulled := await _rollout(shoulder, start, true, true)
+			check(pulled > 0.0 and pulled < single, "single pod shortens the roll")
 		var braked := await _rollout(design, start, true)
+		var coast := await _rollout(design, start, false)
+		check(coast > braked and braked > 0.0, "%s: wheel brakes shorten the roll" % title)
 		if fitted:
+			var chute := await _rollout(design, start, false, true)
 			var both := await _rollout(design, start, true, true)
-			check(both > 0.0 and both < braked, "%s: deploying the chute shortens the roll" % title)
-		else:
-			var coast := await _rollout(design, start, false)
-			check(coast > braked and braked > 0.0, "%s: wheel brakes shorten the roll" % title)
+			check(chute < coast and both < chute, title + ": chute alone slows the aircraft; wheels still help")
+			check(both >= 100.0 and both <= 150.0, title + ": 100–150 m including deployment")
+			check(both <= 0.65 * braked, title + ": at least 35% shorter than wheels on the same aircraft")
 	Engine.physics_ticks_per_second = old_rate
 	Engine.time_scale = old_scale
 
 
 func _rollout(design: VesselDesign, origin: Vector3, brake: bool, deploy := false) -> float:
-	var label := "%s %s" % [design.title, "brakes" if brake else "coast"]
+	var mode := "wheels" if brake else "coast"
 	if deploy:
-		label += " + chute"
+		mode = "wheels + chute" if brake else "chute"
+	var label := "%s %s" % [design.title, mode]
 	var plane := design.build()
 	plane.world = world
 	world.add_child(plane)
@@ -554,7 +537,8 @@ func _rollout(design: VesselDesign, origin: Vector3, brake: bool, deploy := fals
 	check(plane.wheels_down == 3, label + ": all wheels loaded at entry")
 	plane.brakes = brake
 	if deploy:
-		check(plane.core.set_brake_chutes(true), label + ": deploy at measurement gate")
+		plane._update_instruments()
+		check(plane.toggle_brake_chutes() == "" and not plane.chute_is_closed(), label + ": deploy at measurement gate")
 
 	# Report a single-tick peak and a rolling quarter-second peak separately.
 	const WINDOW := HZ / 4
@@ -596,6 +580,8 @@ func _rollout(design: VesselDesign, origin: Vector3, brake: bool, deploy := fals
 			check(offset == 0.0 and drift > 1.0 and drift < 10.0, label + ": asymmetric yaw on strip")
 		else:
 			check(offset == 0.0 and drift < 1.0, label + ": stable tracking within original strip")
+	elif deploy:
+		check(drift < 2.0, label + ": chute-only roll tracks straight without steering")
 	if deploy and plane.is_resting:
 		for pack in packs:
 			var state := plane.core.get_part_state(pack.get_parent().name)

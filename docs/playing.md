@@ -4,7 +4,7 @@ Everything about flying, building and living with the consequences. What the gam
 
 - [On foot](#on-foot)
 - [Building a rocket](#building-a-rocket)
-- [Flying](#flying): launch, landing, the Moon, Mars, docking, burns
+- [Flying](#flying): [jet landings and brake chutes](#landing-a-jet-with-brake-chutes), launch, landing, the Moon, Mars, docking, burns
 - [Several missions](#several-missions)
 - [The people](#the-people), [the animals](#the-animals), [places to visit](#places-to-visit)
 - [Menus, settings and saved games](#menus)
@@ -112,16 +112,16 @@ This is one test at 40 m/s in sea-level air and 5° angle of attack, without eng
 
 **Build your own.** Start with the cockpit in *Cabins*. The tractor propeller in *Engines* attaches to the front. The fuel fuselage in *Tanks* goes behind it and the tail cone in *Air* closes the rear. Fit the wings and controls, then choose *Landing*. Mount the steerable nose gear underneath the cockpit. Mirror the main legs 45° below the fuselage sides, just aft of the yellow mass marker. Check that all three wheels reach the same ground plane and the propeller has clearance. Try both full and low fuel in the wind tunnel.
 
-**Try a jet.** Choose **Open → Peregrine → To the runway**. This is a quicker aircraft than Skylark. The right-hand panel shows Mach number, afterburner state and wheel position.
+**Try a jet.** Choose **Open → Peregrine → To the runway**. This is a quicker aircraft than Skylark. The right-hand panel shows Mach number, afterburner state, wheel position and brake chute status when fitted.
 
 ![Peregrine above the hills with the afterburner active](images/peregrine_supersonic.jpg)
 
 - **Take off:** press **Space**, then **J** to arm the afterburner. Keep straight with small taps of **A/D**. At about 55–60 m/s start easing the nose up with **S**. Release as the nose rises. Once clear of the ground, press **L** to retract the wheels.
 - **Accelerate:** climb clear of the hills before levelling off. Use small taps of **W/S** to control pitch and **Q/E** to keep the wings level. Mach 1 is the speed of sound. Leave the gear up and the afterburner active for the high-speed run.
 - **Save fuel:** press **J** again to disarm. Below 85% throttle an armed afterburner goes idle; increasing power lights it again. **X** cuts power and disarms it.
+- **Land:** lower the wheels, press **C** to deploy the brake chute and hold **B** on the ground. See [Landing a jet with brake chutes](#landing-a-jet-with-brake-chutes) for timing and stopping distances.
 
 **Compare power in the hangar.** Under **Stages**, compare **Dry** (afterburner off) with **Boost** (on). Both start at full throttle at rest in sea-level air. **Thrust / weight** compares engine push with the aircraft's weight; **Fuel flow** is kilograms used each second. Drag **Fuel** in the wind tunnel to preview how lighter tanks raise thrust / weight but shorten endurance. Empty tanks give no thrust. This doesn't change launch fuel or predict range in flight.
-- **Land:** press **L** to lower the wheels and check for **DOWN**. Approach with wings level around 60 m/s. Cut power, ease the nose up to soften touchdown and hold **B** to stop. Leave more braking room than for Skylark.
 
 **Choose an intake.** Under **Engines**, snap an intake onto the free front socket of a turbojet or place it on a tank wall. For a nacelle, put the turbojet on the wall first, then snap the intake to its nose. To try a shared intake on Peregrine, place one on top of the fuselage just behind the cockpit. No ductwork is needed.
 
@@ -136,6 +136,10 @@ With no add-ons, jets use their original integral supply. Fitting intakes replac
 In **Stages → Jet preview**, drag **Mach** and altitude to compare power and endurance without changing the wind tunnel or launch conditions. Watch the adjustable spike slide aft between Mach 1.2 and 3.2. Bypass works automatically; **J** still controls only the afterburner.
 
 **Build your own jet.** Start with the *Jet cockpit* in *Cabins*, add the *Jet fuselage* from *Tanks* and mount the *Turbojet* from *Engines* at the rear. The *Afterburner* snaps onto the nozzle and is optional. It gives 55% more thrust but uses 2.4 times as much fuel. Use the same landing gear and control roles as on Skylark. The *Swept wing* in *Air* has a thin, sharp section: drag its front tip for leading-edge sweep and its rear tip for tip chord. Recheck balance when adding or removing the afterburner.
+
+**Fit brake chutes.** With a centreline engine, keep the exhaust clear. Use *Landing → Brake chute pod* and mirror a pair on the upper sides of the fuselage, clear of the fin. A lone side pod pulls the aircraft off course. With twin engines and a free centreline tail, replace the plain cone with *Air → Brake chute tail cone*. Leave a clear path behind each hatch.
+
+![Peregrine’s mirrored pods and the two Ravens’ centreline tail cones](images/brake-chute-stock.jpg)
 
 **Dock a ship** takes a whole ship from the list into the hand and puts it onto a free docking port, on top or at a side.
 Only ships that have a free port themselves are in the list, your own too. Each docked ship keeps its own name, crew,
@@ -185,6 +189,7 @@ The orange sentence at the top always says what comes next.
 |---|---|
 | Space | Next stage. The first press starts the engine |
 | B | Hold wheel brakes on an aircraft |
+| C | [Deploy all fitted brake chutes](#landing-a-jet-with-brake-chutes). Press again to retract for a go-around |
 | W S, A D, Q E | Nose down and up, left and right, roll |
 | Shift, Ctrl | More and less thrust |
 | Z, X | Full thrust, engines off |
@@ -214,6 +219,34 @@ attitude in which you leave it. The AP lamp blinks when the autopilot switches i
 
 By hand: straight up until 700 m, then keep the nose on the ring. Engines off (X) when the guide
 says so, wait for the highest point, and burn again until the orbit is round.
+
+### Landing a jet with brake chutes
+
+**Press C once to deploy. Hold B after touchdown to finish the stop.** The chute slows you most at high speed. It does not replace the wheel brakes, and it does not open automatically.
+
+1. **Line up.** Lower the wheels with **L** if needed and check for **DOWN**. Start with wings level at about 60 m/s on final. Leave room to land and stop. Use **X** to cut power and ease the nose up with **S** to slow your descent. The Ravens need more nose-up input in the flare than Peregrine.
+2. **Deploy.** For your first landing, press **C** at touchdown. On a short field you can deploy just before touchdown if the strip is within reach. Opening takes one second. Deploying too early can leave you short of the runway.
+3. **Brake and wait.** Hold **B** until **Parked**. The chute gathers and the hatch closes automatically. Wait one second for **READY**. You can use the same pack again without getting out or visiting the hangar.
+
+![The brake chute row below Wheels shows opening progress, an open canopy and automatic repacking](images/brake-chute-hud.png)
+
+**Taking off again?** Check fuel and how much runway is left. Taxi back to the start if you need the full strip. Once the chute reads **READY**, release **B** and press **Space** to take off from parked. Use **J** for afterburner if needed. Fly a circuit and press **C** again on the next landing.
+
+**Going around?** If the chute is **OPENING** or **OPEN**, press **C** again to retract it and use **Z** for full power. **J** arms the afterburner if needed. You may lose height before climbing. A retracted chute is **SPENT** until you stop and it repacks, so plan the next landing for wheel brakes alone. Loading a save does not refill a spent pack.
+
+**No chute row?** Check the design. New stock Peregrines have two shoulder pods operated by one key. Both Ravens have a single tail pack. Skylark and older saved jets do not gain chutes automatically. To rebind **C**, go to *Settings → Controls → In flight → Deploy / retract brake chute*.
+
+**Chute won't open?** Check the HUD. **TOO FAST** means slow down first; the limit depends on air density and is about 90 m/s at sea level. **TOO SLOW** means airspeed is below 5 m/s. **THIN AIR** means the air is not dense enough. A blocked attempt doesn't use the pack.
+
+**How much room?** Measured from 50 m/s with all three wheels on the level runway, including opening time:
+
+| Stock jet | Wheels only | Chute only | Both together |
+|---|---:|---:|---:|
+| Peregrine | 243 m | 418 m | 145 m |
+| Raven | 233 m | 455 m | 145 m |
+| Raven Mk II | 231 m | 453 m | 145 m |
+
+These are ground rolls, not runway-length guarantees. Touching down faster or braking late needs more space. In the short-final tests at 60 m/s, deploying at contact took about 157–162 m on the ground; deploying just before contact took about 124–130 m. Off the runway, look for a flat, clear stretch. The chute shortens the roll but won’t protect the gear from large rocks or a hard touchdown. [Test conditions and full results](../design.md#a96--flight-tests-and-braking-balance-complete).
 
 ### Launch, landing, and home again
 

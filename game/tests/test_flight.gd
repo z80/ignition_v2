@@ -944,7 +944,11 @@ func test_peregrine_small_rock() -> void:
 	await _roll_over_stone(&"Peregrine", 50.0, 0.14, 27.0, 1)
 
 
-func _roll_over_stone(craft: StringName, speed: float, height: float, distance: float, index: int) -> void:
+func test_brake_chute_small_rock() -> void:
+	await _roll_over_stone(&"Peregrine", 50.0, 0.14, 27.0, 1, true)
+
+
+func _roll_over_stone(craft: StringName, speed: float, height: float, distance: float, index: int, deploy := false) -> void:
 	scene.design = ReadyMade.get_design(craft)
 	scene.start_again()
 	var strip: Node3D = scene._strip
@@ -977,6 +981,10 @@ func _roll_over_stone(craft: StringName, speed: float, height: float, distance: 
 	var forward := -strip.global_basis.z
 	vessel.core.from_body(world, vessel.global_transform, forward * speed, Vector3.ZERO)
 	vessel._change_state(Vessel.State.TOUCHING)
+	if deploy:
+		vessel._update_instruments()
+		_jet_key(&"brake_chute")
+		check(not vessel.chute_is_closed(), "deploy before the A5 stone")
 	var last := vessel.linear_velocity
 	var peak := 0.0
 	var loaded := false
@@ -1011,6 +1019,11 @@ func _roll_over_stone(craft: StringName, speed: float, height: float, distance: 
 	check(vessel.state != Vessel.State.DESTROYED and settled >= 12, "rolled clear and settled: " + report)
 	check(peak < 5.0 and body_rise < 0.35, "limited jolt and airframe bounce: " + report)
 	check(wheel_rise > 0.02 and wheel_rise < (0.35 if craft == &"Skylark" and index == 0 else 1.0), "wheel clears rock: " + report)
+	if deploy and vessel.state == Vessel.State.TOUCHING:
+		check(vessel.brake_chute_status().brake_chute_state == BrakeChuteModule.State.OPEN, "fully open after the strike")
+		vessel.brakes = true
+		await _wait_until(_is(Vessel.State.RESTING), 1800, "stop after rolling over stone")
+		check(vessel.wheels_down == 3, "park on all wheels after stone")
 
 
 ## A test pilot, not a flight mode. Use only normalised controls, throttle and brakes.
@@ -1117,18 +1130,33 @@ func _jet_key(action: StringName) -> void:
 	scene.pilot._unhandled_input(key)
 
 
+## A9.5 applies to new ready-made designs, not to the pilot's earlier aircraft.
+func test_brake_chute_legacy_saves() -> void:
+	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
+		scene.design = ReadyMade.get_design(title, false)
+		scene.start_again()
+		var saved: Dictionary = bytes_to_var(var_to_bytes(scene._write()))
+		scene._read(saved)
+		check(FlightHud.brake_chute_line(vessel).is_empty(), title + ": old save has no packs")
+		check(vessel.design.parts[2].id == (&"turbojet" if title == &"Peregrine" else &"tail_cone"), "original tail")
+		# Very early flights recorded only a vessel name. Reconstruct the old
+		# blueprint before matching the saved part names to the flight core.
+		var old := {"vessel": {"name": String(title)}}
+		var upgraded := VesselDesign.from_dictionary(scene._upgrade(old).design)
+		check_equal(upgraded.to_dictionary(), scene.design.to_dictionary(), title + ": name-only save stays unchanged")
+		check(ReadyMade.get_design(title).parts.any(func(part: VesselDesign.Part) -> bool:
+			return part.id in [&"brake_chute_pod", &"brake_chute_tail"]), "new stock design still equipped")
+
+
 func test_brake_chute_controls() -> void:
-	scene.design = ReadyMade.get_design(&"Raven")
+	scene.design = ReadyMade.get_design(&"Skylark")
 	scene.start_again()
 	check(FlightHud.brake_chute_line(vessel).is_empty(), "no row without hardware")
 	_jet_key(&"brake_chute")
 	check("No brake chute" in scene.pilot.message, "unfitted command explained")
 	var design := ReadyMade.get_design(&"Peregrine")
-	var right := design.put_around(&"brake_chute_pod", 1, 1, deg_to_rad(60), 0.25)[0]
-	var left := design.add(&"brake_chute_pod", 1, VesselDesign.mirror_at(design.parts[right].at))
-	design.parts[left].reflected = true
-	design.link_mirror(right, left, 1)
-	design.order_stages()
+	var pods := design.parts.filter(func(part: VesselDesign.Part) -> bool: return part.id == &"brake_chute_pod")
+	check_equal(pods.size(), 2, "stock pair")
 	scene.design = design
 	scene.start_again()
 	while not vessel.core.is_shape_ready():
@@ -1155,8 +1183,8 @@ func test_brake_chute_controls() -> void:
 	_jet_key(&"brake_chute")
 	check(not vessel.brakes and vessel.warp_index == 0 and scene.pilot.message == "", "deploy independently at normal time")
 	vessel.core.get_push(world, 0.6)
-	for name in [design.parts[right].name, design.parts[left].name]:
-		check_near(vessel.core.get_part_state(name).brake_chute_open, 0.5, 0.001, "both opening")
+	for pod: VesselDesign.Part in pods:
+		check_near(vessel.core.get_part_state(pod.name).brake_chute_open, 0.5, 0.001, "both opening")
 	line = FlightHud.brake_chute_line(vessel)
 	check(line.status == "OPENING 60%" and "Retract" in line.label, "opening time and abort hint")
 	var opening := _reload_chute_flight()
@@ -1185,11 +1213,7 @@ func _reload_chute_flight() -> Dictionary:
 
 
 func test_brake_chute_rollout_controls() -> void:
-	var design := ReadyMade.get_design(&"Raven")
-	design.remove([2])
-	design.attach(&"brake_chute_tail", &"Top", 1, &"Bottom")
-	design.order_stages()
-	scene.design = design
+	scene.design = ReadyMade.get_design(&"Raven")
 	scene.start_again()
 	while not vessel.core.is_shape_ready():
 		await tree.process_frame
@@ -1305,6 +1329,284 @@ func test_jet_peregrine() -> void:
 	_jet_key(&"throttle_cut")
 	_jet_key(&"legs")
 	check(not vessel.core.afterburner and not vessel.gear_up, "cut disarms, gear extends")
+
+
+## Start each aircraft with an empty strip and climb path. Subsequent passes
+## reuse that aircraft, not a fresh copy of the design.
+func _start_chute_trials(title: StringName) -> void:
+	scene._empty_world()
+	scene.design = ReadyMade.get_design(title)
+	scene.start_again()
+	scene.pilot.set_process(false)
+
+
+## A9.6: each pass starts on the same short final; only the approach setup
+## places the aircraft. From there to parking, use flight and wheel physics.
+func test_brake_chute_approaches() -> void:
+	var rate := Engine.physics_ticks_per_second
+	Engine.physics_ticks_per_second = rate * 4
+	Engine.time_scale = 4.0
+	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
+		_start_chute_trials(title)
+		if not await _chute_final("airborne", true):
+			continue
+		var same := vessel
+		if not await _chute_final("touchdown", false):
+			continue
+		check(same == vessel, "two landings without replacing the aircraft")
+		scene.get_out()
+		check(player.is_active(), "leave after landing")
+		scene.board(same)
+		check(vessel == same and scene.pilot.active, "reboard the same aircraft")
+		if not await _chute_final("reboarded", true):
+			continue
+		_reload_chute_flight()
+		await _chute_final("reloaded", false)
+	Engine.time_scale = 1.0
+	Engine.physics_ticks_per_second = rate
+
+
+## A strip-width to the side: actual airfield terrain instead of the runway
+## collider. This is level soil, not a claim about arbitrary slopes or boulders.
+func test_brake_chute_field() -> void:
+	var rate := Engine.physics_ticks_per_second
+	Engine.physics_ticks_per_second = rate * 4
+	Engine.time_scale = 4.0
+	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
+		_start_chute_trials(title)
+		await _chute_final("field", true, 34.0)
+	Engine.time_scale = 1.0
+	Engine.physics_ticks_per_second = rate
+
+
+func test_brake_chute_go_around() -> void:
+	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
+		_start_chute_trials(title)
+		await _wait_until(vessel.core.is_shape_ready, 600, "wind table ready")
+		var strip: Node3D = scene._strip
+		_start_final(deg_to_rad(8), 20.0)
+		_jet_key(&"stage")
+		_jet_key(&"throttle_cut")
+		_jet_key(&"brake_chute")
+		var lowest := INF
+		var cut := false
+		var climbed := false
+		var flown := 0
+		for tick in 3000:
+			await tree.physics_frame
+			if vessel.state == Vessel.State.DESTROYED or vessel.wheels_down > 0:
+				break
+			if vessel._waits:
+				continue
+			var t := strip.global_transform.affine_inverse() * vessel.global_transform
+			flown += 1
+			if flown > 1200:
+				break
+			lowest = minf(lowest, t.origin.y)
+			if not cut and vessel.brake_chute_status().brake_chute_state == BrakeChuteModule.State.OPEN:
+				_jet_key(&"brake_chute")
+				_jet_key(&"throttle_full")
+				_jet_key(&"afterburner")
+				_jet_key(&"brake_chute")
+				cut = vessel.brake_chute_status().brake_chute_state == BrakeChuteModule.State.SPENT
+			var pitch := asin(t.basis.y.y)
+			var target := deg_to_rad(18 if cut else 8)
+			vessel.core.turn.x = clampf(0.55 + 3.0 * (target - pitch), -0.6, 1.0)
+			if cut and t.origin.y > 35.0 and vessel.ground_velocity.dot(strip.global_basis.y) > 2.0:
+				climbed = true
+				break
+		print("Go-around %s: minimum %.2f m, climb %s in %.2f s, speed %.1f m/s" % [
+			title, lowest, climbed, flown * Engine.time_scale / Engine.physics_ticks_per_second, vessel.ground_velocity.length()])
+		check(cut and climbed and lowest > 2.0, title + ": powered go-around after full inflation, no wheel contact")
+
+
+func _start_final(pitch: float, height: float, lane := 0.0, along := 227.0, speed := 60.0) -> void:
+	var strip: Node3D = scene._strip
+	# Loading a save recentres the world. Refresh the runway's frame before
+	# using its local coordinates, not after the next render.
+	(strip.get_parent() as Placed).put_right()
+	var axes := Basis(Vector3.RIGHT, Vector3.FORWARD, Vector3.UP) * Basis(Vector3.RIGHT, pitch)
+	var pose := strip.global_transform * Transform3D(axes, Vector3(lane, height, along))
+	vessel.brakes = false
+	vessel.core.hold = IgnVessel.HOLD_OFF
+	vessel.global_transform = pose
+	vessel.core.from_body(world, pose, strip.global_basis * Vector3(0, -1.7, -speed), Vector3.ZERO)
+	vessel._change_state(Vessel.State.TOUCHING)
+	vessel._update_instruments()
+
+
+func _chute_final(pass_name: String, airborne: bool, lane := 0.0) -> bool:
+	var strip: Node3D = scene._strip
+	var label := "%s %s" % [vessel.vessel_name, pass_name]
+	await _wait_until(vessel.core.is_shape_ready, 600, label + ": wind table ready")
+	check(vessel.brake_chute_status().brake_chute_state == BrakeChuteModule.State.READY, label + ": ready before approach")
+	# The test pilot needs more back stick on the twin jets' elevons than
+	# on Peregrine's conventional elevators. The initial glide is identical.
+	var target := deg_to_rad(5.0)
+	var flare := 0.58 if vessel.design.title == "Peregrine" else 0.95
+	_start_final(target, 5.0, lane)
+	var touched := false
+	var contact := Vector3.ZERO
+	var sink := 0.0
+	var speed := 0.0
+	var pos := Vector3.ZERO
+	var drift := 0.0
+	var deployed := false
+	for tick in 3000:
+		await tree.physics_frame
+		if vessel.state == Vessel.State.DESTROYED:
+			break
+		if vessel._waits:
+			continue
+		var t := strip.global_transform.affine_inverse() * vessel.global_transform
+		pos = t.origin
+		drift = maxf(drift, absf(pos.x - lane))
+		var vy := vessel.ground_velocity.dot(strip.global_basis.y)
+		if not touched and vessel.wheels_down > 0:
+			touched = true
+			contact = pos
+			sink = -vy
+			speed = -vessel.ground_velocity.dot(strip.global_basis.z)
+			if airborne:
+				check(deployed and vessel.brake_chute_status().brake_chute_open > 0.0, label + ": inflated before touchdown")
+		if not deployed and (touched or airborne and pos.y < 4.5):
+			_jet_key(&"brake_chute")
+			deployed = not vessel.chute_is_closed()
+			check(deployed, label + ": " + scene.pilot.message)
+		if touched:
+			vessel.core.turn = Vector3.ZERO
+			vessel.brakes = true
+			if vessel.is_resting:
+				break
+		else:
+			var pitch := asin(t.basis.y.y)
+			vessel.core.turn.x = clampf(flare + (target - pitch) * 3 - (vy + 1.7) * 0.08, -1, 1)
+	print("Final %s: %.2f m/s, sink %.2f m/s, rollout %.2f m, lateral %.2f m, state %s" % [
+		label, speed, sink, contact.z - pos.z, drift, vessel.state])
+	var parked := touched and vessel.is_resting and vessel.wheels_down == 3
+	check(parked and deployed, label + ": parked on three wheels")
+	if not parked:
+		return false
+	check(absf(contact.z) < 240 and sink < 5.0, label + ": controlled touchdown")
+	check(absf(pos.z) < 245 and drift < 14, label + ": stopped within the chosen lane")
+	if lane != 0.0:
+		check(absf(lane) - drift > 17.0 + 5.0, label + ": all wheels outside the runway")
+	check(vessel.brake_chute_status().brake_chute_state == BrakeChuteModule.State.REPACKING, label + ": auto-repack")
+	await _wait_until(func() -> bool: return vessel.brake_chute_status().brake_chute_state == BrakeChuteModule.State.READY, 360, label + ": ready again")
+	return true
+
+
+## A9.7: two landings and a powered hop on the original 500 m runway.
+## After placing the first approach, use only flight controls. No repositioning,
+## restored state, fuel refill or manual reset between the two stops.
+func test_brake_chute_stop_and_go() -> void:
+	var rate := Engine.physics_ticks_per_second
+	Engine.physics_ticks_per_second = rate * 4
+	Engine.time_scale = 4.0
+	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
+		await _stop_and_go(title)
+	Engine.time_scale = 1.0
+	Engine.physics_ticks_per_second = rate
+
+
+enum ChutePass { APPROACH, ROLLOUT, TAKEOFF, HOP }
+
+
+func _stop_and_go(title: StringName) -> void:
+	_start_chute_trials(title)
+	var strip: Node3D = scene._strip
+	var jet := vessel
+	var packs := jet.find_children("*", "BrakeChuteModule", true, false)
+	await _wait_until(jet.core.is_shape_ready, 600, "wind table ready")
+	# These are test-pilot inputs for a short hop, not general approach speeds.
+	var single := title == &"Peregrine"
+	var flare := 0.58 if single else 0.95
+	var cutoff := 70.0 if single else 76.0
+	var start := Vector3(0, 3.0, 255) if single else Vector3(0, 3.2, 258)
+	_start_final(deg_to_rad(5.0), start.y, 0.0, start.z, 34.0 if single else 46.0)
+	_jet_key(&"stage")
+	_jet_key(&"throttle_cut")
+	_jet_key(&"brake_chute")
+	var phase := ChutePass.APPROACH
+	var fuel := jet.get_fuel()
+	var stops := 0
+	var reeling := false
+	var cut := false
+	var redeployed := false
+	var peak := 0.0
+	var contact := 0.0
+	var drift := 0.0
+	var airborne_ticks := 0
+	var inflated := false
+	var stop_limit: float = strip.HALF_LENGTH - 5.0
+	for tick in 6000:
+		await tree.physics_frame
+		if jet.state == Vessel.State.DESTROYED:
+			break
+		if jet._waits:
+			continue
+		var t := strip.global_transform.affine_inverse() * jet.global_transform
+		var pos := t.origin
+		drift = maxf(drift, absf(pos.x))
+		var pitch := asin(t.basis.y.y)
+		var speed := -jet.ground_velocity.dot(strip.global_basis.z)
+		var vy := jet.ground_velocity.dot(strip.global_basis.y)
+		var status := jet.brake_chute_status()
+		if status.brake_chute_state == BrakeChuteModule.State.OPEN:
+			inflated = true
+		var stick := 0.0
+		if phase == ChutePass.TAKEOFF:
+			if speed > (36.0 if single else 46.0):
+				stick = 0.95 if single else 0.85
+			if jet.wheels_down == 0 and pos.y > 1.9:
+				phase = ChutePass.HOP
+				print("%s: airborne at %.2f m/s, %.2f m of strip remaining" % [title, speed, strip.HALF_LENGTH + pos.z])
+		if phase in [ChutePass.TAKEOFF, ChutePass.HOP] and not cut and speed >= cutoff:
+			_jet_key(&"throttle_cut")
+			cut = true
+		if phase == ChutePass.HOP:
+			peak = maxf(peak, pos.y)
+			if jet.wheels_down == 0:
+				airborne_ticks += 1
+			if not redeployed and cut and pos.y > (2.15 if single else 2.45):
+				_jet_key(&"brake_chute")
+				redeployed = true
+		if phase in [ChutePass.APPROACH, ChutePass.HOP]:
+			stick = clampf(flare + (deg_to_rad(5.0) - pitch) * 3 - (vy + 1.7) * 0.08, -1, 1)
+			if phase == ChutePass.HOP and single:
+				# Ease off as the two shoulder tethers pitch the nose up.
+				stick = clampf(stick - 0.12 - 0.50 * status.brake_chute_open, -1, 1)
+			if jet.wheels_down > 0:
+				contact = pos.z
+				print("%s contact %d: %.2f m/s, sink %.2f m/s" % [title, stops + 1, speed, -vy])
+				check(not jet.chute_is_closed(), title + ": chute commanded before touchdown")
+				check(vy > -5.0 and absf(contact) < stop_limit, title + ": controlled touchdown on strip")
+				phase = ChutePass.ROLLOUT
+				stick = 0.0
+				jet.brakes = true
+		jet.core.set_jet_turn(Vector3(stick, 0, 0))
+		if phase != ChutePass.ROLLOUT or not jet.is_resting:
+			continue
+		if status.brake_chute_state == BrakeChuteModule.State.REPACKING:
+			reeling = true
+		if status.brake_chute_state != BrakeChuteModule.State.READY:
+			continue
+		stops += 1
+		print("%s stop %d: %.2f m roll, %.2f m remaining, %.2f m peak height, %.2f m lateral" % [
+			title, stops, contact - pos.z, strip.HALF_LENGTH + pos.z, peak, drift])
+		check(inflated and reeling and jet.wheels_down == 3, title + ": fully opened and repacked on three wheels")
+		check(absf(pos.z) < stop_limit and drift < 14, title + ": stopped on strip")
+		if stops == 2:
+			break
+		phase = ChutePass.TAKEOFF
+		inflated = false
+		reeling = false
+		jet.brakes = false
+		_jet_key(&"stage")
+		_jet_key(&"afterburner")
+	check(stops == 2 and redeployed and jet.get_fuel() < fuel, title + ": two stops with powered takeoff")
+	check(peak > 3.0 and airborne_ticks * Engine.time_scale >= Engine.physics_ticks_per_second, title + ": sustained flight, not a bounce")
+	check(jet == vessel and not packs.is_empty() and packs == jet.find_children("*", "BrakeChuteModule", true, false), title + ": same aircraft and packs")
 
 
 ## Start on short final, then glide, touch down and brake without moving the craft by hand.

@@ -8,6 +8,7 @@
 
 - **Build** rockets from parts in the hangar, or take one that is ready.
 - **Fly** them by hand, or let the autopilot do it: to orbit, to the Moon, to Mars, and back home.
+- **Fly a jet** from the runway and [land with reusable brake chutes](docs/playing.md#landing-a-jet-with-brake-chutes).
 - **Dock** ships in orbit, pump fuel from one to another, and leave a big ship up there while only its lander goes down.
 - **Plan** the way on the map, with a planner that shows when it is a good time to leave for Mars.
 - **Take care of your crew.** Far from Earth there is radiation, so long flights need thick walls. Or somebody comes home glowing.

@@ -1058,31 +1058,35 @@ func test_brake_chute_housings() -> void:
 
 func test_brake_chute_fit() -> void:
 	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
-		var design := ReadyMade.get_design(title)
-		var index: int
-		if title == &"Peregrine":
-			# At this station the dorsal centreline is occupied by the vertical fin.
-			index = design.put_around(&"brake_chute_pod", 1, 1, PI / 2, 0.25)[0]
-			check(not design.find_conflicts().is_empty(), "centreline pod fouls fin")
-			design.remove([index])
-			index = design.put_around(&"brake_chute_pod", 1, 1, deg_to_rad(60), 0.25)[0]
+		var stock := ReadyMade.get_design(title)
+		var design := VesselDesign.from_dictionary(JSON.parse_string(JSON.stringify(stock.to_dictionary())))
+		var old := ReadyMade.get_design(title, false)
+		var pods := title == &"Peregrine"
+		var mounts: Array[int] = []
+		for index in design.parts.size():
+			if design.parts[index].id in [&"brake_chute_pod", &"brake_chute_tail"]:
+				mounts.append(index)
+		check_equal(mounts.size(), 2 if pods else 1, title + ": stock packs after hangar reload")
+		if pods:
+			var right := design.parts[mounts[0]]
+			var left := design.parts[mounts[1]]
+			check_equal(design.get_twins(mounts[0]), mounts, "move or remove both pods together")
+			check(right.mirror_pair and left.mirror_pair and not right.reflected and left.reflected, "linked by reflection")
+			check(left.at.is_equal_approx(VesselDesign.mirror_at(right.at)), "symmetric about fuselage")
+			var body := design.parts[1]
+			var at := VesselDesign.on_wall(body.at, deg_to_rad(60), 0.25, body.get_info().radius + 0.025)
+			check(right.at.is_equal_approx(at), "right shoulder including 25 mm standoff")
+			old.put_around(&"brake_chute_pod", 1, 1, PI / 2, 0.25)
+			check(not old.find_conflicts().is_empty(), "centreline pod fouls fin")
 		else:
-			check(design.parts[2].id == &"tail_cone", "plain cone remains available")
-			var old_at := design.parts[2].at
-			design.remove([2])
-			index = design.attach(&"brake_chute_tail", &"Top", 1, &"Bottom")
-			check(design.parts[index].at.is_equal_approx(old_at), title + ": drop-in replacement")
-		design.order_stages()
-		design = VesselDesign.from_dictionary(JSON.parse_string(JSON.stringify(design.to_dictionary())))
+			check(old.parts[2].id == &"tail_cone", "plain cone remains available")
+			check(design.parts[2].at.is_equal_approx(old.parts[2].at), title + ": drop-in replacement")
+			check(design.parts[2].parent_point == &"Bottom" and design.parts[2].point == &"Top", "same fuselage socket")
 		var root := Node3D.new()
 		var parts := design.build_parts(root)
 		var facts := RocketFacts.new()
 		facts.read(design, parts)
 		check(facts.is_ready() and facts.get_mistake().is_empty(), "%s: %s" % [title, facts.get_mistake()])
-		var housing := design.parts[index]
-		var outlet: Vector3 = housing.at * parts[index].get_node("Hatch").position
-		check(housing.stage < 0 and housing.parent == 1, title + ": housing attached and unstaged")
-		root.free()
 		var plane := design.build()
 		tree.root.add_child(plane)
 		while not plane.core.is_shape_ready() or not facts.core.is_shape_ready():
@@ -1090,21 +1094,27 @@ func test_brake_chute_fit() -> void:
 		await tree.physics_frame
 		check_near(plane.core.get_mass(), facts.mass, 0.01, title + ": hangar and flight mass")
 		var exposed := plane.core.get_exposed_areas(Vector3.UP)
-		check(exposed.get(housing.name, 0.0) > 0.01, title + ": housing exposed from aft")
 		for part in design.parts:
 			if part.id == &"turbojet":
 				check(plane.core.get_part_state(part.name).has_reheat, title + ": afterburner still connected")
-		# Sweep the whole hatch opening aft past the tail, not just the centre ray.
+		# Sweep the whole opening aft past the tail for every fitted hatch.
 		var corridor := CylinderShape3D.new()
-		corridor.radius = 0.12 if title == &"Peregrine" else 0.20
+		corridor.radius = 0.12 if pods else 0.20
 		corridor.height = 4.0
 		var query := PhysicsShapeQueryParameters3D.new()
 		query.shape = corridor
-		query.transform = plane.global_transform * Transform3D(housing.at.basis, outlet - housing.at.basis.y * 2.04)
 		var space := plane.get_world_3d().direct_space_state
-		check(space.intersect_shape(query).is_empty(), title + ": clear path aft of hatch")
-		query.transform = plane.global_transform * Transform3D(housing.at.basis, outlet)
-		check(not space.intersect_shape(query).is_empty(), title + ": query sees the closed housing")
+		for index in mounts:
+			var housing := design.parts[index]
+			var outlet: Vector3 = housing.at * parts[index].get_node("Hatch").position
+			check_equal(housing.id, &"brake_chute_pod" if pods else &"brake_chute_tail", title)
+			check(housing.stage < 0 and housing.parent == 1, title + ": attached and unstaged")
+			check(exposed.get(housing.name, 0.0) > 0.01, title + ": housing exposed from aft")
+			query.transform = plane.global_transform * Transform3D(housing.at.basis, outlet - housing.at.basis.y * 2.04)
+			check(space.intersect_shape(query).is_empty(), title + ": clear path aft of hatch")
+			query.transform = plane.global_transform * Transform3D(housing.at.basis, outlet)
+			check(not space.intersect_shape(query).is_empty(), title + ": query sees the closed housing")
+		root.free()
 		plane.free()
 
 

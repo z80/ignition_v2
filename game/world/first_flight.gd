@@ -1784,7 +1784,8 @@ func _upgrade(old: Dictionary) -> Dictionary:
 	if old.has("vessel"):
 		var saved: Dictionary = out["vessel"]
 		if not old.has("design"):
-			var known := ReadyMade.get_design(StringName(saved["name"]))
+			# A name-only save predates the stock brake chutes.
+			var known := ReadyMade.get_design(StringName(saved["name"]), false)
 			out["design"] = (known if known else ReadyMade.get_design(&"Sparrow")).to_dictionary()
 		saved["design"] = out["design"]
 		saved["id"] = 1

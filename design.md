@@ -813,7 +813,7 @@ More rules:
 
 **Vapour, shock and plasma** are one effect per vessel, no longer six ribbons per part. Smooth rings and stripes are generated along the outline found by the wind view, and drawn by one shader: white vapour near the speed of sound in humid air, glowing plasma at high speed. Parts need no preparation for it.
 
-**As built (M2).** The wind view is calculated in the core from all visible meshes, for a table of directions, in about 0.07 s in the background whenever the vessel changes. Fins follow the wing curve, drag rises around the speed of sound, and parachutes open by themselves when it is safe, half at first. 
+**As built (M2).** The wind view is calculated in the core from all visible meshes, for a table of directions, in about 0.07 s in the background whenever the vessel changes. Fins follow the wing curve, drag rises around the speed of sound, and spacecraft recovery parachutes open by themselves when it is safe, half at first.
 
 What the air shows follows from the same visible shape, without preparation of parts (`vessels/effects`):
 
@@ -1069,22 +1069,22 @@ All 72 original 10°/15° dives per mode recovered (previously 69 off and 23 on)
 
 **Later:** Structural failure (A7.2) remains deferred. Wing fuel storage, engine groups and spaceplanes remain future work.
 
-**A9 — reusable aircraft braking parachutes (complete through A9.4; stock installations next).** Press **C** to deploy all fitted brake chutes on final approach or during rollout. Hold **B** independently for wheel brakes. At `Vessel.State.RESTING`, the same condition that lets the pilot get out, the chutes automatically repack for the next landing. The pilot need not leave the aircraft or return to the hangar.
+**A9 — reusable aircraft braking parachutes (complete through A9.7).** Press **C** to deploy all fitted brake chutes on final approach or during rollout. Hold **B** independently for wheel brakes. At `Vessel.State.RESTING`, the same condition that lets the pilot get out, the chutes automatically repack for the next landing. The pilot need not leave the aircraft or return to the hangar.
 
 | Step | Scope and acceptance checks |
 |---|---|
 | A9.0 | **Complete:** six coast and wheel-brake runs from 50 m/s with three wheels loaded. See the measured baseline below. |
 | A9.1a | **Complete:** wall-mounted brake chute pod with a separate rear hatch. Checked the fin and exhaust clearance on Peregrine's upper shoulder. |
 | A9.1b | **Complete:** brake chute tail cone with a recessed circular hatch. Fits both Ravens' existing forward socket and retains the plain cone's 1.20 m length and 1.20 m base diameter. The lighter plain cone remains available. |
-| A9.2 | **Complete:** shared `BrakeChuteModule`, local tether drag and torque, timed inflation, abort lockout and automatic repacking. Initial rollout results below; balancing remains open. |
+| A9.2 | **Complete:** shared `BrakeChuteModule`, local tether drag and torque, timed inflation, abort lockout and automatic repacking. See A9.6 for the final balance. |
 | A9.3a | **Complete:** shared orange-and-white vented canopy, reinforced seams, suspension lines and central tether. |
 | A9.3b | **Complete:** animated hatch, extraction, inflation, airflow alignment, low-speed sag and automatic retraction. One second each for deployment and repacking. |
 | A9.4 | **Complete:** remappable **C** to deploy or retract, deployment limits, a dedicated HUD line, blocked-command feedback and save/load checks. |
-| A9.5 | **Ready-made aircraft.** Fit the pod to Peregrine and the brake chute tail cone to Raven and Raven Mk II. Leave Skylark unchanged. Both parts are editable hangar parts available to custom designs. Do not retrofit existing saves. |
-| A9.6 | **Flight tests and balancing.** Compare coasting, wheels alone, chute alone and both together under matched A9.0 conditions. Test airborne deployment, touchdown, an aborted landing, the A5 stone rollout and two consecutive landings with the same chute. Repeat after leaving and reboarding, and after save/load. Retain runway, supersonic flight and spacecraft recovery checks. |
-| A9.7 | **Documentation and playtest.** Record measured results by aircraft, update the flying guide and playtest a short-field landing, stop, takeoff and second landing without hangar service. |
+| A9.5 | **Complete:** mirrored pods on Peregrine and a centreline chute cone on both Ravens. Skylark and existing saves retain their original hardware. |
+| A9.6 | **Complete:** matched four-mode rolls, tuned braking, short finals, field and stone checks, powered go-arounds, reuse, reboarding, save/load and flight regressions. See results below. |
+| A9.7 | **Complete:** [flying guide](docs/playing.md#landing-a-jet-with-brake-chutes), measured results by jet and a scripted short-field stop-and-go with two landings on the same packs. |
 
-**Starting values for tuning, not measured results:**
+**Original settings before A9.6** (current effective areas: 10.5 m² per pod and 26 m² per cone):
 
 | Part | Mass | Effective drag area | Canopy diameter | Tether length |
 |---|---:|---:|---:|---:|
@@ -1118,14 +1118,14 @@ All three braked runs fit the original runway. For the much longer coasts, the t
 
 - **Landing → Brake chute pod** (`brake_chute_pod`): 25 kg, 0.90 m long, 0.32 m diameter. Two shoes hold the shell 25 mm off the wall. On Peregrine the vertical fin occupies the rear centreline. In the fit test the hatch is 0.25 m forward of the fuselage's aft end, 30° off the top towards the right shoulder (60° wall angle). The afterburner stays attached.
 - **Air → Brake chute tail cone** (`brake_chute_tail`): 50 kg complete, replacing the 20 kg plain cone. The same `Top` socket seats on the fuselage `Bottom` with no change in position. On both Ravens the hatch is on the centreline between the engines.
-- Both parts have a closed convex collision hull, a recessed storage well and a separate `Hatch` mesh whose origin marks the outlet. Local −Y points aft. The housing contributes mass and wind geometry, not a recovery stage. The pictures show test fits, not a change to stock aircraft (A9.5).
+- Both parts have a closed convex collision hull, a recessed storage well and a separate `Hatch` mesh whose origin marks the outlet. Local −Y points aft. The housing contributes mass and wind geometry, not a recovery stage. The pictures show the original test fits. See A9.5 for the stock installations.
 - `test_brake_chute_housings` and `test_brake_chute_fit` check dimensions, mass, sockets, saved-design round trips, hangar conflicts, afterburner connections and aft exposure. The flight collision check probes a 4 m cylinder starting 40 mm behind the closed hatch (radius 120 mm for the pod, 200 mm for the cone). This checks the initial exit path, not an inflated canopy or exhaust plume.
 
 ##### A9.2 — shared brake chute physics (complete)
 
 `IgnVessel.set_brake_chutes(true)` starts all ready packs. This is the low-level command; the player key and deployment envelope belong to A9.4. Staging never opens a brake chute. Each pack extracts for 0.2 s, then smoothly increases its radius fraction from zero to one over 0.8 s. The part state exposes `brake_chute_state`, `brake_chute_progress` and `brake_chute_open` (radius fraction). A `false` command cuts the pull immediately and leaves the pack spent. Entering `RESTING` starts a one-second repack for used chutes, including aborted deployments. Core snapshots preserve state and progress; the full player save/load workflow remains for A9.4.
 
-Each attachment sees the air-relative motion of the mass centre plus the local velocity from spin. Drag opposes this motion and scales with air density, squared speed and squared radius fraction, using 6 m² per pod and 10 m² per cone. The full lever arm acts about the current mass centre. There is no recovery-chute spin damping, vacuum drag or underwater pull. An oversized combined linear and angular impulse is limited so drag alone cannot add kinetic energy.
+Each attachment sees the air-relative motion of the mass centre plus the local velocity from spin. Drag opposes this motion and scales with air density, squared speed and squared radius fraction, initially using 6 m² per pod and 10 m² per cone before A9.6 tuning. The full lever arm acts about the current mass centre. There is no recovery-chute spin damping, vacuum drag or underwater pull. An oversized combined linear and angular impulse is limited so drag alone cannot add kinetic energy.
 
 **First measurements, not final balance.** `test_brake_chute_rollout` repeats the A9.0 gate at 50 m/s with identical hardware in each pair. Wheel braking starts at the gate in both runs. The second run also commands deployment then, including the full inflation delay. No steering or ATT. Distances are to `RESTING`.
 
@@ -1153,10 +1153,60 @@ The preview uses Godot renders at a fixed aircraft position, with a shortened sl
 
 ![The flight HUD during opening, full deployment and automatic repacking on Peregrine](docs/images/brake-chute-hud.png)
 
-- **C** deploys all fitted brake chutes. The binding is under Flight → Deploy / retract brake chute. Hold **B** separately for wheel braking. A second press of **C** during opening or while open immediately cancels the pull, even outside the deployment limits. The packs then stay **SPENT** until the aircraft stops and repacks them. No throttle, altitude or wheels-down prerequisite.
+- **C** deploys all fitted brake chutes. The binding is under In flight → Deploy / retract brake chute. Hold **B** separately for wheel braking. A second press of **C** during opening or while open immediately cancels the pull, even outside the deployment limits. The packs then stay **SPENT** until the aircraft stops and repacks them. No throttle, altitude or wheels-down prerequisite.
 - **Deployment limits for playtesting:** moving in air at no less than 5 m/s airspeed, density at least 0.05 kg/m³ and dynamic pressure no greater than 5 kPa. The HUD uses air-relative speed, not ground speed. These are game tuning values, not a damage rating. A blocked command explains why and does not use the pack.
 - **HUD:** One row below the jet wheels, or below the primary readings without the jet panel. The row shows the current binding, **READY**, **OPENING**, **OPEN**, **SPENT** or **REPACK**. Percentages show elapsed time in the one-second sequence, not drag. While moving with a ready pack, a blocking reason replaces **READY**. No fitted pack, no row.
-- **Saving:** Flight saves retain the core state and elapsed time. Loading during a normal repack resumes the visual retraction; loading after a go-around does not make the canopy reappear. Existing restrictions on saving while sliding on the ground still apply. `test_brake_chute_binding`, `test_brake_chute_controls` and `test_brake_chute_rollout_controls` cover remapping, deployment limits, the HUD, flight and parked saves, abort and reuse. The screenshot uses a test installation; stock fits are A9.5.
+- **Saving:** Flight saves retain the core state and elapsed time. Loading during a normal repack resumes the visual retraction; loading after a go-around does not make the canopy reappear. Existing restrictions on saving while sliding on the ground still apply. `test_brake_chute_binding`, `test_brake_chute_controls` and `test_brake_chute_rollout_controls` cover remapping, deployment limits, the HUD, flight and parked saves, abort and reuse. The screenshot shows the paired pods now fitted to stock Peregrine.
+
+##### A9.5 — ready-made aircraft (complete)
+
+![New ready-made jets and their brake chute housings, viewed from aft](docs/images/brake-chute-stock.jpg)
+
+- **Peregrine:** Two linked, mirrored brake chute pods on the upper shoulders, 30° to either side of the fin. Each mounts 0.25 m forward of the rear of the fuselage with the catalogue's 25 mm standoff. Both deploy with one keypress. The centreline jet and afterburner stay in place. Added dry mass: 50 kg.
+- **Raven and Raven Mk II:** One brake chute tail cone replaces the plain cone at the same centreline socket between the nacelles. Both afterburners remain connected. Added dry mass: 30 kg per aircraft.
+- **Hangar and saves:** Choose a fresh ready-made design for the new equipment. The pods are editable as a mirrored pair, and the plain cone is still available. Skylark is unchanged. Loading an existing blueprint or flight keeps its original hardware, including the fallback for legacy saves without a blueprint.
+- **Checks:** `test_brake_chute_fit` checks the stock designs after a hangar round trip, including the aft clearance of all four outlets. `test_brake_chute_legacy_saves` checks older flights. With wheel braking and chutes from 50 m/s, the stock aircraft reproduced the A9.2 results: Peregrine 170.45 m, Raven 183.28 m, Raven Mk II 182.17 m. These are pre-tuning measurements. The A9.0 baseline still uses the original aircraft.
+
+##### A9.6 — flight tests and braking balance (complete)
+
+**Balance.** Only the two parts’ effective drag areas changed: 6 to 10.5 m² per shoulder pod and 10 to 26 m² per tail pack. These are gameplay coefficients, not cloth dimensions. The canopy geometry, one-second deployment, pressure limit, wheel friction, crash limits and spacecraft recovery system are unchanged. There are no aircraft-specific force multipliers. A 22 m² tail pack left both Ravens above 150 m. The 28 m² trial shortened the roll a few metres further but increased peak deceleration.
+
+**Matched rolls.** `test_brake_chute_rollout` uses the A9.0 gate and endpoint with all A9.5 hardware installed, including while coasting. From 50 m/s on three wheels, no steering, engines or ATT. Distances include deployment time. The reduction compares both brakes with wheels alone on the same jet. The coast and wheels-only measurements reproduced their pre-tuning values.
+
+| Jet | Coast (m) | Wheels (m) | Chute (m) | Both (m) | Reduction | Both: time to parked (s) | Both: drift (m) | Both: peak over 250 ms (m/s²) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Peregrine | 2,991.20 | 243.28 | 417.85 | 145.34 | 40.3% | 8.67 | 0.021 | 14.02 |
+| Raven | 2,928.49 | 233.28 | 454.84 | 145.13 | 37.8% | 8.16 | 0.061 | 13.58 |
+| Raven Mk II | 2,765.50 | 231.11 | 452.52 | 144.54 | 37.5% | 8.15 | 0.028 | 13.63 |
+
+Both targets now pass for all three jets. Chutes alone are weaker than wheel brakes at low speed; hold **B** through the stop. The long-roll test repeats the middle of the strip, not a real landing distance available from every touchdown point. In particular, unbraked Raven drifted 22.49 m on the widened test surface. The single-pod Peregrine diagnostic drifted 8.50 m with both brakes, versus 0.021 m with the stock pair.
+
+**Short finals, not the 50 m/s benchmark.** Each starts 5 m above the runway datum, at 60 m/s forward speed, 1.7 m/s downward and 5° nose up. The test pilot uses more back stick on the twins: using the Peregrine flare gave them sink rates over 5 m/s. Airborne commands occur below 4.5 m; touchdown commands occur on first wheel contact. Wheel braking starts on contact in both cases. The table measures ground roll only, from contact to parking, with different speeds at contact.
+
+| Jet | Deploy in air: contact (m/s) | Ground roll (m) | Deploy on contact (m/s) | Ground roll (m) | Off-strip, deploy in air: roll (m) |
+|---|---:|---:|---:|---:|---:|
+| Peregrine | 52.87 | 123.59 | 57.74 | 161.89 | 116.17 |
+| Raven | 55.89 | 130.47 | 57.01 | 158.39 | 124.26 |
+| Raven Mk II | 56.12 | 130.48 | 57.11 | 157.00 | 123.28 |
+
+- **Repeat use:** `test_brake_chute_approaches` lands twice on the same packs, then again after the pilot steps out and reboards and once more after a parked flight save/load. Only the short-final starting pose and velocity are set between passes; no manual pack reset, new hangar design or simulated takeoff. All 12 runway landings stopped on three wheels, repacked and stayed within 0.21 m of the centreline in this run. A9.7 below covers the uninterrupted takeoff between landings.
+- **Field and rock:** `test_brake_chute_field` uses terrain 34 m beside the centreline, not the runway slab. All three stopped; these are samples of level airfield soil, not arbitrary rough terrain. In `test_brake_chute_small_rock` Peregrine deployed 27 m before the 140 mm A5 main-wheel strike at an initial 50 m/s. Peak velocity change was 2.31 m/s in one tick, hub rise 0.51 m and centre rise 0.22 m. The jet settled, then stopped with wheel braking. The chute was still opening at the strike.
+- **Go-around:** `test_brake_chute_go_around` starts at 20 m and 60 m/s. After full inflation, retract, apply full power and afterburner, and try to deploy again. The packs stayed spent. All three climbed above 35 m without touching down. Minimum reference heights were 17.96 m, 8.63 m and 8.20 m respectively. This is not evidence that a last-second abort will clear the ground.
+- **Regression:** Stock runway landings and takeoffs, supersonic Peregrine flight, the original small-rock cases, pack controls and visuals, and the guided spacecraft flight to orbit and capsule recovery passed. The 50 m/s result is not a guaranteed landing distance from a faster approach.
+
+##### A9.7 — continuous short-field stop-and-go (complete)
+
+`test_brake_chute_stop_and_go` uses the normal 500 m runway in headless Godot. The scripted pilot starts Peregrine 5 m before the threshold at 34 m/s and 3.0 m above the runway datum. Both Ravens start 8 m before it at 46 m/s and 3.2 m. After this initial placement the pilot uses only flight controls. No repositioning, refuelling, reboarding, pack reset or hangar visit.
+
+The pilot deploys on short final, applies wheel brakes on contact and waits for **Parked → REPACK → READY**. It then releases the brakes, takes off with afterburner, cuts power, deploys again in the air and brakes to a second stop. Both passes must reach full inflation and automatically repack on three wheels. The powered hop must last at least one second airborne and reach more than 3 m above the runway datum.
+
+| Jet | First roll (m) | Liftoff (m/s) | Peak height (m) | Second roll (m) | Runway left (m) |
+|---|---:|---:|---:|---:|---:|
+| Peregrine | 68.39 | 68.04 | 3.18 | 90.92 | 25.46 |
+| Raven | 103.13 | 75.57 | 3.50 | 121.28 | 47.13 |
+| Raven Mk II | 103.56 | 72.40 | 3.64 | 119.72 | 56.19 |
+
+These are measurements from one run. Roll starts at wheel contact. Height and runway left use the aircraft reference point, not tyre or nose clearance. The lower first approach speeds leave room for a short hop; use A9.6 for matched braking comparisons. This checks reuse, not a full circuit or human handling. For a manual check, taxi back if needed, fly a normal circuit, then confirm **C** deploys again and **READY** returns after the second stop.
 
 ### 6.10 Map, manoeuvres and transfers
 
