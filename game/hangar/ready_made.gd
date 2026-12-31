@@ -13,7 +13,7 @@ const SCENES := {
 
 
 static func get_titles() -> Array:
-	return SCENES.keys() + [&"Skylark", &"Peregrine", &"Raven", &"Raven Mk II"]
+	return SCENES.keys() + [&"Skylark", &"Peregrine", &"Peregrine Mk II", &"Raven", &"Raven Mk II"]
 
 
 ## Name-only saves predate both brakes. A9 reference flights use chutes alone.
@@ -25,6 +25,9 @@ static func get_design(title: StringName, with_brake_chutes := true, with_airbra
 		return _raven(true, with_brake_chutes, panels, tank)
 	if title == &"Raven":
 		return _raven(false, with_brake_chutes, panels, tank)
+	if title == &"Peregrine Mk II":
+		# No integral-scoop predecessor: the Mk II always uses the clean tank.
+		return _peregrine(with_brake_chutes, panels, &"jet_fuselage_clean", true)
 	if title == &"Peregrine":
 		return _peregrine(with_brake_chutes, panels, tank)
 	if title == &"Skylark":
@@ -76,9 +79,9 @@ static func _pair(plane: VesselDesign, parent: int, id: StringName, angle: float
 			plane.parts[index].variant = info.on_mount(plane.parts[index].at)
 
 
-static func _peregrine(with_brake_chutes: bool, panels: bool, tank: StringName) -> VesselDesign:
+static func _peregrine(with_brake_chutes: bool, panels: bool, tank: StringName, chin := false) -> VesselDesign:
 	var plane := VesselDesign.new()
-	plane.title = "Peregrine"
+	plane.title = "Peregrine Mk II" if chin else "Peregrine"
 	plane.horizontal = true
 	plane.add(&"jet_cockpit", -1, Transform3D.IDENTITY)
 	var body := plane.attach(tank, &"Top", 0, &"Bottom")
@@ -107,7 +110,10 @@ static func _peregrine(with_brake_chutes: bool, panels: bool, tank: StringName) 
 	if with_brake_chutes:
 		# Leave the centreline clear for the fin and afterburner. Balance the pull.
 		_pair(plane, tail_mount, &"brake_chute_pod", deg_to_rad(60), 0.65 if modular else 0.25, {})
-	if modular:
+	if chin:
+		# One full-capacity scoop on the keel, aft of the steerable nose wheel.
+		plane.put_around(&"intake_heavy", body, 1, -PI / 2, 3.95)
+	elif modular:
 		# Mirror rather than rotating: both canted lips must rake the same way.
 		_pair(plane, body, &"intake_side", 0.0, 4.70, {})
 	plane.order_stages()

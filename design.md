@@ -1323,7 +1323,7 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 
 `test_stock_airbrake_fit` sweeps the panel hulls against the other parts’ collision shapes in 1° steps, checks the aft chute exit paths and measures panel clearance above a flat runway at 5° nose up with fully compressed main struts. This is not a guarantee on uneven terrain or at higher pitch. `test_stock_airbrake_trim` checks power-off trim at 120 m/s and 300 m with gear up. The centre of mass stayed ahead of the main axle at full, quarter and empty tanks. Runway figures are from scripted boosted departures on the 500 m strip, not minimum takeoff distances. All three also completed the two-stop test; the test pilot eases off during the twins’ initial climb to keep the hop low. A10.6 will compare braking performance on the fitted jets.
 
-**A11 — modular jet air intakes (complete through A11.9; experimental chin mounting next).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. A10.6–7 remain separate; the A11.0 snapshot preserves the pre-conversion control group.
+**A11 — modular jet air intakes (complete through A11.10; comparative testing next).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. A10.6–7 remain separate; the A11.0 snapshot preserves the pre-conversion control group.
 
 | Stage | Work and acceptance checks |
 |---|---|
@@ -1338,7 +1338,7 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 | A11.7 | **Complete:** verified name-only saves, custom jets, damaged in-flight reloads, takeoff, approaches, braking and reboarding. Published comparisons and updated both guides. |
 | A11.8 | **Complete:** SI-4 heavy scoop geometry, recessed duct, collision hull and Engines catalogue entry. Verified centreline and mirrored wall placements and blueprint reload. |
 | A11.9 | **Complete:** SI-4 supplies one full unit on the standard curve. Verified inlet and crossflow losses, heating, mixed supply, loss of the sole scoop and reload. |
-| A11.10 | **Chin-intake Peregrine.** Replace the SI-1 pair on a separate experimental layout with one SI-4 behind the nose gear. Preserve stock Peregrine as the control. Check fit, balance and gear travel. |
+| A11.10 | **Complete:** Peregrine Mk II with a single SI-4 behind the nose gear. Original Peregrine retained. Checked installation, trim, powered departure and reload. |
 | A11.11 | **Compare and balance.** Repeat the A11.6 matched profiles. Check pitch under power, flare and compressed-gear clearance, small-rock and rough-field landings, and power loss. Measure rather than assume a drag advantage. |
 | A11.12 | **SI-2 supersonic ramp.** Add a swept wall intake with a compression ramp. Start at 22 kg and half a unit. Compare low-speed losses and high-Mach recovery against paired SI-1s. |
 | A11.13 | **SI-3 recessed duct.** Add a shallow wall intake. Start at 8 kg and a quarter unit. Verify seating, exposure, low drag and supply from multiple ducts. |
@@ -1534,6 +1534,14 @@ One SI-4 supplies one unit to the shared wall system. It cannot own an axial eng
 **Heating and failure.** The open housing and duct remain in the thermal projection. At 1,500 m and Mach 1, the belly-mounted test scoop intercepted 0.39160 m² head-on and received an initial skin-averaged heat flux of 963.1 W/m². The fuselage shielded it from above. A disconnected scoop returns to ordinary solid geometry. Forcing the sole SI-4 above its failure threshold removed 30 kg and stopped thrust. A full scene reload retained the loss and the NO SUPPLY warning. This is not a claim that normal Mach 1 flight overheats the scoop.
 
 **Checks.** 32 aircraft core tests and 20 selected Godot tests passed. The stock fleet was not changed.
+
+##### A11.10 — Peregrine Mk II (complete)
+
+![Peregrine Mk II with a centreline SI-4 behind the nose wheel](docs/images/peregrine-mk-ii.jpg)
+
+Open **Peregrine Mk II** beside the original Peregrine. Both use the same airframe, wing settings, aft fin, AB-2 and shoulder chute pods. The Mk II replaces the linked SI-1 pair with a single SI-4 underneath the clean tank at the 3.95 m station. Full mass (2,443.49 kg), price and rated air supply are unchanged. Losing the sole intake stops thrust, including after reload.
+
+**Fit and balance.** On a level plane the scoop retains 238 mm clearance with fully compressed suspension. The lip is 890 mm aft of the conservative nose-wheel steering envelope. Airbrake travel and chute exit paths are clear. At 120 m/s and 300 m, power-off trim pitch was 1.37°, 0.80° and 0.61° at full, quarter and empty fuel respectively. The centre of mass remained ahead of the main axle. The scripted boosted takeoff reached 12 m with 233.5 m of runway remaining. Gear retraction, supersonic climb, in-flight reload and gear extension passed. A11.11 still needs to test rough surfaces, rocks, flare clearance and the matched performance comparison.
 
 ### 6.10 Map, manoeuvres and transfers
 

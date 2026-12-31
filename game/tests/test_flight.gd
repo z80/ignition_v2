@@ -1201,10 +1201,8 @@ func test_modular_intake_flight_reload() -> void:
 
 ## A11.9: the only SI-4 fails through the standard thermal breakup path.
 func test_heavy_scoop_loss_and_reload() -> void:
-	var design := ReadyMade.get_design(&"Peregrine")
-	var side := design.parts.find_custom(func(p: VesselDesign.Part) -> bool: return p.id == &"intake_side")
-	design.remove(design.get_twins(side))
-	var index := design.put_around(&"intake_heavy", 1, 1, -PI / 2, 3.95)[0]
+	var design := ReadyMade.get_design(&"Peregrine Mk II")
+	var index := design.parts.find_custom(func(p: VesselDesign.Part) -> bool: return p.id == &"intake_heavy")
 	var name := StringName(design.parts[index].name)
 	_start_intake_flight(design)
 	_check_intake_reload("SI-4", 1.0)
@@ -1454,9 +1452,17 @@ func test_brake_chute_rollout_controls() -> void:
 ## Only stick inputs, throttle and switches. Climb over the hills north of the field,
 ## then level out before testing the speed of sound (not a dive).
 func test_jet_peregrine() -> void:
+	await _fly_peregrine(&"Peregrine")
+
+
+func test_jet_peregrine_mk_ii() -> void:
+	await _fly_peregrine(&"Peregrine Mk II")
+
+
+func _fly_peregrine(title: StringName) -> void:
 	scene.enter_hangar()
 	var hall: Hangar = scene.hangar
-	var design := ReadyMade.get_design(&"Peregrine")
+	var design := ReadyMade.get_design(title)
 	var loaded := VesselDesign.from_dictionary(JSON.parse_string(JSON.stringify(design.to_dictionary())))
 	hall.desk.set_design(loaded)
 	check(hall.screen.facts.is_ready(), "assembled jet can launch")
@@ -1496,7 +1502,7 @@ func test_jet_peregrine() -> void:
 		if pos.y > 20:
 			vessel.core.turn.y = clampf(-bank * 0.35, -0.1, 0.1)
 		if pos.y > 12 and not cleared:
-			print("Peregrine at 12 m: %.1f m/s, %.1f m remaining" % [speed, strip.HALF_LENGTH + pos.z])
+			print("%s at 12 m: %.1f m/s, %.1f m remaining" % [title, speed, strip.HALF_LENGTH + pos.z])
 			cleared = true
 			check(pos.z > -250 and not vessel.wheels_down, "lifted off before end of runway")
 			check(vessel.instruments.reheat and vessel.instruments.rocket_thrust == 0, "boost but no rocket plume")

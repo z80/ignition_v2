@@ -901,7 +901,7 @@ func test_stock_airbrake_trim() -> void:
 	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
 	var elevation := world.get_height_of(Vector3.ZERO)
 	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 300.0 - elevation)
-	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
+	for title: StringName in [&"Peregrine", &"Peregrine Mk II", &"Raven", &"Raven Mk II"]:
 		var plane := await _gear_up_plane(title)
 		var mains := plane.landing_gear.filter(func(leg: RocketPart) -> bool: return not leg.nose)
 		var main_y: float = (plane._place_of(mains[0]) * mains[0].axle).y

@@ -1357,8 +1357,52 @@ func test_stock_intake_fit() -> void:
 	check(not skylark.parts.any(func(p: VesselDesign.Part) -> bool: return p.get_info().intake > 0), "no jet intakes on Skylark")
 
 
+## A11.10: check the actual chin installation, not the bare tank fixture.
+func test_peregrine_mk_ii_fit() -> void:
+	check(&"Peregrine Mk II" in ReadyMade.get_titles(), "listed beside Peregrine")
+	var stock := ReadyMade.get_design(&"Peregrine Mk II")
+	var design := VesselDesign.from_dictionary(JSON.parse_string(JSON.stringify(stock.to_dictionary())))
+	var original := ReadyMade.get_design(&"Peregrine")
+	var root := Node3D.new()
+	var nodes := design.build_parts(root)
+	var facts := RocketFacts.new()
+	facts.read(design, nodes)
+	check(facts.is_ready() and facts.get_mistake().is_empty(), "Mk II fits after reload")
+	check_equal(design.get_price(), original.get_price(), "unchanged cost")
+	check_near(facts.mass, 2443.49, 0.05, "unchanged full mass")
+	check(facts.stages[0].air_supply == 1 and facts.stages[0].intake_capacity == 1, "one full unit")
+	var ducts := design.parts.filter(func(p: VesselDesign.Part) -> bool: return p.get_info().intake > 0)
+	check_equal(ducts.size(), 1, "no side intakes")
+	var chin: VesselDesign.Part = ducts[0]
+	check(chin.id == &"intake_heavy" and chin.parent == 1 and chin.twins == 0, "one independent SI-4")
+	var index := design.parts.find(chin)
+	var outline: PackedVector3Array = chin.at * nodes[index].get_node("Model").mesh.get_faces()
+	var lip := -INF
+	var bottom := INF
+	for point in outline:
+		lip = maxf(lip, point.y)
+		bottom = minf(bottom, point.z)
+	check_near(chin.at.origin.x, 0.0, 0.0001, "on centreline")
+	var clearance := INF
+	var nose_gap := INF
+	for i in nodes.size():
+		var gear := nodes[i]
+		if not gear.has_method("align_axle"):
+			continue
+		var hub: Vector3 = design.parts[i].at * gear.axle
+		# A conservative level runway plane at the shortest fully compressed leg.
+		clearance = minf(clearance, bottom - hub.z + gear.TYRE - gear.STROKE)
+		if gear.nose:
+			# Bound the rotating tyre and hub width at every steering angle.
+			nose_gap = hub.y - Vector2(gear.TYRE, 0.10).length() - lip
+	print("Mk II: %.3f m compressed clearance, %.3f m nose wheel gap" % [clearance, nose_gap])
+	check(clearance > 0.20, "chin above compressed wheel plane")
+	check(nose_gap > 0.5 and is_finite(nose_gap), "steered nose wheel ahead of scoop")
+	root.free()
+
+
 func test_stock_airbrake_fit() -> void:
-	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
+	for title: StringName in [&"Peregrine", &"Peregrine Mk II", &"Raven", &"Raven Mk II"]:
 		var design := ReadyMade.get_design(title)
 		var root := Node3D.new()
 		var parts := design.build_parts(root)
@@ -1390,7 +1434,7 @@ func test_stock_airbrake_fit() -> void:
 		tree.root.add_child(body)
 		await tree.physics_frame
 		var space := body.get_world_3d().direct_space_state
-		check(segment.panel_count == (2 if title == &"Peregrine" else 4), title + ": expected panel count")
+		check(segment.panel_count == (2 if title.begins_with("Peregrine") else 4), title + ": expected panel count")
 		var clearance := INF
 		var chute_clear := true
 		var query := PhysicsShapeQueryParameters3D.new()
@@ -1420,11 +1464,11 @@ func test_stock_airbrake_fit() -> void:
 
 
 func test_brake_chute_fit() -> void:
-	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
+	for title: StringName in [&"Peregrine", &"Peregrine Mk II", &"Raven", &"Raven Mk II"]:
 		var stock := ReadyMade.get_design(title)
 		var design := VesselDesign.from_dictionary(JSON.parse_string(JSON.stringify(stock.to_dictionary())))
 		var old := ReadyMade.get_design(title, false)
-		var pods := title == &"Peregrine"
+		var pods := title.begins_with("Peregrine")
 		var mounts: Array[int] = []
 		for index in design.parts.size():
 			if design.parts[index].id in [&"brake_chute_pod", &"brake_chute_tail"]:
@@ -1445,8 +1489,9 @@ func test_brake_chute_fit() -> void:
 			check_near((jacket.at.affine_inverse() * fin.at).origin.y, 1.35, 0.0001, "aft fin station")
 			var at := VesselDesign.on_wall(jacket.at, deg_to_rad(60), 0.65, jacket.get_info().radius + 0.025)
 			check(right.at.is_equal_approx(at), "right shoulder including 25 mm standoff")
-			old.put_around(&"brake_chute_pod", 1, 1, PI / 2, 0.25)
-			check(not old.find_conflicts().is_empty(), "centreline pod fouls fin")
+			if title == &"Peregrine":
+				old.put_around(&"brake_chute_pod", 1, 1, PI / 2, 0.25)
+				check(not old.find_conflicts().is_empty(), "centreline pod fouls legacy fin")
 		else:
 			check(old.parts[2].id == &"tail_cone", "plain cone remains available")
 			var cone := design.parts[mounts[0]]

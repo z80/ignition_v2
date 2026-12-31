@@ -139,6 +139,10 @@ This is one test at 40 m/s in sea-level air and 5° angle of attack, without eng
 
 **Stock jets.** Peregrine uses two mirrored SI-1s just behind the cockpit. Raven and Raven Mk II each use one adjustable cone per engine and no fuselage scoops. Open a new ready-made jet to try these layouts; existing saved aircraft keep their original parts. The photo shows the intake layout before the Peregrine fin and chute pods moved aft.
 
+**Open → Peregrine Mk II** to fly the single-intake version. It keeps the original’s weight, afterburner, airbrakes and twin chute pods. The low scoop sits behind the steerable nose wheel. Prefer a level runway until rough-field testing is complete.
+
+![Peregrine Mk II and its chin intake](images/peregrine-mk-ii.jpg)
+
 **SI-4 heavy scoop:** one SI-4 replaces two SI-1s at the same mass, cost and rated power. Mount it on the centreline behind the nose wheel to keep the sides free. Check ground clearance before landing off the runway. Losing the only SI-4 stops thrust; a pair of SI-1s offers redundancy.
 
 **Clean jet fuselage:** fit two SI-1s per turbojet using Mirror, or one full intake per jet. Losing one scoop from a single jet’s pair halves thrust and fuel flow. Losing both stops thrust. Extra scoops add mass and drag, not more power. Nose-mounted intakes serve only their own engines. The remaining running jets share the wall intakes, never across docking ports.
@@ -240,7 +244,7 @@ says so, wait for the highest point, and burn again until the orbit is round.
 
 ### Landing a jet with brake chutes
 
-**Airbrakes.** New ready-made Peregrines carry twin panels. Both Ravens carry four. Skylark and older saved designs do not gain airbrakes automatically. Tap **B** to adjust your speed before deploying the chute. Hold for one second to open fully. Release to close over 1.5 seconds, or press again to reverse partway. The orange percentage shows panel travel. Wheel brakes release immediately. Rebind both together under *Settings → Controls → In flight → Hold airbrakes / wheel brakes*.
+**Airbrakes.** Both Peregrine variants carry twin panels. Both Ravens carry four. Skylark and older saved designs do not gain airbrakes automatically. Tap **B** to adjust your speed before deploying the chute. Hold for one second to open fully. Release to close over 1.5 seconds, or press again to reverse partway. The orange percentage shows panel travel. Wheel brakes release immediately. Rebind both together under *Settings → Controls → In flight → Hold airbrakes / wheel brakes*.
 
 **Press C once to deploy. Hold B after touchdown to finish the stop.** The chute slows you most at high speed. It does not replace the wheel brakes, and it does not open automatically.
 
@@ -254,7 +258,7 @@ says so, wait for the highest point, and burn again until the orbit is round.
 
 **Going around?** If the chute is **OPENING** or **OPEN**, press **C** again to retract it and use **Z** for full power. **J** arms the afterburner if needed. You may lose height before climbing. A retracted chute is **SPENT** until you stop and it repacks, so plan the next landing for wheel brakes alone. Loading a save does not refill a spent pack.
 
-**No chute row?** Check the design. New stock Peregrines have two shoulder pods operated by one key. Both Ravens have a single tail pack. Skylark and older saved jets do not gain chutes automatically. To rebind **C**, go to *Settings → Controls → In flight → Deploy / retract brake chute*.
+**No chute row?** Check the design. Both Peregrine variants have two shoulder pods operated by one key. Both Ravens have a single tail pack. Skylark and older saved jets do not gain chutes automatically. To rebind **C**, go to *Settings → Controls → In flight → Deploy / retract brake chute*.
 
 **Chute won't open?** Check the HUD. **TOO FAST** means slow down first; the limit depends on air density and is about 90 m/s at sea level. **TOO SLOW** means airspeed is below 5 m/s. **THIN AIR** means the air is not dense enough. A blocked attempt doesn't use the pack.
 
