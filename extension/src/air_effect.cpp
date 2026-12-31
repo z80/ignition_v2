@@ -234,13 +234,17 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 			color(p.air.layer, glare);
 			// Back-to-front composition needs all shells at once. Only the nearest
 			// active mist band uses the local grid, even with custom planet settings.
+			// Last 2 km of altitude fade out smoothly; no curtain grid in orbit.
+			const bool nearest = number + 1 == drawn.size();
+			const bool showers = nearest && p.showers && height < 10000.0;
 			double half = 0.0, offset = 0.0;
 			int mist = 0;
 			for (int i = 0; i < 3; ++i) {
 				const CloudLayer &layer = p.layers[i];
 				const bool active = i < p.layer_count && layer.height_km > 0.0;
-				const Basis pattern = active ? layer.to_cloud * to_view.transposed() : Basis();
-				four(pattern[0].x, pattern[0].y, pattern[0].z, active ? layer.height_km : 0.0);
+				const bool source = active || (showers && i < 2 && layer.height_km > 0.0);
+				const Basis pattern = source ? layer.to_cloud * to_view.transposed() : Basis();
+				four(pattern[0].x, pattern[0].y, pattern[0].z, source ? layer.height_km : 0.0);
 				four(pattern[1].x, pattern[1].y, pattern[1].z, layer.size_km);
 				four(pattern[2].x, pattern[2].y, pattern[2].z, layer.seed);
 				// High replaces the local sheet and mist together, never thin cirrus.
@@ -257,8 +261,11 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 			}
 			four(half, offset, mist, p.layer_count);
 			// Composite the local shower once, on the nearest atmosphere only.
-			const bool nearest = number + 1 == drawn.size();
-			four(nearest ? rain : 0.0, nearest ? snow : 0.0, 0.0, 0.0);
+			four(nearest ? rain : 0.0, nearest ? snow : 0.0, showers ? 1.0 : 0.0, 0.0);
+			const Basis moisture = showers ? p.to_moisture * to_view.transposed() : Basis();
+			for (int row = 0; row < 3; ++row) {
+				four(moisture[row].x, moisture[row].y, moisture[row].z, row < 2 ? p.layers[row].half_km : 0.0);
+			}
 			const PackedByteArray bytes = values.to_byte_array();
 			if (used == buffers.size()) {
 				buffers.push_back(device->uniform_buffer_create(bytes.size()));

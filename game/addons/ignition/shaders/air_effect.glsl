@@ -32,7 +32,8 @@ layout(set = 0, binding = 4, std140) uniform Values {
 	vec4 layer_glare; // How much a bright sky hides the stars behind it.
 	Cloud layers[3];
 	vec4 mist; // Half-thickness, signed eye offset (km), mist layer index, layer count.
-	vec4 precipitation; // Rain and snow shares of the same local shower.
+	vec4 precipitation; // Local rain, snow, enable distant showers, unused.
+	vec4 moisture[3]; // View to rotating moisture frame; w: source half heights.
 } v;
 
 // The picture before flames and smoke, if there is an IgnAirBefore. They have no depth, so they
@@ -165,6 +166,7 @@ vec4 cloud_mist(Air air, vec3 direction, float end, out float replace_sheet) {
 }
 
 #include "cloud_volume.gdshaderinc"
+#include "showers.gdshaderinc"
 
 // Premultiply before filtering so that clear samples do not darken the edge.
 vec4 sheet_light(Air air, int index, vec3 direction, float t) {
@@ -257,11 +259,24 @@ void add_clouds(Air air, vec3 direction, float end, float replace_sheet, inout v
 	vec3 sideways = eye * cross(v.up_height.xyz, direction);
 	float tangent2 = dot(sideways, sideways);
 	int count = int(v.mist.w);
+	bool showers = v.precipitation.z > 0.0;
+	Shower shower;
+	if (showers) {
+		shower = trace_showers(air, direction, end);
+		if (count == 0) {
+			vec3 clear = 1.0 - shower.opacity;
+			apply_shower(shower.tint, 1.0 - clear.x * clear.y * clear.z, light, pass);
+			return;
+		}
+	}
 	// Concentric spheres: outbound crossings are farthest on the highest layer,
 	// then inbound crossings are farthest on the lowest. This also orders the limb
 	// correctly when both sides are visible, without sorting or a second air pass.
 	for (int k = -count; k < count; k++) {
 		int index = k < 0 ? -1 - k : k;
+		if (showers && index == 0) {
+			apply_shower(shower.tint, k < 0 ? shower.opacity.x : shower.opacity.y, light, pass);
+		}
 		float height = v.layers[index].x.w;
 		float t = sheet_hit(eye, b, tangent2, height, k < 0);
 		vec4 weather = v.layers[index].weather;
@@ -286,6 +301,9 @@ void add_clouds(Air air, vec3 direction, float end, float replace_sheet, inout v
 		if (weather.w > 0.0 && ((k < 0) == (weather.z < -weather.y))) {
 			volume_crossing(air, index, direction, end, light, pass);
 		}
+		if (showers && k == 0) {
+			apply_shower(shower.tint, shower.opacity.z, light, pass);
+		}
 	}
 }
 
@@ -308,11 +326,18 @@ void main() {
 	}
 	// Uniform branch before the viewport bounds check: every lane must reach the barrier.
 	bool volumes = v.layers[0].weather.w > 0.0 || v.layers[1].weather.w > 0.0;
-	if (volumes) {
+	bool showers = v.precipitation.z > 0.0;
+	if (volumes || showers) {
+		if (gl_LocalInvocationIndex == 0u) {
+			shower_mask = 0u;
+		}
 		if (gl_LocalInvocationIndex < 2u) {
 			occupied[gl_LocalInvocationIndex] = 0u;
 		}
 		barrier();
+		if (showers) {
+			prepare_showers();
+		}
 		if (v.layers[0].weather.w > 0.0) {
 			prepare_volume(0);
 		}
@@ -323,7 +348,7 @@ void main() {
 	if (v.mist.x > 0.0) {
 		prepare_mist();
 	}
-	if (v.mist.w > 0.0) {
+	if (v.mist.w > 0.0 || showers) {
 		barrier();
 	}
 	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
@@ -343,7 +368,7 @@ void main() {
 
 	vec3 light, pass;
 	air_look(air, sunlight, scattered, v.up_height.w, v.up_height.xyz, ray / ray_length, v.to_sun.xyz, end, int(v.light.w), light, pass);
-	if (v.mist.w > 0.0) {
+	if (v.mist.w > 0.0 || showers) {
 		float replace_sheet;
 		vec4 fog = cloud_mist(air, ray / ray_length, end, replace_sheet);
 		add_clouds(air, ray / ray_length, end, replace_sheet, light, pass);
@@ -356,6 +381,12 @@ void main() {
 		// Local haze, not a second cloud. Cap the path at the edge of
 		// the shower; keep cockpit details clear and attenuate to scene depth.
 		float path = clamp(end - 0.008, 0.0, 1.25);
+		if (showers) {
+			// Integrate the complement of the linear curtain ramp, not two fogs.
+			float start = shower_scale(ray / ray_length) * SHOWER_START;
+			float fade = clamp(end - start, 0.0, 1.25 - start);
+			path = min(path, start - 0.008) + fade * (1.0 - 0.5 * fade / (1.25 - start));
+		}
 		// Flakes scatter more light than drops. Mix extinction before applying it once.
 		float frozen = v.precipitation.y / amount;
 		float loss = mix(0.45 + 1.8 * amount, 1.1 + 2.6 * amount, frozen);

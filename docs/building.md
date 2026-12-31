@@ -46,7 +46,7 @@ $godot = Get-Content .\godot.local -First 1
 if ($LASTEXITCODE -ne 0) { throw 'Cloud visibility check failed' }
 ```
 
-The check toggles shadows over the coast in Simple, Medium and High. Surface pixels should darken and recover without changing the sky. It looks up between and above the layers, advances the clock and checks that resetting time restores the same sky. High should change the nearby cloud silhouette at 2 km but match Medium at 60 km. On both Earths, five dark markers test visibility inside a bank and in a gap with Simple and High. The nearest marker should stay clear, the distant ones fade in dense cloud, and rewinding the clock should reproduce the bank. The test positions and world times depend on the cloud seeds and drift speeds; revisit them if the patterns change.
+The check toggles shadows over the coast in Simple, Medium and High. Surface pixels should darken and recover without changing the sky. It looks up between and above the layers, advances the clock and checks that resetting time restores the same sky. High should change the nearby cloud silhouette at 2 km but match Medium at 60 km. On both Earths, five dark markers test visibility inside a bank and in a gap with Simple and High. The nearest marker should stay clear, the distant ones fade in dense cloud, and rewinding the clock should reproduce the bank. The distant shower check looks at rain and snow from dry camera positions. Switching curtains on should change the distant view without affecting a marker 100 m away. From orbit it should not change the sampled image. The test positions and world times depend on the cloud seeds and drift speeds; revisit them if the patterns change.
 
 ## Cloud GPU timings
 

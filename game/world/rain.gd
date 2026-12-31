@@ -34,6 +34,8 @@ func _setting(section: String, key: String) -> void:
 		return
 	_quality = clampi(Settings.get_value("graphics", "precipitation"), 0, LIMITS.size() - 1)
 	set_process(_quality > 0)
+	if _quality < 2:
+		world.set_showers(false)
 	if _quality == 0:
 		_clear()
 		multimesh = null
@@ -49,6 +51,8 @@ func _clear() -> void:
 
 
 func _exit_tree() -> void:
+	if is_instance_valid(world):
+		world.set_showers(false)
 	_clear()
 
 
@@ -88,7 +92,10 @@ func _prepare(count: int) -> void:
 
 func _process(delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
-	if not active or not camera or world.get_reference() not in [&"home", &"earth"]:
+	# A dry observer can see a distant shower. Don't gate it on local intensity.
+	var outside := active and camera != null and world.get_reference() in [&"home", &"earth"]
+	world.set_showers(outside and _quality == 2)
+	if not outside:
 		_clear()
 		return
 	var eye := camera.global_position

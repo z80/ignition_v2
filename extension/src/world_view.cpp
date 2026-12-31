@@ -92,6 +92,10 @@ float local_cloud_light(const AirForDrawing &air, const CloudLayer &cloud, doubl
 	return 1.0f - 0.65f * strength * Math::smoothstep(-0.045f, 0.19f, local_cloud_field(cloud, hit));
 }
 
+Basis moisture_frame(double time, double radius) {
+	return Basis(Vector3(0, 1, 0), -std::fmod(time * 4.0 / radius, 2.0 * ign::pi));
+}
+
 // Drifts are rotations in body coordinates. Only bounded phases reach the GPU,
 // so pausing, switching frames or jumping the clock never resets the pattern.
 void set_cloud_layers(AirForDrawing &air, const IgnAirDef &def, const Basis &to_body, double time, int quality) {
@@ -167,6 +171,13 @@ void IgnWorldView::definition_changed() {
 	}
 	notify_property_list_changed();
 	update_configuration_warnings();
+}
+
+void IgnWorldView::set_showers(bool value) {
+	if (showers != value) {
+		showers = value;
+		refresh();
+	}
 }
 
 void IgnWorldView::set_cloud_shadows(bool value) {
@@ -808,8 +819,7 @@ Dictionary IgnWorldView::get_weather(const Vector3 &point) const {
 	};
 	const float drizzle = source(low), shower = source(bank);
 	// A broad, slower eastward moisture pattern, continuous at the date line.
-	const double drift = std::fmod(time * 4.0 / radius, 2.0 * ign::pi);
-	const Vector3 region = Basis(Vector3(0, 1, 0), -drift).xform(up) * (radius * 0.001 / (4.0 * low.size_km));
+	const Vector3 region = moisture_frame(time, radius).xform(up) * (radius * 0.001 / (4.0 * low.size_km));
 	const float moisture = cloud_noise(region + cloud_gradient(low.seed, 9, 2) * 31.0f);
 	const float wet = Math::smoothstep(0.41f, 0.69f, moisture);
 	const float amount = wet * (0.30f * drizzle + 0.70f * shower);
@@ -1154,7 +1164,16 @@ void IgnWorldView::refresh() {
 			d.air.to_sun = to_sun;
 			d.air.strength = Color(strength, strength, strength);
 			if (radius > 5e-4 * height) { // Otherwise smaller than a pixel.
-				if (cloud_quality > 0) {
+				d.air.showers = showers && i == reference && (d.id == "home" || d.id == "earth");
+				if (d.air.showers) {
+					// Keep both sources, even when the player hides the corresponding sheets.
+					set_cloud_layers(d.air, **d.atmosphere, to_body, time, 2);
+					d.air.showers = d.air.layer_count > 0;
+					d.air.to_moisture = moisture_frame(time, radius) * to_body;
+					if (cloud_quality < 2) {
+						d.air.layer_count = std::min(d.air.layer_count, cloud_quality);
+					}
+				} else if (cloud_quality > 0) {
 					set_cloud_layers(d.air, **d.atmosphere, to_body, time, cloud_quality);
 				}
 				airs.push_back({ height, d.air });
@@ -1391,6 +1410,7 @@ void IgnWorldView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("keep_solid_near", "node", "reach"), &IgnWorldView::keep_solid_near);
 	ClassDB::bind_method(D_METHOD("is_solid_near", "node"), &IgnWorldView::is_solid_near);
 	ClassDB::bind_method(D_METHOD("follow", "vessel"), &IgnWorldView::follow);
+	ClassDB::bind_method(D_METHOD("set_showers", "enabled"), &IgnWorldView::set_showers);
 	ClassDB::bind_method(D_METHOD("get_weather", "point"), &IgnWorldView::get_weather);
 	ClassDB::bind_method(D_METHOD("get_time_seconds"), &IgnWorldView::get_time_seconds);
 	ClassDB::bind_method(D_METHOD("get_place_transform", "latitude", "longitude", "height", "heading"), &IgnWorldView::get_place_transform);

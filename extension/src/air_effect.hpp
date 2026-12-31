@@ -28,6 +28,8 @@ struct AirForDrawing {
 	CloudLayer layers[3]; // Low clouds, banks, cirrus.
 	int layer_count = 0;
 	bool near_volumes = false;
+	bool showers = false;
+	godot::Basis to_moisture; // Same frame as the CPU weather sample.
 };
 
 // Keeps the picture from before transparent things are drawn, so that IgnAirEffect does not lay

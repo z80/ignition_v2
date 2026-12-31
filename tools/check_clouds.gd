@@ -182,6 +182,49 @@ func _check_volumes() -> void:
 			failed = true
 
 
+func _check_showers() -> void:
+	# The observer starts dry, looking back at a wet column from 5.6 km away.
+	# Toggle the distance pass only. Markers already in the camera test depth clipping.
+	world.cloud_quality = 2
+	for kind: String in ["rain", "snow", "orbit"]:
+		var cold := kind == "snow"
+		if cold:
+			world.place(&"home", 60.858674185, -160.62499294, 3.0)
+			world.time_days = 21708.0 / 86400.0
+		else:
+			world.place(&"home", 7.215, -177.36, 2.0)
+			world.time_days = 20988.0 / 86400.0
+		var heading := Basis(Vector3.UP, deg_to_rad(240.0 if cold else 60.0))
+		var altitude := 60000.0 if kind == "orbit" else 1250.0
+		world.move(heading.z * 5600.0 + Vector3.UP * altitude)
+		world.move(world.get_up() * (altitude - world.get_height()))
+		camera.basis = heading * Basis(Vector3.RIGHT, deg_to_rad(-40.0 if kind == "orbit" else -5.0))
+		var dry: bool = world.get_weather(Vector3.ZERO).precipitation == 0.0
+		var target := world.get_weather(-heading.z * 5600.0)
+		for frame in 70:
+			await RenderingServer.frame_post_draw
+		var before := await _shadow_view(false)
+		world.set_showers(true)
+		var during := await _shadow_view(false)
+		world.set_showers(false)
+		var after := await _shadow_view(false)
+		var changed := 0
+		for y in range(0, before.get_height(), 10):
+			for x in range(0, before.get_width(), 10):
+				var a := before.get_pixel(x, y).get_luminance()
+				var b := during.get_pixel(x, y).get_luminance()
+				var c := after.get_pixel(x, y).get_luminance()
+				if absf(a - c) < 0.01 and absf(a - b) > 0.035:
+					changed += 1
+		var centre := Vector2i(before.get_size() / 2)
+		var marker := absf(before.get_pixelv(centre).get_luminance() - during.get_pixelv(centre).get_luminance())
+		var expected: bool = changed < 5 if kind == "orbit" else (changed > 40 and target[kind] > 0.4)
+		print("Distant ", kind, ": dry=", dry, ", changed=", changed, ", marker delta=", marker)
+		if not dry or not expected or marker > 0.01:
+			push_error("Distant precipitation regression: " + kind)
+			failed = true
+
+
 func _run() -> void:
 	if not RenderingServer.get_rendering_device():
 		push_error("Cloud check requires a rendering device.")
@@ -192,7 +235,8 @@ func _run() -> void:
 	camera = scene.get_node("Explorer")
 	scene.get_node("Screen").hide()
 	root.add_child(scene)
-	scene.get_node("Rain").active = false # Measure clouds alone even if the player enabled rain.
+	# Exercise the distant pass directly without changing saved preferences.
+	scene.get_node("Rain").set_process(false)
 	camera.make_current()
 	camera.set_process(false)
 	world.time_warp = 0.0
@@ -202,6 +246,7 @@ func _run() -> void:
 	await _check_layers()
 	await _check_volumes()
 	_markers()
+	await _check_showers()
 	await _check(&"home", 7.215, -177.36, 3060.2, 2970.2)
 	world.body = &"earth"
 	world.system = load("res://bodies/solar_system.tres")

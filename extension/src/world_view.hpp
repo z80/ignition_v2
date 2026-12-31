@@ -42,6 +42,8 @@ public:
 	void set_altitude(double value);
 	double get_altitude() const { return altitude; }
 
+	// Controlled by the precipitation setting, not the visible cloud count.
+	void set_showers(bool value);
 	void set_cloud_shadows(bool value);
 	bool get_cloud_shadows() const { return cloud_shadows; }
 	void set_clouds(bool value);
@@ -200,6 +202,7 @@ private:
 	double latitude = 10.0, longitude = 0.0, altitude = 1.7;
 	int cloud_quality = 1;
 	bool cloud_shadows = false;
+	bool showers = false;
 	godot::Ref<IgnAirEffect> air_effect;
 	godot::Ref<godot::ShaderMaterial> sky;
 	godot::Ref<godot::Environment> environment;
