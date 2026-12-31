@@ -27,6 +27,7 @@ struct AirForDrawing {
 	godot::Color strength;
 	CloudLayer layers[3]; // Low clouds, banks, cirrus.
 	int layer_count = 0;
+	bool near_volumes = false;
 };
 
 // Keeps the picture from before transparent things are drawn, so that IgnAirEffect does not lay

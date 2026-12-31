@@ -176,7 +176,7 @@ void IgnWorldView::set_clouds(bool value) {
 }
 
 void IgnWorldView::set_cloud_quality(int value) {
-	value = std::clamp(value, 0, 2);
+	value = std::clamp(value, 0, 3);
 	if (cloud_quality != value) {
 		cloud_quality = value;
 		refresh();
@@ -1093,6 +1093,7 @@ void IgnWorldView::refresh() {
 		}
 		const Basis to_body = to_basis((from_fixed * core.orientation(i, time)).conjugate());
 		d.air.layer_count = 0;
+		d.air.near_volumes = cloud_quality == 3;
 		if (d.has_air) {
 			d.air.up = up;
 			d.air.height = height;
@@ -1320,7 +1321,7 @@ void IgnWorldView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_clouds"), &IgnWorldView::get_clouds);
 	ClassDB::bind_method(D_METHOD("set_clouds", "value"), &IgnWorldView::set_clouds);
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "clouds", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "set_clouds", "get_clouds");
-	IGN_BIND(IgnWorldView, Variant::INT, cloud_quality, PROPERTY_HINT_ENUM, "Off,Simple,Medium");
+	IGN_BIND(IgnWorldView, Variant::INT, cloud_quality, PROPERTY_HINT_ENUM, "Off,Simple,Medium,High");
 	IGN_BIND(IgnWorldView, Variant::BOOL, cloud_shadows, PROPERTY_HINT_NONE, "");
 	IGN_BIND(IgnWorldView, Variant::OBJECT, air_effect, PROPERTY_HINT_RESOURCE_TYPE, "IgnAirEffect");
 	IGN_BIND(IgnWorldView, Variant::OBJECT, sky, PROPERTY_HINT_RESOURCE_TYPE, "ShaderMaterial");

@@ -244,8 +244,16 @@ func test_clouds_alone_survive_restart() -> void:
 
 
 func test_medium_clouds_survive_restart() -> void:
-	Settings.set_value("graphics", "clouds", 2)
-	check_equal(world.cloud_quality, 2, "select layers immediately")
+	_check_cloud_quality(2)
+
+
+func test_high_clouds_survive_restart() -> void:
+	_check_cloud_quality(3)
+
+
+func _check_cloud_quality(quality: int) -> void:
+	Settings.set_value("graphics", "clouds", quality)
+	check_equal(world.cloud_quality, quality, "select layers immediately")
 	check_equal(Graphics.get_preset(), -1, "opt-in layers are custom")
 	check(not world.cloud_shadows, "extra layers do not enable shadows")
 	check_equal(world.pixels_per_cell, 30.0, "terrain detail unchanged")
@@ -255,9 +263,9 @@ func test_medium_clouds_survive_restart() -> void:
 	world = scene.get_node("World")
 	player = scene.get_node("Player")
 	tree.root.add_child(scene)
-	check_equal(world.cloud_quality, 2, "layered sky restored at startup")
+	check_equal(world.cloud_quality, quality, "cloud quality restored at startup")
 	Settings.set_value("graphics", "cloud_shadows", true)
-	check(world.cloud_shadows and world.cloud_quality == 2, "shadow switch keeps layers")
+	check(world.cloud_shadows and world.cloud_quality == quality, "shadow switch keeps cloud quality")
 	Settings.set_value("graphics", "clouds", 0)
 	check(not world.clouds and not world.cloud_shadows, "Off skips layers and shadows")
 	Graphics.set_preset(2)

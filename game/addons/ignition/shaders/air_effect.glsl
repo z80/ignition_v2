@@ -14,7 +14,7 @@ struct Cloud {
 	vec4 x; // View to drifting pattern, row 0; height in km (0: off).
 	vec4 y; // Row 1; characteristic size in km.
 	vec4 z; // Row 2; pattern seed.
-	vec4 weather; // Coverage bias.
+	vec4 weather; // Coverage bias, volume half height, signed eye offset, reach (km).
 };
 
 layout(set = 0, binding = 4, std140) uniform Values {
@@ -164,8 +164,9 @@ vec4 cloud_mist(Air air, vec3 direction, float end, out float replace_sheet) {
 
 // Composite the sheet in depth order. Only the light arriving from behind it is
 // obscured. The foreground haze is the same air as in the clear view.
-void cloud_crossing(Air air, int index, vec3 direction, float t, float end, float replace_sheet, inout vec3 light, inout vec3 pass) {
-	float sheet = 1.0 - replace_sheet * (1.0 - smoothstep(0.25, MIST_REACH, t));
+void cloud_crossing(Air air, int index, vec3 direction, float t, float end, float replace_sheet, float sheet,
+		inout vec3 light, inout vec3 pass) {
+	sheet *= 1.0 - replace_sheet * (1.0 - smoothstep(0.25, MIST_REACH, t));
 	if (sheet <= 0.0) {
 		return;
 	}
@@ -207,6 +208,8 @@ void cloud_crossing(Air air, int index, vec3 direction, float t, float end, floa
 	pass *= 1.0 - alpha;
 }
 
+#include "cloud_volume.gdshaderinc"
+
 void add_clouds(Air air, vec3 direction, float end, float replace_sheet, inout vec3 light, inout vec3 pass) {
 	float eye = air.radius + v.up_height.w;
 	float b = eye * dot(v.up_height.xyz, direction);
@@ -221,26 +224,44 @@ void add_clouds(Air air, vec3 direction, float end, float replace_sheet, inout v
 		float height = v.layers[index].x.w;
 		float radius = air.radius + height;
 		float d = radius * radius - tangent2;
-		if (height <= 0.0 || d <= 0.0) {
+		if (height <= 0.0) {
 			continue;
 		}
-		float root = sqrt(d);
-		float c = (v.up_height.w - height) * (eye + radius);
-		float t;
-		if (k < 0) {
-			t = b > 0.0 ? -c / (b + root) : root - b;
-		} else {
-			t = b < 0.0 ? c / (root - b) : -b - root;
+		float t = -1.0;
+		if (d > 0.0) {
+			float root = sqrt(d);
+			float c = (v.up_height.w - height) * (eye + radius);
+			if (k < 0) {
+				t = b > 0.0 ? -c / (b + root) : root - b;
+			} else {
+				t = b < 0.0 ? c / (root - b) : -b - root;
+			}
 		}
+		vec4 weather = v.layers[index].weather;
 		if (t > 0.0 && t < end) {
 			float fade = index == int(v.mist.z) ? replace_sheet : 0.0;
-			cloud_crossing(air, index, direction, t, end, fade, light, pass);
+			float sheet = weather.w > 0.0 ? sheet_weight(t, weather.w) : 1.0;
+			cloud_crossing(air, index, direction, t, end, fade, sheet, light, pass);
+		}
+		// Only once per deck, even for rays missing the centre or crossing it
+		// twice. When inside the deck put the volume in front of both hits.
+		if (weather.w > 0.0 && ((k < 0) == (weather.z < -weather.y))) {
+			volume_crossing(air, index, direction, end, light, pass);
 		}
 	}
 }
 
 void main() {
 	// Uniform branch before the viewport bounds check: every lane must reach the barrier.
+	if (v.layers[0].weather.w > 0.0 || v.layers[1].weather.w > 0.0) {
+		if (v.layers[0].weather.w > 0.0) {
+			prepare_volume(0);
+		}
+		if (v.layers[1].weather.w > 0.0) {
+			prepare_volume(1);
+		}
+		barrier();
+	}
 	if (v.mist.x > 0.0) {
 		prepare_mist();
 	}

@@ -1,5 +1,5 @@
 extends SceneTree
-## GPU regression for the two Earth cloud layers. Run with Forward+, not --headless:
+## GPU regression for cloud rendering on both Earths. Run with Forward+, not --headless:
 ## godot --path game --windowed --resolution 960x540 --script ../tools/check_clouds.gd
 ## The positions and times pick a bank and a gap for the current seeds.
 
@@ -59,6 +59,19 @@ func _check(body: StringName, latitude: float, longitude: float, bank_time: floa
 		good = good and maxi(off[i], maxi(gap[i], above[i])) < 50 and absi(bank[i] - back[i]) < 8
 	if not good:
 		push_error("Cloud visibility regression on " + String(body))
+		failed = true
+
+	world.cloud_quality = 3
+	var dense := await _read(bank_time, 0.0, true)
+	var clear := await _read(gap_time, 0.0, true)
+	var again := await _read(bank_time, 0.0, true)
+	print(body, "  High bank ", dense, "  gap ", clear, "  return ", again)
+	# A gap at the camera can still have a bank farther along the ray.
+	good = dense[0] < 40 and dense[1] > 45 and dense[2] > dense[1] and dense[4] > 130
+	for i in DISTANCES.size():
+		good = good and absi(dense[i] - again[i]) < 8
+	if not good or clear[1] > 45:
+		push_error("Volumetric visibility regression on " + String(body))
 		failed = true
 
 
@@ -138,6 +151,37 @@ func _check_layers() -> void:
 	world.cloud_quality = 1
 
 
+func _check_volumes() -> void:
+	# View a bank from just above it, then the same coast from orbit. High
+	# must change the nearby silhouette and fall back to Medium from space.
+	world.place(&"home", 7.215, -177.36, 2000.0)
+	world.time_days = 3060.2 / 86400.0
+	for altitude in [2000.0, 60000.0]:
+		world.move(world.get_up() * (altitude - world.get_height()))
+		var tilt := -8.0 if altitude < 3000.0 else -48.0
+		camera.basis = Basis(Vector3.UP, 0.7) * Basis(Vector3.RIGHT, deg_to_rad(tilt))
+		for frame in 60:
+			await RenderingServer.frame_post_draw
+		world.cloud_quality = 2
+		var layered := await _shadow_view(false)
+		world.cloud_quality = 3
+		var high := await _shadow_view(false)
+		world.cloud_quality = 2
+		var restored := await _shadow_view(false)
+		var changed := 0
+		for y in range(0, high.get_height(), 10):
+			for x in range(0, high.get_width(), 10):
+				var before := layered.get_pixel(x, y).get_luminance()
+				var after := restored.get_pixel(x, y).get_luminance()
+				var during := high.get_pixel(x, y).get_luminance()
+				if absf(before - after) < 0.01 and absf(before - during) > 0.035:
+					changed += 1
+		print("High at ", altitude, " m: ", changed, " samples differ from Medium")
+		if (altitude == 2000.0 and changed < 50) or (altitude == 60000.0 and changed > 5):
+			push_error("Volume range regression at %s m" % altitude)
+			failed = true
+
+
 func _run() -> void:
 	if not RenderingServer.get_rendering_device():
 		push_error("Cloud check requires a rendering device.")
@@ -151,11 +195,11 @@ func _run() -> void:
 	camera.make_current()
 	camera.set_process(false)
 	world.time_warp = 0.0
-	world.cloud_quality = 1
-	await _check_shadows()
-	world.cloud_quality = 2
-	await _check_shadows()
+	for quality in [1, 2, 3]:
+		world.cloud_quality = quality
+		await _check_shadows()
 	await _check_layers()
+	await _check_volumes()
 	_markers()
 	await _check(&"home", 7.215, -177.36, 3060.2, 2970.2)
 	world.body = &"earth"

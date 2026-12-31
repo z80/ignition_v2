@@ -146,7 +146,7 @@ func _show_picture() -> void:
 	_slider("Sharpness", "graphics", "render_scale", 0.5, 1.0, 0.05, _percent, "Size of the picture that is calculated. Less is much faster and a little softer.")
 	_choice("Smooth edges", "graphics", "smoothing", [["Little", 0], ["Medium", 1], ["Much", 2]])
 	_choice("Shadows", "graphics", "shadows", [["Simple", 0], ["Medium", 1], ["Fine", 2]])
-	_choice("Clouds", "graphics", "clouds", [["Off", 0], ["Simple", 1], ["Medium", 2]], "Simple: one layer. Medium: changing banks and high cirrus as well.")
+	_choice("Clouds", "graphics", "clouds", [["Off", 0], ["Simple", 1], ["Medium", 2], ["High", 3]], "Simple: one layer. Medium: banks and cirrus. High: nearby 3D clouds with self-shadowing (more GPU time).")
 	var cloud_shadows := _switch("Cloud shadows", "graphics", "cloud_shadows", "Moving shade on land and water. Requires clouds; uses extra GPU time.")
 	cloud_shadows.disabled = Settings.get_value("graphics", "clouds") == 0
 	_choice("Landscape", "graphics", "landscape", [["Coarse", 0], ["Medium", 1], ["Fine", 2]])
