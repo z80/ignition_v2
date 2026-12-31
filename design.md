@@ -1323,7 +1323,7 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 
 `test_stock_airbrake_fit` sweeps the panel hulls against the other parts’ collision shapes in 1° steps, checks the aft chute exit paths and measures panel clearance above a flat runway at 5° nose up with fully compressed main struts. This is not a guarantee on uneven terrain or at higher pitch. `test_stock_airbrake_trim` checks power-off trim at 120 m/s and 300 m with gear up. The centre of mass stayed ahead of the main axle at full, quarter and empty tanks. Runway figures are from scripted boosted departures on the 500 m strip, not minimum takeoff distances. All three also completed the two-stop test; the test pilot eases off during the twins’ initial climb to keep the hop low. A10.6 will compare braking performance on the fitted jets.
 
-**A11 — modular jet air intakes (complete through A11.5; comparative flights next).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. A10.6–7 remain separate; the A11.0 snapshot preserves the pre-conversion control group.
+**A11 — modular jet air intakes (complete through A11.6; final regressions and documentation next).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. A10.6–7 remain separate; the A11.0 snapshot preserves the pre-conversion control group.
 
 | Stage | Work and acceptance checks |
 |---|---|
@@ -1334,7 +1334,7 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 | A11.3 | **Complete:** analytical SI-1 mouth, rim and crossflow losses with separate thermal exposure. Verified mirrored moments, asymmetric thermal breakup and solid resistance on disconnected scoops. |
 | A11.4 | **Complete:** stage demand, capacity, supply and Mach-dependent recovery. Pilot warnings follow intake loss under power. No extra controls. |
 | A11.5 | **Complete:** mirrored SI-1s on Peregrine and only the existing nacelle cones on both Ravens. Checked fit, trim, control authority and runway operation. Skylark unchanged. |
-| A11.6 | **Flight tests and balance.** Repeat A11.0 and compare drag at matched speed and attitude separately from acceleration at the new masses. Measure any Raven improvement rather than assuming it. Check Peregrine handling with two scoops and after losing one. |
+| A11.6 | **Complete:** matched drag and powered flights, Peregrine intake-only and tail comparisons, and left/right scoop failures. Retained the current tuning. |
 | A11.7 | **Regression and documentation.** Verify old name-only saves, custom blueprints and in-flight reloads. Repeat takeoff, approach, combined braking and reboarding checks. Publish comparisons and update the building and flying guides. |
 | A11.x | **Optional later variants.** SI-2 supersonic ramp, SI-3 recessed duct and SI-4 heavy scoop. Only SI-1 is in the initial scope. |
 
@@ -1446,6 +1446,48 @@ New ready-made jets use the clean 650 kg fuel tank. Peregrine mounts two linked 
 The current ready-made Peregrine moves the vertical fin and mirrored chute pods 2.40 m aft onto the fixed turbojet jacket behind the AB-2. The fin mounts 1.35 m forward of the jacket’s rear socket, the pods 0.65 m forward at the original shoulder angles. The airbrake sweep and both chute exit corridors remain clear. Saved aircraft and the A11.0 control group retain their original mounts.
 
 At 340 m/s the original 16° rudder travel no longer met the manual track-change test. With 24° travel, both directions pass with attitude hold on and off. Full-tank centre of mass moved 0.103 m aft; the centre remains ahead of the main axle even when empty. Full-tank trim pitch is now 1.37° and the boosted departure reached 12 m with 237.1 m of runway left. Use this revision for A11.6, distinguishing the tail change from the intake-only comparison.
+
+##### A11.6 — matched flight testing and balance (complete)
+
+`test_modular_intake_comparison` runs the saved A11.0 controls and the new stock jets under the same physics, including the revised Peregrine tail. Start at 1,500 m with 650 kg fuel, gear stowed, panels closed and chutes packed. The head-on samples use zero throttle, pitch and control input. They measure whole-aircraft resistance independently of acceleration. Each cell lists the old value first.
+
+| Jet | Mass (kg) | Mach 0.70 drag (kN) | Reduction | Mach 1.20 drag (kN) | Reduction |
+|---|---:|---:|---:|---:|---:|
+| Peregrine | 2,443.49 → 2,443.49 | 12.009 → 8.613 | 28.3% | 71.103 → 50.707 | 28.7% |
+| Raven | 3,386.51 → 3,356.51 | 17.606 → 14.352 | 18.5% | 99.038 → 79.489 | 19.7% |
+| Raven Mk II | 3,386.26 → 3,356.26 | 17.606 → 14.118 | 19.8% | 99.044 → 78.092 | 21.2% |
+
+**Powered runs.** Same A11.0 test pilot and 120 Hz integration. Start each run trimmed at Mach 0.70. Acceleration is the first five seconds; final speed and fuel used are measured at 60 seconds. Dry and boost are both full throttle. The 16 runs, including intermediate configurations, stayed within 1.17 m of target altitude. These are timed speeds, not maximum speeds or range tests.
+
+| Jet | Power | New trim (°) | Acceleration (m/s²) | Mach 1 (s) | Final speed (m/s) | Final Mach | Fuel used (kg) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Peregrine | Dry | -0.165 | 6.29 → 7.78 | Not reached → 25.48 | 315.44 → 345.03 | 0.928 → 1.015 | 58.80 → 61.22 |
+| Peregrine | Boost | -0.166 | 12.00 → 13.74 | 12.21 → 8.33 | 356.67 → 449.04 | 1.049 → 1.321 | 150.80 → 162.88 |
+| Raven | Dry | -0.941 | 10.27 → 11.43 | 16.52 → 11.00 | 348.77 → 401.76 | 1.026 → 1.182 | 118.54 → 126.70 |
+| Raven | Boost | -0.925 | 17.81 → 19.41 | 6.02 → 5.32 | 466.91 → 544.21 | 1.373 → 1.601 | 324.13 → 332.37 |
+| Raven Mk II | Dry | -0.896 | 10.38 → 11.56 | 15.17 → 10.61 | 352.82 → 416.98 | 1.038 → 1.226 | 119.26 → 128.79 |
+| Raven Mk II | Boost | -0.885 | 17.98 → 19.63 | 5.92 → 5.24 | 478.19 → 560.82 | 1.406 → 1.649 | 325.38 → 333.89 |
+
+**Isolating Peregrine changes.** All four configurations weigh 2,443.49 kg fully fuelled. The clean body and SI-1 pair alone reduced Mach 0.70 resistance by 27.4% and enabled dry supersonic flight. The intermediate builds are test fixtures only.
+
+| Configuration | Mach 0.70 drag (kN) | Mach 1.20 drag (kN) | Dry Mach 1 (s) | Boost speed at 60 s (m/s) |
+|---|---:|---:|---:|---:|
+| A11.0 original | 12.009 | 71.103 | Not reached | 356.67 |
+| Clean body and SI-1 pair only | 8.719 | 51.341 | 27.45 | 445.88 |
+| Also revised dihedral and elevator travel | 8.766 | 51.623 | 28.61 | 444.20 |
+| Current stock, including aft fin and pods | 8.613 | 50.707 | 25.48 | 449.04 |
+
+**Single-scoop handling.** `test_modular_intake_handling` compares intact, forced left failure and forced right failure at each entry speed. Both failures remove 15 kg and halve thrust immediately. Hold the original pitch trim for one second, then correct pitch and bank without rudder or attitude hold for the rest of the 20 s dry run. The automatic test pilot restores commanded throttle after breakup of the uncrewed fixture. Peak figures below are the worse of the two damaged runs.
+
+| Entry (m/s) | Intact final (m/s) | Left lost (m/s) | Right lost (m/s) | Peak bank | Peak track change | Height error (m) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 120 | 284.67 | 188.74 | 188.74 | 0.76° | 0.80° | 1.04 |
+| 238 | 334.69 | 275.80 | 275.80 | 0.39° | 0.34° | 0.23 |
+| 340 | 344.68 | 297.76 | 297.76 | 0.59° | 0.44° | 0.42 |
+
+Separate boosted Mach 1 rudder pulses from trimmed flight turned the damaged jet both ways. Peak sideslip stayed below 2.83° and bank magnitude below 4.65°. Right scoop lost, right rudder gave a 0.437° track change, slightly below the intact 0.45° target. The intact jet still passes that test. Accept the slight reduction rather than increasing healthy rudder authority. The damaged jet could not sustain Mach 1 dry; no emergency landing claim is made.
+
+**Balance decision.** Keep the current inlet losses, recovery curves, engine ratings and controls. All three jets accelerate faster, but the twins retain a clear advantage over Peregrine. Fuel burned over the faster 60 s runs rose by 2.5–8.0%, below the 15% regression guard. This is not a comparison at equal cruise speed.
 
 ### 6.10 Map, manoeuvres and transfers
 

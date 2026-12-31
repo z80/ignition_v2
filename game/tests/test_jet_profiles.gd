@@ -674,6 +674,151 @@ func test_modular_intake_baseline() -> void:
 		plane.free()
 
 
+## A11.6: run the saved and current fleets in the same atmosphere. The two
+## intermediate Peregrines isolate the inlets from the wing and tail edits.
+func test_modular_intake_comparison() -> void:
+	const HEIGHT := 1500.0
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, HEIGHT - world.get_height_of(Vector3.ZERO))
+	var fleet: Array = JSON.parse_string(FileAccess.get_file_as_string("res://tests/a10_jets.json"))
+	for blueprint: Dictionary in fleet:
+		var old := VesselDesign.from_dictionary(blueprint)
+		var title := StringName(old.title)
+		var current := _design(title)
+		var reference := await _intake_trial(old, "reference", HEIGHT)
+		var stock := await _intake_trial(current, "stock", HEIGHT)
+		check(stock.low < reference.low and stock.high < reference.high, title + ": lower axial drag at both speeds")
+		for mode in ["dry", "boost"]:
+			var run: Dictionary = stock[mode]
+			var prior: Dictionary = reference[mode]
+			check(run.accel > prior.accel and run.speed > prior.speed, title + ": faster " + mode)
+			check(run.crossing > 0 and (prior.crossing < 0 or run.crossing < prior.crossing), title + ": earlier Mach 1 " + mode)
+			check(run.used < 1.15 * prior.used, title + ": bounded fuel cost at full throttle")
+		check_near(reference.mass - stock.mass, 0.0 if title == &"Peregrine" else 30.0, 0.05, title + ": mass delta")
+		if title == &"Peregrine":
+			var only := old.duplicate()
+			only.parts[1].id = &"jet_fuselage_clean"
+			ReadyMade._pair(only, 1, &"intake_side", 0.0, 4.70, {})
+			var scoops := await _intake_trial(only, "inlets only", HEIGHT)
+			var forward_tail := only.duplicate()
+			for part in forward_tail.parts:
+				if part.get_info().wing.get("role", 0) in [1, 2]:
+					var match_index := current.parts.find_custom(func(p: VesselDesign.Part) -> bool: return p.name == part.name)
+					part.variant = current.parts[match_index].get_info()
+			var wings := await _intake_trial(forward_tail, "inlets and wings", HEIGHT)
+			check_near(scoops.mass, reference.mass, 0.05, "SI-1 pair preserves total mass")
+			check(scoops.low < reference.low and scoops.high < reference.high, "intake benefit without wing or tail changes")
+			check_near(wings.mass, stock.mass, 0.05, "tail relocation preserves total mass")
+
+
+func _intake_trial(design: VesselDesign, variant: String, height: float) -> Dictionary:
+	var label := "%s %s" % [design.title, variant]
+	var plane := await _prepare_gear_up(design)
+	check(plane.gear_up and not plane.brakes and plane.airbrake_extension() == 0.0, label + ": clean flight")
+	check(plane.brake_chute_status().brake_chute_state == BrakeChuteModule.State.READY, label + ": packed")
+	var result := {"mass": plane.core.get_mass(),
+		"low": _axial_drag_kn(plane.core.copy(), START_SPEED, height),
+		"high": _axial_drag_kn(plane.core.copy(), 408.0, height)}
+	for boosted in [false, true]:
+		var run := _profile(label, plane.core.copy(), height, boosted)
+		check_near(run.fuel, 650.0, 0.01, label + ": matched fuel")
+		result["boost" if boosted else "dry"] = run
+	print("A11.6 ", label, " ", JSON.stringify(result))
+	plane.free()
+	return result
+
+
+## A11.6: start in powered level trim, then fail one scoop without resetting
+## attitude, velocity or fuel. No attitude hold or rudder correction.
+func test_modular_intake_handling() -> void:
+	const HEIGHT := 1500.0
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, HEIGHT - world.get_height_of(Vector3.ZERO))
+	for speed: float in [120.0, START_SPEED, 340.0]:
+		for side in [0, -1, 1]:
+			await _scoop_loss_run(HEIGHT, speed, side)
+
+
+func _scoop_loss_run(height: float, speed: float, side: int) -> void:
+	var design := _design(&"Peregrine")
+	var plane := await _prepare_gear_up(design)
+	plane.design = design
+	plane._change_state(Vessel.State.FLYING)
+	var core := plane.core
+	core.activate_stage()
+	core.hold = IgnVessel.HOLD_OFF
+	core.throttle = 1.0
+	core.afterburner = false
+	var radius := world.get_body_def().radius_km * 1000.0 + height
+	var trim := _trim(core, speed, radius)
+	var entry := core.get_instruments(world)
+	var label := "Peregrine %.0f m/s, lost %s" % [speed, {0: "none", -1: "left", 1: "right"}[side]]
+	if side != 0:
+		var snapshot := core.write()
+		for part in plane.design.parts:
+			if part.id == &"intake_side" and signf(part.at.origin.x) == side:
+				for saved: Dictionary in snapshot.parts:
+					if saved.name == part.name:
+						saved.temperature = core.get_part_state(part.name).failure_temperature + 1.0
+		core.read(snapshot)
+		plane._break_hot_parts()
+		while not core.is_shape_ready():
+			await tree.process_frame
+		# An uncrewed fixture cuts power during breakup. Restore the pilot's command only.
+		core.throttle = 1.0
+		core.hold = IgnVessel.HOLD_OFF
+	core.get_push(world, 0.0)
+	var at := core.get_instruments(world)
+	var fraction := 1.0 if side == 0 else 0.5
+	check_near(at.jet_thrust, fraction * entry.jet_thrust, 1.0, label + ": immediate thrust")
+	check_near(at.surface_speed, speed, 0.01, label + ": continuous speed")
+	check_near(at.mass, entry.mass - 15.0 * absi(side), 0.01, label + ": mass")
+	var bank := 0.0
+	var slip := 0.0
+	var deviation := 0.0
+	var track := 0.0
+	for step in 20 * HZ:
+		# Keep the intact trim for the first second. Then let the same level
+		# controller as the matched profiles correct pitch and bank only.
+		if step >= HZ and step % 60 == 0:
+			var predictor := core.copy()
+			predictor.throttle = 1.0
+			predictor.hold = IgnVessel.HOLD_OFF
+			trim = _trim(predictor, at.surface_speed, radius)
+		core.turn = Vector3(trim.y, 0, 0) if step < HZ else _level_stick(at, height, trim)
+		if not core.fly(world, 1.0 / HZ, true) or core.overheated():
+			check(false, label + ": failed in flight")
+			break
+		at = core.get_instruments(world)
+		var axes := Basis(at.turn)
+		bank = maxf(bank, absf(rad_to_deg(atan2(-axes.x.dot(at.up), axes.z.dot(at.up)))))
+		slip = maxf(slip, absf(rad_to_deg(asin(at.air_velocity.normalized().x))))
+		track = maxf(track, absf(rad_to_deg(atan2(at.surface_direction.dot(Vector3.LEFT), at.surface_direction.dot(Vector3.BACK)))))
+		deviation = maxf(deviation, absf(at.height - height))
+	print("A11.6 %s: 20 s speed %.2f, peak bank %.3f slip %.3f track %.3f height error %.3f" % [
+		label, at.surface_speed, bank, slip, track, deviation])
+	check(bank < 10.0 and slip < 4.0, label + ": bounded bank and slip")
+	check(deviation < 5.0 and at.ground_height > 1000.0, label + ": maintains altitude")
+	check(track < 2.0, label + ": limited uncommanded track change")
+	if speed == 340.0:
+		# Separate matched manual inputs on the surviving airframe, starting
+		# in Mach 1 trim rather than at different end speeds of the loss runs.
+		var pilot := Pilot.new()
+		pilot.vessel = plane
+		pilot.active = true
+		pilot.holds = false
+		for direction in ["left", "right"]:
+			plane.core = core.copy()
+			var yaw := _lateral(pilot, height, speed, "yaw_" + direction, 1.0)
+			var sign_of_turn := 1.0 if direction == "right" else -1.0
+			print(label, " rudder ", direction, " track ", yaw.track, " bank ", yaw.bank, " slip ", yaw.slip)
+			check(sign_of_turn * yaw.track > 0 and sign_of_turn * yaw.nose > 0, label + ": rudder " + direction)
+			check(yaw.slip < 4 and absf(yaw.bank) < 15, label + ": bounded rudder coupling")
+		plane.core = core
+		pilot.free()
+	plane.free()
+
+
 # Fixed attitude, neutral surfaces and no thrust. Do not infer inlet resistance
 # from the acceleration of two aircraft with potentially different masses.
 func _axial_drag_kn(core: IgnVessel, speed: float, height: float) -> float:
