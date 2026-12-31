@@ -1069,11 +1069,11 @@ All 72 original 10°/15° dives per mode recovered (previously 69 off and 23 on)
 
 **Later:** Structural failure (A7.2) remains deferred. Wing fuel storage, engine groups and spaceplanes remain future work.
 
-**A9 — reusable aircraft braking parachutes (planned).** Press **C** to deploy all fitted brake chutes on final approach or during rollout. Hold **B** independently for wheel brakes. At `Vessel.State.RESTING`, the same condition that lets the pilot get out, the chutes automatically repack for the next landing. The pilot need not leave the aircraft or return to the hangar.
+**A9 — reusable aircraft braking parachutes (baseline complete; chutes planned).** Press **C** to deploy all fitted brake chutes on final approach or during rollout. Hold **B** independently for wheel brakes. At `Vessel.State.RESTING`, the same condition that lets the pilot get out, the chutes automatically repack for the next landing. The pilot need not leave the aircraft or return to the hangar.
 
 | Step | Scope and acceptance checks |
 |---|---|
-| A9.0 | **Baseline.** Measure Peregrine, Raven and Raven Mk II coasting and braking on the level runway. Start at 50 m/s with all three wheels loaded. Record stopping distance, time, peak deceleration and sideways deviation. |
+| A9.0 | **Complete:** six coast and wheel-brake runs from 50 m/s with three wheels loaded. See the measured baseline below. |
 | A9.1a | **Side-mounted pod.** Make a streamlined wall-mounted housing with a rear hatch. Keep Peregrine's afterburner socket free. Try the upper rear fuselage on the centreline first; check fin and exhaust clearance. |
 | A9.1b | **Brake chute tail cone.** Offer a direct replacement for the Ravens' plain cone, retaining its forward socket, 1.20 m length and 1.20 m base diameter. Truncate the tip for a circular deployment hatch between the engines. Keep the lighter plain cone available. |
 | A9.2 | **Shared physics.** Both parts use `BrakeChuteModule`, independent of staging and spacecraft recovery chutes. Ramp up drag with inflation. Use local air-relative velocity and density, apply the pull at each tether attachment and let the resulting torque act on the aircraft. No drag in vacuum or artificial attitude correction. |
@@ -1094,6 +1094,23 @@ All 72 original 10°/15° dives per mode recovered (previously 69 off and 23 on)
 **Stopping targets.** From 50 m/s, aim for 100–150 m with chute and wheel brakes together and at least 35% less distance than wheel brakes alone. Measure from the brake command, including inflation time. Check that the aircraft remains controllable and the canopy clears the tail.
 
 **Later:** A10 covers conventional airbrakes after the parachutes are ready. A9 does not include automatic touchdown deployment, manual repacking, consumables, canopy damage, flaps, spoilers or thrust reversers.
+
+##### A9.0 — jet rollout baseline (complete)
+
+`test_jet_rollout` uses fresh, fully fuelled stock jets at the home airfield, with engines and ATT off, neutral controls and no steering corrections. Roll from 51.5 m/s to settle the suspension. Start measuring on the first physics tick at or below 50 m/s (within 0.01 m/s), with all three wheels down. Either apply and hold the wheel brakes then or coast without braking. This measures ground roll, not approach or touchdown.
+
+| Aircraft | Mode | Distance (m) | Time to parked (s) | Peak, one tick (m/s²) | Peak, 250 ms (m/s²) | Max sideways drift (m) |
+|---|---|---:|---:|---:|---:|---:|
+| Peregrine | Coast | 3,002.97 | 163.05 | 0.79 | 0.79 | 3.305 |
+| Peregrine | Wheel brakes | 243.10 | 11.75 | 13.15 | 5.56 | 0.026 |
+| Raven | Coast | 2,938.19 | 161.32 | 0.82 | 0.81 | 21.185 |
+| Raven | Wheel brakes | 232.41 | 10.87 | 12.73 | 5.61 | 0.096 |
+| Raven Mk II | Coast | 2,764.76 | 155.01 | 0.90 | 0.90 | 9.827 |
+| Raven Mk II | Wheel brakes | 230.24 | 10.82 | 16.79 | 5.73 | 0.043 |
+
+Distance and drift track the centre of mass along and across the strip. Time ends at `RESTING`, including the game's 1.5 s stillness check. The two peaks measure forward speed loss over one 120 Hz physics step and over a rolling 30-step window respectively. The highest instantaneous spike is not sustained braking.
+
+All three braked runs fit the original runway. For the much longer coasts, the test repeats the central 400 m by translating only along the runway, retaining velocity, orientation, spin and lateral displacement. Only the test collision surface is widened to 100 m. Raven drifted beyond the normal 17 m half-width during its unsteered coast. All six runs reached `RESTING` on three wheels without losing all wheel contact or waiting for terrain. Use the same measurement gate and endpoint for A9.6; remeasure wheels alone with the new parts fitted to isolate chute performance.
 
 ### 6.10 Map, manoeuvres and transfers
 

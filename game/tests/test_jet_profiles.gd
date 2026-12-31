@@ -322,3 +322,110 @@ func _lateral(pilot: Pilot, height: float, speed: float, action: StringName, amo
 	check(core.turn == Vector3.ZERO, "lateral release returns to neutral")
 	result.rollrate = peak_rate
 	return result
+
+
+## A9.0: measure unpowered rollout at the home airfield. The game runway is
+## too short for a coast. Repeat its centre 400 m and widen only the test slab
+## so the aircraft can drift without steering or running onto the grass.
+func test_jet_rollout() -> void:
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.24)
+	var strip := preload("res://world/runway.gd").new()
+	strip.position.x = 80.0
+	world.add_child(strip)
+	for child in strip.get_children():
+		if child is CollisionShape3D:
+			child.shape.size.x = 100.0
+	# Preload the full track. A pause to stream ground would look like an
+	# instantaneous stop to the accelerometer, especially across a wrap.
+	var markers: Array[Node3D] = []
+	for z in range(-208, 240, 32):
+		var marker := Node3D.new()
+		marker.position = Vector3(strip.position.x, 1, z)
+		world.add_child(marker)
+		world.keep_solid_near(marker, 40.0)
+		markers.append(marker)
+	while not markers.all(world.is_solid_near):
+		await tree.process_frame
+
+	# Accelerate wall time without lengthening Jolt or flight-core steps.
+	var old_rate := Engine.physics_ticks_per_second
+	var old_scale := Engine.time_scale
+	Engine.physics_ticks_per_second = HZ * 16
+	Engine.time_scale = 16.0
+	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
+		var braked := await _rollout(title, strip.position + strip.START, true)
+		var coast := await _rollout(title, strip.position + strip.START, false)
+		check(coast > braked and braked > 0.0, "%s: wheel brakes shorten the roll" % title)
+	Engine.physics_ticks_per_second = old_rate
+	Engine.time_scale = old_scale
+
+
+func _rollout(title: StringName, origin: Vector3, brake: bool) -> float:
+	var label := "%s %s" % [title, "brakes" if brake else "coast"]
+	var plane := ReadyMade.get_design(title).build()
+	plane.world = world
+	world.add_child(plane)
+	plane.set_process(false)
+	while not plane.core.is_shape_ready():
+		await tree.process_frame
+	var clearance := 0.0
+	for gear in plane.landing_gear:
+		var hub: Vector3 = plane._place_of(gear) * gear.axle
+		clearance = maxf(clearance, gear.TYRE - hub.z)
+	var axes := Basis(Vector3.RIGHT, Vector3.FORWARD, Vector3.UP)
+	var pose := Transform3D(axes, origin + Vector3.UP * (clearance + 0.005))
+	plane.put(pose)
+	plane.core.hold = IgnVessel.HOLD_OFF
+	plane.core.throttle = 0.0
+	plane.core.from_body(world, pose, Vector3.FORWARD * 51.5, Vector3.ZERO)
+	plane._change_state(Vessel.State.TOUCHING)
+	# The wind table and terrain are ready. No need to stream new tiles for a
+	# stationary strip. The vessel's normal physics callback stays enabled.
+	world.set_process(false)
+	for tick in 6 * HZ:
+		await tree.physics_frame
+		if -plane.linear_velocity.z <= 50.0:
+			break
+	var speed := -plane.linear_velocity.z
+	var start := plane.to_global(plane.center_of_mass)
+	check_near(speed, 50.0, 0.01, label + ": entry speed after suspension settles")
+	check(plane.wheels_down == 3, label + ": all wheels loaded at entry")
+	plane.brakes = brake
+
+	# Report a single-tick peak and a rolling quarter-second peak separately.
+	const WINDOW := HZ / 4
+	var history := PackedFloat64Array()
+	history.resize(WINDOW)
+	history.fill(speed)
+	var peak := 0.0
+	var sustained := 0.0
+	var drift := 0.0
+	var distance := 0.0
+	var offset := 0.0
+	var elapsed := 0.0
+	var grounded := true
+	for tick in 300 * HZ:
+		await tree.physics_frame
+		elapsed = float(tick + 1) / HZ
+		var center := plane.to_global(plane.center_of_mass)
+		distance = offset + start.z - center.z
+		drift = maxf(drift, absf(center.x - start.x))
+		if plane.state != Vessel.State.TOUCHING or plane._waits or drift > 45.0:
+			break
+		grounded = grounded and plane.wheels_down > 0
+		var now := -plane.linear_velocity.z
+		peak = maxf(peak, (speed - now) * HZ)
+		sustained = maxf(sustained, (history[tick % WINDOW] - now) * HZ / WINDOW)
+		history[tick % WINDOW] = now
+		speed = now
+		if center.z < -200.0:
+			# Translate only along the strip; retain lateral drift, pose and velocities.
+			plane.global_position.z += 400.0
+			offset += 400.0
+	print("A9.0 %s: %.2f m, RESTING %.2f s, peak %.2f m/s², 250 ms %.2f m/s², lateral %.3f m" % [
+		label, distance, elapsed, peak, sustained, drift])
+	check(not plane._waits and grounded, label + ": uninterrupted ground roll")
+	check(plane.is_resting and plane.wheels_down == 3, label + ": parked on all wheels")
+	check(not brake or (offset == 0.0 and drift < 1.0), label + ": brakes stop within the original strip")
+	plane.free()
+	return distance
