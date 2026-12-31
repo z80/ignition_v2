@@ -1033,6 +1033,81 @@ func test_horizontal_mirror_branches() -> void:
 	desk.free()
 
 
+func test_brake_chute_housings() -> void:
+	var pod := PartCatalogue.get_info(&"brake_chute_pod")
+	var tail := PartCatalogue.get_info(&"brake_chute_tail")
+	var plain := PartCatalogue.get_info(&"tail_cone")
+	check(pod.goes_on_walls and pod.points.is_empty(), "pod needs no stack socket")
+	check_near(pod.dry_mass, 25.0, 0.001, "pod mass")
+	check_near(tail.dry_mass, 50.0, 0.001, "whole cone mass")
+	check(not tail.goes_on_walls and tail.points == plain.points, "same axial socket as plain cone")
+	check(not pod.chute and not tail.chute, "not staged recovery parachutes")
+	for info: PartInfo in [pod, tail]:
+		var part := PartCatalogue.make(info.id)
+		var model: MeshInstance3D = part.get_node("Model")
+		var hatch: MeshInstance3D = part.get_node("Hatch")
+		var contact: CollisionShape3D = part.get_node("Collision")
+		var size := model.get_aabb().size
+		check_near(size.y, 0.9 if info == pod else 1.2, 0.0001, "housing length")
+		check_near(size.z, 0.32 if info == pod else 1.2, 0.0001, "housing diameter")
+		check(hatch.mesh != null and hatch.position == model.position, "separate coaxial hatch")
+		check(contact.shape is ConvexPolygonShape3D and contact.position == model.position, "aligned hull")
+		check_near(part.describe(Transform3D.IDENTITY).center.x, model.position.x, 0.0001, "radial mass offset")
+		part.free()
+
+
+func test_brake_chute_fit() -> void:
+	for title: StringName in [&"Peregrine", &"Raven", &"Raven Mk II"]:
+		var design := ReadyMade.get_design(title)
+		var index: int
+		if title == &"Peregrine":
+			# At this station the dorsal centreline is occupied by the vertical fin.
+			index = design.put_around(&"brake_chute_pod", 1, 1, PI / 2, 0.25)[0]
+			check(not design.find_conflicts().is_empty(), "centreline pod fouls fin")
+			design.remove([index])
+			index = design.put_around(&"brake_chute_pod", 1, 1, deg_to_rad(60), 0.25)[0]
+		else:
+			check(design.parts[2].id == &"tail_cone", "plain cone remains available")
+			var old_at := design.parts[2].at
+			design.remove([2])
+			index = design.attach(&"brake_chute_tail", &"Top", 1, &"Bottom")
+			check(design.parts[index].at.is_equal_approx(old_at), title + ": drop-in replacement")
+		design.order_stages()
+		design = VesselDesign.from_dictionary(JSON.parse_string(JSON.stringify(design.to_dictionary())))
+		var root := Node3D.new()
+		var parts := design.build_parts(root)
+		var facts := RocketFacts.new()
+		facts.read(design, parts)
+		check(facts.is_ready() and facts.get_mistake().is_empty(), "%s: %s" % [title, facts.get_mistake()])
+		var housing := design.parts[index]
+		var outlet: Vector3 = housing.at * parts[index].get_node("Hatch").position
+		check(housing.stage < 0 and housing.parent == 1, title + ": housing attached and unstaged")
+		root.free()
+		var plane := design.build()
+		tree.root.add_child(plane)
+		while not plane.core.is_shape_ready() or not facts.core.is_shape_ready():
+			await tree.process_frame
+		await tree.physics_frame
+		check_near(plane.core.get_mass(), facts.mass, 0.01, title + ": hangar and flight mass")
+		var exposed := plane.core.get_exposed_areas(Vector3.UP)
+		check(exposed.get(housing.name, 0.0) > 0.01, title + ": housing exposed from aft")
+		for part in design.parts:
+			if part.id == &"turbojet":
+				check(plane.core.get_part_state(part.name).has_reheat, title + ": afterburner still connected")
+		# Sweep the whole hatch opening aft past the tail, not just the centre ray.
+		var corridor := CylinderShape3D.new()
+		corridor.radius = 0.12 if title == &"Peregrine" else 0.20
+		corridor.height = 4.0
+		var query := PhysicsShapeQueryParameters3D.new()
+		query.shape = corridor
+		query.transform = plane.global_transform * Transform3D(housing.at.basis, outlet - housing.at.basis.y * 2.04)
+		var space := plane.get_world_3d().direct_space_state
+		check(space.intersect_shape(query).is_empty(), title + ": clear path aft of hatch")
+		query.transform = plane.global_transform * Transform3D(housing.at.basis, outlet)
+		check(not space.intersect_shape(query).is_empty(), title + ": query sees the closed housing")
+		plane.free()
+
+
 func test_jet_intake_preview() -> void:
 	var hall := Hangar.new()
 	tree.root.add_child(hall)

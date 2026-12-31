@@ -1069,13 +1069,13 @@ All 72 original 10°/15° dives per mode recovered (previously 69 off and 23 on)
 
 **Later:** Structural failure (A7.2) remains deferred. Wing fuel storage, engine groups and spaceplanes remain future work.
 
-**A9 — reusable aircraft braking parachutes (baseline complete; chutes planned).** Press **C** to deploy all fitted brake chutes on final approach or during rollout. Hold **B** independently for wheel brakes. At `Vessel.State.RESTING`, the same condition that lets the pilot get out, the chutes automatically repack for the next landing. The pilot need not leave the aircraft or return to the hangar.
+**A9 — reusable aircraft braking parachutes (baseline and housings complete; deployment planned).** Planned controls: press **C** to deploy all fitted brake chutes on final approach or during rollout. Hold **B** independently for wheel brakes. At `Vessel.State.RESTING`, the same condition that lets the pilot get out, the chutes automatically repack for the next landing. The pilot need not leave the aircraft or return to the hangar.
 
 | Step | Scope and acceptance checks |
 |---|---|
 | A9.0 | **Complete:** six coast and wheel-brake runs from 50 m/s with three wheels loaded. See the measured baseline below. |
-| A9.1a | **Side-mounted pod.** Make a streamlined wall-mounted housing with a rear hatch. Keep Peregrine's afterburner socket free. Try the upper rear fuselage on the centreline first; check fin and exhaust clearance. |
-| A9.1b | **Brake chute tail cone.** Offer a direct replacement for the Ravens' plain cone, retaining its forward socket, 1.20 m length and 1.20 m base diameter. Truncate the tip for a circular deployment hatch between the engines. Keep the lighter plain cone available. |
+| A9.1a | **Complete:** wall-mounted brake chute pod with a separate rear hatch. Checked the fin and exhaust clearance on Peregrine's upper shoulder. |
+| A9.1b | **Complete:** brake chute tail cone with a recessed circular hatch. Fits both Ravens' existing forward socket and retains the plain cone's 1.20 m length and 1.20 m base diameter. The lighter plain cone remains available. |
 | A9.2 | **Shared physics.** Both parts use `BrakeChuteModule`, independent of staging and spacecraft recovery chutes. Ramp up drag with inflation. Use local air-relative velocity and density, apply the pull at each tether attachment and let the resulting torque act on the aircraft. No drag in vacuum or artificial attitude correction. |
 | A9.3a | **Canopy and lines.** Share an orange-and-white, vented round canopy with visible seams, suspension lines and a central tether. Use procedural geometry rather than simulated cloth or rope joints. |
 | A9.3b | **Animation.** Open the hatch, extend the tether and inflate the canopy in step with the drag. Trail with the airflow, sag as the aircraft slows, then collapse, retract and close the hatch at rest. Aim for about one second each for deployment and repacking. |
@@ -1111,6 +1111,15 @@ All 72 original 10°/15° dives per mode recovered (previously 69 off and 23 on)
 Distance and drift track the centre of mass along and across the strip. Time ends at `RESTING`, including the game's 1.5 s stillness check. The two peaks measure forward speed loss over one 120 Hz physics step and over a rolling 30-step window respectively. The highest instantaneous spike is not sustained braking.
 
 All three braked runs fit the original runway. For the much longer coasts, the test repeats the central 400 m by translating only along the runway, retaining velocity, orientation, spin and lateral displacement. Only the test collision surface is widened to 100 m. Raven drifted beyond the normal 17 m half-width during its unsteered coast. All six runs reached `RESTING` on three wheels without losing all wheel contact or waiting for terrain. Use the same measurement gate and endpoint for A9.6; remeasure wheels alone with the new parts fitted to isolate chute performance.
+
+##### A9.1a–b — brake chute housings (complete)
+
+![The side pod and replacement cone, loose and fitted to test copies of Peregrine and Raven](docs/images/brake-chute-housings.jpg)
+
+- **Landing → Brake chute pod** (`brake_chute_pod`): 25 kg, 0.90 m long, 0.32 m diameter. Two shoes hold the shell 25 mm off the wall. On Peregrine the vertical fin occupies the rear centreline. In the fit test the hatch is 0.25 m forward of the fuselage's aft end, 30° off the top towards the right shoulder (60° wall angle). The afterburner stays attached.
+- **Air → Brake chute tail cone** (`brake_chute_tail`): 50 kg complete, replacing the 20 kg plain cone. The same `Top` socket seats on the fuselage `Bottom` with no change in position. On both Ravens the hatch is on the centreline between the engines.
+- Both parts have a closed convex collision hull, a recessed storage well and a separate `Hatch` mesh whose origin marks the outlet. Local −Y points aft. They contribute mass and stowed wind geometry, not a recovery stage or deployed braking force. The pictures show test fits, not a change to stock aircraft (A9.5).
+- `test_brake_chute_housings` and `test_brake_chute_fit` check dimensions, mass, sockets, saved-design round trips, hangar conflicts, afterburner connections and aft exposure. The flight collision check probes a 4 m cylinder starting 40 mm behind the closed hatch (radius 120 mm for the pod, 200 mm for the cone). This checks the initial exit path, not an inflated canopy or exhaust plume.
 
 ### 6.10 Map, manoeuvres and transfers
 
