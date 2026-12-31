@@ -69,7 +69,11 @@ func describe(place: Transform3D) -> Dictionary:
 	var part := super.describe(place)
 	if form == Form.AFTERBURNER:
 		part["afterburner"] = true
-	if _is_axial_intake():
+	if form == Form.FUSELAGE:
+		part["integral_intakes"] = true
+	elif form == Form.SIDE:
+		part["intake"] = 4 # VesselPart::Side, wall-only and half a standard unit.
+	elif _is_axial_intake():
 		part["intake"] = form - Form.STANDARD + 1
 		var opening := STANDARD_MOUTH if form == Form.STANDARD else DUCT_MOUTH
 		part["mouth_radius"] = opening.x

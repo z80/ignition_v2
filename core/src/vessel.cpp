@@ -53,6 +53,9 @@ std::vector<int> Vessel::reachable_tanks(int engine) const {
 bool Vessel::has_thrust() const {
 	for (int i = 0; i < static_cast<int>(parts.size()); ++i) {
 		if (parts[i].running && parts[i].thrust > 0.0) {
+			if (parts[i].turbojet && inlet(i, 0.0).supply == 0.0) {
+				continue;
+			}
 			for (const int tank : reachable_tanks(i)) {
 				if (parts[tank].fuel > 0.0) {
 					return true;
@@ -168,7 +171,8 @@ bool axial_joint(const VesselPart &forward, const VesselPart &rear) {
 } // namespace
 
 int Vessel::intake_owner(int intake) const {
-	if (intake < 0 || intake >= static_cast<int>(parts.size()) || parts[intake].intake == VesselPart::None) {
+	if (intake < 0 || intake >= static_cast<int>(parts.size()) || parts[intake].intake == VesselPart::None ||
+			parts[intake].intake == VesselPart::Side) {
 		return -1;
 	}
 	const auto &duct = parts[intake];
@@ -192,7 +196,7 @@ bool Vessel::open_intake(int intake) const {
 		if (!motor.turbojet || motor.member != duct.member) {
 			continue;
 		}
-		if (duct.parent == i || motor.parent == intake) {
+		if (duct.intake != VesselPart::Side && (duct.parent == i || motor.parent == intake)) {
 			return axial_joint(duct, motor);
 		}
 		shared = true;
@@ -215,9 +219,12 @@ int Vessel::exhaust_extension(int engine) const {
 
 bool Vessel::has_reheat(int engine) const { return exhaust_extension(engine) >= 0; }
 
-// One intake supplies one jet. Re-evaluate physical connections after separation or docking.
+// Each running jet needs one unit. Re-evaluate connections after separation or docking.
 Vessel::Inlet Vessel::inlet(int engine, double mach) const {
 	const auto &jet = parts[engine];
+	if (!jet.turbojet || !jet.running) {
+		return {};
+	}
 	const auto recovery = [mach](VesselPart::Intake kind) {
 		const double ram = std::min(mach * mach, 1.44);
 		if (kind == VesselPart::Fixed) {
@@ -230,14 +237,15 @@ Vessel::Inlet Vessel::inlet(int engine, double mach) const {
 		}
 		return (1.0 + 0.42 * ram) * std::clamp((2.2 - mach) / 0.6, 0.0, 1.0);
 	};
-	int demand = 0, count = 0;
-	double total = 0.0, adjustable = 0.0;
-	bool fitted = false;
+	int demand = 0;
+	double capacity = 0.0, total = 0.0, adjustable = 0.0;
+	bool fitted = false, integral = false;
 	for (int i = 0; i < static_cast<int>(parts.size()); ++i) {
 		const auto &p = parts[i];
 		if (p.member != jet.member) {
 			continue;
 		}
+		integral |= p.integral_intakes;
 		if (p.turbojet && p.running) {
 			++demand;
 		}
@@ -245,29 +253,34 @@ Vessel::Inlet Vessel::inlet(int engine, double mach) const {
 			continue;
 		}
 		fitted = true;
-		const double power = recovery(p.intake);
-		const double servo = p.intake == VesselPart::Adjustable ? 1.0 : 0.0;
 		const int owner = intake_owner(i);
-		if (owner == engine) {
-			return { power, 1.0, servo };
-		}
-		if (owner >= 0 && parts[owner].running) {
-			--demand;
+		if (owner >= 0) {
+			// Dedicated nose ducts cannot be borrowed when their motor stops.
+			if (owner == engine) {
+				return { recovery(p.intake), 1.0, p.intake == VesselPart::Adjustable ? 1.0 : 0.0 };
+			}
+			if (parts[owner].running) {
+				--demand;
+			}
 			continue;
 		}
-		if (owner < 0 && !open_intake(i)) {
+		if (!open_intake(i)) {
 			continue; // A failed axial joint is not a wall-mounted supply.
 		}
-		total += power;
-		adjustable += servo;
-		++count;
+		const double units = p.intake_capacity();
+		capacity += units;
+		total += units * recovery(p.intake);
+		if (p.intake == VesselPart::Adjustable) {
+			adjustable += units;
+		}
 	}
-	// Legacy designs retain the original integral scoops until a separate system is fitted.
-	if (!fitted) {
+	if (!fitted && integral) {
 		return { recovery(VesselPart::Standard), 1.0, 0.0 };
 	}
-	const double divisor = std::max({ 1, count, demand });
-	return { total / divisor, count / divisor, adjustable / divisor };
+	// Shortage scales both thrust and fuel. Surplus averages the recovery
+	// curves by available capacity, never multiplying rated engine power.
+	const double divisor = std::max(capacity, double(std::max(1, demand)));
+	return { total / divisor, capacity / divisor, adjustable / divisor };
 }
 
 VesselPart::Output Vessel::engine_output(int engine, const AirState &air, double forward, double throttle, bool boost) const {
@@ -595,7 +608,8 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 		};
 		for (int i = 0; i < static_cast<int>(parts.size()); ++i) {
 			const VesselPart &p = parts[i];
-			if (p.intake != VesselPart::None && open_intake(i)) {
+			// Side scoops still use their solid wind mesh until the A11.3 drag pass.
+			if (p.intake != VesselPart::None && p.intake != VesselPart::Side && open_intake(i)) {
 				const double cd = p.intake == VesselPart::Standard ? 0.035 : (p.intake == VesselPart::Fixed ? 0.041 : 0.048);
 				opening_drag(p, cd, true);
 			}

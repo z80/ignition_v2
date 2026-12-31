@@ -50,7 +50,9 @@ ign::VesselPart to_part(const Dictionary &d) {
 	p.solid = d.get("solid", false);
 	p.propeller = d.get("propeller", false);
 	p.turbojet = d.get("turbojet", false);
-	p.intake = static_cast<ign::VesselPart::Intake>(std::clamp(int(d.get("intake", 0)), 0, 3));
+	const int kind = d.get("intake", 0);
+	p.intake = kind >= 0 && kind <= ign::VesselPart::Side ? static_cast<ign::VesselPart::Intake>(kind) : ign::VesselPart::None;
+	p.integral_intakes = d.get("integral_intakes", false);
 	p.afterburner = d.get("afterburner", false);
 	p.mouth_radius = number("mouth_radius", 0.0);
 	p.lip_radius = number("lip_radius", 0.0);
@@ -122,6 +124,12 @@ Dictionary from_part(const ign::VesselPart &p) {
 	d["propeller"] = p.propeller;
 	d["turbojet"] = p.turbojet;
 	d["intake"] = int(p.intake);
+	if (p.intake != ign::VesselPart::None) {
+		d["intake_capacity"] = p.intake_capacity();
+	}
+	if (p.integral_intakes) {
+		d["integral_intakes"] = true;
+	}
 	d["afterburner"] = p.afterburner;
 	d["chute_armed"] = p.chute_armed;
 	d["chute_open"] = p.chute_open;

@@ -773,7 +773,7 @@ func _make_stage(order: int, number: int, members: Array, ship: int) -> void:
 			var system := "Integral" if not desk.design.parts.any(func(p: VesselDesign.Part) -> bool: return p.get_info().intake > 0) else "Intake"
 			var bypass := "  ·  Bypass" if about.adjustable > 0.0 else ""
 			var supply := _label(head, "%s supply %d%%%s" % [system, roundi(100.0 * about.air_supply), bypass], 14)
-			supply.tooltip_text = "One intake per jet. Direct mounts feed their own jet first. Adjustable cones include automatic bypass."
+			supply.tooltip_text = "Each jet needs two SI-1 scoops or one full intake. Nose intakes feed only their own jet. Wall intakes share the remaining demand."
 			supply.mouse_filter = Control.MOUSE_FILTER_PASS
 		else:
 			_label(head, "Static  ·  Sea level  ·  Full throttle", 14)

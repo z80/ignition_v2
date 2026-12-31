@@ -5,7 +5,7 @@
 [node name="SideIntake" type="Node3D"]
 script = ExtResource("1")
 title = "SI-1 side intake"
-description = "Mount on the clean jet fuselage with the rounded lip facing forward. Use Mirror for a matched pair. Air supply is not yet simulated for this part."
+description = "Supplies half a turbojet up to the Mach 2.2 cutoff. Mount a mirrored pair on the clean fuselage for one jet."
 category = 2
 price = 40.0
 dry_mass = 15.0

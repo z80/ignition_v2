@@ -447,6 +447,53 @@ func _check_airbrake_pose(part: RocketPart, extension: float) -> void:
 
 
 ## A10.5: trim the new stock aircraft at three tank levels.
+## A11.2: use the actual part catalogue, staged preview and flight engine.
+## Restore progressively damaged saves onto a fresh, fully equipped airframe.
+func test_modular_intake_supply() -> void:
+	const HEIGHT := 300.0 # Above the terrain and the underwater cutoff.
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, HEIGHT - world.get_height_of(Vector3.ZERO))
+	var fleet: Array = JSON.parse_string(FileAccess.get_file_as_string("res://tests/a10_jets.json"))
+	var design := VesselDesign.from_dictionary(fleet[0])
+	design.parts[1].id = &"jet_fuselage_clean"
+	var scoops := design.put_around(&"intake_side", 1, 2, 0, 4.70)
+	var plane := await _prepare_gear_up(design)
+	var powered := plane.core.copy()
+	powered.activate_stage()
+	powered.throttle = 1.0
+	powered.afterburner = false
+	var state := powered.write()
+	for count in [2, 1, 0]:
+		var label := "%d SI-1" % count
+		var share: float = count * 0.5
+		var desk := Node3D.new()
+		var facts := RocketFacts.new()
+		var copy := VesselDesign.from_dictionary(JSON.parse_string(JSON.stringify(design.to_dictionary())))
+		facts.read(copy, copy.build_parts(desk))
+		var stages := facts.core.get_stages().filter(func(s: Dictionary) -> bool: return s.jet_count > 0)
+		check_equal(stages.size(), 1, label + ": one jet stage")
+		var stage: Dictionary = stages[0]
+		check_near(stage.air_supply, share, 0.0001, label + ": hangar capacity")
+		check_near(stage.thrust_ground, 40000 * share, 0.01, label + ": dry static thrust")
+		check_near(stage.ground_flow, 1.25 * share, 0.0001, label + ": static fuel flow")
+		var preview: Dictionary = facts.core.get_stages(0.0, HEIGHT).filter(func(s: Dictionary) -> bool: return s.jet_count > 0)[0]
+		desk.free()
+		var restored := plane.core.copy()
+		restored.read(JSON.parse_string(JSON.stringify(state)))
+		_forces(restored, 0.0, 0.0, 0.0, world.get_body_def().radius_km * 1000.0 + HEIGHT)
+		var at := restored.get_instruments(world)
+		check_near(at.jet_thrust, preview.thrust_ground, 1.0, label + ": restored flight matches preview")
+		var fuel: float = at.total_fuel
+		restored.get_push(world, 1.0)
+		check_near(fuel - restored.get_instruments(world).total_fuel, preview.ground_flow, 0.001, label + ": actual fuel drain")
+		if count > 0:
+			var lost: int = scoops[count - 1]
+			var lost_name := design.parts[lost].name
+			state.parts = state.parts.filter(func(p: Dictionary) -> bool: return p.name != lost_name)
+			design.remove([lost])
+	plane.free()
+
+
 ## A11.0: saved A10.5 blueprints, independent of future ReadyMade changes.
 func test_modular_intake_baseline() -> void:
 	const HEIGHT := 1500.0

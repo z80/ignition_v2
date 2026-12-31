@@ -11,7 +11,7 @@ radius = 0.6
 [node name="CleanJetFuselage" type="Node3D"]
 script = ExtResource("1")
 title = "Clean jet fuselage"
-description = "Holds 650 kg of fuel. Smooth sides for wing roots, separate side scoops or engines with their own intakes."
+description = "Holds 650 kg of fuel. No built-in intakes. Fit two SI-1 scoops per turbojet or use dedicated nacelle intakes."
 category = 1
 price = 310.0
 dry_mass = 245.0

@@ -485,6 +485,7 @@ Vessel jet_plane() {
 	tank.dry_mass = 1000;
 	tank.seats = 1;
 	tank.fuel = tank.capacity = 30;
+	tank.integral_intakes = true; // Original jet fuselage.
 	jet.parent = 0;
 	jet.dry_mass = 400;
 	jet.turbojet = jet.running = true;
@@ -499,6 +500,107 @@ Vessel jet_plane() {
 	extension.center = { 0, -3, 0 };
 	v.parts = { tank, jet, extension };
 	return v;
+}
+
+TEST_CASE("aircraft: fractional side intakes meter thrust, reheat and fuel until the last scoop separates") {
+	Vessel v = jet_plane();
+	v.parts[0].integral_intakes = false;
+	VesselPart scoop;
+	scoop.parent = 0;
+	scoop.intake = VesselPart::Side;
+	scoop.dry_mass = 15;
+	Controls power = stick();
+	power.throttle = 1;
+	power.afterburner = true;
+	for (int count = 0; count <= 4; ++count) {
+		const double share = std::min(1.0, count * 0.5);
+		CHECK(v.has_thrust() == (count > 0));
+		CHECK(v.inlet(1, 0).supply == share);
+		CHECK(v.inlet(1, 1).recovery == doctest::Approx(share * 1.42));
+		CHECK(v.inlet(1, 2.2).recovery == 0);
+		const auto dry = v.stages()[0];
+		CHECK(dry.supply == share);
+		CHECK(dry.thrust_ground == doctest::Approx(40000 * share));
+		CHECK(dry.ground_flow == doctest::Approx(1.25 * share));
+		const auto wet = v.forces(air, power, v.mass(), 1);
+		CHECK(wet.jet_thrust == doctest::Approx(62000 * share));
+		CHECK(v.parts[1].reheat == (count > 0));
+		const double before = v.parts[0].fuel;
+		v.consume(air, power, 1);
+		CHECK(before - v.parts[0].fuel == doctest::Approx(3 * share));
+		if (count < 4) {
+			v.parts.push_back(scoop);
+		}
+	}
+	v.parts.resize(4);
+	v.parts.back().splits = true;
+	v.parts.back().stage = 0;
+	CHECK(v.inlet(1, 0).supply == 0.5);
+	REQUIRE(v.activate_stage().size() == 1);
+	CHECK_FALSE(v.has_thrust());
+	CHECK(v.forces(air, power, v.mass(), 1).jet_thrust == 0);
+	CHECK_FALSE(v.parts[1].reheat);
+	CHECK_FALSE(v.parts[1].burns);
+}
+
+TEST_CASE("aircraft: shared intake capacity follows demand, direct ownership and member boundaries") {
+	Vessel v = jet_plane();
+	v.parts[0].integral_intakes = false;
+	v.parts.push_back(v.parts[1]);
+	v.parts[3].center.x = 2;
+	VesselPart scoop;
+	scoop.parent = 0;
+	scoop.intake = VesselPart::Side;
+	v.parts.push_back(scoop);
+	CHECK(v.inlet(1, 0).supply == 0.25);
+	CHECK(v.inlet(3, 0).supply == 0.25);
+	SUBCASE("only running engines share") {
+		v.parts.push_back(scoop);
+		CHECK(v.inlet(1, 0).supply == 0.5);
+		CHECK(v.inlet(3, 0).supply == 0.5);
+		v.parts[3].running = false;
+		CHECK(v.inlet(1, 0).supply == 1);
+		CHECK(v.inlet(3, 0).supply == 0);
+	}
+	SUBCASE("a side scoop never opens an axial socket") {
+		v.parts[4].parent = 1;
+		CHECK(v.intake_owner(4) == -1);
+		CHECK(v.inlet(3, 0).supply == 0.25);
+	}
+	SUBCASE("a dedicated nose does not top up the other engine") {
+		VesselPart nose;
+		nose.intake = VesselPart::Fixed;
+		nose.parent = 1;
+		v.parts.push_back(nose);
+		CHECK(v.inlet(1, 0).recovery == doctest::Approx(0.95));
+		CHECK(v.inlet(3, 0).recovery == 0.5);
+		v.parts[1].running = false;
+		CHECK(v.inlet(3, 0).supply == 0.5);
+	}
+	SUBCASE("mixed recovery and bypass are weighted by capacity") {
+		VesselPart cone;
+		cone.parent = 0;
+		cone.intake = VesselPart::Adjustable;
+		v.parts.push_back(cone);
+		CHECK(v.inlet(1, 0).supply == 0.75);
+		CHECK(v.inlet(1, 0).recovery == doctest::Approx(0.7));
+		CHECK(v.inlet(3, 0).adjustable == 0.5);
+		v.parts[3].running = false;
+		CHECK(v.inlet(1, 0).recovery == doctest::Approx(1.4 / 1.5));
+		CHECK(v.inlet(1, 0).adjustable == doctest::Approx(1.0 / 1.5));
+		CHECK(v.inlet(1, 2.4).recovery == doctest::Approx((0.90 + 0.46 * 1.44 + 0.20) / 1.5));
+	}
+	SUBCASE("neither legacy nor shared air crosses a docking port") {
+		v.parts[4].member = 2;
+		v.parts[0].member = 2;
+		v.parts[0].integral_intakes = true;
+		CHECK(v.inlet(1, 0).supply == 0);
+		v.parts[3].member = 2;
+		CHECK(v.inlet(3, 0).supply == 0.5);
+		v.parts.pop_back();
+		CHECK(v.inlet(3, 0).supply == 1);
+		CHECK(v.inlet(1, 0).supply == 0);
+	}
 }
 
 TEST_CASE("aircraft: intake supply, direct priority, bypass and drag") {

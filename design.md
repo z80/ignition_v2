@@ -1323,14 +1323,14 @@ The HUD shows the current binding and **CLOSED**, **1–99%** or **FULL** betwee
 
 `test_stock_airbrake_fit` sweeps the panel hulls against the other parts’ collision shapes in 1° steps, checks the aft chute exit paths and measures panel clearance above a flat runway at 5° nose up with fully compressed main struts. This is not a guarantee on uneven terrain or at higher pitch. `test_stock_airbrake_trim` checks power-off trim at 120 m/s and 300 m with gear up. The centre of mass stayed ahead of the main axle at full, quarter and empty tanks. Runway figures are from scripted boosted departures on the 500 m strip, not minimum takeoff distances. All three also completed the two-stop test; the test pilot eases off during the twins’ initial climb to keep the hop low. A10.6 will compare braking performance on the fitted jets.
 
-**A11 — modular jet air intakes (complete through A11.1b; fractional supply next).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. Finish airbrake balancing and combined landing tests before changing the stock airframes.
+**A11 — modular jet air intakes (complete through A11.2; scoop drag and heating next).** Separate the side scoops from the jet fuselage so players fit only the intakes their engines need. Peregrine keeps its familiar outline with a mirrored pair of SI-1s. Raven and Raven Mk II already feed each turbojet through its own adjustable shock cone; neither needs the fuselage scoops. Finish airbrake balancing and combined landing tests before changing the stock airframes.
 
 | Stage | Work and acceptance checks |
 |---|---|
 | A11.0 | **Complete:** saved all three A10.5 blueprints and measured head-on drag, trim, acceleration, speed and fuel use. See matched conditions below. |
 | A11.1a | **Complete:** clean jet fuselage with cylindrical skin, wind mesh and collision shape. Preserved sockets, wall mounting and the original integral-scoop part for existing aircraft. |
 | A11.1b | **Complete:** SI-1 wall scoop with recessed duct, orange lip trim and independent convex hull. Verified mirrored installation, independent removal and blueprint reload. |
-| A11.2 | **Fractional air supply.** Give each intake a capacity. Test direct connections, shared supply, mixed intake types, engine shutdown, insufficient and excess capacity, separation and docking. |
+| A11.2 | **Complete:** SI-1 half units, dedicated and shared supply, capacity-weighted recovery, proportional fuel and thrust. Tested shutdown, starvation, surplus, separation, docking isolation and reload. |
 | A11.3 | **Drag, heating and intake loss.** Use A8.2 analytical inlet and crossflow resistance at each scoop, with separate thermal exposure. Check mirrored moments, asymmetric loss and restored solid drag on disconnected parts. Never charge both solid frontal drag and inlet loss. |
 | A11.4 | **Hangar and flight feedback.** Show jet demand, intake capacity and supply percentage in the hangar. Preview mixed recovery curves at the selected Mach. Warn about insufficient supply in flight only when relevant. No new keys or manual duct routing. |
 | A11.5 | **Stock installations.** Fit two mirrored SI-1s to Peregrine and only the existing nacelle cones to both Ravens. Check wing roots, gear, airbrakes, chute clearances and centre of mass across fuel loads. Leave Skylark unchanged. |
@@ -1379,7 +1379,23 @@ All six runs finished without impact, overheating or fuel exhaustion. Maximum al
 
 **Hangar → Engines.** The 15 kg SI-1 (`intake_side`) mounts on a wall, not a stack socket. For the original Peregrine fit, enable Mirror and place the right scoop 4.70 m forward of the clean tank’s aft socket, on the horizontal side centreline. Both contact hulls match the integral pair. The tank and two scoops together retain the original 275 kg dry mass and price of 390. Mirrored parts move and come off together; place with Mirror off for independent removal.
 
-**Scope.** The installed views are fit checks, not new stock aircraft. The SI-1 currently contributes mass, collision and ordinary mesh resistance. It does not yet supply air. A11.2 replaces the general integral-air fallback for new builds; A11.3 handles open-scoop drag and heating. The A11.0 reference fleet reproduced all six powered runs with the original parts.
+**Scope.** The installed views are fit checks, not new stock aircraft. The SI-1 contributes mass, collision and ordinary mesh resistance. A11.2 adds supply; A11.3 will replace the solid pressure surface of a working scoop with analytical drag and separate thermal exposure. The A11.0 reference fleet reproduced all six powered runs with the original parts.
+
+##### A11.2 — fractional intake capacity and engine air supply (complete)
+
+Each running turbojet demands one unit. An aligned nose intake serves its own engine only, even if that engine stops. Other running jets share the wall intakes on their own docked member. A failed axial joint is not a wall mount. SI-1 is always a wall scoop and cannot open a motor face. No manual duct connections or switches are needed.
+
+Each SI-1 provides 0.5 units on the standard curve. Standard circular, fixed and adjustable intakes each provide one unit. Sum the recovery of each shared intake weighted by its capacity, then divide by the larger of total shared capacity and remaining demand. A shortage reduces thrust and fuel flow together. Surplus cannot multiply rated power. The hangar supply percentage represents capacity, not recovery at the selected Mach.
+
+| SI-1s on a clean single jet | Supply | Dry thrust (kN) | Dry flow (kg/s) | Boosted thrust (kN) | Boosted flow (kg/s) |
+|---|---:|---:|---:|---:|---:|
+| None | 0% | 0 | 0 | 0 | 0 |
+| One | 50% | 20 | 0.625 | 31 | 1.5 |
+| Two or more | 100% | 40 | 1.25 | 62 | 3 |
+
+These are full-throttle, static sea-level values with an aligned afterburner. Core tests cover up to four scoops, mixed curves, separate members, shutdown and loss of the final scoop. `test_modular_intake_supply` checks the dry figures and compares the hangar prediction at 300 m with thrust and actual fuel drain after reloading two, one and zero surviving scoops.
+
+Only the original `jet_fuselage` carries the integral-supply flag. On its member, fitting a separate system replaces the original supply as before. The clean body and bare turbojets never gain free air on removal or reload. Existing custom builds that relied on free air without either the original body or an intake now need an intake.
 
 ### 6.10 Map, manoeuvres and transfers
 

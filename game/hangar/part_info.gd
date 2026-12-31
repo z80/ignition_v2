@@ -45,7 +45,7 @@ var points: Array[Dictionary] = [] ## "name", "kind", "size", "at" (Transform3D)
 
 ## A nacelle keeps its stack axis, even when mounted beside a tank.
 func dual_mount() -> bool:
-	return intake > 0 or id == &"turbojet"
+	return (intake > 0 and not goes_on_walls) or id == &"turbojet"
 
 
 func read(new_id: StringName, new_scene: PackedScene, dimensions := {}) -> bool:
