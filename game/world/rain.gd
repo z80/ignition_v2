@@ -3,6 +3,8 @@ extends MultiMeshInstance3D
 ## place both types in rotating planet axes. The field sets the phase split.
 
 @export var world: IgnWorldView
+var surfaces := preload("res://world/surface_weather.gd").new()
+@onready var _villages := get_node_or_null("../Villages") as Villages
 var active := true
 var intensity := 0.0
 
@@ -34,9 +36,11 @@ func _setting(section: String, key: String) -> void:
 		return
 	_quality = clampi(Settings.get_value("graphics", "precipitation"), 0, LIMITS.size() - 1)
 	set_process(_quality > 0)
+	set_physics_process(_quality > 0)
 	if _quality < 2:
 		world.set_showers(false)
 	if _quality == 0:
+		surfaces.clear(world, _villages, _material)
 		_clear()
 		multimesh = null
 
@@ -52,6 +56,7 @@ func _clear() -> void:
 
 func _exit_tree() -> void:
 	if is_instance_valid(world):
+		surfaces.clear(world, _villages, _material)
 		world.set_showers(false)
 	_clear()
 
@@ -90,16 +95,22 @@ func _prepare(count: int) -> void:
 	multimesh = drops
 
 
+func _physics_process(delta: float) -> void:
+	surfaces.physics(world, delta)
+
+
 func _process(delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	# A dry observer can see a distant shower. Don't gate it on local intensity.
 	var outside := active and camera != null and world.get_reference() in [&"home", &"earth"]
 	world.set_showers(outside and _quality == 2)
-	if not outside:
+	if not outside or world.get_height_of(camera.global_position) > 10000.0:
+		surfaces.clear(world, _villages, _material)
 		_clear()
 		return
 	var eye := camera.global_position
 	var state := world.get_weather(eye)
+	surfaces.update(world, _villages, eye, state, _quality == 2, _material)
 	var total: float = state.get("precipitation", 0.0)
 	if total < 0.003:
 		_clear()
@@ -135,13 +146,18 @@ func _process(delta: float) -> void:
 	var frozen: float = state.snow * exposed
 	var visible_count := roundi(count * pow(amount, 0.7))
 	var flakes := clampi(roundi(visible_count * frozen / amount), 0, visible_count)
+	# Reserve a few of the liquid slots for airborne splash beads, not an extra draw.
+	var spray := 0
+	if surfaces.has_impacts():
+		spray = 3 * floori((visible_count - flakes) / 42.0)
+	_material.set_shader_parameter("spray_count", spray)
+	if flakes > 0 or spray > 0:
+		_material.set_shader_parameter("phase", fposmod(now, 32.0) * TAU / 32.0)
 	global_transform = Transform3D(body, eye)
 	_material.set_shader_parameter("flake_count", flakes)
 	if flakes > 0:
 		_material.set_shader_parameter("snow_offset_m", (_snow_drift - cell).posmod(CELL))
 		_material.set_shader_parameter("up_body", up)
-		# Multiples of a bounded phase keep gusts continuous across the wrap.
-		_material.set_shader_parameter("phase", fposmod(now, 32.0) * TAU / 32.0)
 	if flakes < visible_count:
 		_material.set_shader_parameter("offset_m", (_drift - cell).posmod(CELL))
 		_material.set_shader_parameter("streak_m", (relative * 0.020).limit_length(1.5))
@@ -150,5 +166,10 @@ func _process(delta: float) -> void:
 	multimesh.visible_instance_count = visible_count
 	show()
 	if world.air_effect:
-		world.air_effect.set_precipitation(liquid, frozen)
-	_rain_sound(liquid)
+		# The overhead mask clips the particles individually. Keep the view
+		# through the door, but no local fog or full-volume rain inside.
+		if surfaces.sheltered:
+			world.air_effect.set_precipitation(0.0, 0.0)
+		else:
+			world.air_effect.set_precipitation(liquid, frozen)
+	_rain_sound(liquid * (0.12 if surfaces.sheltered else 1.0))

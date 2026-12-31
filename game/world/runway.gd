@@ -7,6 +7,8 @@ const START := Vector3(0, 0, HALF_LENGTH - 26)
 const WHITE := Color("f1f0dc")
 const AMBER := Color("ffb442")
 
+var skin := MeshInstance3D.new()
+
 
 func _ready() -> void:
 	var slab := BoxShape3D.new()
@@ -28,7 +30,6 @@ func _ready() -> void:
 			_rectangle(surface, side * 16, z, 0.6, 1.2, AMBER)
 	for z in range(-216, 217, 18):
 		_rectangle(surface, 0, z, 0.42, 8, WHITE)
-	var skin := MeshInstance3D.new()
 	var material := StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo = true
 	material.roughness = 0.95

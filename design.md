@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 56**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 57**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -548,7 +548,7 @@ Earth has moving cloud layers with local mist and optional cloud shadows (W1–W
 
 **Flames and smoke** have no depth. The air effect would treat them as if they were as far away as the sky behind them, and hide them. A second small effect, `IgnAirBefore`, therefore keeps the picture from before they are drawn, and they are added again after the air. Both belong into the compositor of a scene.
 
-#### W. Weather and clouds on Earth (W1–W6.4 implemented; W6.5–7 proposed)
+#### W. Weather and clouds on Earth (W1–W6.5 implemented; W6.6–7 proposed)
 
 **First aim:** give the clear sky some life. From the launch pad, see patches of blue between moving white clouds. After launch, look back down at the same cloud banks over the coast. From the Moon, see the larger formations on the sunlit side of Earth. Keep the navigation map clear.
 
@@ -608,7 +608,7 @@ Earth has moving cloud layers with local mist and optional cloud shadows (W1–W
 | **W3. Moving shadows (done)** | Sample the same coverage towards the sun from land and sea. Reduce direct light, not skylight. Check that nearby vessels, people and buildings agree with the ground. |
 | **W4. Volumetric trial (done)** | High adds nearby self-shaded banks. Compared aircraft and rocket passes with W1.5 and W2; retain as opt-in. |
 | **W5. Cost and defaults (done)** | Share half-resolution lighting, skip empty volume slices, stop at opacity and choose preset defaults from measurements. |
-| W6. Local weather | Weather, local precipitation and distant showers are implemented on both Earths. Surface response and storms remain proposals. |
+| W6. Local weather | Weather, local precipitation and distant showers are implemented on both Earths. Wet surfaces and local shelter are in place. Storms remain a proposal. |
 
 **Picture → Clouds** (`graphics/clouds`, section 6.13). Off skips clouds and mist. Simple draws one layer with local mist. Medium adds banks, cirrus and richer lighting. High adds nearby volumetric clouds. Low selects Off, Medium selects Simple and High selects Medium. Volumetric High clouds are opt-in. The choice takes effect immediately and persists across restarts.
 
@@ -675,13 +675,13 @@ The sampled views met the three trial budgets on this card. These are whole-view
 | **W6.2 Rain (done)** | Nearby rain streaks, distance-dependent rain haze, sound and a separate precipitation choice. |
 | **W6.3 Snow (done)** | Slower, drifting flakes and a smooth mixed phase near freezing. No persistent accumulation. |
 | **W6.4 Distant showers (done)** | Localized curtains visible from outside a shower, including from aircraft. |
-| W6.5 Surfaces and shelter | Wet materials, splashes, water ripples and occlusion under roofs and overhangs. |
+| **W6.5 Surfaces and shelter (done)** | Wet materials, splashes, water ripples and occlusion under roofs and overhangs. |
 | W6.6 Storms | Darker cloud banks, lightning and delayed thunder. |
 | W6.7 Cost and defaults | Compare image quality and cost on different GPUs, including heavy showers and fast flight. |
 
 **W6.1.** Use the existing Earth seeds, rotations and simulation clock, not time since loading. A slowly varying moisture field prevents every dense cloud producing rain. A low deck alone can drizzle; a middle bank can rain harder and overlapping banks can give heavy rain. Cirrus never precipitates. Fade each contribution independently through its source layer. Use latitude and height above sea level to estimate the liquid fraction, not the vessel thermal model. W6.3 renders the frozen fraction as snow.
 
-**W6.2.** *Picture → Precipitation* (`graphics/precipitation`) has Off, Simple and High. Start Off during the trial, independently of quality presets, clouds and cloud shadows. Off suppresses both picture and sound, not the underlying weather. Both active modes use localized, depth-tested streaks, distance haze and a rain loop on the Effects bus. High spends more particles on finer, denser streaks. Skip the draw and stop the loop when dry. Keep the map and hangar clear. W6.4 adds distant curtains to High. General roof collision is still deferred.
+**W6.2.** *Picture → Precipitation* (`graphics/precipitation`) has Off, Simple and High. Start Off during the trial, independently of quality presets, clouds and cloud shadows. Off suppresses both picture and sound, not the underlying weather. Both active modes use localized, depth-tested streaks, distance haze and a rain loop on the Effects bus. High spends more particles on finer, denser streaks. Skip the draw and stop the loop when dry. Keep the map and hangar clear. W6.4 adds distant curtains to High. W6.5 adds nearby shelter beneath static roofs and overhangs.
 
 **Checks.** Compare a dry gap, light rain, a dense shower and ascent above it. Test both Earths, cold and non-weather bodies, clock jumps, changes of frame and saved settings. Check GPU cost over Off at 1080p; trial targets are below 0.05 ms dry, 0.5 ms Simple and 1.5 ms High.
 
@@ -712,6 +712,17 @@ Drops and flakes share one draw and one limit: 6,000 instances on Simple, 18,000
 **W6.4 cost.** At 1080p on the RTX 4070 with surface cloud shadows off, High precipitation over Simple cost about 0.83 ms looking towards rain from a dry point and 0.88 ms inside it with Medium clouds. The dry view with High clouds cost about 0.95 ms extra. These are median paired differences over four alternating 36-frame blocks of viewport GPU timing, not isolated shader timings. The inside comparison also includes extra local particles. High pays for finding distant showers even if no drops fall at the camera. Weaker hardware is untested.
 
 ![Simple and High precipitation from the same dry approach to rain and snow](docs/images/showers_w64.jpg)
+
+**W6.5 — Surfaces and shelter (implemented).** Both active Precipitation settings darken exposed soil, sand and rock and change the shine of nearby village roofs, concrete and the runway. Simple also broadens the highlights on water during rain. High adds animated impact rings, short splashes on exposed ground and beads of spray, using a fraction of the existing liquid particle budget. The original launch-site materials return when the film dries or precipitation is switched off. No changes to wheel friction, collisions or flight physics.
+
+- Sample the liquid component at the ground or sea below the camera, not at flight altitude. Blend the current rain with eight samples at 15-second intervals over the previous two minutes, favouring recent rain. The film can last after the last drop; impacts cannot. Loading, jumping the clock or returning to a site does not need a saved wetness map. This is local shading, not a simulation of puddles, flow or ice. The ground response fades between 180 and 650 m; visible ripples fade out by 32 m. Fully frozen precipitation does not add a rain film.
+- A 33 × 33 metre grid follows the camera in a local tangent frame. Downward physics queries find the top of static surfaces and the terrain model supplies missing heights near overhangs and impacts. The grid scrolls as the observer moves and is refreshed in small batches. Test each drop or flake at its own position: an observer inside can see rain beyond the door. Suppress local rain haze and muffle rain audio under cover. The one-metre samples can miss narrow eaves, and the grid takes time to refill after a jump. Moving objects are not general-purpose shelters.
+
+**W6.5 checks.** At the launch site the rain stopped before the film cleared: at 3,240 s the wetness was about 0.51, at 3,300 s about 0.10 and at 3,360 s zero. Checked the original runway material and collision shape, rain and snow on both Earths, walking out through the hangar door, a daylight rock arch and a solid test roof. Isolating the new surface visuals during High rain on the RTX 4070 at full-scale 1080p gave around 0.07–0.11 ms extra viewport GPU time over water. Sand was noisier (about 0.29–0.71 ms in two runs). These are paired block estimates, not a stable budget or measurements of CPU shelter work.
+
+![Runway and view out of the hangar in dry and rainy conditions](docs/images/shelter_w65.jpg)
+
+![High precipitation: splash droplets and expanding rain rings](docs/images/wet_surfaces_w65.webp)
 
 ### 6.6 Terrain: a sphere plus SDF objects
 
@@ -2719,7 +2730,7 @@ Learned so far:
 
 **Done when:** the camera moves from the ground to orbit to the moon without jitter, holes or visible switching, the terrain budget is met, and **you like how it looks**.
 
-**Weather on Earth** (section 6.5): W1 through W5 are complete. Volumetric clouds remain optional. W6.1–4 add a weather field, opt-in rain and snow and distant precipitation curtains. Surfaces and shelter are next (W6.5). Lower-end GPU measurements and later effects are follow-ups, not conditions for M1.
+**Weather on Earth** (section 6.5): W1 through W5 are complete. Volumetric clouds remain optional. W6.1–5 add a weather field, opt-in rain and snow, distant precipitation curtains, wet surfaces and shelter. Storms are next (W6.6). Lower-end GPU measurements and later effects are follow-ups, not conditions for M1.
 
 ### M2. First flight
 

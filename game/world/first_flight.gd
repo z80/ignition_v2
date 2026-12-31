@@ -102,6 +102,10 @@ func _ready() -> void:
 	add_child(blast)
 	_strip.position = Vector3(80, 0.24, 0)
 	tower.get_parent().add_child(_strip)
+	$Rain.surfaces.bind_pavement($LaunchSite/Pad)
+	$Rain.surfaces.bind_pavement($LaunchSite/Road)
+	$Rain.surfaces.bind_pavement($LaunchSite/Hangar/Building)
+	$Rain.surfaces.bind_pavement(_strip.skin)
 	_protect_launch_site()
 	agency.world = world
 	agency.fleet = fleet

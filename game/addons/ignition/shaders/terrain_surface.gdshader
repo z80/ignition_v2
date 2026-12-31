@@ -5,6 +5,7 @@ render_mode cull_back, depth_draw_always, ambient_light_disabled, specular_disab
 #include "planet_water.gdshaderinc"
 #include "ground_materials.gdshaderinc"
 #include "snow_crystals.gdshaderinc"
+#include "wet_surface.gdshaderinc"
 
 uniform vec3 ground_color : source_color = vec3(0.5);
 uniform vec3 dry_color : source_color = vec3(0.5);
@@ -198,6 +199,20 @@ void fragment() {
 	slope -= normal * dot(slope, normal);
 	vec3 slope_normal = normalize(normal - slope);
 
+	// Water collects in the small depressions first. Keep snow, sheltered
+	// cave surfaces and submerged sand out of the rain film.
+	float gloss = 0.0;
+	float splash = 0.0;
+	if (rain_surface.x > 0.0 && distance_here < 650.0 && (!sea || ground_height >= 0.0)) {
+		float exposed = wet_exposure(place, distance_here) * (1.0 - cave.y) * (1.0 - snow_visible);
+		float film = rain_surface.x * exposed * smoothstep(0.08, 0.8, 1.0 - steep);
+		float pool = 1.0 - smoothstep(0.1, 0.85, m.height + 0.3 * grain);
+		gloss = film * (0.06 + 0.19 * pool + 0.58 * rock);
+		surface *= 1.0 - film * (0.31 + 0.16 * shore + 0.08 * pool);
+		slope_normal = normalize(mix(slope_normal, normal, 0.38 * gloss));
+		vec4 hit = rain_hit(rain_plane(pattern, p), rain_surface.y * exposed, pixel, distance_here, 4.0);
+		splash = (hit.w + 0.18 * hit.z) * (1.0 - steep);
+	}
 	float sun_up = dot(up, to_sun);
 	vec3 arriving, from_sky;
 	arriving_light(sun_up, ground_height, arriving, from_sky);
@@ -216,6 +231,14 @@ void fragment() {
 	// Away from the ground by some centimetres, so it casts no stripes of shadow on itself.
 	LIGHT_VERTEX = VERTEX + NORMAL * (0.02 + 0.004 * distance_here);
 	vec3 other = surface * open * from_sky * strength * (0.55 + 0.45 * dot(slope_normal, up));
+	if (gloss > 0.0 || splash > 0.0) {
+		vec3 eye = mat3(INV_VIEW_MATRIX) * VIEW;
+		float facing = clamp(dot(eye, slope_normal), 0.0, 1.0);
+		float fresnel = 0.035 + 0.60 * pow(1.0 - facing, 5.0);
+		float glint = pow(max(dot(normalize(to_sun + eye), slope_normal), 0.0), 90.0);
+		sunlit += arriving * strength * max(sun_up, 0.0) * (gloss * glint * 1.75 + splash * 0.40);
+		other += from_sky * strength * (gloss * fresnel + splash * 0.45);
+	}
 	if (draws_water && ground_height < 0.0) {
 		vec3 direction = mat3(INV_VIEW_MATRIX) * normalize(VERTEX);
 		float deep = -ground_height / mix(1.0, clamp(-dot(up, direction), 0.05, 1.0), 0.3);

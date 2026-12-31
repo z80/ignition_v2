@@ -109,6 +109,9 @@ public:
 	godot::Vector3 get_ground(const godot::Vector3 &point) const;
 	// Local weather, or an empty dictionary on bodies without weather.
 	godot::Dictionary get_weather(const godot::Vector3 &point) const;
+	godot::Vector2 get_surface_weather(const godot::Vector3 &point) const;
+	bool has_overhangs_near(const godot::Vector3 &point, double reach) const;
+	void set_surface_weather(const godot::Vector4 &response, const godot::Ref<godot::Texture2D> &cover, const godot::Transform3D &to_cover);
 	// Distance to the ground in a direction, or -1. For clicking into the landscape.
 	double get_cave_darkness(const godot::Vector3 &point) const;
 	double look_for_ground(const godot::Vector3 &from, const godot::Vector3 &direction) const;
@@ -176,9 +179,15 @@ private:
 		std::unique_ptr<TerrainView> terrain;
 		std::unique_ptr<SurfaceView> surface;
 		bool terrain_shown = false;
+		bool wet = false;
 		std::vector<ign::TerrainStamp> dug;
 	};
 
+	struct Weather {
+		float temperature, moisture, amount, rain;
+	};
+	bool has_weather() const;
+	Weather weather_at(const ign::Vec3 &at, double time) const;
 	void definition_changed();
 	void apply_dug(Drawn &d);
 	void rebuild();

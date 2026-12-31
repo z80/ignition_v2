@@ -13,6 +13,7 @@ static var _solids: Dictionary[Mesh, Shape3D] = {}
 
 var snow := 0.0 ## 0 to 1, see [method get_snow].
 
+var _film := 0.0
 var _body: StaticBody3D
 var _steps: Array[Callable] = [] ## One in each picture, so that no one takes long.
 
@@ -82,6 +83,15 @@ func _add_box(size: Vector3, place: Transform3D) -> void:
 	_add_shape(box, place)
 
 
+func set_rain_film(amount: float) -> void:
+	if is_equal_approx(amount, _film):
+		return
+	_film = amount
+	for item in get_children():
+		if item is MultiMeshInstance3D and item.material_override == LOOK:
+			item.set_instance_shader_parameter(&"rain_film", amount)
+
+
 ## `entries`: a place and a colour with random numbers for each.
 func _add_group(mesh: Mesh, entries: Array, look: Material) -> MultiMeshInstance3D:
 	var group := MultiMesh.new()
@@ -97,6 +107,7 @@ func _add_group(mesh: Mesh, entries: Array, look: Material) -> MultiMeshInstance
 	out.material_override = look
 	if look == LOOK:
 		out.set_instance_shader_parameter(&"snow", snow)
+		out.set_instance_shader_parameter(&"rain_film", _film)
 	add_child(out)
 	return out
 

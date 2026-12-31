@@ -243,6 +243,28 @@ func test_clouds_alone_survive_restart() -> void:
 	check_equal(Graphics.get_preset(), -1, "Simple with otherwise High settings is custom")
 
 
+func test_wet_pavement_restores_dry_materials() -> void:
+	var rain = scene.get_node("Rain")
+	var skin: MeshInstance3D = scene._strip.skin
+	var concrete: MeshInstance3D = scene.get_node("LaunchSite/Pad")
+	var original := skin.get_active_material(0)
+	var paint := concrete.get_active_material(2)
+	var solid: Shape3D = scene._strip.get_child(0).shape
+	world.place(&"home", 7.215, -177.36, 2.0)
+	world.time_days = 20988.0 / 86400.0
+	Settings.set_value("graphics", "precipitation", 2)
+	var eye := Vector3.ZERO
+	rain.surfaces.update(world, null, eye, world.get_weather(eye), true, rain._material)
+	check(skin.get_active_material(0) is ShaderMaterial, "runway wet overlay")
+	check(concrete.get_active_material(0) is ShaderMaterial, "pad concrete responds")
+	check_equal(concrete.get_active_material(2), paint, "pad markings unchanged")
+	check_equal(skin.mesh.surface_get_material(0), original, "shared mesh unchanged")
+	check_equal(scene._strip.get_child(0).shape, solid, "no change to wheel contact")
+	Settings.set_value("graphics", "precipitation", 0)
+	check_equal(skin.get_active_material(0), original, "Off restores the dry runway immediately")
+	check_equal(concrete.get_surface_override_material(0), null, "pad override cleared")
+
+
 func test_rain_settings_survive_restart() -> void:
 	var rain = scene.get_node("Rain")
 	check(not rain.is_processing() and not rain.visible, "rain starts Off")

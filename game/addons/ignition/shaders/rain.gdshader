@@ -3,11 +3,14 @@ render_mode unshaded, blend_add, cull_disabled, depth_draw_never, skip_vertex_tr
 
 // Local 32 m cell in planet axes. Recycling takes place beyond the visible
 // sphere, not in front of the camera. Do not use TIME: pausing freezes both phases.
+#include "rain_cover.gdshaderinc"
+
 uniform vec3 offset_m;
 uniform vec3 streak_m;
 uniform float daylight;
 uniform float strength;
 uniform int flake_count;
+uniform int spray_count;
 uniform vec3 snow_offset_m;
 uniform vec3 up_body;
 uniform float phase;
@@ -45,6 +48,24 @@ void vertex() {
 		vec2 face = VERTEX.xy * vec2(1.0, 0.72 + 0.24 * cos(angles.y));
 		VERTEX = centre + vec3(mat2(vec2(c, s), vec2(-s, c)) * face * width, 0.0);
 		opacity = (0.54 + 0.38 * variation.z) * min(1.0, size / width);
+	} else if (INSTANCE_ID < flake_count + spray_count && has_roof_map) {
+		// Three short ballistic arcs per impact. The topmost surface catches
+		// the drops, so a roof cannot create splashes on the floor beneath it.
+		flake = 2.0;
+		uint group_id = uint(INSTANCE_ID - flake_count) / 3u;
+		float clock = phase * (48.0 / TAU) + distribution(group_id).z;
+		float age = fract(clock) * 2.5;
+		vec3 scatter = distribution(group_id + 317u * (uint(floor(clock)) % 48u));
+		vec2 xz = (scatter.xy - 0.5) * 16.0;
+		float floor_y = textureLod(roof_map, xz / 33.0 + 0.5, 0.0).r;
+		vec3 eye = (to_roof * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
+		float arc = 4.0 * age * max(0.0, 1.0 - age);
+		vec3 bead = vec3(xz.x, floor_y + 0.012 + arc * (0.035 + 0.09 * seed.y), xz.y);
+		bead.xz += (seed.xz - 0.5) * age * 0.25;
+		centre = mat3(VIEW_MATRIX) * transpose(mat3(to_roof)) * (bead - eye);
+		float width = max(0.008, 2.5 * pixel_scale * abs(centre.z));
+		VERTEX = centre + vec3(VERTEX.xy * width, 0.0);
+		opacity = 0.60 * arc * min(1.0, 0.015 / width) * (1.0 - smoothstep(6.0, 8.0, length(xz)));
 	} else {
 		flake = 0.0;
 		centre = view * (mod(seed * 32.0 + offset_m, vec3(32.0)) - 16.0);
@@ -56,6 +77,10 @@ void vertex() {
 		opacity = (0.14 + seed.y * 0.15) * min(1.0, 0.020 / width);
 	}
 	float distance_m = length(centre);
+	// Use the particle position, not the eye. Rain remains visible beyond a doorway.
+	if (flake < 1.5) {
+		opacity *= rain_exposure(CAMERA_POSITION_WORLD + mat3(INV_VIEW_MATRIX) * centre, 0.0);
+	}
 	opacity *= strength * smoothstep(0.65, 1.7, distance_m) * (1.0 - smoothstep(9.0, 15.0, distance_m));
 }
 

@@ -3,6 +3,7 @@ shader_type spatial;
 render_mode blend_mix, cull_front, depth_draw_always, ambient_light_disabled, specular_disabled, fog_disabled;
 
 #include "planet_water.gdshaderinc"
+#include "wet_surface.gdshaderinc"
 
 uniform sampler2D depth_buffer : hint_depth_texture, repeat_disable, filter_nearest;
 uniform vec3 origin_pattern; // Origin of the world in the axes of the planet, repeats every 4096 m.
@@ -105,15 +106,29 @@ void fragment() {
 	slope = slope * to_body;
 	slope -= normal * dot(slope, normal);
 	slope *= smoothstep(0.0, 1.5, deep);
-	vec3 wave_normal = normalize(normal - slope);
 	float rough = mix(0.004, WAVES, hidden);
+	float splash = 0.0;
+	if (rain_surface.y > 0.0 && t < 650.0) {
+		float rain = rain_surface.y * wet_exposure(eye + direction * t, t);
+		// Fine impacts broaden highlights even when individual rings are subpixel.
+		rough += 0.018 * rain;
+		vec3 pole = to_body * normal;
+		vec4 ring = rain_hit(rain_plane(where, pole), rain, pixel, t, 2.0);
+		vec3 axis = abs(pole);
+		vec3 ripple = axis.y >= max(axis.x, axis.z) ? vec3(ring.x, 0.0, ring.y) :
+				(axis.x > axis.z ? vec3(0.0, ring.xy) : vec3(ring.xy, 0.0));
+		ripple = ripple * to_body;
+		slope += 0.45 * (ripple - normal * dot(ripple, normal));
+		splash = 0.19 * ring.z + 0.60 * ring.w;
+	}
+	vec3 wave_normal = normalize(normal - slope);
 
 	float foam_line = sin(deep * 5.0 + moment * 1.3 + 6.0 * noise_slope(where / 8.0, 511).x);
 	float foam = smoothstep(1.1, 0.1, deep) * smoothstep(0.2, 0.9, foam_line * 0.5 + noise_slope(where / 0.5, 8191).x) * smoothstep(0.6, 0.05, pixel);
 
 	vec3 from_sun, other;
 	float cover;
-	shade_water(normal, wave_normal, direction, deep, rough, max(foam, 0.0), from_sun, other, cover);
+	shade_water(normal, wave_normal, direction, deep, rough, max(foam, splash), from_sun, other, cover);
 	sunlit = from_sun * cloud_light(normal, 0.0, pixel);
 	under_lamps = vec3(0.02, 0.03, 0.04);
 	ALBEDO = vec3(1.0);

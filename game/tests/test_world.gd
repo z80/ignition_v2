@@ -188,6 +188,75 @@ func test_snow_on_both_earths() -> void:
 	check_near(mix.rain + mix.snow, cold.snow, 0.0001, "snow replaces rain on real Earth")
 
 
+func test_wet_surfaces_follow_rain_history() -> void:
+	world.place(&"home", 7.215, -177.36, 0.0)
+	world.time_days = 20988.0 / 86400.0
+	var soaking := world.get_surface_weather(Vector3.ZERO)
+	check(soaking.x > 0.9 and soaking.x <= 1.0, "wet ground under shower")
+	check_near(soaking.y, world.get_weather(Vector3.ZERO).rain, 0.0001, "liquid drives impacts")
+	var film := 1.0
+	for t in [3240, 3270, 3300, 3360]:
+		world.time_days = t / 86400.0
+		var surface := world.get_surface_weather(Vector3.ZERO)
+		check_equal(surface.y, 0.0, "no splashes between showers")
+		check(surface.x >= 0.0 and surface.x < film, "drying in a gap")
+		film = surface.x
+	check_equal(film, 0.0, "dry after two minutes")
+	world.cloud_quality = 0
+	world.time_days = 20988.0 / 86400.0
+	var shift := Vector3(214, 440, 77)
+	world.move_origin(shift)
+	check(world.get_surface_weather(-shift).is_equal_approx(soaking), "rewind and translate the origin")
+	world.place(&"home", 60.858674185, -160.62499294, 3.0)
+	world.time_days = 21708.0 / 86400.0
+	check_equal(world.get_surface_weather(Vector3.ZERO), Vector2.ZERO, "no rain film under snow")
+	world.place(&"rust", 0.0, 0.0, 0.0)
+	check_equal(world.get_surface_weather(Vector3.ZERO), Vector2.ZERO, "no weather on Mars")
+	world.body = &"earth"
+	world.system = REAL
+	world.place(&"earth", 0.0, 12.0, 1.7)
+	world.time_days = 160140.0 / 86400.0
+	check(world.get_surface_weather(Vector3.ZERO).x > 0.8, "rain film on real Earth")
+
+
+func test_rain_shelter_columns() -> void:
+	var surfaces := preload("res://world/surface_weather.gd").new()
+	var material := ShaderMaterial.new()
+	world.place(&"home", 7.215, -177.36, 0.0)
+	world.time_days = 20988.0 / 86400.0
+	var roof := StaticBody3D.new()
+	var collision := CollisionShape3D.new()
+	var slab := BoxShape3D.new()
+	slab.size = Vector3(10.0, 0.4, 10.0)
+	collision.shape = slab
+	roof.add_child(collision)
+	roof.position = Vector3.UP * 5.0
+	world.add_child(roof)
+	await tree.physics_frame
+	await tree.physics_frame
+	var eye := Vector3.UP * 1.8
+	surfaces.update(world, null, eye, world.get_weather(eye), true, material)
+	for i in 16:
+		surfaces.physics(world, 1.0 / 60.0)
+	surfaces.update(world, null, eye, world.get_weather(eye), true, material)
+	check(surfaces.sheltered, "solid roof blocks rain")
+	eye.x = 3.0
+	surfaces.update(world, null, eye, world.get_weather(eye), true, material)
+	check(surfaces.sheltered, "walking under the roof preserves the sampled cover")
+	eye.x = 8.0
+	surfaces.update(world, null, eye, world.get_weather(eye), true, material)
+	check(not surfaces.sheltered, "rain outside the roof")
+	roof.free()
+	world.place(&"home", 7.2432, -177.5265, 1.7)
+	world.time_days = 20952.0 / 86400.0
+	eye = Vector3.UP * (4.0 - world.get_height())
+	check(world.get_cave_darkness(eye) < 0.01, "arch is open to daylight")
+	surfaces.update(world, null, eye, world.get_weather(eye), true, material)
+	check(surfaces.sheltered, "the rock arch still keeps out rain")
+	surfaces.clear(world, null, material)
+	check(not surfaces.sheltered and surfaces.response == Vector4.ZERO, "Off clears all effects")
+
+
 func test_day_and_night() -> void:
 	world.place(&"home", 0.0, 0.0, 1.7)
 	var highest := -90.0

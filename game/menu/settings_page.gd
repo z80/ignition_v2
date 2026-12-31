@@ -150,7 +150,7 @@ func _show_picture() -> void:
 	var cloud_shadows := _switch("Cloud shadows", "graphics", "cloud_shadows", "Moving shade on land and water. Requires clouds; uses extra GPU time.")
 	cloud_shadows.disabled = Settings.get_value("graphics", "clouds") == 0
 	_choice("Precipitation", "graphics", "precipitation", [["Off", 0], ["Simple", 1], ["High", 2]],
-		"Rain and snow on Earth. High adds distant showers and more particles. Independent of cloud quality.")
+		"Rain, snow and wet surfaces. High adds distant showers, splashes and water ripples.")
 	_choice("Landscape", "graphics", "landscape", [["Coarse", 0], ["Medium", 1], ["Fine", 2]])
 	_choice("Plants and stones", "graphics", "plants", [["Near", 0], ["Medium", 1], ["Far", 2]])
 	_switch("Full screen", "graphics", "fullscreen")

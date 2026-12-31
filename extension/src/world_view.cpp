@@ -344,6 +344,7 @@ void IgnWorldView::rebuild() {
 					if (old.terrain && old.id == b.id && old.terrain->get_terrain().radius == b.radius) {
 						d.terrain = std::move(old.terrain);
 						d.ground_material = old.ground_material;
+						d.wet = old.wet;
 						d.terrain->change(shape);
 						if (!d.has_air) {
 							d.ground_material->set_shader_parameter("air_thickness", 0.0);
@@ -789,25 +790,19 @@ ign::Vec3 IgnWorldView::to_planet(const Vector3 &point) const {
 	return turning ? p : star_system->core().orientation(reference, clock.time()).conjugate() * p;
 }
 
-// Visual weather only. Sample the vertical column in rotating planet axes, not
-// the sunward shadow ray. Always include both rain sources, even with clouds Off.
-Dictionary IgnWorldView::get_weather(const Vector3 &point) const {
-	Dictionary result;
-	if (bodies.empty()) {
-		return result;
-	}
-	const Drawn &d = bodies[reference];
-	if (!d.has_air || (d.id != "home" && d.id != "earth")) {
-		return result;
-	}
-	const ign::Vec3 at = to_planet(point);
-	const double radius = d.air.air.radius;
+bool IgnWorldView::has_weather() const {
+	return !bodies.empty() && bodies[reference].has_air && (bodies[reference].id == "home" || bodies[reference].id == "earth");
+}
+
+// Both local precipitation and recent rain sample the same rotating column.
+// Evaluating another time here never rewinds the world or refreshes its geometry.
+IgnWorldView::Weather IgnWorldView::weather_at(const ign::Vec3 &at, double time) const {
+	const double radius = bodies[reference].air.air.radius;
 	const double height = (at.length() - radius) * 0.001;
-	const double time = clock.time();
 	const Vector3 up = to_godot(at.normalized());
 	AirForDrawing weather;
 	weather.air.radius = radius;
-	set_cloud_layers(weather, **d.atmosphere, Basis(), time, 2);
+	set_cloud_layers(weather, **bodies[reference].atmosphere, Basis(), time, 2);
 	const CloudLayer &low = weather.layers[0], &bank = weather.layers[1];
 	const auto source = [&](const CloudLayer &layer) -> float {
 		if (layer.height_km <= 0.0 || height >= layer.height_km) {
@@ -825,16 +820,69 @@ Dictionary IgnWorldView::get_weather(const Vector3 &point) const {
 	const float amount = wet * (0.30f * drizzle + 0.70f * shower);
 	// Latitude and altitude proxy in degrees C, deliberately separate from vessel heating.
 	const float temperature = 26.0f - 48.0f * up.y * up.y - 6.5f * float(height);
-	result["temperature_c"] = temperature;
-	result["moisture"] = moisture;
-	result["precipitation"] = amount;
-	// Partition one shower. The two phases never double the precipitation.
-	const float liquid = amount * Math::smoothstep(-1.0f, 2.0f, temperature);
-	result["rain"] = liquid;
-	result["snow"] = amount - liquid;
+	return { temperature, moisture, amount, amount * Math::smoothstep(-1.0f, 2.0f, temperature) };
+}
+
+Dictionary IgnWorldView::get_weather(const Vector3 &point) const {
+	Dictionary result;
+	if (!has_weather()) {
+		return result;
+	}
+	const ign::Vec3 at = to_planet(point);
+	const Weather sample = weather_at(at, clock.time());
+	result["temperature_c"] = sample.temperature;
+	result["moisture"] = sample.moisture;
+	result["precipitation"] = sample.amount;
+	result["rain"] = sample.rain;
+	result["snow"] = sample.amount - sample.rain;
 	// Wrap before converting to float, otherwise drops jump by half a metre on real Earth.
 	result["cell_position"] = Vector3(std::fmod(at.x, 32.0), std::fmod(at.y, 32.0), std::fmod(at.z, 32.0));
 	return result;
+}
+
+// Sample at a surface point, not at aircraft altitude. x: film, y: current rain.
+// A short weighted history makes drying independent of frame rate, loading and time warp.
+Vector2 IgnWorldView::get_surface_weather(const Vector3 &point) const {
+	if (!has_weather()) {
+		return Vector2();
+	}
+	const ign::Vec3 at = to_planet(point);
+	const double time = clock.time();
+	const Weather now = weather_at(at, time);
+	if (now.temperature <= -1.0f) {
+		return Vector2();
+	}
+	float stored = 0.0f;
+	for (int i = 1; i <= 8; ++i) {
+		stored += (9 - i) * weather_at(at, time - 15.0 * i).rain;
+	}
+	const float film = 1.0f - std::exp(-3.2f * now.rain - 4.5f * stored / 36.0f);
+	return Vector2(film, now.rain);
+}
+
+bool IgnWorldView::has_overhangs_near(const Vector3 &point, double reach) const {
+	return !bodies.empty() && bodies[reference].terrain &&
+			bodies[reference].terrain->get_terrain().has_overhangs(to_planet(point), reach);
+}
+
+// Runtime uniforms belong to the current world's material instances only.
+void IgnWorldView::set_surface_weather(const Vector4 &response, const Ref<Texture2D> &cover, const Transform3D &to_cover) {
+	for (int i = 0; i < int(bodies.size()); ++i) {
+		Drawn &d = bodies[i];
+		const bool enabled = i == reference && has_weather() && response.x > 0.0;
+		if (!enabled && !d.wet) {
+			continue;
+		}
+		d.wet = enabled;
+		for (const Ref<ShaderMaterial> &material : { d.ground_material, d.sea_material }) {
+			if (material.is_valid()) {
+				material->set_shader_parameter("rain_surface", enabled ? response : Vector4());
+				material->set_shader_parameter("roof_map", enabled ? cover : Ref<Texture2D>());
+				material->set_shader_parameter("has_roof_map", enabled && cover.is_valid());
+				material->set_shader_parameter("to_roof", to_cover);
+			}
+		}
+	}
 }
 
 Vector3 IgnWorldView::get_ground(const Vector3 &point) const {
@@ -1411,6 +1459,9 @@ void IgnWorldView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_solid_near", "node"), &IgnWorldView::is_solid_near);
 	ClassDB::bind_method(D_METHOD("follow", "vessel"), &IgnWorldView::follow);
 	ClassDB::bind_method(D_METHOD("set_showers", "enabled"), &IgnWorldView::set_showers);
+	ClassDB::bind_method(D_METHOD("get_surface_weather", "point"), &IgnWorldView::get_surface_weather);
+	ClassDB::bind_method(D_METHOD("set_surface_weather", "response", "cover", "to_cover"), &IgnWorldView::set_surface_weather);
+	ClassDB::bind_method(D_METHOD("has_overhangs_near", "point", "reach"), &IgnWorldView::has_overhangs_near);
 	ClassDB::bind_method(D_METHOD("get_weather", "point"), &IgnWorldView::get_weather);
 	ClassDB::bind_method(D_METHOD("get_time_seconds"), &IgnWorldView::get_time_seconds);
 	ClassDB::bind_method(D_METHOD("get_place_transform", "latitude", "longitude", "height", "heading"), &IgnWorldView::get_place_transform);

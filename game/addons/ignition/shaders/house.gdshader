@@ -8,7 +8,8 @@ render_mode cull_back, diffuse_lambert;
 uniform float dark = 0.0; // 0: day, 1: night. Then there is light in the windows.
 uniform float light = 1.0; // Of the lamps. Less at night, when the eye is used to the dark.
 uniform float sunshine = 0.0; // 0 to 1: the mirrors of a solar tower heat its top.
-instance uniform float snow = 0.0; // 0 to 1: how much of it lies on roofs.
+instance uniform float snow = 0.0; // Keep the same slot as christmas_spruce.gdshader.
+instance uniform float rain_film = 0.0;
 
 varying vec4 own;
 varying vec3 fixed_color;
@@ -123,6 +124,12 @@ void fragment() {
 	} else if (paint == 16) {
 		rough = 0.16;
 		shine = 0.85;
+	}
+	if (rain_film > 0.0 && paint != 4 && paint != 6 && paint != 12 && paint < 14) {
+		float wet = rain_film * smoothstep(0.1, 0.75, up) * (1.0 - snow);
+		color *= 1.0 - 0.30 * wet;
+		rough = mix(rough, 0.22, wet);
+		shine = mix(shine, 0.7, wet);
 	}
 	if (snow > 0.0 && paint != 4 && paint != 6 && paint != 12 && paint < 14) {
 		// It lies on everything that is not too steep, thin at the edges.
