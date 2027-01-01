@@ -51,6 +51,16 @@ ign::System IgnSystemDef::build(PackedStringArray *problems) const {
 				continue;
 			}
 			const String name = def->get_id();
+			if (problems && def->get_terrain().is_valid()) {
+				const auto rules = def->get_terrain()->get_scatters();
+				for (int j = 0; j < rules.size(); ++j) {
+					const Ref<IgnTerrainScatter> rule = rules[j];
+					if (rule.is_valid() && rule->get_enabled() && rule->get_share() > 0.0 &&
+							rule->get_kind() == static_cast<int>(ign::TerrainStamp::Kind::Village) && !rule->settlement_weights().probabilities()) {
+						report(vformat("'%s' scatter %d skipped: settlement weights must be finite and nonnegative, with at least one positive weight.", name, j));
+					}
+				}
+			}
 			if (!name.is_empty() && !(name.is_valid_ascii_identifier() && name == name.to_lower())) {
 				report(vformat("'%s' is not a permanent name: use only a-z, 0-9 and _.", name));
 			}

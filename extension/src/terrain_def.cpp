@@ -161,6 +161,20 @@ void IgnTerrainStamp::_bind_methods() {
 	IGN_BIND(IgnTerrainStamp, Variant::OBJECT, cave_settings, PROPERTY_HINT_RESOURCE_TYPE, "IgnCaveSettings");
 }
 
+ign::SettlementWeights IgnTerrainScatter::settlement_weights() const {
+	return { { hamlet_weight, small_village_weight, standard_village_weight, large_village_weight, small_town_weight } };
+}
+
+Dictionary IgnTerrainScatter::get_settlement_probabilities() const {
+	Dictionary out;
+	if (const auto p = settlement_weights().probabilities()) {
+		for (int i = 0; i < Weights::Count; ++i) {
+			out[Weights::names[i]] = (*p)[i];
+		}
+	}
+	return out;
+}
+
 ign::TerrainScatter IgnTerrainScatter::to_core() const {
 	ign::TerrainScatter out;
 	out.kind = static_cast<ign::TerrainStamp::Kind>(kind);
@@ -172,6 +186,9 @@ ign::TerrainScatter IgnTerrainScatter::to_core() const {
 	out.highest = highest_ground;
 	out.farthest = farthest_from_equator;
 	out.industry = industry;
+	out.village_density_multiplier = village_density_multiplier;
+	out.village_attempt_limit = village_attempt_limit;
+	out.settlement_weights = settlement_weights();
 	out.mask = region_mask(region_latitude, region_longitude, region_inner, region_outer, outside_weight, boundary_warp);
 	out.roughness = roughness;
 	out.seed = static_cast<uint32_t>(seed);
@@ -196,7 +213,17 @@ void IgnTerrainScatter::_bind_methods() {
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, lowest_ground, PROPERTY_HINT_RANGE, "-100000,100000,1,suffix:m");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, highest_ground, PROPERTY_HINT_RANGE, "-100000,100000,1,suffix:m");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, farthest_from_equator, PROPERTY_HINT_RANGE, "0,90,0.1,degrees");
+	ADD_GROUP("Villages", "");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, industry, PROPERTY_HINT_RANGE, "0,1,0.01");
+	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, village_density_multiplier, PROPERTY_HINT_RANGE, "0,10,0.01,or_greater");
+	IGN_BIND(IgnTerrainScatter, Variant::INT, village_attempt_limit, PROPERTY_HINT_RANGE, "0,10000,1,or_greater");
+	ADD_GROUP("Settlement Weights", "");
+	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, hamlet_weight, PROPERTY_HINT_RANGE, "0,100,0.01,or_greater");
+	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, small_village_weight, PROPERTY_HINT_RANGE, "0,100,0.01,or_greater");
+	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, standard_village_weight, PROPERTY_HINT_RANGE, "0,100,0.01,or_greater");
+	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, large_village_weight, PROPERTY_HINT_RANGE, "0,100,0.01,or_greater");
+	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, small_town_weight, PROPERTY_HINT_RANGE, "0,100,0.01,or_greater");
+	ClassDB::bind_method(D_METHOD("get_settlement_probabilities"), &IgnTerrainScatter::get_settlement_probabilities);
 	ADD_GROUP("Region", "");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, region_latitude, PROPERTY_HINT_RANGE, "-90,90,0.1,degrees");
 	IGN_BIND(IgnTerrainScatter, Variant::FLOAT, region_longitude, PROPERTY_HINT_RANGE, "-180,180,0.1,degrees");
@@ -305,6 +332,13 @@ Array IgnTerrainDef::get_villages(double radius_km) const {
 		village["size"] = s.size;
 		village["seed"] = static_cast<int64_t>(s.seed);
 		village["houses"] = static_cast<int>(p.village->houses.size());
+		if (s.settlement) {
+			const auto &request = *s.settlement;
+			village["requested_category"] = ign::SettlementWeights::names[request.category];
+			village["requested_homes"] = request.homes;
+			village["requested_clusters"] = request.clusters;
+			village["requested_span_m"] = request.span_m;
+		}
 		out.push_back(village);
 	}
 	return out;

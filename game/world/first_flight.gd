@@ -1598,6 +1598,8 @@ func _update_words() -> void:
 			_hint.text += ("   " if _hint.text != "" else "") + "%s: finish the mission" % Actions.label(&"finish_mission")
 	if _can_talk() and is_instance_valid(_talk_target) and _talk_target.can_talk():
 		_hint.text += ("   " if _hint.text != "" else "") + "%s: Talk" % Actions.label(&"talk")
+		if not _talk_target.given_name.is_empty():
+			_hint.text += " to " + _talk_target.given_name
 
 
 ## Quietly in space. In the air the engines and the wind are enough.

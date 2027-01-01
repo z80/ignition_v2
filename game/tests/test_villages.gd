@@ -48,8 +48,175 @@ func _visit(x: float, z: float) -> Village:
 	world.move_origin(player.global_position)
 	player.global_position = world.get_ground(player.global_position) + world.get_vertical(player.global_position) * 0.1
 	player.velocity = Vector3.ZERO
-	await _wait(func() -> bool: return people.village == village and world.is_solid_near(player), 600)
+	await _wait(func() -> bool: return people.village == village and people.population_ready() and world.is_solid_near(player), 1800)
 	return village
+
+
+## V1 covers catalogue entries, not just the models already present in the scene.
+func test_village_roster_catalogue() -> void:
+	var catalogue := VillageRoster.Catalogue.RESIDENTS
+	var styles := VillageRoster.Catalogue.HAIRSTYLES
+	check_equal(styles.size(), 25, "original styles and H2-H9")
+	for preview: String in Figure.HAIR_PREVIEWS:
+		check(preview in styles, "included: " + preview)
+	for fox in [false, true]:
+		var existing := VillageRoster.build(42, false, fox, 1000)
+		check_equal(existing.size(), 94 if fox else 125, "complete resident pools")
+		for item in existing:
+			check(ResourceLoader.exists(item.summer), item.id + ": summer")
+			check((Figure.ANIMAL_PREVIEW.get(item.model) == "fox" or item.model.begins_with("fox_")) == fox, item.id + ": model in correct pool")
+			for coat: String in catalogue[item.id].coats:
+				var path := VillageRoster.outfit_path(item.id, true, coat)
+				check(ResourceLoader.exists(path), item.id + ": winter " + coat)
+				check_equal(path, Figure.get_villager_path(item.model, true, coat) if not fox else
+					Figure.FOLDER + item.id + Figure._outfit_suffix(item.model, true, coat) + ".glb", "same winter model")
+		var group := VillageRoster.build(42, false, fox, 1000, true)
+		var counts := {}
+		var men := 0
+		for item in group:
+			check(item.id.begins_with("fox/" if fox else "village/"), "correct pool " + item.id)
+			check(item.ready and not item.summer.is_empty() and not item.winter.is_empty(), "both seasons available")
+			if item.sex == "f":
+				counts[item.hair] = counts.get(item.hair, 0) + 1
+			else:
+				men += 1
+		check_equal(men, 19 if fox else 50, "male population target")
+		for style: String in styles:
+			check_equal(counts.get(style, 0), VillageRoster.Catalogue.WOMEN_PER_STYLE, "style coverage: " + style)
+	check(VillageRoster.build(42, false, false, 0).is_empty(), "empty request")
+
+
+func test_village_roster_names() -> void:
+	for fox in [false, true]:
+		for cold in [false, true]:
+			var rules := VillageRoster.FOX if fox else (VillageRoster.COLD if cold else VillageRoster.TEMPERATE)
+			var totals := {}
+			for village_seed in 100:
+				var full := VillageRoster.build(village_seed, cold, fox, 1000, true)
+				var sample := VillageRoster.build(village_seed, cold, fox, 32, true)
+				check_equal(sample, full.slice(0, 32), "same seed and stable prefix")
+				var names := {}
+				var ids := {}
+				var valid := true
+				for person in full:
+					names[person.name.to_lower()] = true
+					ids[person.id] = true
+					valid = valid and person.region in rules and not person.name.is_empty()
+				check(valid and full.size() == (94 if fox else 125), "only eligible regional names")
+				check(names.size() == full.size() and ids.size() == full.size(), "no duplicate names or residents")
+				for person in sample:
+					totals[person.region] = totals.get(person.region, 0) + 1
+			for region in rules:
+				check_near(totals.get(region, 0) / 32.0, rules[region], 3.0, "regional mix: " + region)
+		var warm := VillageRoster.build(17, false, fox, 32, true)
+		var winter := VillageRoster.build(17, true, fox, 32, true)
+		var other := VillageRoster.build(18, false, fox, 32, true)
+		check(warm != other, "different seeds vary the roster")
+		for i in warm.size():
+			check(warm[i].id == winter[i].id and warm[i].coat == winter[i].coat, "names independent of model and coat")
+		if fox:
+			check_equal(warm, winter, "fox names do not depend on climate")
+
+
+func test_settlement_density() -> void:
+	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
+	var terrain := home.terrain.duplicate() as IgnTerrainDef
+	var rules := terrain.scatters.duplicate()
+	var index := rules.find_custom(func(rule: IgnTerrainScatter) -> bool: return rule.kind == 8) # Village
+	check(index >= 0, "home has a village rule")
+	if index < 0:
+		return
+	var rule := rules[index].duplicate() as IgnTerrainScatter
+	rules[index] = rule
+	terrain.scatters = rules
+	check_equal(IgnTerrainScatter.new().village_density_multiplier, 1.0, "unconfigured density")
+	check_equal(rule.village_density_multiplier, 3.0, "home density")
+	check_equal(rule.village_attempt_limit, 4500, "home budget per size")
+	var expanded := terrain.get_villages(home.radius_km)
+	check_equal(expanded, home.terrain.get_villages(home.radius_km), "repeatable placement")
+	rule.village_attempt_limit = 1500
+	var clipped := terrain.get_villages(home.radius_km)
+	check(expanded.size() > clipped.size(), "home goes beyond the old ceiling")
+	rule.village_attempt_limit = 4500
+	rule.village_density_multiplier = 1.0
+	var baseline := terrain.get_villages(home.radius_km)
+	check_equal(baseline.size(), 238, "original home placement at 1x")
+	check_equal(terrain.get_works(home.radius_km).size(), 302, "original industry at 1x")
+	check(clipped.size() > baseline.size(), "old ceiling still permits additional sites")
+	rule.village_attempt_limit = 1500
+	check_equal(terrain.get_villages(home.radius_km), baseline, "larger budget alone does not change 1x")
+	rule.village_density_multiplier = 0.0
+	var manual := terrain.get_villages(home.radius_km)
+	check_equal(manual.size(), 2, "zero density leaves only hand-placed villages")
+	for site in manual:
+		check(site in baseline and site in expanded, "manual site stays fixed")
+	rule.village_density_multiplier = 3.0
+	rule.village_attempt_limit = 0
+	check_equal(terrain.get_villages(home.radius_km), manual, "zero budget also keeps manual villages")
+
+
+func test_settlement_weights() -> void:
+	var rule := IgnTerrainScatter.new()
+	rule.kind = 8
+	var categories := ["hamlet", "small_village", "standard_village", "large_village", "small_town"]
+	var probabilities := rule.get_settlement_probabilities()
+	for i in categories.size():
+		check_near(probabilities[categories[i]], (8.0 - i) / 30.0, 0.000001, categories[i])
+		rule.set(categories[i] + "_weight", 0.0)
+	check(rule.get_settlement_probabilities().is_empty(), "all disabled is not a distribution")
+	var system := IgnSystemDef.new()
+	var body := IgnBodyDef.new()
+	body.id = &"example"
+	body.terrain = IgnTerrainDef.new()
+	body.terrain.scatters = [rule]
+	system.bodies = [body]
+	check("settlement weights" in str(system.check()), "system checker reports invalid mix")
+	check(body.terrain.get_villages(body.radius_km).is_empty(), "invalid rule produces no procedural villages")
+	rule.small_town_weight = 0.5
+	check_near(rule.get_settlement_probabilities().small_town, 1.0, 0.000001, "only small towns enabled")
+	check(system.check().is_empty(), "one positive weight is valid")
+	rule.hamlet_weight = -1.0
+	check(rule.get_settlement_probabilities().is_empty(), "negative weight rejected")
+	rule.kind = 5
+	check(system.check().is_empty(), "caves ignore settlement weights")
+
+
+func test_settlement_requests() -> void:
+	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
+	var terrain := home.terrain.duplicate() as IgnTerrainDef
+	var rules := terrain.scatters.duplicate()
+	var index := rules.find_custom(func(rule: IgnTerrainScatter) -> bool: return rule.kind == 8)
+	var rule := rules[index].duplicate() as IgnTerrainScatter
+	rules[index] = rule
+	terrain.scatters = rules
+	var placed := terrain.get_villages(home.radius_km)
+	var counts := {}
+	var manual := 0
+	for site: Dictionary in placed:
+		if not site.has("requested_category"):
+			manual += 1
+			continue
+		counts[site.requested_category] = counts.get(site.requested_category, 0) + 1
+		check(site.requested_homes > 0 and site.requested_clusters > 0 and site.requested_span_m > 0, "complete request")
+	print("Settlement requests: ", counts, ", manual: ", manual)
+	check_equal(manual, 2, "manual sites excluded from random draws")
+	check_equal(counts.size(), 5, "all five categories represented")
+	people.fox_enabled = not people.fox_enabled
+	people.fox_seed = 83
+	people._choose_fox_villages()
+	check_equal(villages.entries, placed, "fox selection leaves requests unchanged")
+	for category: String in rule.get_settlement_probabilities():
+		rule.set(category + "_weight", 1.0 if category == "hamlet" else 0.0)
+	var hamlets := terrain.get_villages(home.radius_km)
+	check_equal(hamlets.size(), placed.size(), "weights do not move or remove sites")
+	for i in mini(hamlets.size(), placed.size()):
+		var site: Dictionary = hamlets[i]
+		if not placed[i].has("requested_category"):
+			check_equal(site, placed[i], "manual site unchanged")
+			continue
+		check_equal(site.requested_category, "hamlet", "no disabled class selected")
+		check(site.seed == placed[i].seed and site.latitude == placed[i].latitude and site.longitude == placed[i].longitude, "stable site")
+	check_equal(terrain.get_works(home.radius_km), home.terrain.get_works(home.radius_km), "industry independent of category mix")
 
 
 func test_places() -> void:
@@ -368,16 +535,17 @@ func test_talk_in_a_village() -> void:
 	people.balloons.clear()
 	for person in people.people:
 		person.visible = false
-	var greta := people.find("Greta")
-	greta.show()
-	greta.global_position = player.global_position + player.get_forward() * 2.0
-	greta._greeted = 100.0
+	var listener := people.people[0]
+	listener.show()
+	listener.global_position = player.global_position + player.get_forward() * 2.0
+	listener._greeted = 100.0
 	player._pitch = -0.1
 	scene._said_left = 0.0
 	await tree.physics_frame
 	await tree.process_frame
 	await tree.process_frame
-	check_equal(scene._talk_target, greta, "villager under the camera")
+	check_equal(scene._talk_target, listener, "villager under the camera")
+	check(listener.given_name in scene._hint.text, "talk hint uses local first name")
 	var press := InputEventAction.new()
 	press.action = &"talk"
 	press.pressed = true
@@ -386,11 +554,11 @@ func test_talk_in_a_village() -> void:
 	await tree.process_frame
 	check_equal(people.balloons.size(), 1, "requested village greeting")
 	if not people.balloons.is_empty():
-		check_equal(people.balloons[0]["who"], greta, "the selected villager answers")
+		check_equal(people.balloons[0]["who"], listener, "the selected villager answers")
 		check(people.balloons[0]["words"] in people.shared_phrases.waving, "uses the village phrases")
 	# Ask the same person again after switching the test village's climate.
 	people.village.is_cold = true
-	people.somebody_waves(greta, true)
+	people.somebody_waves(listener, true)
 	check_equal(people.balloons.size(), 1, "a direct reply replaces the previous greeting")
 	if not people.balloons.is_empty():
 		check(people.balloons[0].words in people.cold_phrases.waving, "asked greeting uses cold phrases")
@@ -398,7 +566,7 @@ func test_talk_in_a_village() -> void:
 	people.event = Crowd.Event.WAITS
 	people.speech_chance_rocket = 1.0
 	people.speech_chance_player = 1.0
-	people.somebody_waves(greta)
+	people.somebody_waves(listener)
 	check_equal(people.balloons.size(), 1, "spontaneous comment beside a landed ship")
 	if not people.balloons.is_empty():
 		check(people.balloons[0].words in people.cold_phrases.landed, "cold landing list beats cold greeting")
@@ -460,44 +628,304 @@ func test_fox_village_selection() -> void:
 	check_equal(people._fox_villages.size(), available.size(), "no overflow into the other climate")
 
 
+func _wait_for_cast() -> void:
+	var mixed := false
+	for tick in 1800:
+		if people.population_ready():
+			break
+		for person in people._staged:
+			mixed = mixed or person.is_visible_in_tree() or person in people.people
+		for person in people.people:
+			mixed = mixed or person.resident_id.begins_with("fox/") != people._wearing_foxes
+		await tree.process_frame
+	check(not mixed, "no mixed or partially staged cast exposed during a switch")
+	check(people.population_ready(), "the selected crowd finished loading")
+
+
+func _local_cast() -> Array:
+	var cast := []
+	for person in people.people:
+		cast.append([person.resident_id, person.given_name, person._figure.scene_file_path])
+	return cast
+
+
+func _check_cast(fox: bool, winter: bool) -> void:
+	var village_seed: int = villages.entries[people._village_number].seed
+	var requested := people.daytime_count(villages.entries[people._village_number]["size"])
+	var expected := VillageRoster.build(village_seed, people.village.is_cold, fox, requested)
+	check_equal(people.people.size(), expected.size(), "requested population, capped by pool")
+	var names := {}
+	var ids := {}
+	for i in mini(expected.size(), people.people.size()):
+		var person := people.people[i]
+		var entry := expected[i]
+		ids[person.resident_id] = true
+		names[person.given_name.to_lower()] = true
+		check_equal(person.resident_id, entry.id, "resident ID")
+		check_equal(person.given_name, entry.name, "regional first name")
+		check_equal(person._figure.scene_file_path, entry.winter if winter else entry.summer, "correct model and outfit")
+		check_equal(person._wears_winter, winter, "correct season from the first visible frame")
+	check_equal(ids.size(), expected.size(), "no duplicate identities")
+	check_equal(names.size(), expected.size(), "no duplicate names")
+
+
+func test_population_by_size() -> void:
+	var sizes: Array[float] = []
+	for entry: Dictionary in villages.entries:
+		sizes.append(entry["size"])
+	sizes.sort()
+	var smallest := sizes[0]
+	check(people.scale_by_size and smallest > 0, "size scaling enabled by default")
+	check_equal(people.daytime_count(smallest), 32, "smallest village gets the base count")
+	check_equal(people.daytime_count(smallest * 1.5), 48, "population follows residential diameter")
+	var previous := 32
+	for size in sizes:
+		var request := people.daytime_count(size)
+		check(request >= previous, "a larger village never requests fewer residents")
+		previous = request
+	check(previous > 32, "the generated villages vary in population")
+	print("Village population: %d sites, 32 to %d by day, %d at home" % [sizes.size(), previous,
+		people.daytime_count(villages.entries[villages.get_home()]["size"])])
+	people.count = 0
+	check_equal(people.daytime_count(sizes.back()), 0, "zero disables even the largest village")
+
+
+func test_village_population() -> void:
+	people.fox_enabled = false
+	var village := await _visit(7.0, 7.0)
+	check_equal(people.count, 32, "default daytime baseline")
+	_check_cast(false, false)
+	var first := _local_cast()
+	people.scale_by_size = false
+	await _wait_for_cast()
+	check_equal(_local_cast(), first.slice(0, 32), "fixed population keeps the same roster prefix")
+	people.count = 12
+	await _wait_for_cast()
+	check_equal(_local_cast(), first.slice(0, 12), "smaller population keeps the same prefix")
+	people.scale_by_size = true
+	people.count = 32
+	people.population_seed = 107
+	await _wait_for_cast()
+	check(_local_cast() != first, "another population seed changes the cast")
+	people.population_seed = 0
+	people._move_to(null)
+	check(people.people.is_empty() and not people.visible, "leave the old population behind")
+	people._move_to(village)
+	await _wait_for_cast()
+	check_equal(_local_cast(), first, "same residents on return")
+	people.count = 0
+	await _wait_for_cast()
+	check(people.people.is_empty() and not people.visible, "zero disables residents")
+	people.count = 150
+	await _wait_for_cast()
+	check_equal(people.people.size(), 125, "ordinary population cap")
+	_check_cast(false, false)
+
+
+## V9: load after dark, rather than waiting for walkers to leave the camera's view.
+func test_village_night_population() -> void:
+	people.fox_enabled = false
+	await _visit(7.0, 7.0)
+	var daytime := _local_cast()
+	people.set_process(false)
+	villages.set_process(false)
+	people.sleepers = 0.5
+	for dark in [1.0, 0.0]:
+		villages.dark = dark
+		people.winter_everywhere = dark > 0.5
+		for tick in 1200:
+			people._process(1.0 / 60.0)
+			if people.population_ready():
+				break
+			await tree.process_frame
+		check(people.population_ready(), "seasonal roster finished")
+		var awake := 0
+		for i in people.people.size():
+			var person := people.people[i]
+			check_equal(person.resident_id, daytime[i][0], "sleep does not change identity")
+			check_equal(person.given_name, daytime[i][1], "sleep does not change name")
+			check_equal(person.is_processing() or person.can_process(), person.visible, "sleepers are not simulated")
+			awake += int(person.visible)
+		var expected := daytime.size() - roundi(daytime.size() * people.sleepers * dark)
+		check_equal(awake, expected, "outdoors at darkness %s" % dark)
+	check_equal(_local_cast(), daytime, "same roster and clothes after dawn")
+
+
 func test_fox_village_appearance() -> void:
 	people.fox_enabled = false
 	var village := await _visit(7.0, 7.0)
-	await _wait(func() -> bool: return people._undressed.is_empty(), 60)
-	var original := {}
-	for person in people.people:
-		original[person.who] = person._figure.scene_file_path
+	var original := _local_cast()
 	people.fox_summer_count = villages.entries.size()
 	people.fox_winter_count = 0
 	people.fox_enabled = true
-	await _wait(func() -> bool: return people._wearing_foxes, 10)
-	check_equal(people.people.size(), 14, "same number of villagers")
-	var summer := {}
-	var appearances := {}
-	for person in people.people:
-		check(person._figure.scene_file_path.begins_with(Figure.FOLDER + "fox/"), "fox appearance only")
-		check(original.has(person.who), "same villager identity")
-		summer[person.who] = person._figure.scene_file_path.get_basename()
-		appearances[person._figure.scene_file_path] = true
-	check_equal(appearances.size(), 14, "every villager has a distinct fox appearance")
+	await _wait_for_cast()
+	check(people._wearing_foxes, "fox village selected")
+	_check_cast(true, false)
+	var summer := _local_cast()
 	people.winter_everywhere = true
-	await _wait(func() -> bool: return people._undressed.is_empty(), 60)
+	await _wait_for_cast()
+	_check_cast(true, true)
 	var cuts := {}
-	for person in people.people:
-		check(person._figure.scene_file_path.begins_with(summer[person.who] + "_winter"), "same fox in winter clothes")
-		cuts[person._coat] = cuts.get(person._coat, 0) + 1
-	for cut: String in Figure.FOX_CUTS:
-		check_equal(cuts.get(cut, 0), 4, "four of each winter coat: " + cut)
+	for i in people.people.size():
+		var person := people.people[i]
+		check_equal(person.resident_id, summer[i][0], "same fox in winter clothes")
+		check_equal(person.given_name, summer[i][1], "no renaming with clothes")
+		if not person._coat.is_empty():
+			cuts[person._coat] = cuts.get(person._coat, 0) + 1
+	check_equal(cuts.size(), 3, "all three winter cuts")
+	check(cuts.values().max() - cuts.values().min() <= 1, "balanced cuts regardless of population")
 	check_equal(people._get_phrases("Greta", &"waving"), people.shared_phrases, "temperate fox village in winter clothes")
 	village.is_cold = true
 	check_equal(people._get_phrases("Greta", &"landed"), people.cold_phrases, "cold fox village uses cold landing lines")
 	village.is_cold = false
 	people.winter_everywhere = false
+	people.count = 125
+	await _wait_for_cast()
+	check_equal(people.people.size(), 94, "no repeated foxes at maximum population")
+	_check_cast(true, false)
+	# Supersede a loading winter roster before it can appear.
+	people.winter_everywhere = true
+	await tree.process_frame
+	await tree.process_frame
+	people.winter_everywhere = false
+	people.count = 32
 	people.fox_enabled = false
-	await _wait(func() -> bool: return not people._wearing_foxes, 10)
-	check(people.village == village, "same village without a reload")
-	for person in people.people:
-		check_equal(person._figure.scene_file_path, original[person.who], "ordinary appearance restored")
+	await _wait_for_cast()
+	check(people.village == village and not people._wearing_foxes, "disable without reloading the village")
+	check_equal(_local_cast(), original, "ordinary identities and outfits restored")
+
+
+func _choose(menu: OptionButton, value: String) -> void:
+	for index in menu.item_count:
+		if menu.get_item_metadata(index) == value:
+			menu.select(index)
+			menu.item_selected.emit(index)
+			return
+	check(false, "missing option: " + value)
+
+
+func _population(preview: Node, index: int) -> void:
+	var menu := preview.get_node("HUD/Filters/Population") as OptionButton
+	menu.select(index)
+	menu.item_selected.emit(index)
+
+
+func test_parade_inspection() -> void:
+	var parade := preload("res://world/residents/parade.tscn").instantiate()
+	tree.root.add_child(parade)
+	var plaza := parade.get_node("Plaza") as MeshInstance3D
+	var size := plaza.get_aabb().size * plaza.scale
+	check_near(size.x * size.z, 26.0 * 18.0 * 8.0, 0.01, "eight times the paved area")
+	var boundary: Vector3 = parade.keep_out(Vector3(300, 0, 300))
+	check(boundary.x > 34 and boundary.z > 23, "walking bounds scale with the plaza")
+	var camera := parade.get_node("Camera3D") as Camera3D
+	await tree.process_frame
+	var viewport := camera.get_viewport().get_visible_rect()
+	for x in [-1, 1]:
+		for z in [-1, 1]:
+			var corner := boundary * Vector3(x, 0, z)
+			var pixel := camera.unproject_position(corner)
+			check(not camera.is_position_behind(corner) and viewport.has_point(pixel), "corner on screen: %s" % pixel)
+	var covered := {}
+	for row in parade._entries:
+		covered[row.path] = true
+	_choose(parade._season, "Suit")
+	check_equal(parade.people.size(), 18, "flight suits only")
+	_population(parade, 1)
+	for row in parade._entries:
+		covered[row.path] = true
+	_choose(parade._sex, "f")
+	_choose(parade._hair, "half_waves_long")
+	check_equal(parade.people.size(), 3, "one hairstyle, no other models")
+	parade._select(0)
+	var selected: Spectator = parade.people[0]
+	var other: Spectator = parade.people[1]
+	var before := selected._figure.scene_file_path
+	var unchanged := other._figure
+	var angle: float = parade._yaw
+	parade._pause()
+	parade._other_outfit()
+	check(selected._figure.scene_file_path != before and selected._wears_winter, "switch only the person followed")
+	check(other._figure == unchanged and parade._yaw == angle and parade._paused, "keep bystander, camera and pause")
+	parade._cycle(1)
+	check_equal(selected._figure.scene_file_path, before, "restore the filtered outfit when leaving the person")
+	parade._pause()
+	parade._select(-1)
+	selected.position = -boundary
+	parade._pick(camera.unproject_position(selected.global_position + Vector3.UP))
+	check_equal(parade._selected, 0, "pick a person at the back of the larger plaza")
+	_population(parade, 2)
+	for row in parade._entries:
+		covered[row.path] = true
+	check_equal(parade.people.size(), 94, "fox summer pool, one per identity")
+	_choose(parade._sex, "f")
+	_choose(parade._season, "Winter")
+	_choose(parade._hair, "twins_low")
+	_choose(parade._outfit, "Short fur front")
+	check_equal(parade.people.size(), 3, "foxes, women, winter, low tails and trimmed coats")
+	for row in parade._shown:
+		check(row.coat == "trimmed" and row.hair == "twins_low", "intersection of all five filters")
+	var animals := preload("res://world/residents/fox_preview.tscn").instantiate()
+	tree.root.add_child(animals)
+	animals._foxes_only.button_pressed = false
+	for row in animals._entries:
+		covered[row.path] = true
+	for path in VillageRoster.Catalogue.OUTFITS:
+		check(covered.has(Figure.FOLDER + path), "reachable: " + path)
+	check_equal(covered.size(), VillageRoster.Catalogue.OUTFITS.size(), "no unlisted models")
+	animals.free()
+	parade.free()
+
+
+func test_fox_roster_outfits() -> void:
+	var preview := preload("res://world/residents/fox_preview.tscn").instantiate()
+	tree.root.add_child(preview)
+	_population(preview, 2)
+	var names := {}
+	var models := {}
+	var ordinary := {}
+	for person in VillageRoster.build(42, false, false, 125):
+		ordinary[person.model] = true
+	for sex in ["f", "m"]:
+		var roster := VillageRoster.preview_group(sex, 42, true)
+		check_equal(roster.size(), 75 if sex == "f" else 19, "fox population")
+		var outfits := ["summer", "quilted", "buttoned", "trimmed"] if sex == "f" else ["summer", ""]
+		_choose(preview._season, "Summer")
+		_choose(preview._sex, sex)
+		preview._select(0)
+		for cut in outfits:
+			if cut != "summer":
+				if preview._value(preview._season) != "Winter":
+					_choose(preview._season, "Winter")
+				if sex == "f":
+					_choose(preview._outfit, {"quilted": "Full fur", "buttoned": "Short buttoned", "trimmed": "Short fur front"}[cut])
+			check_equal(preview._selected, 0, "follow the same resident")
+			check_equal(preview.people.size(), roster.size(), "one outfit per fox")
+			for i in roster.size():
+				var entry := roster[i]
+				var figure: Node3D = preview.people[i]._figure
+				var path: String = entry.summer if cut == "summer" else VillageRoster.outfit_path(entry.id, true, cut)
+				check_equal(figure.scene_file_path, path, entry.model + ": correct seasonal model")
+				models[path] = true
+				if cut == "summer":
+					names[entry.name.to_lower()] = true
+					check_equal(entry.region, "Japanese", "fox name source")
+					check(not ordinary.has(entry.model) and entry.model not in Agency.PEOPLE + Figure.CROWD, "fox only")
+				var skeleton: Skeleton3D = figure.find_child("Skeleton3D")
+				check(figure.find_child("Blink", true, false) != null, "eye fit for " + entry.model)
+				check(figure.find_child("Fur", true, false) != null, "fur for " + entry.model)
+				if sex == "f":
+					check(figure.find_child("Hair", true, false) != null, "long hair for " + entry.model)
+				var walk := Figure.get_player(figure).get_animation(&"walk")
+				var animated := {}
+				for track in walk.get_track_count():
+					animated[walk.track_get_path(track).get_concatenated_subnames()] = true
+				for bone in ["earL", "earR", "tail0", "tail4"]:
+					check(skeleton.find_bone(bone) >= 0, entry.model + ": " + bone)
+					check(animated.has(StringName(bone)), "walk moves " + bone)
+	check_equal(names.size(), 94, "unique fox names")
+	check_equal(models.size(), 338, "all fox models reachable")
+	preview.free()
 
 
 func test_animal_preview_is_separate() -> void:
@@ -561,6 +989,52 @@ func test_villager_hair_and_hats() -> void:
 				if knit and not (who == "Sakura" and outfit == "quilted"):
 					check(fur != null and fur.mesh.get_aabb().end.y > 1.90, label + ": full-size pompom")
 			figure.free()
+
+
+func test_village_outfit_pairs() -> void:
+	var parade := preload("res://world/residents/parade.tscn").instantiate()
+	tree.root.add_child(parade)
+	_population(parade, 1)
+	var names := {}
+	for sex: String in ["f", "m"]:
+		var roster := VillageRoster.preview_group(sex)
+		var women := sex == "f"
+		check_equal(roster.size(), 75 if women else 50, "complete ordinary group")
+		var groups := {}
+		var retained := 0
+		for entry in roster:
+			groups[entry.hair] = groups.get(entry.hair, 0) + 1
+			names[entry.name] = true
+			if entry.model in Figure.VILLAGERS:
+				retained += 1
+		check_equal(retained, 7, "originals remain in each pool")
+		if women:
+			for hair: String in VillageRoster.Catalogue.HAIRSTYLES:
+				check_equal(groups.get(hair, 0), VillageRoster.Catalogue.WOMEN_PER_STYLE, hair)
+		else:
+			for hair: String in groups:
+				check(hair in ["tousled", "sidepart", "curls", "crop", "swept"], "existing men's styles only")
+		_choose(parade._sex, sex)
+		for cold in [false, true]:
+			_choose(parade._season, "Winter" if cold else "Summer")
+			check_equal(parade.people.size(), roster.size(), "one model per identity")
+			for i in roster.size():
+				var entry := roster[i]
+				var model: Node3D = parade.people[i]._figure
+				var key: String = entry.model
+				check_equal(model.scene_file_path, entry.winter if cold else entry.summer, key + ": correct model")
+				check(model.find_child("Blink", true, false) != null, key + ": fitted eyes")
+				if women:
+					check(model.find_child("Hair", true, false) != null, key + ": long hair")
+				if cold:
+					check(model.find_child("Fur", true, false) != null, key + ": winter outfit")
+				var player := Figure.get_player(model)
+				for clip in Figure.CLIPS + ([&"get_up"] as Array[StringName]):
+					check(player.has_animation(clip), key + ": " + clip)
+	check_equal(names.size(), 125, "one sample village, no duplicate names")
+	_population(parade, 0)
+	check_equal(parade.people.size(), 90 + Figure.HAIR_PREVIEWS.size(), "ordinary parade restored")
+	parade.free()
 
 
 func test_parade_coats() -> void:
@@ -661,9 +1135,11 @@ func test_winter_clothes() -> void:
 	for who in Figure.VILLAGERS:
 		for is_cold: bool in [false, true]:
 			check(ResourceLoader.exists(Figure.get_villager_path(who, is_cold)), "clothes for %s" % who)
+	people.fox_enabled = false
 	var village := await _visit(7.0, 7.0)
+	var home_cast := _local_cast()
 	check(not village.is_cold and village.snow == 0.0, "warm at the launch site")
-	await _wait(func() -> bool: return people._undressed.is_empty(), 60)
+	await _wait(func() -> bool: return people.population_ready(), 60)
 	check(people.people.all(func(one: Spectator) -> bool: return not one._wears_winter), "no coats here")
 	# A village far in the north or south.
 	player.leave()
@@ -676,7 +1152,7 @@ func test_winter_clothes() -> void:
 	var camera := Camera3D.new()
 	scene.add_child(camera)
 	camera.make_current()
-	await _wait(func() -> bool: return people.village != null and people.village.is_cold and people._undressed.is_empty(), 1200)
+	await _wait(func() -> bool: return people.village != null and people.village.is_cold and people.population_ready(), 1200)
 	check(people.village != null and people.village.is_cold and people.village.snow > 0.3, "cold and snowy")
 	await _wait(func() -> bool: return people.village._steps.is_empty(), 10)
 	var trees := 0
@@ -689,6 +1165,7 @@ func test_winter_clothes() -> void:
 	check_equal(trees, 1, "one decorated tree in the square")
 	check(snowmen >= 12, "snowmen throughout the village")
 	check(people.people.all(func(one: Spectator) -> bool: return one._wears_winter), "everybody has put on a coat")
+	_check_cast(people._wearing_foxes, true)
 	for occasion: StringName in [&"waving", &"landed"]:
 		var cold: Array[String] = people.cold_phrases.get(occasion)
 		check(not cold.is_empty(), "%s: cold dialogue available" % occasion)
@@ -697,6 +1174,15 @@ func test_winter_clothes() -> void:
 			for k in cold.size():
 				remaining.erase(people.get_next_words("Greta", occasion))
 			check(remaining.is_empty(), "%s: all cold lines once per cycle" % occasion)
+	# Use the same cold village and camera, with the real climate rather than a clothing override.
+	people.fox_winter_count = villages.entries.size()
+	people.fox_summer_count = 0
+	people.fox_enabled = true
+	await _wait_for_cast()
+	_check_cast(true, true)
+	world.place(&"home", MIDDLE.x, MIDDLE.y, 3.0)
+	await _wait(func() -> bool: return people.population_ready() and people._village_number == villages.get_home(), 1800)
+	check_equal(_local_cast(), home_cast, "returning from a winter fox village restores the ordinary summer cast")
 
 
 func test_nobody_walks_against_a_wall() -> void:

@@ -60,16 +60,23 @@ const PREVIEW_NAMES := {
 
 ## `who`: name of a resident, for example "Ada". `is_hurt`: see [Injuries].
 ## `is_cold`: in a coat, a hat and boots, if he has some.
-static func make(who: String, needs_suit: bool, is_hurt := false, is_cold := false, coat := "") -> Node3D:
+static func model_path(who: String, needs_suit: bool, is_cold := false, coat := "") -> String:
 	var path := FOLDER + who.to_lower() + ("_suit.glb" if needs_suit else ".glb")
 	if who in CROWD:
 		path = FOLDER + "crowd/" + who.to_lower() + ("_suit.glb" if needs_suit else ".glb")
-	elif who in VILLAGERS:
+	elif who in VILLAGERS or who.begins_with("village_f_") or who.begins_with("village_m_"):
 		path = get_villager_path(who, is_cold, coat)
 	elif who in ANIMAL_PREVIEW:
 		path = FOLDER + "%s/%s%s.glb" % [ANIMAL_PREVIEW[who], who.to_lower(), _outfit_suffix(who, is_cold, coat)]
+	elif who.begins_with("fox_"):
+		path = FOLDER + "fox/" + who + _outfit_suffix(who, is_cold, coat) + ".glb"
 	if not needs_suit and not is_cold and coat in HAIR_PREVIEWS and HAIR_PREVIEWS[coat].who == who:
 		path = path.get_basename() + "_" + coat + ".glb"
+	return path
+
+
+static func make(who: String, needs_suit: bool, is_hurt := false, is_cold := false, coat := "") -> Node3D:
+	var path := model_path(who, needs_suit, is_cold, coat)
 	if not ResourceLoader.exists(path):
 		who = "Lin"
 		path = FOLDER + ("lin_suit.glb" if needs_suit else "lin.glb")
@@ -83,7 +90,7 @@ static func make(who: String, needs_suit: bool, is_hurt := false, is_cold := fal
 		_add_helmet(skeleton)
 	Blink.fit(skeleton, who)
 	_let_hair_swing(skeleton, is_cold)
-	if is_cold or who in ANIMAL_PREVIEW:
+	if is_cold or who in ANIMAL_PREVIEW or who.begins_with("fox_"):
 		Fur.grow_on(out)
 	if is_hurt:
 		Injuries.put_on(out)
@@ -91,7 +98,7 @@ static func make(who: String, needs_suit: bool, is_hurt := false, is_cold := fal
 
 
 static func winter_options(who: String) -> Array:
-	if who in FOX_ORIGINAL:
+	if who in FOX_ORIGINAL or who.begins_with("fox_f_"):
 		return FOX_CUTS
 	return COATS.get(who, [""])
 

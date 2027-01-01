@@ -299,14 +299,26 @@ bool Terrain::fit_cave(TerrainStamp &stamp, Region::Placed &placed) const {
 	return true;
 }
 
+int TerrainScatter::listed_attempts(double radius, double size) const {
+	const bool village = kind == TerrainStamp::Kind::Village;
+	const int limit = village ? std::max(0, village_attempt_limit) : 1500;
+	const double density = village ? std::max(0.0, village_density_multiplier) : 1.0;
+	// Scale before rounding. Bound the result before converting to an integer.
+	const double requested = share * 4.0 * radius * radius / (size * size * 0.56) * density;
+	return static_cast<int>(std::min<double>(limit, std::max(0.0, requested + 0.5)));
+}
+
 void Terrain::list(const TerrainScatter &s, uint32_t number) {
+	const auto probabilities = s.kind == Kind::Village ? s.settlement_weights.probabilities() : std::nullopt;
+	if (s.kind == Kind::Village && !probabilities) {
+		return; // Reject only this rule. Keep the seed indices of subsequent rules unchanged.
+	}
 	constexpr double away = 2500.0; // m between it and a launch site.
-	constexpr int most = 1500; // On one planet, of one size.
 	int of_size = 0;
 	std::vector<std::pair<TerrainStamp, bool>> villages_with_works;
 	for (double size = s.largest; size > s.smallest * 0.999; size *= 0.5, ++of_size) {
 		Random random(hash3(static_cast<int32_t>(number), of_size, 431, s.seed));
-		const int count = std::min(static_cast<int>(s.share * 4.0 * radius * radius / (size * size * 0.56) + 0.5), most);
+		const int count = s.listed_attempts(radius, size);
 		for (int i = 0; i < count; ++i) {
 			// Evenly over the sphere.
 			const double y = 2.0 * random.next() - 1.0, angle = tau * random.next(), wide = std::sqrt(std::max(1.0 - y * y, 0.0));
@@ -330,6 +342,7 @@ void Terrain::list(const TerrainScatter &s, uint32_t number) {
 				continue;
 			}
 			if (stamp.kind == Kind::Village) {
+				stamp.settlement = request_settlement(stamp.seed, *probabilities);
 				stamp.height = 0.0;
 				if (!is_level(stamp.direction, stamp.size, 0.11, 0.5 * s.lowest)) {
 					continue;

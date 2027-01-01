@@ -109,6 +109,14 @@ class IgnTerrainScatter : public godot::Resource {
 	IGN_PROPERTY(double, highest_ground, 100000.0)
 	IGN_PROPERTY(double, farthest_from_equator, 90.0)
 	IGN_PROPERTY(double, industry, 0.0)
+	IGN_PROPERTY(double, village_density_multiplier, 1.0)
+	IGN_PROPERTY(int, village_attempt_limit, 4500)
+	using Weights = ign::SettlementWeights;
+	IGN_PROPERTY(double, hamlet_weight, Weights::defaults[Weights::Hamlet])
+	IGN_PROPERTY(double, small_village_weight, Weights::defaults[Weights::SmallVillage])
+	IGN_PROPERTY(double, standard_village_weight, Weights::defaults[Weights::StandardVillage])
+	IGN_PROPERTY(double, large_village_weight, Weights::defaults[Weights::LargeVillage])
+	IGN_PROPERTY(double, small_town_weight, Weights::defaults[Weights::SmallTown])
 	IGN_PROPERTY(double, region_latitude, 90.0)
 	IGN_PROPERTY(double, region_longitude, 0.0)
 	IGN_PROPERTY(double, region_inner, 30.0)
@@ -122,6 +130,8 @@ private:
 public:
 	void set_cave_settings(const godot::Ref<IgnCaveSettings> &value);
 	godot::Ref<IgnCaveSettings> get_cave_settings() const { return cave_settings; }
+	ign::SettlementWeights settlement_weights() const;
+	godot::Dictionary get_settlement_probabilities() const;
 	ign::TerrainScatter to_core() const;
 
 protected:
@@ -181,6 +191,7 @@ public:
 	// Canyons and volcanoes that the rules put onto a planet of this radius: kind, latitude, longitude, size, height.
 	godot::Array get_placed(double radius_km) const;
 	// All villages: latitude, longitude, heading of the main street, size, seed, number of houses.
+	// Procedural sites also carry requested_category, requested_homes, requested_clusters and requested_span_m.
 	godot::Array get_villages(double radius_km) const;
 	// Of one village: houses, things and ways. Places are x and z in m; the main street is the x axis.
 	static godot::Dictionary get_village_plan(double size, int64_t seed);

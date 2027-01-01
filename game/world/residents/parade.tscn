@@ -73,7 +73,9 @@ offset_top = 16.0
 theme_override_constants/separation = 6
 
 [node name="Roster" type="OptionButton" parent="HUD/Bar"]
-custom_minimum_size = Vector2(270, 38)
+custom_minimum_size = Vector2(390, 38)
+fit_to_longest_item = false
+clip_text = true
 focus_mode = 0
 
 [node name="Previous" type="Button" parent="HUD/Bar"]
@@ -95,6 +97,53 @@ text = " Pause "
 [node name="Overview" type="Button" parent="HUD/Bar"]
 focus_mode = 0
 text = " Overview "
+
+[node name="Filters" type="HFlowContainer" parent="HUD"]
+anchor_right = 1.0
+offset_left = 16.0
+offset_top = 60.0
+offset_right = -16.0
+theme_override_constants/h_separation = 6
+
+[node name="Population" type="OptionButton" parent="HUD/Filters"]
+custom_minimum_size = Vector2(192, 34)
+focus_mode = 0
+fit_to_longest_item = false
+clip_text = true
+tooltip_text = "Population"
+
+[node name="Sex" type="OptionButton" parent="HUD/Filters"]
+custom_minimum_size = Vector2(140, 34)
+focus_mode = 0
+fit_to_longest_item = false
+clip_text = true
+tooltip_text = "Sex"
+
+[node name="Season" type="OptionButton" parent="HUD/Filters"]
+custom_minimum_size = Vector2(118, 34)
+focus_mode = 0
+fit_to_longest_item = false
+clip_text = true
+tooltip_text = "Season or suit"
+
+[node name="Hair" type="OptionButton" parent="HUD/Filters"]
+custom_minimum_size = Vector2(254, 34)
+focus_mode = 0
+fit_to_longest_item = false
+clip_text = true
+tooltip_text = "Hairstyle"
+
+[node name="Outfit" type="OptionButton" parent="HUD/Filters"]
+custom_minimum_size = Vector2(180, 34)
+focus_mode = 0
+fit_to_longest_item = false
+clip_text = true
+tooltip_text = "Clothing cut"
+
+[node name="Reset" type="Button" parent="HUD/Filters"]
+custom_minimum_size = Vector2(0, 34)
+focus_mode = 0
+text = " Reset filters "
 
 [node name="Help" type="Label" parent="HUD"]
 anchors_preset = 12

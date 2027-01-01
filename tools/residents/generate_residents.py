@@ -11,7 +11,6 @@ when they wear clothes, and short hair or buns inside the helmet.
 import json
 import multiprocessing
 import struct
-import sys
 from pathlib import Path
 
 import fast_simplification
@@ -355,7 +354,16 @@ SWEEP_TIPS = [(.105, .852, .165), (.068, .731, .178), (.087, .610, .178),
               (.132, straight_landmarks()[1], .229)]
 
 
-def shoulder_locks(p, drape, sweep=0):
+def above_winter_trim(path, long_coat):
+    """Move the front hair and its spring anchors together, over the fur."""
+    profile = [(.15, .41), (.26, .36), (.42, .24)] if long_coat else [(.15, .26), (.45, .28), (.56, .31)]
+    profile += [(.68, .252), (.84, .328), (.97, .300), (1.07, .09)]
+    heights, depths = zip(*profile)
+    return [(x, y, max(z, float(np.interp(y, heights, depths))) if y < 1.04 and z > 0 else z)
+            for x, y, z in path]
+
+
+def shoulder_locks(p, drape, sweep=0, winter=False, long_coat=False):
     """One broad sweep or two smaller sections, ending level with the back."""
     x, y, z = np.moveaxis(p, -1, 0)
     if sweep:
@@ -365,6 +373,8 @@ def shoulder_locks(p, drape, sweep=0):
     else:
         route = [(.185, 1.305, .065), (.212, 1.205, .061), (.204, 1.100, .068),
                  (.171, 1.005, .085), (.144, .940, .112)] + SHOULDER_TIPS
+    if winter:
+        route = above_winter_trim(route, long_coat)
     lateral, heights, depth = np.array(route[::-1]).T
     dx = (x if sweep else np.abs(x)) - np.interp(y, heights, lateral)
     dz = z - np.interp(y, heights, depth)
@@ -582,8 +592,13 @@ class Person:
             o["style"] = "mane"
         self.shape = SHAPES[o.get("shape", "hourglass")]
         self.bones = dict(BONES)
-        path = self.hair = hair_path(o)
+        path = hair_path(o)
         front = o.get('twins') in FRONT_BRAIDS or o.get('braid_side')
+        if o.get('winter') and front:
+            path = above_winter_trim(path, o.get('long'))
+        elif o.get('winter') and o.get('twins'):
+            path = [(x, y, min(z, -.32 if y < 1.13 else z)) for x, y, z in path]
+        self.hair = path
         parent_bone = 'chest' if front else 'head'
         if front:
             path = path[SHOULDER_SPANS:]
@@ -601,7 +616,10 @@ class Person:
             for side, sign in [('L', 1), ('R', -1)]:
                 if o.get('sweep') and sign != o['sweep']:
                     continue
-                route = np.array(SWEEP_TIPS if o.get('sweep') else SHOULDER_TIPS)*V(sign, 1, 1)
+                tips = SWEEP_TIPS if o.get('sweep') else SHOULDER_TIPS
+                if o.get('winter'):
+                    tips = above_winter_trim(tips, o.get('long'))
+                route = np.array(tips)*V(sign, 1, 1)
                 chain = [f'lock{side}{i}' for i in range(len(route) - 1)]
                 for i, bone in enumerate(chain):
                     self.bones[bone] = ('chest' if i == 0 else chain[i-1], route[i], route[i+1])
@@ -623,6 +641,8 @@ class Person:
                 'pompom': V(.293, 1.452, .032),
                 'round': V(.325, 1.693, .127),
             }.get(o.get('cover'), EAR_BASE)
+            if not o.get('winter') and (o.get('loose_buns') or o.get('twins') == 'high'):
+                self.ear_base = V(.145, 1.404, .095)
             tip = self.ear_base + .308*V(.285*sx*cs + sy*sn, sy*cs - .285*sx*sn, .065*sz)
             for side in (-1, 1):
                 name = 'earL' if side > 0 else 'earR'
@@ -673,7 +693,7 @@ class Person:
         fem = o["sex"] == "f"
         skin, hair = srgb(o["skin"]), srgb(o["hair"])
         strong_jaw = o.get("jaw", False)
-        jaw_width = .148 if fem else .184 if strong_jaw else .171
+        jaw_width = .148*o.get("chin_width", 1.0) if fem else .184 if strong_jaw else .171
         wide = o.get("wide", 1.0)
         hc = 1.205
 
@@ -1115,6 +1135,8 @@ class Person:
             if o.get('twins'):
                 bones += self.other_hair
             front_limit = .41 if braid_side or o.get('twins') == 'front_braids_long' else .30
+            if o.get('winter') and (front_braids or braid_side):
+                front_limit = .49
             self.add(long_hair, (-span, lowest, -.56), (span, hc + .37, front_limit), .0095, colour, bones, .6, weigh)
             if buns:
                 twin_buns(self, hair, srgb(o['accent']))
@@ -1163,7 +1185,9 @@ class Person:
                 low, high = ((-.32, lowest, -.02), (.32, 1.34, .29))
                 if sweep:
                     low, high = ((-.37, lowest, -.06), (.37, 1.34, .31))
-                self.add(lambda p: shoulder_locks(p, o['drape'], sweep), low, high,
+                if o.get('winter'):
+                    high = (high[0], high[1], .515)
+                self.add(lambda p: shoulder_locks(p, o['drape'], sweep, o.get('winter'), o.get('long')), low, high,
                          .0065, hair, anchors, .6, weigh_front_sections)
         else:
             self.add(hair_fn, (-.33, hc - .36, -.44), (.33, hc + .37, .30), .0095, hair, ["head"], .75)
@@ -1249,7 +1273,7 @@ class Person:
 
     def animal_features(self, o):
         """Preview residents only. The ears replace human ears; the tail grows from the pelvis."""
-        coat = srgb(o['hair'])
+        coat = srgb(o.get('ear_colour', o['hair']))
         cream = srgb('#fff1d5')
         species = o['animal']
         dark = srgb('#42232a') if species == 'fox' else coat*.36
@@ -2626,11 +2650,13 @@ WINTER = {
 }
 
 
-def dressed_for_winter(look):
+def dressed_for_winter(look, clothes=None):
+    if clothes is None:
+        clothes = WINTER[look['name']]
     plain = {key: value for key, value in look.items() if key not in ("hat", "skirt", "apron", "dungarees", "pattern", "coat", "hem", "belt", "band", "hat_colour")}
-    if WINTER[look["name"]]["cover"] == "hood":
+    if clothes["cover"] == "hood":
         plain["style"] = "crop"  # So that it fits under the hood.
-    return {**plain, **WINTER[look["name"]], "winter": True}
+    return {**plain, **clothes, "winter": True}
 
 
 def more_people(count):
@@ -2859,11 +2885,19 @@ ANIMAL_WINTER = {
 }
 
 
-def fox_coats(winter):
-    """Keep the legacy 'quilted' key for the full fur coat in the rotation and on disk."""
+FOX_WINTER_CUTS = ('quilted', 'buttoned', 'trimmed')
+
+
+def fox_winter_cuts(winter):
     original = ('quilted' if not winter.get('fitted_jacket') else
                 'trimmed' if winter.get('front_fur') else 'buttoned')
-    for cut in ('quilted', 'buttoned', 'trimmed'):
+    return [original] + [cut for cut in FOX_WINTER_CUTS if cut != original]
+
+
+def fox_coats(winter):
+    """Keep the legacy 'quilted' key for the full fur coat in the rotation and on disk."""
+    original = fox_winter_cuts(winter)[0]
+    for cut in FOX_WINTER_CUTS:
         outfit = winter.copy()
         if cut == 'quilted':
             outfit.pop('fitted_jacket', None)
@@ -2920,32 +2954,379 @@ def write_eyes(folder, residents):
     (folder / 'eyes.gd').write_text('\n'.join(lines) + '\n}\n', encoding='utf-8')
 
 
-def resident_tasks(folder):
+# V1. Keys are stable, including mirrored cuts. The first five are the original
+# styles. A preview's wearer is not a village resident or part of the recipe.
+WOMEN_PER_STYLE = 3
+MALE_TARGETS = {'village': 50, 'fox': 19}
+HAIRSTYLES = {
+    'straight': dict(style='waist'),
+    'waves': dict(style='waves'),
+    'curls': dict(style='curls'),
+    'braid': dict(style='braid'),
+    'ponytail': dict(style='ponytail'),
+    'twins_high': dict(style='ponytail', twins='high'),
+    'twins_low': dict(style='ponytail', twins='low'),
+    'rear_braids': dict(style='braid', twins='rear_braids'),
+    'front_braids': dict(style='braid', twins='front_braids'),
+    'front_braids_long': dict(style='braid', twins='front_braids_long'),
+    'drape_straight': dict(style='waist', drape='straight'),
+    'drape_waves': dict(style='waist', drape='waves'),
+    'braid_left': dict(style='braid', braid_side=1),
+    'braid_right': dict(style='braid', braid_side=-1),
+    'braid_left_long': dict(style='braid', braid_side=1, long_braid=True),
+    'braid_right_long': dict(style='braid', braid_side=-1, long_braid=True),
+    'sweep_straight_left': dict(style='waist', drape='straight', sweep=1),
+    'sweep_straight_right': dict(style='waist', drape='straight', sweep=-1),
+    'sweep_waves_left': dict(style='waist', drape='waves', sweep=1),
+    'sweep_waves_right': dict(style='waist', drape='waves', sweep=-1),
+    'half_straight': dict(style='waist', half_up='straight', ribbon=False),
+    'half_waves': dict(style='waist', half_up='waves', ribbon=True),
+    'half_waves_long': dict(style='waist', half_up='waves', ribbon=True, long_half=True),
+    'buns_straight': dict(style='waist', loose_buns='straight'),
+    'buns_waves': dict(style='waist', loose_buns='waves'),
+}
+
+
+def hair_previews(look, gait, folder, triangles):
+    for key, recipe in HAIRSTYLES.items():
+        if len(recipe) == 1 or recipe['style'] != look['style']:
+            continue
+        file = folder / (look['name'].lower() + '_' + key + '.glb')
+        yield {**look, **recipe}, gait, '', triangles, file
+
+
+def village_slots(women_per_style=WOMEN_PER_STYLE):
+    """Plan identities, never mesh copies. Legacy model keys stay valid for eye fits.
+
+    A slot's ID is also its relative asset stem. Display names are assigned in
+    Godot. The first coat is the unsuffixed winter file. Planned slots cannot
+    enter a playable roster until their seasonal assets have been generated.
+    """
+    if not isinstance(women_per_style, int) or women_per_style < 1:
+        raise ValueError('women_per_style must be a positive integer')
+    foxes = [look for look in ANIMAL_PREVIEW if look['animal'] == 'fox']
+    for pool, existing in [('village', VILLAGERS), ('fox', foxes)]:
+        counts = dict.fromkeys(HAIRSTYLES, 0)
+        men = 0
+        for look in existing:
+            key = look['name']
+            hair = look['style']
+            female = look['sex'] == 'f'
+            if female:
+                hair = 'straight' if hair == 'waist' else hair
+                counts[hair] += 1
+            else:
+                men += 1
+            coats = ['']
+            if pool == 'fox' and female:
+                coats = fox_winter_cuts(ANIMAL_WINTER[key])
+            elif key in ('Lotte', 'Anouk'):
+                coats = ['fluffy', 'short']
+            elif key == 'Imani':
+                coats = ['buttoned', 'fur']
+            yield pool, key, look['sex'], hair, coats, True
+        # Existing residents count towards their style minimum and are never removed.
+        for hair, used in counts.items():
+            for number in range(used + 1, women_per_style + 1):
+                key = f'{pool}_f_{hair}_{number:02d}'
+                coats = list(FOX_WINTER_CUTS) if pool == 'fox' else ['']
+                yield pool, key, 'f', hair, coats, False
+        for number in range(men + 1, MALE_TARGETS[pool] + 1):
+            hair = male_template(number)['style']
+            yield pool, f'{pool}_m_{number:03d}', 'm', hair, [''], False
+
+
+# V2. The asset key is permanent; the village supplies a local first name later.
+# A row is a coordinated shirt, bottom and contrast colour, not a complete look.
+SUMMER_COLOURS = [
+    ('#f6e5c6', '#245a60', '#b74438'), ('#31598e', '#ece2cd', '#f6c862'),
+    ('#d56c44', '#354765', '#fff1ce'), ('#22786d', '#513834', '#f9da8c'),
+    ('#f6d071', '#3c596e', '#ab413b'), ('#784d85', '#363448', '#edd6f3'),
+    ('#cf4c6d', '#254465', '#fff0de'), ('#f7f4ec', '#6a383f', '#428964'),
+    ('#4e8fb9', '#3e3853', '#f9e3ab'), ('#b5d6bb', '#335959', '#913d55'),
+    ('#bb4352', '#353a43', '#ffd4a3'), ('#644484', '#dad6c0', '#f5c598'),
+    ('#f3dcc2', '#354377', '#be6341'), ('#678745', '#542e44', '#ffe7bb'),
+    ('#eda075', '#48394f', '#913854'), ('#f5f5e4', '#526449', '#275b96'),
+]
+
+
+def ordinary_women(women_per_style=WOMEN_PER_STYLE):
+    """Additional warm-weather villagers, stable even if unrelated styles are added."""
+    from zlib import crc32
+
+    skins = ['#fae0cb', '#edbf99', '#dca370', '#b97b53', '#90563a', '#603c2e']
+    colours = ['#211b21', '#553322', '#8d4a25', '#c05630', '#dab065', '#edd698', '#74353b', '#42302d']
+    frames = ['#2a3245', '#98465d', '#22756e', '#b37838', '#564388', '#35302a']
+    iris = ['#416886', '#694126', '#4b7051', '#4b3023', '#516370', '#2e2019']
+    occupied = {}
+    for look in VILLAGERS:
+        if look['sex'] == 'f':
+            key = 'straight' if look['style'] == 'waist' else look['style']
+            occupied.setdefault(key, []).append(look)
+    for pool, key, sex, hair, _, existing in village_slots(women_per_style):
+        if pool != 'village' or sex != 'f' or existing:
+            continue
+        seed = crc32(key.encode('ascii'))
+        rng = np.random.default_rng(seed)
+        others = occupied.setdefault(hair, [])
+
+        def different(field, choices):
+            used = {other.get(field) for other in others}
+            available = [value for value in choices if value not in used] or choices
+            return available[int(rng.integers(len(available)))]
+
+        shirt = different('shirt', [row[0] for row in SUMMER_COLOURS])
+        _, bottom, accent = next(row for row in SUMMER_COLOURS if row[0] == shirt)
+        look = dict(HAIRSTYLES[hair], name=key, sex='f', seed=seed,
+                    skin=different('skin', skins), hair=different('hair', colours),
+                    iris=different('iris', iris), shape=different('shape', list(SHAPES)),
+                    shirt=shirt, bottom=bottom, accent=accent, frame=different('frame', frames),
+                    shoe=different('shoe', ['#603c28', '#873a4a', '#293345', '#e4d8bc']),
+                    wide=float(rng.uniform(.95, 1.05)), nose=float(rng.uniform(.80, 1.16)),
+                    chin_width=float(rng.uniform(.91, 1.095)), smile=float(rng.uniform(.85, 1.55)),
+                    smirk=float(rng.uniform(-.28, .28)), lid=float(rng.uniform(.47, .60)))
+        eyewear = different('glasses', [None, None, 'round', 'cat', 'square'])
+        if eyewear:
+            look['glasses'] = eyewear
+        if rng.random() < .65:
+            look['eyeliner'] = '#291d29'
+        # Keep long front sections clear of flared skirts. Choose other cuts
+        # within a style before repeating a silhouette.
+        free_front = not (look.get('drape') or look.get('braid_side') or look.get('twins') in FRONT_BRAIDS)
+        cuts = ['trousers', 'dungarees', 'vest']
+        if free_front:
+            cuts.extend(['skirt', 'apron'])
+        cut = different('summer_cut', cuts)
+        look['summer_cut'] = cut
+        if cut in ('skirt', 'apron'):
+            look.update(skirt=True, hem=float(rng.uniform(.25, .35)), belt='#623b32',
+                        tights=different('tights', ['#493746', '#303854', '#f1dec5']))
+            if cut == 'apron':
+                look['apron'] = '#f8ead5'
+        if cut == 'dungarees':
+            look['dungarees'] = True
+        pattern = 'vest' if cut == 'vest' else different('pattern', [None, 'checks', 'stripes'])
+        if pattern:
+            look['pattern'] = pattern
+        if hair in ('straight', 'waves', 'braid') and not any(other.get('hat') for other in others):
+            look.update(hat='straw', band=accent)
+        gait = dict(sway=float(rng.uniform(3.4, 5.3)), swing=int(rng.integers(20, 31)),
+                    out=int(rng.integers(4, 9)), lean=float(rng.uniform(-1, 3)), nod=float(rng.uniform(-2, 2)))
+        others.append(look)
+        yield look, gait
+
+
+# All male templates are existing, clean-shaven villagers. The new slots reuse
+# the same face/hairstyle pair and vary the existing clothing and colour options.
+MALE_MODELS = [look for look in VILLAGERS if look['sex'] == 'm']
+
+
+def male_template(number):
+    return MALE_MODELS[(number - 1) % len(MALE_MODELS)]
+
+
+def ordinary_men():
+    for number in range(len(MALE_MODELS) + 1, MALE_TARGETS['village'] + 1):
+        base = male_template(number)
+        group = (number - 1)//len(MALE_MODELS)
+        look = dict(base, name=f'village_m_{number:03d}')
+        # Preserve the existing facial geometry, hair cut, skin, iris and glasses.
+        # Coordinate the already available shirt, vest and trouser combinations.
+        shirt, bottom, accent = SUMMER_COLOURS[(5*number + group) % len(SUMMER_COLOURS)]
+        look.update(shirt=shirt, bottom=bottom, accent=accent)
+        if look.get('hat') == 'straw':
+            look['band'] = accent
+        elif look.get('hat') == 'cap':
+            look['hat_colour'] = bottom
+        if look.get('glasses'):
+            look['frame'] = ['#3a363a', '#284963', '#704230', '#4b414e'][group % 4]
+        look.pop('pattern', None)
+        look.pop('dungarees', None)
+        outfit = (number + group) % 5
+        if outfit < 3:
+            look['pattern'] = ('checks', 'stripes', 'vest')[outfit]
+        if outfit >= 3:
+            look['dungarees'] = True
+            if outfit == 4:
+                look['pattern'] = 'checks'
+        yield look, STYLES[2*(number % 3)]
+
+
+# Use the established winter palettes independently of summer clothing. The
+# original colour is the main cloth; the other two are trim and accessories.
+WINTER_COLOURS = [
+    ('#4176a0', '#b6d9f5', '#356385'), ('#b84969', '#f9baca', '#943554'),
+    ('#4c837f', '#c5ece3', '#315f60'), ('#d97a38', '#ffd2a1', '#aa4e24'),
+    ('#74518f', '#e0c4f5', '#58366c'), ('#434452', '#868aa3', '#2d303e'),
+    ('#d5e4f2', '#fcfaf4', '#7895b9'), ('#914659', '#ee9fba', '#703449'),
+    ('#4e7062', '#afdbc4', '#354f48'), ('#4260a5', '#a9befa', '#303e78'),
+]
+
+
+def winter_partner(look):
+    """A seasonal outfit is the same identity, never a second roster slot."""
+    from zlib import crc32
+
+    key = look['name']
+    number = int(key.rsplit('_', 1)[1])
+    if look['sex'] == 'm':
+        template = male_template(number)
+        clothes = WINTER[template['name']].copy()
+        colour, trim, dark = WINTER_COLOURS[(number + number//7) % len(WINTER_COLOURS)]
+        clothes.update(coat_colour=colour, trim=trim, bottom=dark, mittens=dark)
+        if clothes['cover'] == 'pompom':
+            clothes.update(hat_colour=dark, scarf=trim)
+        return dressed_for_winter(look, clothes)
+
+    family = key.rsplit('_', 1)[0]
+    seed = crc32(family.encode('ascii'))
+    colour, trim, dark = WINTER_COLOURS[(seed + 3*number) % len(WINTER_COLOURS)]
+    # Keep a fitted coat under the hair that falls down the front. Rotate
+    # full fur, ankle-length and short cuts among the other families.
+    forward = look.get('drape') or look.get('braid_side') or look.get('twins') in FRONT_BRAIDS
+    cut = (seed + number) % 3
+    if forward and cut == 0:
+        cut = 2
+    cover = ('round', 'pompom', 'flaps')[(seed//3 + number) % 3]
+    clothes = dict(cover=cover, coat_colour=colour, trim=trim, collar=trim,
+                   hat_colour=colour, mittens=dark, bottom=dark, boots=dark,
+                   boot='warmers', warmers=trim, hem_of_coat=.40, flare=.06)
+    if cut == 1:
+        clothes.update(long=True, boot='slim', skirt=True, tights=dark)
+    elif cut == 2:
+        clothes.update(fitted_jacket=True, hem_of_coat=.54)
+    if cut:
+        clothes['front_fur'] = (seed + number) % 2 == 0
+    return dressed_for_winter(look, clothes)
+
+
+# Hair, ear/brush coat and brush tip. Mix these independently of clothing and skin.
+FOX_PALETTES = [
+    ('#ac4622', '#d96425', '#fff2d8'), ('#e7edf6', '#fcfdff', '#b0c9e9'),
+    ('#79bdf0', '#89d4fc', '#eefaff'), ('#dc7da6', '#f693bc', '#fff2f7'),
+    ('#a889d3', '#b79ce6', '#f3eaff'), ('#8995ac', '#a1acc3', '#f6f9ff'),
+    ('#241e2b', '#393041', '#faf3ff'), ('#efca90', '#ffe0a3', '#fff9e5'),
+    ('#65bca8', '#89dcc8', '#ecfffa'), ('#efb644', '#ffd46b', '#fff9db'),
+]
+
+
+def fox_residents(women_per_style=WOMEN_PER_STYLE):
+    """Additional V5 identities. Use V1 hair keys and existing clean-shaven men."""
+    from zlib import crc32
+
+    skins = ['#fae0cb', '#efc3a2', '#dba36b', '#b87850', '#90563a', '#633e2c']
+    eyes = ['#4b7051', '#3f6f9c', '#694126', '#4e407a', '#293847', '#835622']
+    frames = ['#2a3245', '#8d3456', '#216c66', '#b37838', '#564388', '#35302a']
+    for pool, key, sex, hair, _, legacy in village_slots(women_per_style):
+        if pool != 'fox' or legacy:
+            continue
+        family, rank = key.rsplit('_', 1)
+        number = int(rank)
+        seed = crc32(family.encode('ascii'))
+        palette = (seed + number*3) % len(FOX_PALETTES)
+        hair_colour, tail, tip = FOX_PALETTES[palette]
+        shirt, bottom, accent = SUMMER_COLOURS[(seed//7 + number*5) % len(SUMMER_COLOURS)]
+        coat, trim, dark = WINTER_COLOURS[(seed//17 + number*3) % len(WINTER_COLOURS)]
+        if sex == 'f':
+            rng = np.random.default_rng(crc32(key.encode('ascii')))
+            look = dict(HAIRSTYLES[hair], shape=list(SHAPES)[(seed + number) % len(SHAPES)],
+                        skin=skins[(seed//5 + 5*number) % len(skins)], iris=eyes[(seed//11 + number) % len(eyes)],
+                        nose=float(rng.uniform(.80, 1.15)), chin_width=float(rng.uniform(.92, 1.08)),
+                        smile=float(rng.uniform(.9, 1.5)), smirk=float(rng.uniform(-.22, .22)),
+                        lid=float(rng.uniform(.48, .60)), eyeliner='#291d29')
+            glasses = (None, 'round', None, 'square', 'cat')[(seed//2 + number) % 5]
+            if glasses:
+                look['glasses'] = glasses
+            gait = dict(sway=float(rng.uniform(3.4, 5.3)), swing=int(rng.integers(20, 31)),
+                        out=int(rng.integers(4, 9)), lean=float(rng.uniform(-1, 3)), nod=float(rng.uniform(-2, 2)))
+        else:
+            look = male_template(number).copy()
+            for field in ('hat', 'hat_colour', 'band', 'dungarees', 'pattern'):
+                look.pop(field, None)
+            gait = STYLES[2*(number % 3)]
+        look.update(name=key, sex=sex, animal='fox', seed=crc32(key.encode('ascii')),
+                    hair=hair_colour, tail_colour=tail, ear_colour=tail, tail_tip=tip,
+                    shirt=shirt, bottom=bottom, accent=accent, frame=frames[(seed//3 + number) % len(frames)],
+                    boot='warmers', boots=dark, warmers=trim)
+        cut = (seed//13 + number) % 4
+        if cut == 3:
+            look['dungarees'] = True
+        else:
+            look['pattern'] = ('vest', 'stripes', 'checks')[cut]
+        winter = dict(look, winter=True, coat_colour=coat, hat_colour=dark, trim=trim,
+                      mittens=dark, cover='pompom' if sex == 'f' else 'earband')
+        if sex == 'm':
+            winter['scarf'] = accent
+        yield look, winter, gait
+
+
+def parade_outfit(look, suited):
+    """Classify the actual cut, even when the filename only says winter."""
+    if suited:
+        return 'Flight suit'
+    if look.get('winter'):
+        if look.get('long') or look.get('fitted_jacket'):
+            length = 'Long' if look.get('long') else 'Short'
+            return length + (' fur front' if look.get('front_fur') else ' buttoned')
+        if look.get('fur', look['sex'] == 'f'):
+            return 'Full fur'
+        return 'Hooded parka' if look.get('cover') == 'hood' else 'Parka and cap'
+    for field in ('coat', 'apron', 'dungarees', 'skirt'):
+        if look.get(field):
+            return field.capitalize()
+    return look.get('pattern', 'Plain shirt').capitalize()
+
+
+def parade_metadata(tasks, folder):
+    # One metadata row per output. No textures or meshes needed for filtering.
+    for look, _, suffix, _, file in tasks:
+        hair = look['style']
+        if suffix:
+            hair = look.get('helmet_style', HELMET_STYLES.get(hair, hair))
+        elif look['sex'] == 'f':
+            matches = [key for key, recipe in HAIRSTYLES.items()
+                       if all(look.get(field) == value for field, value in recipe.items())]
+            if matches:
+                hair = max(matches, key=lambda key: len(HAIRSTYLES[key]))
+        yield file.relative_to(folder).as_posix(), dict(sex=look['sex'], hair=hair,
+                                                        outfit=parade_outfit(look, suffix))
+
+
+def write_village_catalogue(folder, women_per_style=WOMEN_PER_STYLE, tasks=None):
+    """Small Godot index for roster selection, with no mesh loads or preloads."""
+    lines = ['# Generated by generate_residents.py --catalogue-only. Do not edit by hand.',
+             f'const WOMEN_PER_STYLE := {women_per_style}',
+             'const HAIRSTYLES := ' + json.dumps(list(HAIRSTYLES)), '',
+             '# Relative asset stem -> original model key, sex, hair, ordered winter cuts, availability.',
+             'const RESIDENTS := {']
+    seen = set()
+    for pool, key, sex, hair, coats, ready in village_slots(women_per_style):
+        identity = pool + '/' + key.lower()
+        if identity in seen:
+            raise ValueError(f'Duplicate village ID: {identity}')
+        seen.add(identity)
+        entry = dict(model=key, sex=sex, hair=hair, coats=coats, ready=True, summer_ready=True)
+        lines.append(f'\t"{identity}": {json.dumps(entry)},')
+    lines.extend(['}', '', '# Parade filters include the unassigned previews, not just village identities.',
+                  'const OUTFITS := {'])
+    if tasks is None:
+        tasks = resident_tasks(folder, women_per_style)
+    for path, metadata in parade_metadata(tasks, folder):
+        lines.append(f'\t"{path}": {json.dumps(metadata)},')
+    lines.append('}')
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'village_catalogue.gd').write_text('\n'.join(lines) + '\n', encoding='utf-8', newline='\n')
+
+
+def resident_tasks(folder, women_per_style=WOMEN_PER_STYLE):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "crowd").mkdir(exist_ok=True)
     tasks = []
     for look, style in zip(CAST, STYLES):
         for suffix in ("", "_suit"):
             tasks.append((look, style, suffix, 21000 if look["sex"] == "f" and not suffix else 18000, folder / f"{look['name'].lower()}{suffix}.glb"))
-        if look['name'] == 'Ada':
-            for cut in ('rear_braids', *FRONT_BRAIDS):
-                tasks.append((dict(look, twins=cut), style, '', 21000, folder / f'ada_{cut}.glb'))
-            for side, sign in [('left', 1), ('right', -1)]:
-                file = folder / f'ada_braid_{side}.glb'
-                tasks.append((dict(look, braid_side=sign), style, '', 21000, file))
-                long_file = folder / f'ada_braid_{side}_long.glb'
-                tasks.append((dict(look, braid_side=sign, long_braid=True), style, '', 21000, long_file))
-        if look['name'] == 'Lin':
-            for cut in ('straight', 'waves'):
-                tasks.append((dict(look, loose_buns=cut), style, '', 21000, folder / f'lin_buns_{cut}.glb'))
-                half = dict(look, half_up=cut, ribbon=cut == 'waves')
-                tasks.append((half, style, '', 21000, folder / f'lin_half_{cut}.glb'))
-                if cut == 'waves':
-                    tasks.append((dict(half, long_half=True), style, '', 21000, folder / 'lin_half_waves_long.glb'))
-                tasks.append((dict(look, drape=cut), style, '', 21000, folder / f'lin_drape_{cut}.glb'))
-                for side, sign in [('left', 1), ('right', -1)]:
-                    file = folder / f'lin_sweep_{cut}_{side}.glb'
-                    tasks.append((dict(look, drape=cut, sweep=sign), style, '', 21000, file))
+        if look['name'] in ('Ada', 'Lin'):
+            tasks.extend(hair_previews(look, style, folder, 21000))
     tasks.append((GUEST, {"sway": 1.6, "swing": 15, "lean": 1, "nod": -2}, "", 20000, folder / "braun.glb"))
     for number, look in enumerate(CROWD + more_people(22)):
         style = STYLES[number*2 % 6 + (1 if look["sex"] == "f" else 0)]
@@ -2953,9 +3334,7 @@ def resident_tasks(folder):
         for suffix in ("", "_suit") if number < len(CROWD) else ("",):
             tasks.append((look, style, suffix, 4300 if look["sex"] == "f" and not suffix else 3600, folder / "crowd" / f"{look['name'].lower()}{suffix}.glb"))
         if look['name'] == 'Olga':
-            for height in ('high', 'low'):
-                file = folder / 'crowd' / f'olga_twins_{height}.glb'
-                tasks.append((dict(look, twins=height), style, '', 12000, file))
+            tasks.extend(hair_previews(look, style, folder / 'crowd', 12000))
     (folder / "village").mkdir(exist_ok=True)
     for number, look in enumerate(VILLAGERS):
         style = STYLES[number*2 % 6 + (1 if look["sex"] == "f" else 0)]
@@ -2970,6 +3349,14 @@ def resident_tasks(folder):
             tasks.append((short, style, '', triangles, folder / 'village' / f'{stem}_short.glb'))
         if look['name'] == 'Imani':
             tasks.append(({**winter, 'front_fur': True}, style, "", triangles, folder / 'village' / f'{stem}_fur.glb'))
+    for look, style in [*ordinary_women(women_per_style), *ordinary_men()]:
+        # Keep extra detail for the woven locks while staying at village scale.
+        budget = 6400 if look['style'] == 'braid' or look.get('half_up') else 5400
+        if look['sex'] == 'm':
+            budget = 3900
+        tasks.append((look, style, '', budget, folder / 'village' / (look['name'] + '.glb')))
+        cold_budget = 10000 if look['sex'] == 'f' else 6500
+        tasks.append((winter_partner(look), style, '', cold_budget, folder / 'village' / (look['name'] + '_winter.glb')))
     for look in ANIMAL_PREVIEW:
         animal_folder = folder / look['animal']
         animal_folder.mkdir(exist_ok=True)
@@ -2982,19 +3369,48 @@ def resident_tasks(folder):
         for suffix, outfit in coats:
             file = animal_folder / f'{stem}_winter{suffix}.glb'
             tasks.append((outfit, style, '', 16000, file))
+    for look, winter, gait in fox_residents(women_per_style):
+        stem = folder / 'fox' / look['name']
+        budget = 11000 if look['sex'] == 'f' else 9000
+        tasks.append((look, gait, '', budget, stem.with_suffix('.glb')))
+        coats = fox_coats(winter) if look['sex'] == 'f' else [('', winter)]
+        for suffix, outfit in coats:
+            file = stem.with_name(stem.name + '_winter' + suffix + '.glb')
+            tasks.append((outfit, gait, '', budget, file))
     return tasks
 
 
 def main():
-    folder = Path(sys.argv[1] if len(sys.argv) > 1 else "residents")
-    wanted = [name.lower() for name in sys.argv[2:]]
-    tasks = resident_tasks(folder)
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('folder', nargs='?', type=Path, default=Path('residents'))
+    parser.add_argument('names', nargs='*')
+    parser.add_argument('--catalogue-only', action='store_true', help='Write the V1 roster without generating models')
+    parser.add_argument('--women-per-style', type=int, default=WOMEN_PER_STYLE)
+    parser.add_argument('--summer-women', action='store_true', help='Build only the additional V2 models')
+    parser.add_argument('--ordinary-pairs', action='store_true', help='Build the V3 men and V4 winter partners')
+    parser.add_argument('--fox-roster', action='store_true', help='Build only additional V5 fox outfits')
+    args = parser.parse_args()
+    folder = args.folder
+    wanted = [name.lower() for name in args.names]
+    tasks = resident_tasks(folder, args.women_per_style)
+    if args.catalogue_only or not wanted:
+        write_village_catalogue(folder, args.women_per_style, tasks)
+    if args.catalogue_only:
+        return
     # Include special guests, and keep everyone's eyes even when rebuilding just one model.
     residents = {}
     for look, *_ in tasks:
         residents.setdefault(look["name"], look)
     write_eyes(folder, residents.values())
     tasks = [task for task in tasks if not wanted or task[0]["name"].lower() in wanted]
+    if args.summer_women:
+        tasks = [task for task in tasks if task[0]['name'].startswith('village_f_') and not task[0].get('winter')]
+    if args.ordinary_pairs:
+        tasks = [task for task in tasks if task[0]['name'].startswith('village_m_') or
+                 (task[0]['name'].startswith('village_f_') and task[0].get('winter'))]
+    if args.fox_roster:
+        tasks = [task for task in tasks if task[0]['name'].startswith('fox_')]
     with multiprocessing.Pool(6) as pool:
         for line in pool.imap(make, tasks):
             print(line)

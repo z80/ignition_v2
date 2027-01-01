@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <limits>
 #include <map>
 #include <set>
 #include <thread>
@@ -699,6 +700,93 @@ TEST_CASE("a village lies on level ground, and nothing grows on its paths and ho
 	CHECK_FALSE(t.is_kept_free(far, false));
 	// The tracks and villages change nothing where they are not.
 	CHECK(t.ground(far) == doctest::Approx(before.ground(far)));
+}
+
+TEST_CASE("village placement scales requests before rounding and caps each size separately") {
+	TerrainScatter rule;
+	rule.kind = TerrainStamp::Kind::Village;
+	rule.share = 0.00019;
+	CHECK(rule.listed_attempts(200000.0, 260.0) == 803);
+	rule.village_density_multiplier = 3.0;
+	CHECK(rule.listed_attempts(200000.0, 260.0) == 2409);
+	CHECK(rule.listed_attempts(200000.0, 130.0) == 4500);
+	rule.village_attempt_limit = 1500;
+	CHECK(rule.listed_attempts(200000.0, 260.0) == 1500);
+	rule.village_density_multiplier = 1e20;
+	CHECK(rule.listed_attempts(200000.0, 260.0) == 1500);
+	rule.village_density_multiplier = 0.5;
+	CHECK(rule.listed_attempts(200000.0, 260.0) == 402);
+	rule.village_density_multiplier = 0.0;
+	CHECK(rule.listed_attempts(200000.0, 260.0) == 0);
+	rule.village_density_multiplier = 1.0;
+	rule.village_attempt_limit = 0;
+	CHECK(rule.listed_attempts(200000.0, 260.0) == 0);
+	rule.village_density_multiplier = 3.0;
+	using Kind = TerrainStamp::Kind;
+	for (auto kind : { Kind::Cave, Kind::Canyon, Kind::Volcano, Kind::ShieldVolcano }) {
+		rule.kind = kind;
+		CHECK(rule.listed_attempts(200000.0, 260.0) == 803);
+		CHECK(rule.listed_attempts(200000.0, 130.0) == 1500);
+	}
+}
+
+TEST_CASE("settlement weights normalize, disable categories and reject invalid rules") {
+	SettlementWeights mix;
+	const auto p = mix.probabilities();
+	REQUIRE(p.has_value());
+	for (int i = 0; i < SettlementWeights::Count; ++i) {
+		CHECK((*p)[i] == doctest::Approx((8.0 - i) / 30.0));
+	}
+	mix.weights = { 0, 0, 1.5, 0, 0.5 };
+	const auto two = mix.probabilities();
+	REQUIRE(two.has_value());
+	CHECK((*two)[SettlementWeights::StandardVillage] == doctest::Approx(0.75));
+	CHECK((*two)[SettlementWeights::SmallTown] == doctest::Approx(0.25));
+	for (uint32_t seed = 0; seed < 1000; ++seed) {
+		const auto category = request_settlement(seed, *two).category;
+		CHECK((category == SettlementWeights::StandardVillage || category == SettlementWeights::SmallTown));
+	}
+	mix.weights.fill(std::numeric_limits<double>::max());
+	CHECK(mix.probabilities().value()[0] == doctest::Approx(0.2));
+	for (double bad : { -1.0, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN() }) {
+		mix.weights[1] = bad;
+		CHECK_FALSE(mix.probabilities().has_value());
+	}
+	mix.weights.fill(0.0);
+	CHECK_FALSE(mix.probabilities().has_value());
+}
+
+TEST_CASE("settlement requests cover both endpoints of each category and repeat for the same seed") {
+	using Triple = std::array<int, 3>;
+	const Triple low[] = { { 5, 1, 80 }, { 11, 1, 140 }, { 25, 1, 220 }, { 45, 2, 350 }, { 75, 4, 600 } };
+	const Triple high[] = { { 10, 1, 140 }, { 24, 1, 220 }, { 44, 2, 350 }, { 74, 4, 600 }, { 150, 7, 1000 } };
+	for (int i = 0; i < SettlementWeights::Count; ++i) {
+		SettlementWeights::Values only{};
+		only[i] = 1.0;
+		Triple smallest = high[i], largest = low[i];
+		for (uint32_t seed = 0; seed < 10000; ++seed) {
+			const auto r = request_settlement(seed, only);
+			REQUIRE(r.category == i);
+			const Triple values = { r.homes, r.clusters, r.span_m };
+			for (int k = 0; k < 3; ++k) {
+				smallest[k] = std::min(smallest[k], values[k]);
+				largest[k] = std::max(largest[k], values[k]);
+			}
+		}
+		CHECK(smallest == low[i]);
+		CHECK(largest == high[i]);
+	}
+	const auto mix = SettlementWeights{}.probabilities().value();
+	std::array<int, SettlementWeights::Count> counts{};
+	for (uint32_t seed = 0; seed < 10000; ++seed) {
+		const auto a = request_settlement(seed, mix);
+		const auto b = request_settlement(seed, mix);
+		CHECK((a.category == b.category && a.homes == b.homes && a.clusters == b.clusters && a.span_m == b.span_m));
+		++counts[a.category];
+	}
+	for (int i = 0; i < SettlementWeights::Count; ++i) {
+		CHECK(std::abs(counts[i] / 10000.0 - mix[i]) < 0.02);
+	}
 }
 
 TEST_CASE("works stand on level ground, beside villages and not in them") {

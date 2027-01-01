@@ -8,7 +8,22 @@ extends Crowd
 const VISIT := 170.0 ## m. A ship that stands closer to the middle than this is an event.
 const FIRST := 12.0 ## m between the ship and the first ones who look at it.
 
-@export_range(0, 14) var count := 14
+## Daytime walkers in the smallest village. Zero disables the crowd.
+@export_range(0, 125) var count := 32:
+	set(value):
+		count = clampi(value, 0, 125)
+		_population_dirty = true
+## Grow with residential diameter. Disable to use Count unchanged everywhere.
+@export var scale_by_size := true:
+	set(value):
+		scale_by_size = value
+		_population_dirty = true
+## Zero uses each village's terrain seed directly. Changing this reshuffles
+## residents without moving settlements or changing fox village selection.
+@export var population_seed := 0:
+	set(value):
+		population_seed = value
+		_population_dirty = true
 ## This part of them stays at home at night.
 @export_range(0.0, 1.0, 0.05) var sleepers := 0.5
 ## In cold villages, each nonempty list replaces the regular lines for that occasion.
@@ -17,10 +32,10 @@ const FIRST := 12.0 ## m between the ship and the first ones who look at it.
 @export var winter_everywhere := false:
 	set(value):
 		winter_everywhere = value
-		_undressed = people.duplicate()
+		_population_dirty = true
 
 @export_group("Fox villages", "fox_")
-## Change only the villagers' appearance. Off leaves the ordinary cast everywhere.
+## Use the fox roster only in selected villages. Off restores ordinary residents everywhere.
 @export var fox_enabled := false:
 	set(value):
 		fox_enabled = value
@@ -46,9 +61,9 @@ var village: Village
 
 var _selection_dirty := true
 var _fox_villages: Dictionary[int, bool] = {} ## Indices in Villages.entries.
-var _fox_models: Array[String] = []
 var _wearing_foxes := false
 var _village_number := -1
+var _smallest_size := INF
 
 var _walls: Array[Dictionary] = [] ## "at" (x, z), "turn", "half" (Vector2), "reach".
 var _posts: Array[Vector3] = [] ## x, z, radius: well, trees, lamps.
@@ -56,25 +71,35 @@ var _strolls: PackedVector2Array = [] ## Places on the streets and paths.
 var _streets := AStar2D.new() ## How they hang together. Same numbers.
 var _ship := 0 ## Instance id of the ship at which they look.
 var _guard := 0.0
-var _has_coats := false
-var _undressed: Array[Spectator] = [] ## They still wear the clothes of another climate.
+var _population_dirty := true
+var _loading := false
+var _load_failed := false
+var _pending: Array[Dictionary] = []
+var _pending_fox := false
+var _pending_cold := false
+var _requests: Dictionary[String, bool] = {} # Includes unfinished loads from a previous approach.
+var _models: Dictionary[String, PackedScene] = {} # Keep the selected models alive until instantiated.
+var _staged: Array[Spectator] = []
 
 
 func setup(new_villages: Villages, new_world: IgnWorldView, new_fleet: Fleet, new_blast: Blast, new_agency: Agency) -> void:
 	_begin(new_world, new_fleet, new_blast, new_agency)
 	villages = new_villages
-	for model: String in Figure.ANIMAL_PREVIEW:
-		if Figure.ANIMAL_PREVIEW[model] == "fox":
-			_fox_models.append(model)
+	# Use the whole planet, not just the villages currently loaded near the camera.
+	_smallest_size = INF
+	for entry: Dictionary in villages.entries:
+		if entry["size"] > 0.0:
+			_smallest_size = minf(_smallest_size, entry["size"])
 	seen_from = 700.0
 	hide()
-	for k in mini(count, Figure.VILLAGERS.size()):
-		var someone := Spectator.new()
-		add_child(someone)
-		someone.setup(Figure.VILLAGERS[k], self, 200 + k)
-		someone.visible = false
-		someone.process_mode = Node.PROCESS_MODE_DISABLED
-		people.append(someone)
+
+
+## The built radius is proportional to the village size; industrial sites are separate.
+## VillageRoster.build applies the distinct-identity cap after scaling.
+func daytime_count(size: float) -> int:
+	if not scale_by_size or count == 0 or size <= _smallest_size:
+		return count
+	return roundi(count * size / _smallest_size)
 
 
 ## Rank every village once by its own seed. Taking the first N in each climate
@@ -104,21 +129,8 @@ func _choose_fox_villages() -> void:
 		_fox_villages[index] = true
 
 
-func _dress(person: Spectator) -> void:
-	var cold := village.is_cold or winter_everywhere
-	var model := _fox_models[person.get_index() % _fox_models.size()] if _wearing_foxes else ""
-	var coat := ""
-	if cold:
-		var village_seed: int = villages.entries[_village_number]["seed"]
-		if model in Figure.FOX_ORIGINAL:
-			# Rotate all three groups together: four women in each cut, stable on revisits.
-			var first := Figure.FOX_CUTS.find(Figure.FOX_ORIGINAL[model])
-			coat = Figure.FOX_CUTS[posmod(first + village_seed, Figure.FOX_CUTS.size())]
-		elif model.is_empty() and person.who in Figure.COATS:
-			var options := Figure.winter_options(person.who)
-			var pick := hash(village.latitude) if person.who == "Imani" else hash([village_seed, person.who])
-			coat = options[posmod(pick, options.size())]
-	person.dress(cold, coat, model)
+func population_ready() -> bool:
+	return is_instance_valid(village) and not (_loading or _load_failed or _population_dirty or _selection_dirty)
 
 
 func _process(delta: float) -> void:
@@ -130,48 +142,139 @@ func _process(delta: float) -> void:
 	if _guard < 0.0 or not is_instance_valid(village):
 		_guard = 0.5
 		var camera := get_viewport().get_camera_3d()
-		var nearest: Village = null if camera == null else villages.find_near(camera.global_position, 900.0)
-		if nearest != village:
+		# Prepare the local cast before the crowd visibility threshold.
+		var nearest: Village = null if camera == null else villages.find_near(camera.global_position, 1200.0)
+		if nearest != village or (nearest == null and _village_number >= 0):
 			_move_to(nearest)
-		if not _has_coats and villages.near.values().any(func(one: Village) -> bool: return one.is_cold):
-			# In time, so that the picture does not stop when somebody needs them.
-			_has_coats = true
-			for someone in people:
-				for coat: String in Figure.winter_options(someone.who):
-					ResourceLoader.load_threaded_request(Figure.get_villager_path(someone.who, true, coat))
 	if is_instance_valid(village):
 		global_transform = village.global_transform
-		var use_foxes := fox_enabled and _fox_villages.has(_village_number)
-		if use_foxes != _wearing_foxes:
-			# Change the whole cast together, never a few frames of mixed residents.
-			_wearing_foxes = use_foxes
-			_undressed.clear()
-			for person in people:
-				_dress(person)
-		elif not _undressed.is_empty():
-			_dress(_undressed.pop_back())
+		var fox := fox_enabled and _fox_villages.has(_village_number)
+		if _population_dirty or fox != _pending_fox:
+			_prepare_population(fox)
+	if not _requests.is_empty():
+		_collect_models()
+	if _loading and is_instance_valid(village):
+		_stage_population()
 	super(delta)
 
 
+func _discard_pending() -> void:
+	for person in _staged:
+		person.free()
+	_staged.clear()
+	_models.clear()
+	_pending.clear()
+	_loading = false
+
+
+func _clear_people() -> void:
+	hide()
+	_wearing_foxes = false
+	balloons.clear()
+	_unsaid.clear()
+	for person in people:
+		person.free()
+	people.clear()
+	_ship = 0
+	event = Event.NOTHING
+	_look = 0.0
+
+
+func _prepare_population(fox: bool) -> void:
+	_discard_pending()
+	_population_dirty = false
+	_load_failed = false
+	_pending_fox = fox
+	_pending_cold = village.is_cold or winter_everywhere
+	var village_seed: int = villages.entries[_village_number]["seed"]
+	if population_seed != 0:
+		village_seed = hash([village_seed, population_seed])
+	# Clothing overrides never change identities, regional names or dialogue.
+	var requested := daytime_count(villages.entries[_village_number]["size"])
+	_pending = VillageRoster.build(village_seed, village.is_cold, fox, requested)
+	if not fox and _wearing_foxes:
+		_clear_people() # The hard switch must never leave foxes visible.
+	_loading = true
+	for entry in _pending:
+		var path: String = entry.winter if _pending_cold else entry.summer
+		_models[path] = null
+		if not _requests.has(path):
+			var err := ResourceLoader.load_threaded_request(path, "PackedScene")
+			if err != OK:
+				push_error("Cannot load village outfit: " + path)
+				_load_failed = true
+				_discard_pending()
+				return
+			_requests[path] = true
+
+
+func _collect_models() -> void:
+	# Pair every request with a get, even if the camera has since moved on.
+	for path: String in _requests.keys():
+		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			continue
+		var model := ResourceLoader.load_threaded_get(path) as PackedScene
+		_requests.erase(path)
+		if not _models.has(path):
+			continue
+		if model == null:
+			push_error("Missing village outfit: " + path)
+			_load_failed = true
+			_discard_pending()
+			continue
+		_models[path] = model
+
+
+func _stage_population() -> void:
+	# Instantiate only a few walkers per frame. Neither the crowd simulation
+	# nor player targeting can see the staging list.
+	for step in 4:
+		var index := _staged.size()
+		if index == _pending.size():
+			break
+		var entry := _pending[index]
+		var path: String = entry.winter if _pending_cold else entry.summer
+		if _models[path] == null:
+			return
+		var person := Spectator.new()
+		person.hide()
+		person.process_mode = Node.PROCESS_MODE_DISABLED
+		add_child(person)
+		person.setup(entry.model, self, 200 + index, false, _pending_cold, entry.coat if _pending_cold else "")
+		person.resident_id = entry.id
+		person.given_name = entry.name
+		_staged.append(person)
+	if _staged.size() != _pending.size():
+		return
+	# Keep positions for unchanged identities during an in-place wardrobe or count change.
+	var positions := {}
+	for person in people:
+		positions[person.resident_id] = person.position
+	_clear_people()
+	people.assign(_staged)
+	_staged.clear()
+	_wearing_foxes = _pending_fox
+	_discard_pending()
+	_place_people(positions)
+	visible = not people.is_empty()
+
+
 func _exit_tree() -> void:
-	if _has_coats:
-		for someone in people:
-			for coat: String in Figure.winter_options(someone.who):
-				ResourceLoader.load_threaded_get(Figure.get_villager_path(someone.who, true, coat))
+	for path: String in _requests:
+		ResourceLoader.load_threaded_get(path)
+	_requests.clear()
 
 
 func _move_to(new_village: Village) -> void:
 	village = new_village
 	# The old node can outlive its entry in `near` until the end of the frame.
 	_village_number = villages.near.find_key(village) if village != null else -1
-	visible = village != null
-	balloons.clear()
-	_ship = 0
-	event = Event.NOTHING
+	_discard_pending()
+	_clear_people()
+	_population_dirty = true
 	if village == null:
 		return
 	global_transform = village.global_transform
-	_undressed = people.duplicate()
 	_walls.clear()
 	_posts.clear()
 	for house: Dictionary in village.plan["houses"]:
@@ -182,22 +285,31 @@ func _move_to(new_village: Village) -> void:
 		if room > 0.0:
 			_posts.append(Vector3(thing["at"].x, thing["at"].y, room))
 	_build_streets()
+
+
+func _place_people(positions: Dictionary) -> void:
 	var chance := RandomNumberGenerator.new()
-	chance.seed = int(village.latitude * 1000.0)
-	for someone in people:
-		someone.tumble = null
-		someone.soot = 0.0
+	chance.seed = villages.entries[_village_number]["seed"]
+	for person in people:
 		var at := _strolls[chance.randi() % _strolls.size()]
-		someone.group = keep_out(Vector3(at.x + chance.randf_range(-1.0, 1.0), 0.0, at.y + chance.randf_range(-1.0, 1.0)))
-		someone.stand = someone.group
-		someone.go_to_stand()
+		var start := keep_out(Vector3(at.x + chance.randf_range(-1.0, 1.0), 0.0, at.y + chance.randf_range(-1.0, 1.0)))
+		person.group = positions.get(person.resident_id, start)
+		person.stand = person.group
+		person.go_to_stand()
+		person.reset_physics_interpolation()
+		person.visible = not _sleeping(person)
+		person.process_mode = Node.PROCESS_MODE_INHERIT if person.visible else Node.PROCESS_MODE_DISABLED
+
+
+func _sleeping(person: Spectator) -> bool:
+	return person.get_index() < roundi(people.size() * sleepers) and villages.dark > 0.5 and event == Event.NOTHING
 
 
 ## Some go to bed. Nobody sees how.
 func _is_present(someone: Spectator) -> bool:
 	if village == null:
 		return false
-	var sleeps := someone.get_index() < roundi(people.size() * sleepers) and villages.dark > 0.5 and event == Event.NOTHING
+	var sleeps := _sleeping(someone)
 	if sleeps == someone.visible:
 		var camera := get_viewport().get_camera_3d()
 		var head := to_global(someone.position + Vector3.UP)

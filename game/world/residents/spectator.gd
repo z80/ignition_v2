@@ -9,6 +9,8 @@ const SOOT_LASTS := 90.0 ## s
 const Glow := preload("res://world/residents/glow.gd")
 
 var who := ""
+var resident_id := "" ## Stable village catalogue ID, independent of local names.
+var given_name := "" ## Set by Villagers only. Never used to look up a model or crew member.
 var crowd: Crowd
 var stand: Vector3 ## Where he likes to watch from.
 var group: Vector3 ## The middle of those with whom he came.

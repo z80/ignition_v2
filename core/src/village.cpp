@@ -7,6 +7,61 @@
 
 namespace ign {
 
+std::optional<SettlementWeights::Values> SettlementWeights::probabilities() const {
+	double largest = 0.0;
+	for (double weight : weights) {
+		if (!std::isfinite(weight) || weight < 0.0) {
+			return std::nullopt;
+		}
+		largest = std::max(largest, weight);
+	}
+	if (largest == 0.0) {
+		return std::nullopt;
+	}
+	// Rescale before summing so even very large finite weights cannot overflow the total.
+	Values result = weights;
+	double total = 0.0;
+	for (double &value : result) {
+		value /= largest;
+		total += value;
+	}
+	for (double &value : result) {
+		value /= total;
+	}
+	return result;
+}
+
+SettlementRequest request_settlement(uint32_t site_seed, const SettlementWeights::Values &probabilities) {
+	// A dedicated stream: never advance placement, works, house layout or population draws.
+	Random random(hash3(1, 0, 0x533143, site_seed));
+	const double draw = random.next();
+	double cumulative = 0.0;
+	int selected = 0;
+	for (int i = 0; i < SettlementWeights::Count; ++i) {
+		if (probabilities[i] > 0.0) {
+			selected = i; // Last enabled class absorbs any rounding gap at 1.
+			cumulative += probabilities[i];
+			if (draw < cumulative) {
+				break;
+			}
+		}
+	}
+	struct Range {
+		int min_homes, max_homes, min_clusters, max_clusters, min_span, max_span;
+	};
+	static constexpr Range ranges[SettlementWeights::Count] = {
+		{ 5, 10, 1, 1, 80, 140 }, // Hamlet
+		{ 11, 24, 1, 1, 140, 220 }, // Small village
+		{ 25, 44, 1, 2, 220, 350 }, // Standard village
+		{ 45, 74, 2, 4, 350, 600 }, // Large village
+		{ 75, 150, 4, 7, 600, 1000 }, // Small town
+	};
+	const auto between = [&](int low, int high) { return low + static_cast<int>(random.next() * (high - low + 1)); };
+	const Range &r = ranges[selected];
+	return { static_cast<SettlementWeights::Category>(selected), between(r.min_homes, r.max_homes),
+		between(r.min_clusters, r.max_clusters), between(r.min_span, r.max_span) };
+}
+
 namespace {
 
 using Point = Village::Point;

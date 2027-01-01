@@ -2,10 +2,31 @@
 // (paths, fields, free places) and the drawing of the houses both use it.
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace ign {
+
+// Relative frequencies for procedural settlements, independent of their placement budget.
+struct SettlementWeights {
+	enum Category { Hamlet, SmallVillage, StandardVillage, LargeVillage, SmallTown, Count };
+	using Values = std::array<double, Count>;
+	static constexpr Values defaults = { 8.0, 7.0, 6.0, 5.0, 4.0 };
+	static constexpr std::array<const char *, Count> names = { "hamlet", "small_village", "standard_village", "large_village", "small_town" };
+	Values weights = defaults;
+	// No distribution if all categories are disabled or any weight is invalid.
+	std::optional<Values> probabilities() const;
+};
+
+// Intent before fitting to terrain. Count residences only, and include the centre in clusters.
+struct SettlementRequest {
+	SettlementWeights::Category category;
+	int homes, clusters, span_m;
+};
+
+SettlementRequest request_settlement(uint32_t site_seed, const SettlementWeights::Values &probabilities);
 
 // All places in m from the middle: x along the main street, y to its left.
 struct Village {

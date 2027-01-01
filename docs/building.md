@@ -166,9 +166,26 @@ These programs draw the icon and the loading picture, and record the film in the
 
 ## Inspecting residents
 
-Open `world/residents/parade.tscn` and press F6. Click a walker or choose a name and outfit from the list. Left and right arrows cycle through the cast; O cycles through that person's outfits, including the extra coats for Imani, Lotte and Anouk. Right-drag to orbit, use the wheel to zoom, and Q/E to lower or raise the view. Space freezes the crowd without locking the camera. WASD leaves follow mode and moves around the plaza. Home or Escape returns to the overview. H hides or shows the controls.
+Open `world/residents/parade.tscn` or `world/residents/fox_preview.tscn` with F6. Both have the same filters: population, sex, season, hairstyle and clothing. Choose **Ordinary villagers** or **Fox villagers** in either scene. The last two menus show choices available in the current group. **Reset filters** clears the filters within that population. Sample names use village seed 42.
 
-In `world/residents/fox_preview.tscn`, use **O** to cycle between the summer outfit and all available winter cuts. Each fox woman has three: quilted (a full fur coat for Akane and Sakura), buttoned and fur-fronted. The regular parade stays separate.
+Select a villager and press **O** to compare that person's seasonal outfits without moving the camera or changing the other walkers. Leaving that person restores the filtered outfit. Press **Space** before comparing for a stationary view. The original casts still let you cycle among the matching visible variants. The root node's **Area Multiplier** defaults to 8; set it to 1 for the original plaza dimensions.
+
+To rebuild the additional summer women and refresh the catalogue and eye fits, run the first command from the project root. The second builds the additional men and all new winter partners:
+
+```
+uv run --with numpy --with fast-simplification python tools/residents/generate_residents.py game/world/residents --summer-women
+uv run --with numpy --with fast-simplification python tools/residents/generate_residents.py game/world/residents --ordinary-pairs
+```
+
+Click a walker or choose a name in the list. Left and right arrows cycle through the filtered cast. Right-drag to orbit, use the wheel to zoom, and Q/E to lower or raise the view. WASD leaves follow mode and moves around the plaza. Home or Escape restores the overview. H hides or shows the controls.
+
+In `world/residents/fox_preview.tscn`, **Original cast** restores the first 14 foxes and the **Foxes only** switch for showing the other preview species. In the ordinary scene, **Regular parade** restores the original residents and hairstyle previews.
+
+To rebuild just the additional V5 fox models, their shared eye fits and the roster catalogue:
+
+```
+uv run --with numpy --with fast-simplification python tools/residents/generate_residents.py game/world/residents --fox-roster
+```
 
 ## What the residents say
 
@@ -189,7 +206,9 @@ While the game runs from the editor, the same values can be changed in the *Remo
 
 **Fox villages** on **Villages/People** is enabled in the playable scene. The current seed is 42, with 3 summer and 4 winter villages. Turn off *Enabled* to restore ordinary residents everywhere. The counts are villages, not residents. Use zero to skip either climate. A count larger than the available villages selects them all in that climate. The same seed and terrain repeat the selection. *Winter Everywhere* only changes clothes.
 
-`world/first_flight.tscn`, node **Villages/People**: how many villagers there are, how many of them sleep at night (*Sleepers*), what they say (*Shared Phrases*,
+`world/first_flight.tscn`, node **Villages/People**: **Count** sets the smallest village’s daytime population (default 32; zero disables villagers). **Scale by Size** is on by default. Population grows in proportion to residential diameter, excluding industry. Turn it off to use the same requested count everywhere. A village never repeats a resident to exceed its pool of 125 ordinary or 94 fox identities. **Population Seed** at zero uses the village seed; changing it reshuffles the residents without changing which villages are fox villages. The Talk hint shows each person's local first name.
+
+The same node controls how many sleep at night (*Sleepers*), what they say (*Shared Phrases*,
 a resource with one more list, *Landed*, for a ship in their village), and the same speech settings as above.
 
 Where villages stand is a rule of the terrain, see *Editing a planet*. Place one by hand with *Place: Village*, and a path to it with *Place: Track* (*Size* is half its
@@ -198,10 +217,25 @@ length, *Height* its width). *Seed* changes the plan. The editor shows the paths
 *Works* is a factory or a power plant (property *Works* chooses which); keep its *Size* at 120, 190, 210 or 450 m for factory, solar tower, nuclear plant and turbines. How many villages have some is
 *Industry* of the rule `home_villages` in `game/bodies/home_system.tres`.
 
+On that rule, under **Villages**, *Village Density Multiplier* scales placement attempts (home: 3, new rules: 1). *Village Attempt Limit* caps attempts per size class (default 4,500). Terrain and spacing checks can reject sites. Set either value to zero to keep only hand-placed villages. These settings do not change population per village or the attempt limits for other landmarks. Start a new game after changing settlement placement.
+
+Under **Settlement Weights**, set the relative frequencies of hamlets, small villages, standard villages, large villages and small towns (defaults 8, 7, 6, 5, 4). Set a weight to zero to exclude that category. Keep all weights finite and nonnegative and at least one positive, or the rule is skipped. `get_settlement_probabilities()` returns the normalized mix or an empty dictionary for invalid weights. At S1c these settings change the requested layout, not the buildings shown in game.
+
 Beyond 47° north and south the villagers wear winter clothes (`COLD` in `world/villages/village.gd`) and use *Cold Phrases* too. To see these clothes anywhere, switch on *Winter Everywhere* of
 **Villages/People**, also while the game runs from the editor (*Remote* scene tree).
 
 `tools/village/make_village.gd` builds the houses and the industry, and `tools/residents/generate_residents.py` the people (lists `VILLAGERS` and `WINTER`).
+
+### Village performance (V9)
+
+Run from the repository root with the normal graphics driver, not headless. Keep the window visible and avoid other heavy work. The profiler uses a 1080p viewport, independent of the window size. It uses the test save folder. It does not change the playable population defaults.
+
+```powershell
+$godot = Get-Content godot.local
+& $godot --path game --windowed --resolution 800x450 --disable-vsync --audio-driver Dummy --script ../tools/profile_villages.gd
+```
+
+Append `-- quick` for a smoke test or `-- detail` for close-up fur and hair comparisons. The full sweep emits one `V9 ` JSON row per case. `Detail ` rows describe the extra close-up passes. Times are milliseconds and memory deltas are MiB. The manifest of expected full cases is 30 daytime rows (two climates, with eight ordinary and seven fox counts per climate) and four scaled night rows. Compare street and gathering p95 separately from arrival peaks. See section 6.6 in the design document for the reference results and limitations.
 
 ## Animals
 

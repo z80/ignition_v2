@@ -933,8 +933,8 @@ Before shipping changed terrain, check saved landed craft and engine craters at 
 - **Built like this:** a main street with one well, two or three lanes, 15 to 40 houses of six kinds, one mill that turns, gardens, lamps, and fields around it. Under a village, four fifths of the hills are levelled.
 - **Nothing destroys a house.** Houses are solid, and no crater reaches them (`Villages.get_free_radius`). The ground between them can be dug up as everywhere.
 - **At night** two thirds of the windows get light, one after the other, and the lamps. From far away and from orbit each village is a point of light.
-- **The people:** 14 villagers with hats, dungarees and aprons, always in the village nearest to the camera. `Crowd` is what they share with those at the launch site (`Spectators`): they walk, wave, speak, watch rockets, are blown away and get up again. Their ways lead along a net of the streets and paths (`find_route`), and whoever is blocked stops for a moment and goes somewhere else. Before, they walked against a wall in about 3 % of the time. They have phrases of their own, gather around a ship that stands in their village ("Is that thing yours?"), and half of them stay at home at night.
-- **Measured:** a new village takes about 10 ms, spread over three pictures; its people 0.3 ms per picture. 60 pictures per second in the village.
+- **The people:** a minimum of 32 daytime villagers by default, increasing with village size, selected for the village nearest to the camera from 125 ordinary or 94 fox identities. `Crowd` is what they share with those at the launch site (`Spectators`): they walk, wave, speak, watch rockets, are blown away and get up again. Their ways lead along a net of the streets and paths (`find_route`), and whoever is blocked stops for a moment and goes somewhere else. Before, they walked against a wall in about 3 % of the time. They have phrases of their own, gather around a ship that stands in their village ("Is that thing yours?"), and half of them stay at home at night.
+- **Measured with the original 14 residents:** a new village takes about 10 ms, spread over three pictures; its people 0.3 ms per picture. 60 pictures per second in the village.
 - **Not yet:** houses cannot be entered, and the editor shows only the ground of a village.
 
 **Industry (implemented)** (`Works` in `core/village` and `world/villages/works.gd`). The user wanted villages that stay as they are, with modern touches **beside** them, not between the houses.
@@ -954,7 +954,7 @@ Before shipping changed terrain, check saved landed craft and engine craters at 
 - Measured: 7 ms of the graphics card for a picture with a whole plant in full HD; a low flight over the coast at 60 pictures per second, 21 ms at worst.
 - They have no effect on the game yet. For the economy they could be what delivers parts and fuel.
 
-**Fox villages (implemented).** Under *Villages → People → Fox villages*, the four controls are *Enabled* (on in the playable scene), *Seed* (42), *Summer Count* (3 villages) and *Winter Count* (4 villages). Rank villages by a stable combination of the population seed and each village’s terrain seed. Take the requested number in each climate, up to the available count. No elevation weights or additional geographical exclusions. Winter means more than 47° from the equator. *Winter Everywhere* changes clothes, not which villages are selected. Only the models change: all 14 villagers have distinct fox appearances, each with a matching summer and winter outfit. The buildings, names, behaviour and map remain ordinary. Switching off restores the ordinary models.
+**Fox villages (implemented).** Under *Villages → People → Fox villages*, the four controls are *Enabled* (on in the playable scene), *Seed* (42), *Summer Count* (3 villages) and *Winter Count* (4 villages). Rank villages by a stable combination of the population seed and each village’s terrain seed. Take the requested number in each climate, up to the available count. No elevation weights or additional geographical exclusions. Winter means more than 47° from the equator. *Winter Everywhere* changes clothes, not which villages are selected. Selected villages draw from the fox roster with Japanese first names and matching seasonal outfits. The buildings, settlement names, behaviour and map remain ordinary. Switching off restores the ordinary roster.
 
 **Cold villages (implemented).** Beyond 47° north and south the villagers wear winter clothes, and spruces stand between the houses. From about 53° on, snow lies on the ground and the roofs; paths and yards are cleared.
 
@@ -967,9 +967,9 @@ Each cold village has a Christmas tree beside the well, with ornaments, twinklin
 - In cold villages, a nonempty cold phrase list replaces the regular list for that occasion. Cold greetings and landing remarks are supplied; other occasions keep their normal lines until cold alternatives are added.
 - Grass, flowers, bushes, broad trees and palms have a limit too (*Farthest From Equator* of a rule), so nothing green grows out of the snow except spruces.
 
-#### Village development roadmap — V then S (planned)
+#### Village development roadmap — V complete, S planned
 
-**Start with V1.** Complete Phase V on the existing village layouts before changing settlement geometry in Phase S. The 14-person cast and performance measurements above describe the current game, not the targets below. Check off each step after its acceptance check passes; record any revised targets and measurements here.
+**Next: S1d — manual settlement overrides.** S1a–S1c are complete on the existing settlement layouts. Phase V is complete with V8 intentionally skipped. Keep the V7 defaults and use the V9 baseline below when expanding settlements.
 
 ##### Phase V — Village population
 
@@ -981,7 +981,7 @@ Each cold village has a Christmas tree beside the well, with ornaments, twinklin
 | Fox | 75 | 19 | 94 |
 | Total | 150 | 69 | 219 |
 
-These are roster targets, **not simultaneous crowds**. Each identity has a summer outfit and at least one winter outfit. Alternative coats do not count as additional people. Start with about 32 people outdoors by day in a standard village, configurable independently of the roster size. Retain the nearest-village simulation model initially.
+These are roster targets, **not simultaneous crowds**. Each identity has a summer outfit and at least one winter outfit. Alternative coats do not count as additional people. Start with 32 people outdoors by day in the smallest village, configurable independently of roster size. Retain the nearest-village simulation model initially.
 
 **Appearance.** In each pool, start with three distinct women per hairstyle variation. Make that number configurable. The 25 variations include the original straight layered hair, waves, curls, single braid and ponytail, plus H2–H9: twin ponytails (2), rear braids (1), front braids (2), loose hair over both shoulders (2), side braids (4), side sweeps (4), half-up (3) and twin buns (2). Vary face, complexion, eyes, hair colour, glasses, build, clothing, palette and gait. Avoid near-duplicates and overusing the same look within one village.
 
@@ -995,46 +995,117 @@ These are roster targets, **not simultaneous crowds**. Each identity has a summe
 
 **Separation and persistence.** Keep stable internal IDs distinct from display names. Use the village seed to select a repeatable subset without replacement, preserving the same people and their outfit choices on return. Keep the current fox enable switch, seed and separate summer/winter village counts. Fox residents appear only in designated villages, never at the base or in ordinary villages. No differences in behaviour, discovery or map symbols should reveal a fox village in advance.
 
+**V1 implementation.** The resident generator's `HAIRSTYLES` dictionary supplies the original five styles and all 20 parade recipes. `village_slots` counts existing women towards the configurable minimum per style. It reserves stable slots for the rest of the cast. Reuse the established clean-shaven male appearances; do not add new male haircuts or facial hair. The generated catalogue uses a pool-qualified asset stem as ID. It stores the model key, sex, hair key, available or planned coat cuts (original first) and readiness. A coat is never a separate person.
+
+`VillageRoster.build(village_seed, cold, fox, count)` defaults to ready identities only. With `include_planned` it also returns incomplete slots for inspection, with an empty path for each missing season. The `summer_ready` flag exposes the summer model independently; `ready` requires both seasons. A local seeded draw selects without replacement and spreads female styles across the roster before repeating them. Separate draws assign region-weighted, case-insensitively unique names and a coat per ID. Choosing fewer residents takes a prefix of the same list. Use the true climate for naming; winter clothing does not rename residents.
+
+**V7 live integration.** Under *Villages → People*, *Count* sets the smallest village’s daytime population (default 32; zero disables the crowd). With *Scale by Size* enabled, multiply that baseline by the ratio of the village’s residential diameter to the smallest on the planet and round to the nearest person. Use the entire village list, not just loaded sites. Nearby industry does not contribute. The original 238 sites at baseline density ranged from 32 to 53 by day, including 39 at Little Apogee. Disable scaling for a fixed count. Cap at the number of distinct residents in the chosen pool (125 ordinary or 94 fox). *Population Seed* defaults to zero, using the terrain village seed directly. A nonzero value reshuffles the local roster independently of the seed that chooses fox villages. Winter fox women rotate evenly through the three coat cuts. Regional names appear in the Talk hint, but internal IDs and model keys remain separate. *Winter Everywhere* affects clothing only.
+
+The nearest village requests only its selected seasonal models within 1,200 m. Hidden residents are prepared in batches of up to four per frame, then activated together. The usual 700 m visibility threshold and night-time sleeper rules still apply. Leaving a village discards its cast and staging list; obsolete requests are drained without publishing stale models. No resident data is added to the save format.
+
 **Steps and acceptance checks**
 
-- [ ] **V1 — Generation rules and names.** Define the shared hairstyle catalogue, resident IDs, outfit associations, naming pools and seed rules. Check all 25 styles are represented, names are unique locally and a repeated seed reproduces the same roster.
-- [ ] **V2 — Ordinary women.** Build the summer roster of 75 women, including existing residents. Review each style group for distinct faces, builds, outfits and hair movement.
-- [ ] **V3 — Ordinary men.** Expand to 50 men. Vary hairstyles, faces, glasses, clothing and optional facial hair. Check that the 125 ordinary identities are distinct and all summer models load.
-- [ ] **V4 — Ordinary winter outfits.** Give every ordinary resident a matching winter model. Women wear full fur or fur-trimmed coats with long hair; knitted hats have full trim and pompoms. Men wear winter parkas. Check hats, collars, boots and hair in motion and verify seasonal identity matching.
-- [ ] **V5 — Fox residents.** Build both seasons for 75 women and 19 men. Use Japanese names, varied ear and tail palettes, trousers and fluffy leg warmers in both seasons. Retain the three female winter coat groups. Check ears, hats, tails, hair and footwear together and verify no fox models enter ordinary rosters.
-- [ ] **V6 — Parade inspection.** Filter by population, season, hairstyle, sex and outfit. Make each generated variant reachable and compare outfits for the same identity. Check roster coverage against the generator without loading the entire catalogue at once.
-- [ ] **V7 — Village selection and population limits.** Replace the fixed 14-person cap and index-based model assignment. Select a stable local cast and expose daytime population controls. Check different seeds, repeat visits, climate switches and fox settings; prevent duplicate identities, mixed populations and visible outfit changes on arrival.
-- [ ] **V8 — Street activity.** Try 35% strolling, 20% near the well or square, 15% near homes and gardens, 15% in small social groups and 15% near shops, mills or other landmarks. Start with 30–40% indoors at night. Only some residents gather at a landing. Check that streets remain active, paths stay clear and greetings and player-initiated conversations still work.
+- [x] **V1 — Generation rules and names.** Verified 25 styles in both pools, 219 planned identities including 28 existing residents, and all 83 existing seasonal model links. Tested 100 seeds in each pool and climate for repeatability, local uniqueness and regional naming. All 170 existing character generation recipes were preserved.
+- [x] **V2 — Ordinary women.** Built 68 new summer models and preserved the seven originals. Three women per style across all 25 styles. Reviewed all groups standing, walking from behind and running in Godot. The parade's *Ordinary villagers / Women / Summer* filter combination shows these 75 models grouped by hairstyle, with sample names from seed 42. All have blinking eyes, long hair and 13 animation clips. Winter partners are covered by V4.
+- [x] **V3 — Ordinary men (revised).** Skip new male hairstyles and facial hair. Keep the seven original men and reuse their existing face and hair combinations for 43 additional identities, with existing clothing, colour and gait variations. All 50 men and 75 women have summer models.
+- [x] **V4 — Ordinary winter outfits.** Preserved the 14 original winter residents and their alternative coats, and generated 111 matching winter partners. Women keep long hair with full fur or fur-trimmed coats. Men wear the existing quilted parka styles with hoods or small knitted hats. Parade filters use a single sample roster to compare both seasons; O keeps the selected identity. All 125 pairs loaded in Godot.
+- [x] **V5 — Fox residents.** The pre-generated pool now contains 75 women (three per hairstyle) and 19 clean-shaven men. Each woman has summer clothes and three winter coats; each man has a summer outfit and winter parka. All 338 models retain fox ears, a moving tail, trousers and fluffy leg warmers. Names come from the Japanese pool. Verified outfit lookup and separation from ordinary populations.
+- [x] **V6 — Parade inspection.** Both parades filter by population, sex, season, hairstyle and clothing before instantiating models. The generator supplies outfit metadata for all 678 models. Villager lists show one outfit per identity; press O to change just the followed resident's outfit, retaining the camera and pause state. Leaving that person restores the filtered outfit. Both scenes use an editable area multiplier (default 8), with scaled walking bounds, camera travel, picking and overview framing. Verified roster coverage and both seasonal populations.
+- [x] **V7 — Village selection and population limits.** Live seeded populations replace the fixed 14-person cast. Tested count limits, repeat visits, seed changes, summer and winter selection, the fox switch and complete outfit changes. See V7 live integration above.
+- **V8 — Street activity (skipped by design).** Keep the current strolling and nighttime behaviour. A nearby landed vessel remains a point of interest that draws villagers to gather around it. Do not add social groups, activity quotas or a limit on how many villagers respond to a landing.
 - [x] **V8a — Cold village dialogue.** Completed ahead of V1. In ordinary and fox villages with a cold climate, a nonempty cold list overrides only its own occasion, checked before any fallback to `waving`. Empty lists and a missing cold resource preserve normal phrase selection. Spontaneous remarks and requested replies use the same shuffled rotation. *Winter Everywhere* affects clothing only. Regression tests cover all six occasions, both interaction paths, cold and temperate villages, and rotation through the supplied greeting and landing lines.
-- [ ] **V9 — Profiling and regression.** Compare the current 14-person baseline with 32 residents and larger test crowds in all four population/climate combinations. Measure frame time, memory, arrival stalls and navigation cost, especially for fur and animated hair. Test day/night, landings, conversations and repeat visits. Record a practical active-population limit before Phase S.
+- [x] **V9 — Profiling and regression.** Measured 34 live-scene cases and four close-up comparisons. All 42 targeted Godot regression tests passed (89,850 checks), including night and dawn, village selection, repeat visits, conversations, landing reactions, paths, seasonal outfits and hair. No changes to gameplay population limits or behaviour.
+
+**V9 planning decision.** Keep the current 32–53 daytime range. Use **64 active residents** as a conservative planning budget for S7, not a new hard cap. The 80-person cases still met the 16.67 ms/frame target in this run but with little margin. At 94 both fox gathering views exceeded the target; at 125 both ordinary gathering views exceeded it. Test on slower hardware and in busy weather before raising the budget. For larger towns, measure distance-based simulation and rendering before simulating all neighbourhoods at full detail.
+
+**Reference run.** Godot 4.8 Forward+, RTX 4070, 1920×1080 viewport, 4× MSAA, VSync off, clouds and rain off. The largest generated site in each climate (indices 150 and 175) requested 53 people under the default rule. The 14-person cases use the new roster with the former count, not an old executable. For each case allow 45 frames to settle, then time 120 frames each looking down the street and at the gathering ring. Ring placement is a stress fixture, not a simulated ship landing. Crowd logic advances by 1/60 s per rendered frame. Values below are the higher of the two 95th-percentile frame intervals in milliseconds. Do not attribute differences between sites to clothing alone.
+
+| Site and roster | 14 | 32 | Scaled (53) | 64 | 80 | 94 | 125 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Temperate, ordinary | 14.85 | 14.98 | 14.97 | 15.39 | 15.78 | 15.98 | 18.99 |
+| Temperate, fox | 15.26 | 15.10 | 15.07 | 15.09 | 15.98 | 17.72 | — |
+| Cold, ordinary | 7.94 | 9.92 | 11.86 | 12.33 | 14.52 | 15.65 | 19.21 |
+| Cold, fox | 8.50 | 10.95 | 12.23 | 14.11 | 14.94 | 17.06 | — |
+
+**Loading and cost.** At 53 in daylight, cast preparation took 147–222 ms across multiple frames, with the worst individual arrival frame at 26.91 ms. This is a streamed-in village with the crowd reloaded, not cold application startup. Street memory deltas were about 13–21 MiB of Godot static memory and 13–53 MiB of video memory, not total process usage. Cache warm-up and other world streaming can affect these deltas. All 64 fixed route probes succeeded per case; daytime route p95 at 53 was 0.58–0.67 ms per request. At night 26 of 53 were active per site and roster, with street p95 of 8.45–9.47 ms. The crowd callback alone, excluding animation and rendering, peaked at 2.17 ms p95 across the four daytime scaled cases and 6.90 ms p95 at 125.
+
+**Close-up.** With 12 animated long-haired residents within 8 m, hiding fur reduced median GPU time by about 0.49 ms for summer foxes, 1.14 ms for cold ordinary residents and 1.21 ms for cold foxes, compared with the mean of two normal passes. Disabling hair springs had no consistent frame-time effect across the four cases. These are diagnostics, not instructions to disable either effect.
 
 ##### Phase S — Settlement expansion
 
-**Decision: Option C, hybrid settlements.** One central residential cluster contains the main square, well and shops. Add smaller satellite neighbourhoods with houses, gardens and local streets, connected by roads and pedestrian routes. Leave natural gaps between neighbourhoods so the residential silhouette varies from the air, even without an industrial landmark. Start within a shared terrain footprint; support individually prepared patches where separation or terrain requires them.
+**Decision: Option C, hybrid settlements at multiple elevations.** One central residential cluster contains the main square, well and shops. Add smaller satellite neighbourhoods with houses, gardens and local streets, connected by roads and pedestrian routes. Give each cluster its own terrain patch and allow different elevations from the first placement attempt. Preserve natural slopes and gaps between neighbourhoods so the residential silhouette varies from the air, even without an industrial landmark.
 
 **One logical village.** All clusters share one settlement ID, seed, name, climate, ordinary/fox classification, population pool, discovery record and navigation destination at the centre. Use one connected pedestrian network. Industry remains optional and separate from residential areas. Ordinary and fox settlements follow the same layout and size rules.
 
 **Fresh-game boundary.** Phase S does not require compatibility with pre-S saves. Locations, seeds, identifiers, terrain and layouts may change. Do not implement legacy migration or delete old save files. Start a new game for the new world. Within the new format, generation must remain deterministic and saves must restore residents, discoveries, destinations and landed craft consistently.
 
-**Initial targets, subject to terrain and profiling.** Cluster counts include the centre. The population column describes daytime activity, not a requirement to simulate every distant resident at full detail.
+**Density (S1a implemented).** The home planet uses **3×** density. On a village scatter rule, `village_density_multiplier` (default 1.0) scales the area-based request before rounding. `village_attempt_limit` (default 4,500) caps attempts per size class, not successful placements. Zero in either setting leaves hand-placed settlements intact. Other listed landmarks retain their 1,500-attempt limit. Terrain and spacing checks still apply, so the original estimate of 714 settlements is not a quota.
 
-| Settlement | Clusters | Residential buildings | Daytime residents | Initial share |
+**Home planet measurements, seed 21, pre-cluster layouts.** Settlement totals include Little Apogee and the bay village. Works count individual facilities, not industrial villages. At 1×, both the village and works lists matched their pre-change fingerprints. The industry probability remains 60%. Fox counts stay at 3 temperate and 4 winter until S1e.
+
+| Density | Attempt limit | Attempts used | Settlements | Works |
 |---|---:|---:|---:|---:|
-| Hamlet | 1 small | 5–10 | 8–14 | 20% |
-| Small village | 1 | 12–22 | 16–24 | 30% |
-| Standard village | 1–2 | 25–40 | 28–40 | 30% |
-| Large village | 2–4 | 45–75 | 40–60 | 15% |
-| Small town | 4–7 | 75–150 | 60–90 | 5% |
+| 1× | 4,500 | 803 | 238 | 302 |
+| 2× | 4,500 | 1,606 | 488 | 642 |
+| 3× (old limit for comparison) | 1,500 | 1,500 | 457 | 593 |
+| **3× (playable)** | **4,500** | **2,409** | **733** | **926** |
+
+**S1a checks.** All 26 terrain tests and 17 targeted Godot tests passed. The 733 settlements still have 32–53 daytime residents each, with 39 at Little Apogee. These are generation and gameplay checks, not the multi-seed performance study planned for S1f.
+
+**Category selection (S1b–S1c implemented).** The five relative weights on `IgnTerrainScatter` normalize to probabilities. Zero disables a category. The system checker reports negative, non-finite or all-zero mixes and the terrain generator skips that village rule without renumbering later rules. A dedicated random stream derived from each procedural site seed selects a category, then independently samples homes, clusters and indicative span in whole metres within its inclusive ranges. The default combined probability of a large village or small town is 30%. The last column shows actual requests for the 731 procedural sites on the current home planet (seed 21), excluding the two hand-placed sites.
+
+| Settlement | Clusters | Residential buildings | Indicative span | Weight | Target share | Seed 21 requests |
+|---|---:|---:|---:|---:|---:|---:|
+| Hamlet | 1 small | 5–10 | 80–140 m | 8 | 26.67% | 193 |
+| Small village | 1 | 11–24 | 140–220 m | 7 | 23.33% | 176 |
+| Standard village | 1–2 | 25–44 | 220–350 m | 6 | 20.00% | 141 |
+| Large village | 2–4 | 45–74 | 350–600 m | 5 | 16.67% | 117 |
+| Small town | 4–7 | 75–150 | 600–1,000 m | 4 | 13.33% | 104 |
+
+`get_villages()` exposes `requested_category`, `requested_homes`, `requested_clusters` and `requested_span_m`. These are requests, not built geometry. Keep `houses`, `size` and population scaling tied to the existing layout until the cluster and population phases. S1b–S1c checks: 28 terrain and 10 targeted Godot tests passed, including range endpoints, repeatability, independent fox selection and unchanged positions and works under a hamlet-only mix.
+
+Cluster counts include the centre. Count homes, not shops, barns, mills or industrial facilities. Span describes the residential layout, not a mandatory circular footprint; coastal and valley settlements can stretch farther. Keep 32 as the default daytime baseline for the smallest settlement. Derive larger populations from residential size rather than fixed category quotas; revisit the size measure for multiple clusters in S7.
+
+**Hand-placed settlements.** Assign Little Apogee a standard village and the bay site a large village. Keep their centres fixed and use explicit category overrides rather than random draws.
+
+**Industry and fox villages.** Preserve the industrial character of the planet. Keep the configurable **60% industrial development probability for every settlement category**, including hamlets. Do not reduce it to compensate for density. At the target density roughly 428 settlements could be selected for industry, not necessarily 428 facilities: a site can support several works or none. Keep terrain and clearance checks. At 3× density, use **9 temperate and 12 winter fox villages** as the proposed defaults to retain their rarity. Keep the independent fox seed, enable switch and editable counts. Fox status does not affect settlement size or industry.
+
+**Terrain suitability.** At settlement level, screen for a viable centre and respect protected sites, but do not require the whole requested span to be flat. A steep hillside between two buildable terraces is acceptable if a traversable route connects them. Check local slopes and drainage at each cluster, foundation support at each building and gradients along each connection. Evaluate industrial sites independently; failure to fit a facility must not downgrade an otherwise viable settlement.
+
+**Connecting road gradients (initial tuning values).** Use the absolute elevation change divided by horizontal distance along each sampled part of the route, not just the average between endpoints. There is no separate fixed limit on the elevation difference between clusters. Check the final road profile again after terrain blending, including junctions and transitions onto each terrace.
+
+| Local grade | Placement rule |
+|---|---|
+| Up to 5% | Preferred |
+| Above 5% through 10% | Normal |
+| Above 10% through 15% | Acceptable |
+| Above 15% through 20% | Exceptional mountain roads only |
+| Above 20% | Reject this route and search for a gentler one |
+
+**Terrain fallback.** Keep retry budgets bounded, configurable and deterministic. Preserve the requested category as long as possible:
+
+1. Try the requested layout at local elevations, then rotate or rearrange the clusters.
+2. Reroute difficult connections along contours or use switchbacks. A failed straight road does not invalidate the site.
+3. Adjust individual cluster sizes and spacing, then move unsuitable satellites independently. Recheck connections after each change.
+4. For procedural sites, try nearby settlement centres before reducing the building or cluster count within the requested category.
+5. If downgrading is enabled (default), retry one permitted category smaller at a time. Reject only when no permitted layout fits. Keep hand-placed centres and categories fixed; report failures rather than moving or downgrading them.
+
+Record requested and placed categories, cluster counts, reroutes, relocations, downgrades and rejection reasons. Distinguish lack of buildable ground from lack of a traversable connection.
 
 **Steps and acceptance checks**
 
-- [ ] **S1 — Categories and probabilities.** Define configurable size classes, share weights and deterministic selection. Check the distribution across seeds and distinguish requested sizes from what the terrain can accommodate.
-- [ ] **S2 — Reusable cluster generator.** Separate residential cluster planning from whole-settlement planning. Check that a single cluster can form a complete hamlet and that satellites do not duplicate the central well or main square.
-- [ ] **S3 — Place the centre and satellites.** Choose offsets and orientations with sufficient room for streets and gardens. Reject overlaps and unsuitable sites, falling back deterministically to fewer clusters if necessary.
-- [ ] **S4 — Connections.** Join clusters with roads and pedestrian paths. Check that every neighbourhood can reach the centre and other neighbourhoods, including after a route is blocked.
-- [ ] **S5 — Terrain integration.** Use the same plan for building placement, levelling, vegetation clearance, fields, roads and collision protection. Check slopes, buried or floating buildings, paths through obstacles and crater clearance across the entire footprint.
-- [ ] **S6 — Layouts and industry.** Try linear, radial, coastal and valley-following arrangements. Connect optional industrial outskirts without crowding housing. Compare aerial views with industry disabled as well as enabled.
-- [ ] **S7 — Population scaling.** Scale local population by settlement size and assign home neighbourhoods. Try 80% of ordinary activity locally and occasional trips to the centre or another cluster. Check that outlying streets stay populated and use V9 measurements to limit full-detail simulation.
+- [x] **S1a — Density and attempt budget.** Verified the 1× baseline, zero settings, repeatability and 3× placement beyond the old ceiling. Existing layout rules are unchanged.
+- [x] **S1b — Category settings.** Expose the five classes and their weights. Test normalization, disabled categories and rejection of an all-zero configuration.
+- [x] **S1c — Deterministic requests.** Select category, residential building count, cluster count and indicative span. Verify repeatability, range boundaries and independence from fox settings.
+- [ ] **S1d — Manual overrides.** Verify Little Apogee and the bay village retain their assigned classes and centres across seed changes.
+- [ ] **S1e — Industry and fox defaults.** Apply the same 60% industry probability across all classes. Check the proposed fox counts in each climate, the hard switch and independence from category selection.
+- [ ] **S1f — Distribution and performance.** Compare 1×, 2× and 3× across multiple seeds. Report requested versus placed totals by class and climate, geographical spacing, industry selections versus facilities placed, generation time, memory, terrain queries and low-flight frame times. Repeat after S3–S5 to measure actual cluster fit and fallback rates.
+- [ ] **S2 — Reusable cluster generator.** Give each cluster a centre, local elevation, orientation, residential radius, levelling strength, blend width and local street and pedestrian network. Check that one cluster forms a complete hamlet and that two clusters at different elevations retain their own ground levels without duplicating the central well or square.
+- [ ] **S3 — Place the centre and satellites.** Find locally buildable patches with room for streets and gardens. Respect clearances and apply the fallback order above. Test a sloping site that fails a whole-footprint flatness check but supports several terraces. Verify repeatable placement and report the actual category and cluster count.
+- [ ] **S4 — Grade-aware connections.** Connect local networks with roads and pedestrian paths. Test a direct route, a switchback and a route whose acceptable average hides an impassable segment. Check that every neighbourhood can reach the centre and other clusters, including after rerouting a blocked connection. Never accept a disconnected satellite.
+- [ ] **S5 — Local terrain preparation.** Level and blend each patch separately. Allow gentle residual slopes with limited foundation adjustments. Prepare narrow road corridors and leave terrain between patches intact elsewhere. Use the same plan for buildings, roads, paths, fields, vegetation clearance, collisions and crater protection. Verify road grades, smooth joins, supported buildings, accessible doors and paths clear of obstacles.
+- [ ] **S6 — Layouts and industry.** Compare linear and radial layouts with terraced hillsides, coastal settlements extending uphill, neighbourhoods on opposite valley slopes and mountain plateaus. Test independently sited industry at a different elevation with a viable access road. Compare aerial silhouettes with and without industry, and verify that an unsuitable industrial site leaves the residential layout intact.
+- [ ] **S7 — Population scaling.** Extend V7 population scaling to the combined residential clusters, excluding industrial sites and empty gaps, and assign home neighbourhoods. Try 80% of ordinary activity locally and occasional trips to the centre or another cluster. Check that outlying streets stay populated and use V9 measurements to limit full-detail simulation.
 - [ ] **S8 — Whole-settlement regression.** Verify approach from every cluster, on foot and by air. Revisit centre-based discovery, visibility, landing and gathering distances. Confirm a single discovery and map destination, connected routes, stable new-format saves and acceptable performance at the largest size.
 
 #### Terrain cost per chunk
@@ -2340,7 +2411,7 @@ Belts, stripes and badges are thin shapes of their own. That keeps their borders
 
 ##### Character generation — visual drawbacks and ideas to try
 
-**Animal preview.** Run `world/residents/fox_preview.tscn` with F6. It starts with 14 foxes in summer and winter clothes (52 models). Every female winter villager wears either a full fur coat or one with fur trim. Each of the 12 fox women has three winter options: full fur, a short buttoned coat with fur collar, cuffs and hem, and a short coat with additional vertical fur trim. The full fur option retains the internal `quilted` key for stable model paths and village rotation. Sakura keeps her large round hat; the others wear full-size pompom hats. In a winter fox village four women wear each of the three outfit groups. The village seed determines the rotation; identities do not change. Akane has ginger waves, Shiori white hair with a fringe, Aoi a blue ponytail and Sakura a pink braid. Ren and Haru have short hair and ginger and white tails respectively. Hana, Rin, Kaede, Hina, Nao, Saki, Koharu and Sumire complete the roster, bringing it to 12 women and two men. Tail and tip colours are independent of hair colour. Everyone wears trousers, boots and fluffy leg warmers in both seasons. Switch off *Foxes only* to include Mina and Kaito (cats) and Yuna and Daichi (wolves). The preview shows Japanese given names while keeping existing model IDs stable. Only fox appearances can be enabled in villages. Cats and wolves remain preview-only. The agency, launch crowd and ordinary parade are unchanged.
+**Animal preview.** Run `world/residents/fox_preview.tscn` with F6. The original cast still starts with the 14 hand-designed fox residents in all 52 outfits. Uncheck *Foxes only* there to include the preview-only cats and wolves. Choose *Fox villagers* and filter by sex, season, hairstyle and clothing to inspect the 75 women and 19 men without loading the whole 338-model library at once. Choose a person and press O to compare the same identity across outfits. These collections use Japanese sample names from seed 42, distinct from internal model IDs. Fox women wear full fur, buttoned or vertically trimmed winter coats; *quilted* remains the internal key for full fur. Only the designated fox villages may use fox appearances. The base, launch crowd and ordinary villages remain separate.
 
 **Review in motion.** Run `world/residents/parade.tscn` with F6 to see the 90 regular variants (55 everyday, 18 suits and 17 winter outfits) plus hairstyle previews. They use the regular crowd behaviour. Click to follow, right-drag to orbit, use the wheel to zoom, O to compare outfits and Space to pause. Home restores the overview.
 

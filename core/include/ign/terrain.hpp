@@ -63,6 +63,7 @@ struct TerrainStamp {
 	std::shared_ptr<const CaveSettings> cave_settings;
 	double soot = 0.0; // How black the ground is in the middle, 0 to 1.
 	bool protected_site = false; // Keep generated impacts and other local scatter outside the footprint.
+	std::optional<SettlementRequest> settlement; // Requested layout, not the existing plan's dimensions.
 };
 
 // Many stamps, placed at random by a rule. They are never stored.
@@ -82,6 +83,10 @@ struct TerrainScatter {
 	double industry = 0.0; // Villages: how often there are works beside one, 0 to 1.
 	TerrainMask mask;
 	std::shared_ptr<const CaveSettings> cave_settings;
+	double village_density_multiplier = 1.0;
+	int village_attempt_limit = 4500; // Per size class, before terrain and spacing checks.
+	SettlementWeights settlement_weights;
+	int listed_attempts(double radius, double size) const;
 	bool is_listed() const {
 		using Kind = TerrainStamp::Kind;
 		return kind == Kind::Cave || kind == Kind::Canyon || kind == Kind::Volcano || kind == Kind::ShieldVolcano || kind == Kind::Village;
