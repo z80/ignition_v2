@@ -603,6 +603,33 @@ func test_long_hair() -> void:
 	check(ends.min() > 0.12 and ends.min() < 0.24, "the longest at the lower leg: %.2f m" % ends.min())
 
 
+## Check the animated chain before the springs add motion: a high tie should not
+## rotate the lower tail into the waist as the wearer tracks a launch.
+func test_ponytail_look_up() -> void:
+	for who: String in ["Olga", "Lena", "Lotte", "Aoi", "Hina", "Koharu"]:
+		var outfits := ["summer"]
+		if who in Figure.VILLAGERS or who in Figure.FOX_ORIGINAL:
+			outfits.append_array(Figure.winter_options(who))
+		for outfit: String in outfits:
+			var figure := Figure.make(who, false, false, outfit != "summer", outfit if outfit != "summer" else "")
+			tree.root.add_child(figure)
+			var skeleton: Skeleton3D = figure.find_child("Skeleton3D")
+			var player := Figure.get_player(figure)
+			var label := "%s %s" % [who, outfit]
+			player.play(&"look_up", 0.0)
+			for phase in [0.0, 0.25, 0.5, 0.75]:
+				player.seek(phase * player.current_animation_length, true)
+				var hips := skeleton.get_bone_global_pose(skeleton.find_bone("hips")).origin
+				var lower := skeleton.get_bone_global_pose(skeleton.find_bone("hair6")).origin
+				check(lower.z < hips.z - 0.20, "%s: ponytail behind hips at phase %s" % [label, phase])
+			player.play(&"idle")
+			for frame in 30:
+				player.advance(1.0 / 60.0)
+			var root := skeleton.get_bone_pose_rotation(skeleton.find_bone("hair0"))
+			check(root.angle_to(Quaternion.IDENTITY) < 0.01, label + ": release on returning to idle")
+			figure.free()
+
+
 ## The inner side of the ponytail must swing with the outer side, not stay on the head.
 func test_ponytail_weights() -> void:
 	for who in ["Olga", "Lena", "Lotte", "Aoi", "Hina", "Koharu"]:

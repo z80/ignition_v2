@@ -1920,13 +1920,18 @@ def cheer(k):
     return pose, (0, .13*up - .035*bent, 0)
 
 
-def look_up(k):
+def look_up(k, ponytail=False):
     """Follows a rocket with the eyes, one hand above them."""
     s = np.sin(2*np.pi*k)
+    pitch = -24 - 2*s
     pose = {
-        **DOWN_R, "spine": [(X, -4)], "chest": [(X, -6 + s)], "head": [(X, -24 - 2*s), (Y_, 4*s)],
+        **DOWN_R, "spine": [(X, -4)], "chest": [(X, -6 + s)], "head": [(X, pitch), (Y_, 4*s)],
         "upperarmL": [(X, -52), (Z, 34)], "forearmL": [(X, -30), (Z, 118)],
     }
+    if ponytail:
+        # The tie moves with the head, but the high-rooted tail should hang
+        # relative to the chest instead of swinging forward through the hips.
+        pose['hair0'] = [(X, -pitch)]
     return pose, (0, .002*s, 0)
 
 
@@ -2292,7 +2297,7 @@ def animation_clips(look, style, vertices):
         "fall": (1.2, [fall(k / 8) for k in range(9)]),
         "wave": (1.6, [wave_(k / 16) for k in range(17)]),
         "cheer": (0.7, [cheer(k / 14) for k in range(15)]),
-        "look_up": (3.0, [look_up(k / 12) for k in range(13)]),
+        "look_up": (3.0, [look_up(k / 12, look['style'] == 'ponytail') for k in range(13)]),
         "brace": (0.5, [brace(k / 8) for k in range(9)]),
         "tumble": (0.8, [tumble(k / 12) for k in range(13)]),
         "lie": (2.4, [lie(k / 12) for k in range(13)]),
