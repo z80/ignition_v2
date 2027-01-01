@@ -66,6 +66,7 @@ struct TerrainStamp {
 	double soot = 0.0; // How black the ground is in the middle, 0 to 1.
 	bool protected_site = false; // Keep generated impacts and other local scatter outside the footprint.
 	std::optional<SettlementRequest> settlement; // Requested layout, not the existing plan's dimensions.
+	int settlement_rule = -1; // Source scatter for placement limits and enabled fallback classes.
 };
 
 // Many stamps, placed at random by a rule. They are never stored.
@@ -156,6 +157,23 @@ struct ResidentialCluster {
 	double plot_height(const Village::Point &local, double smoothed_height) const;
 };
 
+struct SettlementSearch {
+	int centre_retries = 4, satellite_attempts = 12, orientations = 3;
+	bool allow_downgrade = true;
+	double gap = 6.0, max_rms = 2.5;
+	PlotLimits plots;
+};
+
+struct SettlementLayout {
+	SettlementWeights::Category category = SettlementWeights::Count; // Count means no complete fit.
+	int homes = 0, moved_satellites = 0;
+	double centre_shift = 0.0, span = 0.0;
+	std::vector<ResidentialCluster> clusters;
+	struct Diagnostics {
+		int patches = 0, clearance = 0, wet = 0, slope = 0, rough = 0, footprint = 0, foundation = 0;
+	} attempts;
+};
+
 class Terrain {
 public:
 	double radius = 200000.0;
@@ -176,7 +194,7 @@ public:
 		int facilities = 0;
 	};
 	// Optional trace for the offline settlement profiler. Not retained by the terrain.
-	void finish(std::vector<SettlementAttempt> *trace = nullptr);
+	void finish(std::vector<SettlementAttempt> *trace = nullptr, std::vector<TerrainStamp> *cluster_candidates = nullptr);
 
 	// The same terrain with other craters. Much quicker than finish().
 	std::shared_ptr<const Terrain> with_dug(std::vector<TerrainStamp> craters) const;
@@ -254,6 +272,9 @@ public:
 	// All-or-nothing: a failed fit leaves the original layout unchanged for the next attempt.
 	bool fit_plots(ResidentialCluster &cluster, const PlotLimits &limits = {}) const;
 	double cluster_height(const ResidentialCluster &cluster, const Village::Point &point) const;
+	// Plan against this finished terrain and all earlier reservations in the batch.
+	SettlementLayout plan_settlement(const TerrainStamp &site, const SettlementSearch &settings = {},
+			const std::vector<SettlementLayout> &reserved = {}) const;
 
 private:
 	struct Segment {
@@ -271,7 +292,7 @@ private:
 	Region::Placed prepare(const TerrainStamp &stamp) const;
 	bool fit_cave(TerrainStamp &stamp, Region::Placed &placed) const;
 	void add_dug();
-	void list(const TerrainScatter &rule, uint32_t number, std::vector<SettlementAttempt> *trace);
+	void list(const TerrainScatter &rule, uint32_t number, std::vector<SettlementAttempt> *trace, std::vector<TerrainStamp> *cluster_candidates);
 	int add_works(const TerrainStamp &village, double lowest);
 	bool is_level(const Vec3 &direction, double size, double steepest, double lowest) const;
 

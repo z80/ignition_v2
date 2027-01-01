@@ -800,6 +800,113 @@ TEST_CASE("settlement sampling uses radial layer heights and ignores village ear
 	CHECK(after.dry_clearance == before.dry_clearance);
 }
 
+TEST_CASE("multi-elevation settlement fits terraces on a hillside rejected by the old footprint") {
+	Terrain t;
+	TerrainLayer hill;
+	hill.shape = TerrainLayer::Shape::Level;
+	hill.height = 152.0;
+	hill.mask.axis = { 0, 1, 0 };
+	hill.mask.outside = 0.0;
+	hill.mask.inner_cos = 0.004;
+	hill.mask.outer_cos = -0.004;
+	t.layers.push_back(hill);
+	TerrainStamp site;
+	site.kind = TerrainStamp::Kind::Village;
+	site.direction = { 1, 0, 0 };
+	site.size = 180.0;
+	site.seed = 16;
+	site.settlement = fixed_settlement(site.seed, SettlementWeights::LargeVillage);
+	t.stamps.push_back(site);
+	t.finish();
+	const Vec3 edge = (site.direction * t.radius + Vec3(0, site.size, 0)).normalized();
+	CHECK(t.layers_height(edge, 0) - t.layers_height(site.direction, 0) > 0.11 * site.size);
+	const auto layout = t.plan_settlement(site);
+	REQUIRE(layout.clusters.size() == 3);
+	CHECK(layout.homes == 51);
+	CHECK(layout.category == SettlementWeights::LargeVillage);
+	CHECK(layout.centre_shift == 0.0);
+	const auto repeat = t.plan_settlement(site);
+	REQUIRE(repeat.clusters.size() == layout.clusters.size());
+	double difference = 0.0;
+	for (size_t i = 0; i < layout.clusters.size(); ++i) {
+		const auto &c = layout.clusters[i];
+		CHECK(c.central == (i == 0));
+		CHECK(c.plots.size() == c.plan.houses.size());
+		CHECK((c.centre - repeat.clusters[i].centre).length() == 0.0);
+		CHECK(c.plane.elevation == repeat.clusters[i].plane.elevation);
+		difference = std::max(difference, std::abs(c.plane.elevation - layout.clusters.front().plane.elevation));
+	}
+	CHECK(difference > 5.0);
+	// Blocking just one satellite must not invalidate the original fixed centre.
+	TerrainStamp obstacle;
+	obstacle.kind = TerrainStamp::Kind::Flat;
+	obstacle.protected_site = true;
+	obstacle.direction = layout.clusters[1].centre;
+	obstacle.size = 12.0;
+	t.stamps.push_back(obstacle);
+	t.finish();
+	const auto moved = t.plan_settlement(site);
+	REQUIRE(moved.clusters.size() == 3);
+	CHECK(moved.moved_satellites > 0);
+	CHECK(moved.centre_shift == 0.0);
+	for (const auto &c : moved.clusters) {
+		CHECK((c.centre - obstacle.direction).length() * t.radius > obstacle.size + c.plan.built + c.blend_width);
+	}
+}
+
+TEST_CASE("settlement clearance respects fixed sites, retry budgets and enabled downgrade categories") {
+	Terrain t;
+	TerrainLayer level;
+	level.shape = TerrainLayer::Shape::Level;
+	level.height = 55.0;
+	t.layers.push_back(level);
+	TerrainStamp site;
+	site.kind = TerrainStamp::Kind::Village;
+	site.direction = { 1, 0, 0 };
+	site.size = 200.0;
+	site.settlement = SettlementRequest{ SettlementWeights::SmallVillage, 18, 1, 180 };
+	TerrainStamp obstacle;
+	obstacle.kind = TerrainStamp::Kind::Flat;
+	obstacle.direction = Vec3(t.radius, 66.0, 0).normalized();
+	obstacle.size = 10.0;
+	obstacle.protected_site = true;
+	t.stamps.push_back(obstacle);
+	t.finish();
+	SettlementSearch search;
+	search.centre_retries = 0;
+	search.allow_downgrade = false;
+	const auto reduced = t.plan_settlement(site, search);
+	CHECK(reduced.category == SettlementWeights::SmallVillage);
+	CHECK(reduced.homes == 11);
+	// Shrink the clear radius until even the smallest small village cannot fit.
+	// Allow 39 m for housing after the obstacle, blend and gap, below the 11-home minimum.
+	t.stamps.front().direction = Vec3(t.radius, 61.0, 0).normalized();
+	t.finish();
+	CHECK(t.plan_settlement(site, search).clusters.empty());
+	search.allow_downgrade = true;
+	const auto smaller = t.plan_settlement(site, search);
+	REQUIRE(smaller.category == SettlementWeights::Hamlet);
+	CHECK(smaller.homes >= 5);
+	CHECK(smaller.attempts.clearance > 0);
+	search.centre_retries = 8;
+	const auto shifted = t.plan_settlement(site, search);
+	CHECK(shifted.category == SettlementWeights::SmallVillage);
+	CHECK(shifted.homes == 18);
+	CHECK(shifted.centre_shift > 0.0);
+	site.settlement->fixed = true;
+	CHECK(t.plan_settlement(site, search).clusters.empty());
+	site.settlement->fixed = false;
+	search.centre_retries = 0;
+	TerrainScatter rule;
+	rule.kind = TerrainStamp::Kind::Village;
+	rule.share = 0.0;
+	rule.settlement_weights.weights[SettlementWeights::Hamlet] = 0.0;
+	t.scatters.push_back(rule);
+	t.finish();
+	site.settlement_rule = 0;
+	CHECK(t.plan_settlement(site, search).clusters.empty());
+}
+
 TEST_CASE("residential clusters keep one centre and independent local planes") {
 	Terrain terrain;
 	TerrainLayer hill;

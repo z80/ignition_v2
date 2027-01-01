@@ -595,6 +595,170 @@ bool Terrain::fit_plots(ResidentialCluster &cluster, const PlotLimits &limits) c
 	return true;
 }
 
+SettlementLayout Terrain::plan_settlement(const TerrainStamp &site, const SettlementSearch &settings,
+		const std::vector<SettlementLayout> &reserved) const {
+	using Weights = SettlementWeights;
+	SettlementLayout result;
+	if (site.kind != Kind::Village || !site.settlement || site.settlement->category >= Weights::Count ||
+			!(radius > 0.0) || !(site.direction.length_squared() > 0.0) || !(settings.gap >= 0.0) || !(settings.max_rms >= 0.0)) {
+		return result;
+	}
+	const auto &request = *site.settlement;
+	const auto &bounds = Weights::ranges[request.category];
+	if (request.clusters < bounds.min_clusters || request.clusters > bounds.max_clusters ||
+			request.homes < bounds.min_homes || request.homes > bounds.max_homes) {
+		return result;
+	}
+	const TerrainScatter *rule = site.settlement_rule >= 0 && size_t(site.settlement_rule) < scatters.size() ? &scatters[site.settlement_rule] : nullptr;
+	const int centres = request.fixed ? 1 : 1 + std::clamp(settings.centre_retries, 0, 16);
+	const int satellites = std::clamp(settings.satellite_attempts, 1, 48);
+	const int orientations = std::clamp(settings.orientations, 1, 6);
+	const Vec3 origin = site.direction.normalized();
+	const Vec3 axis = origin.any_perpendicular(), other = origin.cross(axis);
+	const double phase = tau * Random(hash3(3, 0, 1, site.seed)).next();
+	const auto offset = [&](Vec3 from, double angle, double distance) {
+		return (from * radius + (axis * std::cos(angle) + other * std::sin(angle)) * distance).normalized();
+	};
+	const auto distance = [&](const Vec3 &a, const Vec3 &b) { return (a - b).length() * radius; };
+	const auto clear = [&](const Vec3 &at, double reach) {
+		if (near_path(at * radius, reach)) {
+			return false;
+		}
+		for (const auto &p : prepared) {
+			const auto &s = p.stamp;
+			if (s.kind == Kind::Village && s.seed == site.seed && distance(s.direction, origin) < 0.001) {
+				continue; // The old single footprint of this settlement only.
+			}
+			if (s.kind == Kind::Track && !s.protected_site) {
+				continue; // Colour-only access tracks are not solid obstructions.
+			}
+			const double buffer = s.keeps_free && !request.fixed ? 2500.0 : 0.0;
+			if (distance(at, s.direction) < reach + p.reach + buffer) {
+				return false;
+			}
+		}
+		const auto overlaps = [&](const ResidentialCluster &c) {
+			return distance(c.centre, at) < reach + c.plan.built + c.blend_width;
+		};
+		for (const auto &layout : reserved) {
+			if (std::any_of(layout.clusters.begin(), layout.clusters.end(), overlaps)) {
+				return false;
+			}
+		}
+		return std::none_of(result.clusters.begin(), result.clusters.end(), overlaps);
+	};
+	auto &stats = result.attempts;
+	const auto fit = [&](Vec3 at, double size, int homes, int index) {
+		++stats.patches;
+		const double reach = size + std::clamp(0.15 * size, 6.0, 20.0) + settings.gap;
+		if (!clear(at, reach)) {
+			++stats.clearance;
+			return false;
+		}
+		const auto plane = survey_settlement(at, size, settings.plots.water_level);
+		if (!plane || plane->dry_clearance < settings.plots.dry_margin) {
+			++stats.wet;
+			return false;
+		}
+		if (plane->treatment() == SettlementPlane::Reject) {
+			++stats.slope;
+			return false;
+		}
+		if (plane->rms > settings.max_rms) {
+			++stats.rough;
+			return false;
+		}
+		const uint32_t seed = index == 0 ? site.seed : hash3(3, index, 11, site.seed);
+		auto candidate = plan_cluster(at, size, homes, index == 0, seed);
+		if (!candidate) {
+			++stats.footprint;
+			return false;
+		}
+		const double contour = candidate->turn;
+		for (int k = 0; k < orientations; ++k) {
+			const double turns[] = { contour, site.turn, contour + pi, contour + pi / 6, contour - pi / 6, contour + pi / 2 };
+			candidate->turn = turns[k];
+			if (fit_plots(*candidate, settings.plots)) {
+				result.clusters.push_back(std::move(*candidate));
+				return true;
+			}
+		}
+		++stats.foundation;
+		return false;
+	};
+	// Fit the centre once per candidate; retry individual satellites before moving it.
+	const auto layout = [&](int homes, int count, int span) {
+		const double nominal = std::clamp(16.0 * std::sqrt(std::ceil(double(homes) / count)), 40.0, 124.0);
+		for (int c = 0; c < centres; ++c) {
+			result.clusters.clear();
+			const Vec3 middle = c == 0 ? origin : offset(origin, phase + c * 2.39996323, (0.20 + 0.35 * c / centres) * site.size);
+			if (c && rule) {
+				const double h = layers_height(middle, 0.0);
+				if (h < rule->lowest || h > rule->highest || std::abs(middle.y) > std::sin(rule->farthest * pi / 180.0) ||
+						(rule->mask.outside < 1.0 && Random(site.seed).next() >= rule->mask.weight(middle))) {
+					continue;
+				}
+			}
+			int moved = 0;
+			for (int i = 0; i < count; ++i) {
+				const int share = homes / count + (i < homes % count ? 1 : 0);
+				const int tries = i == 0 ? 4 : satellites;
+				for (int k = 0; k < tries; ++k) {
+					const double scales[] = { 1.0, 0.90, 1.12, 0.75 };
+					// A small centre needs two pairs of lots on each side of the square.
+					// Keep the outer row at 30 m plus room for a long house and its setback.
+					const double size = std::max(38.8, nominal * scales[k % 4]);
+					Vec3 at = middle;
+					if (i > 0) {
+						const double ring = std::max(2.4 * nominal + settings.gap, (span - 2.0 * nominal) / (count == 2 ? 1.0 : 2.0));
+						const double angle = phase + tau * (i - 1) / (count - 1) + k * 2.39996323;
+						at = offset(middle, angle, ring * (1.0 + 0.08 * (k % 4)));
+					}
+					if (fit(at, size, share, i)) {
+						moved += i > 0 && k > 0;
+						break;
+					}
+				}
+				if (int(result.clusters.size()) != i + 1) {
+					break;
+				}
+			}
+			if (int(result.clusters.size()) == count) {
+				result.homes = homes;
+				result.moved_satellites = moved;
+				result.centre_shift = distance(origin, middle);
+				for (const auto &a : result.clusters) {
+					for (const auto &b : result.clusters) {
+						result.span = std::max(result.span, distance(a.centre, b.centre) + a.plan.built + b.plan.built);
+					}
+				}
+				return true;
+			}
+		}
+		result.clusters.clear();
+		return false;
+	};
+	for (int category = request.category; category >= 0; --category) {
+		const bool original = category == request.category;
+		if (!original && (request.fixed || !settings.allow_downgrade)) {
+			break;
+		}
+		if (!original && rule && rule->settlement_weights.weights[category] <= 0.0) {
+			continue;
+		}
+		const auto &range = Weights::ranges[category];
+		const int homes = original ? request.homes : range.max_homes;
+		const int count = original ? request.clusters : range.max_clusters;
+		const int span = original ? request.span_m : range.max_span;
+		if (layout(homes, count, span) || (homes > range.min_homes && layout(range.min_homes, count, span)) ||
+				(count > range.min_clusters && layout(range.min_homes, range.min_clusters, range.min_span))) {
+			result.category = static_cast<Weights::Category>(category);
+			break;
+		}
+	}
+	return result;
+}
+
 Terrain::Region::Placed Terrain::prepare(const TerrainStamp &stamp) const {
 	Region::Placed out;
 	out.stamp = stamp;
@@ -674,7 +838,7 @@ int TerrainScatter::listed_attempts(double radius, double size) const {
 	return static_cast<int>(std::min<double>(limit, std::max(0.0, requested + 0.5)));
 }
 
-void Terrain::list(const TerrainScatter &s, uint32_t number, std::vector<SettlementAttempt> *trace) {
+void Terrain::list(const TerrainScatter &s, uint32_t number, std::vector<SettlementAttempt> *trace, std::vector<TerrainStamp> *cluster_candidates) {
 	const auto probabilities = s.kind == Kind::Village ? s.settlement_weights.probabilities() : std::nullopt;
 	if (s.kind == Kind::Village && !probabilities) {
 		return; // Reject only this rule. Keep the seed indices of subsequent rules unchanged.
@@ -718,12 +882,19 @@ void Terrain::list(const TerrainScatter &s, uint32_t number, std::vector<Settlem
 				continue;
 			}
 			if (stamp.kind == Kind::Village) {
+				stamp.settlement_rule = static_cast<int>(number);
 				if (attempt) {
 					attempt->outcome = SettlementAttempt::Slope;
 				} else {
 					stamp.settlement = request_settlement(stamp.seed, *probabilities);
 				}
 				stamp.height = 0.0;
+				if (cluster_candidates) {
+					// Defer clearance and slope to local patches. Untried candidates reserve no land.
+					stamp.settlement->industry_selected = s.industry > 0.0 && random.next() < s.industry;
+					cluster_candidates->push_back(stamp);
+					continue;
+				}
 				if (!is_level(stamp.direction, stamp.size, 0.11, 0.5 * s.lowest)) {
 					continue;
 				}
@@ -934,7 +1105,15 @@ double Terrain::path_cut(const Region &region, const Vec3 &surface) const {
 	return cut - deposit;
 }
 
-void Terrain::finish(std::vector<SettlementAttempt> *trace) {
+void Terrain::finish(std::vector<SettlementAttempt> *trace, std::vector<TerrainStamp> *cluster_candidates) {
+	if (cluster_candidates) {
+		cluster_candidates->clear();
+		for (const auto &s : stamps) {
+			if (s.kind == Kind::Village && s.settlement) {
+				cluster_candidates->push_back(s);
+			}
+		}
+	}
 	if (trace) {
 		trace->clear();
 	}
@@ -978,7 +1157,7 @@ void Terrain::finish(std::vector<SettlementAttempt> *trace) {
 	prepared.clear();
 	for (size_t i = 0; i < scatters.size(); ++i) {
 		if (scatters[i].is_listed()) {
-			list(scatters[i], static_cast<uint32_t>(i), trace);
+			list(scatters[i], static_cast<uint32_t>(i), trace, cluster_candidates);
 		}
 	}
 	listed_count = prepared.size();

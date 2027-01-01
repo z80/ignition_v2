@@ -228,6 +228,16 @@ Beyond 47° north and south the villagers wear winter clothes (`COLD` in `world/
 
 `tools/village/make_village.gd` builds the houses and the industry, and `tools/residents/generate_residents.py` the people (lists `VILLAGERS` and `WINTER`).
 
+### Inspecting residential clusters (S2d)
+
+After rebuilding the extension, run from the repository root with a graphics window:
+
+```powershell
+& (Get-Content godot.local) --path game --windowed --resolution 960x540 --disable-vsync --audio-driver Dummy --script ../tools/village/inspect_clusters.gd
+```
+
+This regenerates `docs/images/settlement_s2d.jpg` with five views of the same hamlet at three grades. It uses in-memory terrain rules, not a player save. `S2d` console lines give the measured grades, pad counts, maximum approach grades and contact checks. Review the views for abrupt banks, square slope and blocked entrances. The coloured preview is not the final world mesh.
+
 ### Settlement distribution and low flight (S1f)
 
 From the repository root, run one fresh process per case to avoid sharing the native village plan cache. Rebuild the extension first. Keep the window visible and avoid other heavy workloads. Each `S1f` JSON line contains all class/climate bins and timings. `S1f_memory` gives the process ID immediately before the diagnostic trace, for the optional Windows private-memory sample used in the baseline.

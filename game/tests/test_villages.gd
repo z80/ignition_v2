@@ -193,6 +193,37 @@ func test_residential_clusters() -> void:
 	check(terrain.plan_cluster(km, MIDDLE.x, MIDDLE.y, 25.0, 28, true, 114).is_empty(), "no partial result for an undersized patch")
 
 
+func test_settlement_cluster_placement() -> void:
+	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
+	var layouts := home.terrain.plan_settlements(home.radius_km, 8)
+	check_equal(layouts.size(), 8, "bounded candidate batch")
+	var occupied := []
+	for layout: Dictionary in layouts:
+		var elevations := []
+		var homes := 0
+		var central := 0
+		for cluster: Dictionary in layout.clusters:
+			elevations.append(snappedf(cluster.elevation_m, 0.01))
+			central += int(cluster.central)
+			homes += cluster.homes
+			check(cluster.foundations_fitted, "only fitted plots")
+			var centre := Villages._get_up(cluster) * home.radius_km * 1000.0
+			var reach: float = cluster.built + cluster.blend_width_m
+			for other: Array in occupied:
+				check(centre.distance_to(other[0]) >= reach + other[1] + 5.9, "cluster and blend clearance")
+			occupied.append([centre, reach])
+		print("S3 ", layout.seed, " ", layout.requested_category, " -> ", layout.category, " homes ", layout.homes, " elevations ", elevations, " ", layout.attempts)
+		check_equal(central, int(layout.placed), "one centre per complete layout")
+		check_equal(homes, layout.homes, "no silent housing loss")
+		if layout.settlement_fixed:
+			check(layout.placed and layout.category == layout.requested_category, "authored category retained")
+			check_near(layout.centre_shift_m, 0.0, 0.0001, "authored centre fixed")
+	check_equal(layouts, home.terrain.plan_settlements(home.radius_km, 8), "repeatable placement")
+	var flooded := home.terrain.plan_settlements(home.radius_km, 2, {"water_level_m": 5000.0})
+	for site: Dictionary in flooded:
+		check(not site.placed and site.clusters.is_empty(), "infeasible fixed sites fail without moving")
+
+
 func test_settlement_density() -> void:
 	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
 	var terrain := home.terrain.duplicate() as IgnTerrainDef

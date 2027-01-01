@@ -12,6 +12,13 @@ namespace ign {
 // Relative frequencies for procedural settlements, independent of their placement budget.
 struct SettlementWeights {
 	enum Category { Hamlet, SmallVillage, StandardVillage, LargeVillage, SmallTown, Count };
+	struct Range {
+		int min_homes, max_homes, min_clusters, max_clusters, min_span, max_span;
+	};
+	static constexpr Range ranges[Count] = {
+		{ 5, 10, 1, 1, 80, 140 }, { 11, 24, 1, 1, 140, 220 }, { 25, 44, 1, 2, 220, 350 },
+		{ 45, 74, 2, 4, 350, 600 }, { 75, 150, 4, 7, 600, 1000 },
+	};
 	using Values = std::array<double, Count>;
 	static constexpr Values defaults = { 8.0, 7.0, 6.0, 5.0, 4.0 };
 	static constexpr std::array<const char *, Count> names = { "hamlet", "small_village", "standard_village", "large_village", "small_town" };

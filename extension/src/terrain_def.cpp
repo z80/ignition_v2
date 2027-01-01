@@ -323,7 +323,7 @@ Dictionary IgnTerrainDef::survey_settlement(double radius_km, double latitude, d
 	return out;
 }
 
-ign::Terrain IgnTerrainDef::to_core(double radius, std::vector<ign::Terrain::SettlementAttempt> *trace) const {
+ign::Terrain IgnTerrainDef::to_core(double radius, std::vector<ign::Terrain::SettlementAttempt> *trace, std::vector<ign::TerrainStamp> *cluster_candidates) const {
 	ign::Terrain out = natural_layers(radius);
 	for (int i = 0; i < scatters.size(); ++i) {
 		const Ref<IgnTerrainScatter> scatter = scatters[i];
@@ -343,7 +343,7 @@ ign::Terrain IgnTerrainDef::to_core(double radius, std::vector<ign::Terrain::Set
 			out.paths.push_back(path->to_core());
 		}
 	}
-	out.finish(trace);
+	out.finish(trace, cluster_candidates);
 	return out;
 }
 
@@ -473,25 +473,12 @@ Dictionary IgnTerrainDef::get_village_plan(double size, int64_t seed) {
 	return village_dictionary(ign::plan_village(size, static_cast<uint32_t>(seed)));
 }
 
-Dictionary IgnTerrainDef::plan_cluster(double radius_km, double latitude, double longitude, double residential_radius_m,
-		int homes, bool central, int64_t seed, const Variant &turn_degrees, bool fit_foundations) const {
-	if (!std::isfinite(latitude) || std::abs(latitude) > 90.0 || !std::isfinite(longitude)) {
-		return {};
-	}
-	std::optional<double> turn;
-	if (turn_degrees.get_type() != Variant::NIL) {
-		if (turn_degrees.get_type() != Variant::FLOAT && turn_degrees.get_type() != Variant::INT) {
-			return {};
-		}
-		turn = static_cast<double>(turn_degrees) * degree;
-	}
-	const double lat = latitude * degree, lon = longitude * degree;
-	const ign::Vec3 up(std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon));
-	const auto terrain = natural_layers(radius_km * 1000.0);
-	auto cluster = terrain.plan_cluster(up, residential_radius_m, homes, central, static_cast<uint32_t>(seed), turn);
-	if (!cluster || (fit_foundations && !terrain.fit_plots(*cluster))) {
-		return {};
-	}
+static Dictionary cluster_dictionary(const ign::ResidentialCluster &data) {
+	const auto *cluster = &data;
+	const double latitude = std::asin(std::clamp(data.centre.y, -1.0, 1.0)) / degree;
+	const double longitude = std::atan2(-data.centre.z, data.centre.x) / degree;
+	const int homes = static_cast<int>(data.plan.houses.size()) - (data.central ? 1 : 0);
+	const bool fit_foundations = !data.plots.empty();
 	Dictionary out = village_dictionary(cluster->plan);
 	out["foundations_fitted"] = fit_foundations;
 	Array houses = out["houses"];
@@ -510,7 +497,7 @@ Dictionary IgnTerrainDef::plan_cluster(double radius_km, double latitude, double
 	}
 	out["latitude"] = latitude;
 	out["longitude"] = longitude;
-	out["central"] = central;
+	out["central"] = data.central;
 	out["homes"] = homes;
 	out["turn_degrees"] = cluster->turn / degree;
 	out["elevation_m"] = cluster->plane.elevation;
@@ -525,6 +512,107 @@ Dictionary IgnTerrainDef::plan_cluster(double radius_km, double latitude, double
 		widths.push_back(way.half_width);
 	}
 	out["way_half_widths"] = widths;
+	return out;
+}
+
+Dictionary IgnTerrainDef::plan_cluster(double radius_km, double latitude, double longitude, double residential_radius_m,
+		int homes, bool central, int64_t seed, const Variant &turn_degrees, bool fit_foundations, int preview_cells) const {
+	if (!std::isfinite(latitude) || std::abs(latitude) > 90.0 || !std::isfinite(longitude) || preview_cells < 0 || preview_cells > 1024) {
+		return {};
+	}
+	std::optional<double> turn;
+	if (turn_degrees.get_type() != Variant::NIL) {
+		if (turn_degrees.get_type() != Variant::FLOAT && turn_degrees.get_type() != Variant::INT) {
+			return {};
+		}
+		turn = static_cast<double>(turn_degrees) * degree;
+	}
+	const double lat = latitude * degree, lon = longitude * degree;
+	const ign::Vec3 up(std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon));
+	const auto terrain = natural_layers(radius_km * 1000.0);
+	auto cluster = terrain.plan_cluster(up, residential_radius_m, homes, central, static_cast<uint32_t>(seed), turn);
+	if (!cluster || (fit_foundations && !terrain.fit_plots(*cluster))) {
+		return {};
+	}
+	Dictionary out = cluster_dictionary(*cluster);
+	// Opt-in inspection only. Row-major X/Z grid, in metres relative to the fitted centre.
+	if (preview_cells > 0) {
+		const double reach = residential_radius_m + cluster->blend_width;
+		const double step = 2.0 * reach / preview_cells;
+		PackedVector2Array samples;
+		samples.resize((preview_cells + 1) * (preview_cells + 1));
+		auto *dest = samples.ptrw();
+		for (int z = 0; z <= preview_cells; ++z) {
+			for (int x = 0; x <= preview_cells; ++x) {
+				const ign::Village::Point p{ x * step - reach, reach - z * step };
+				const double height = terrain.cluster_height(*cluster, p) - cluster->plane.elevation;
+				*dest++ = Vector2(static_cast<real_t>(height), static_cast<real_t>(cluster->plan.distance_to_way(p)));
+			}
+		}
+		out["preview_grid"] = samples;
+		out["preview_step_m"] = step;
+	}
+	return out;
+}
+
+Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dictionary &options) const {
+	Array out;
+	if (!(radius_km > 0.0) || !std::isfinite(radius_km) || max_sites <= 0) {
+		return out;
+	}
+	ign::SettlementSearch settings;
+	settings.centre_retries = options.get("centre_retries", settings.centre_retries);
+	settings.satellite_attempts = options.get("satellite_attempts", settings.satellite_attempts);
+	settings.orientations = options.get("orientations", settings.orientations);
+	settings.allow_downgrade = options.get("allow_downgrade", settings.allow_downgrade);
+	settings.gap = options.get("gap_m", settings.gap);
+	settings.max_rms = options.get("max_rms_m", settings.max_rms);
+	settings.plots.water_level = options.get("water_level_m", settings.plots.water_level);
+	std::vector<ign::TerrainStamp> sites;
+	const auto terrain = to_core(radius_km * 1000.0, nullptr, &sites);
+	std::vector<ign::SettlementLayout> reserved;
+	for (const auto &site : sites) {
+		if (out.size() >= max_sites) {
+			break;
+		}
+		const auto &request = *site.settlement;
+		auto layout = terrain.plan_settlement(site, settings, reserved);
+		Dictionary entry;
+		entry["seed"] = static_cast<int64_t>(site.seed);
+		entry["settlement_fixed"] = request.fixed;
+		entry["requested_category"] = ign::SettlementWeights::names[request.category];
+		entry["requested_clusters"] = request.clusters;
+		entry["requested_homes"] = request.homes;
+		entry["requested_span_m"] = request.span_m;
+		entry["requested_latitude"] = std::asin(site.direction.y) / degree;
+		entry["requested_longitude"] = std::atan2(-site.direction.z, site.direction.x) / degree;
+		entry["industry_selected"] = request.industry_selected;
+		entry["placed"] = !layout.clusters.empty();
+		entry["category"] = layout.clusters.empty() ? "" : ign::SettlementWeights::names[layout.category];
+		entry["homes"] = layout.homes;
+		entry["span_m"] = layout.span;
+		entry["centre_shift_m"] = layout.centre_shift;
+		entry["moved_satellites"] = layout.moved_satellites;
+		Dictionary stats;
+		stats["patches"] = layout.attempts.patches;
+		stats["clearance"] = layout.attempts.clearance;
+		stats["wet"] = layout.attempts.wet;
+		stats["slope"] = layout.attempts.slope;
+		stats["rough"] = layout.attempts.rough;
+		stats["footprint"] = layout.attempts.footprint;
+		stats["foundation"] = layout.attempts.foundation;
+		entry["attempts"] = stats;
+		Array clusters;
+		for (const auto &cluster : layout.clusters) {
+			clusters.push_back(cluster_dictionary(cluster));
+		}
+		entry["clusters"] = clusters;
+		entry["cluster_count"] = clusters.size();
+		out.push_back(entry);
+		if (!layout.clusters.empty()) {
+			reserved.push_back(std::move(layout));
+		}
+	}
 	return out;
 }
 
@@ -547,12 +635,14 @@ void IgnTerrainDef::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_placed", "radius_km"), &IgnTerrainDef::get_placed);
 	ClassDB::bind_method(D_METHOD("get_villages", "radius_km"), &IgnTerrainDef::get_villages);
 	ClassDB::bind_method(D_METHOD("trace_settlements", "radius_km"), &IgnTerrainDef::trace_settlements);
+	ClassDB::bind_method(D_METHOD("plan_settlements", "radius_km", "max_sites", "options"),
+			&IgnTerrainDef::plan_settlements, DEFVAL(8), DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("survey_settlement", "radius_km", "latitude", "longitude", "patch_radius_m", "water_level_m"),
 			&IgnTerrainDef::survey_settlement, DEFVAL(0.0));
 	ClassDB::bind_method(D_METHOD("get_works", "radius_km"), &IgnTerrainDef::get_works);
 	ClassDB::bind_static_method("IgnTerrainDef", D_METHOD("get_village_plan", "size", "seed"), &IgnTerrainDef::get_village_plan);
-	ClassDB::bind_method(D_METHOD("plan_cluster", "radius_km", "latitude", "longitude", "residential_radius_m", "homes", "central", "seed", "turn_degrees", "fit_foundations"),
-			&IgnTerrainDef::plan_cluster, DEFVAL(Variant()), DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("plan_cluster", "radius_km", "latitude", "longitude", "residential_radius_m", "homes", "central", "seed", "turn_degrees", "fit_foundations", "preview_cells"),
+			&IgnTerrainDef::plan_cluster, DEFVAL(Variant()), DEFVAL(true), DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("set_things", "things"), &IgnTerrainDef::set_things);
 	ClassDB::bind_method(D_METHOD("get_things"), &IgnTerrainDef::get_things);
 	ADD_PROPERTY(list("things", "IgnSurfaceRule"), "set_things", "get_things");

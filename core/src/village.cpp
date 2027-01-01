@@ -59,18 +59,8 @@ SettlementRequest fixed_settlement(uint32_t site_seed, SettlementWeights::Catego
 }
 
 static SettlementRequest settlement_details(Random &random, SettlementWeights::Category category) {
-	struct Range {
-		int min_homes, max_homes, min_clusters, max_clusters, min_span, max_span;
-	};
-	static constexpr Range ranges[SettlementWeights::Count] = {
-		{ 5, 10, 1, 1, 80, 140 }, // Hamlet
-		{ 11, 24, 1, 1, 140, 220 }, // Small village
-		{ 25, 44, 1, 2, 220, 350 }, // Standard village
-		{ 45, 74, 2, 4, 350, 600 }, // Large village
-		{ 75, 150, 4, 7, 600, 1000 }, // Small town
-	};
 	const auto between = [&](int low, int high) { return low + static_cast<int>(random.next() * (high - low + 1)); };
-	const Range &r = ranges[category];
+	const auto &r = SettlementWeights::ranges[category];
 	return { category, between(r.min_homes, r.max_homes),
 		between(r.min_clusters, r.max_clusters), between(r.min_span, r.max_span) };
 }
