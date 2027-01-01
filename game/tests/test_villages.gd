@@ -118,6 +118,37 @@ func test_village_roster_names() -> void:
 			check_equal(warm, winter, "fox names do not depend on climate")
 
 
+func test_settlement_survey() -> void:
+	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
+	var terrain := home.terrain
+	var treatments := {}
+	var wet := 0
+	for site: Dictionary in villages.entries:
+		var patch := terrain.survey_settlement(home.radius_km, site.latitude, site.longitude, 80.0)
+		check(not patch.is_empty(), "survey returned a plane")
+		if patch.is_empty():
+			continue
+		check_near(patch.grade, Vector2(patch.east_grade, patch.north_grade).length(), 0.000001, "slope magnitude")
+		check(patch.dry_clearance_m <= patch.centre_m, "minimum includes centre")
+		check(patch.rms_m <= maxf(patch.above_m, patch.below_m) + 0.000001, "residual bounds")
+		if not site.settlement_fixed:
+			check_near(patch.centre_m, site.height, 0.001, "unmodified procedural elevation")
+		else:
+			print("S2a fixed site ", site.seed, ": ", patch)
+		treatments[patch.slope_treatment] = treatments.get(patch.slope_treatment, 0) + 1
+		if patch.dry_clearance_m <= 0.0:
+			wet += 1
+	print("S2a 80 m surveys: ", treatments, ", wet: ", wet)
+	var bare := IgnTerrainDef.new()
+	bare.layers = terrain.layers.duplicate()
+	var original := terrain.survey_settlement(home.radius_km, MIDDLE.x, MIDDLE.y, 80.0)
+	check_equal(bare.survey_settlement(home.radius_km, MIDDLE.x, MIDDLE.y, 80.0), original, "independent of stamps and scatter")
+	var raised := terrain.survey_settlement(home.radius_km, MIDDLE.x, MIDDLE.y, 80.0, 3.0)
+	check_near(raised.dry_clearance_m, original.dry_clearance_m - 3.0, 0.000001, "adjustable water datum")
+	check(terrain.survey_settlement(home.radius_km, 91.0, 0.0, 80.0).is_empty(), "invalid latitude")
+	check(terrain.survey_settlement(home.radius_km, 0.0, 0.0, 0.0).is_empty(), "invalid radius")
+
+
 func test_settlement_density() -> void:
 	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
 	var terrain := home.terrain.duplicate() as IgnTerrainDef

@@ -190,6 +190,7 @@ public:
 
 	ign::Terrain to_core(double radius, std::vector<ign::Terrain::SettlementAttempt> *trace = nullptr) const;
 	godot::Array trace_settlements(double radius_km) const;
+	godot::Dictionary survey_settlement(double radius_km, double latitude, double longitude, double patch_radius_m, double water_level_m) const;
 	// Canyons and volcanoes that the rules put onto a planet of this radius: kind, latitude, longitude, size, height.
 	godot::Array get_placed(double radius_km) const;
 	// All villages: latitude, longitude, heading of the main street, size, seed, number of houses.
@@ -205,6 +206,7 @@ protected:
 	static void _bind_methods();
 
 private:
+	ign::Terrain natural_layers(double radius) const;
 	void set_list(godot::Array &list, const godot::Array &value);
 	void part_changed() { emit_changed(); }
 

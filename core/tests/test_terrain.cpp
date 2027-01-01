@@ -702,6 +702,104 @@ TEST_CASE("a village lies on level ground, and nothing grows on its paths and ho
 	CHECK(t.ground(far) == doctest::Approx(before.ground(far)));
 }
 
+TEST_CASE("settlement survey fits inclined ground in every direction and respects grade boundaries") {
+	using Plane = SettlementPlane;
+	const auto &points = Plane::unit_offsets();
+	Plane::Heights heights;
+	for (int k = 0; k < 8; ++k) {
+		const double east = std::cos(k * pi / 4), north = std::sin(k * pi / 4);
+		for (size_t band = 0; band < Plane::default_limits.size(); ++band) {
+			for (double shift : { -0.00001, 0.0, 0.00001 }) {
+				const double grade = Plane::default_limits[band] + shift;
+				for (size_t i = 0; i < points.size(); ++i) {
+					heights[i] = 1200.0 + grade * 80.0 * (east * points[i].x + north * points[i].y);
+				}
+				const auto plane = Plane::fit(heights, 80.0, 0.0);
+				REQUIRE(plane.has_value());
+				CHECK(plane->grade() == doctest::Approx(grade));
+				CHECK(plane->treatment() == static_cast<Plane::Treatment>(band + (shift > 0.0)));
+				CHECK(std::abs(plane->downhill().x + east) < 1e-10);
+				CHECK(std::abs(plane->downhill().y + north) < 1e-10);
+				CHECK(plane->height(7, -4) == doctest::Approx(1200.0 + grade * (7 * east - 4 * north)));
+				CHECK(plane->rms < 1e-10);
+			}
+		}
+	}
+	Plane custom;
+	custom.east_grade = 0.08;
+	CHECK(custom.treatment() == Plane::Smooth);
+	CHECK(custom.treatment({ 0.09, 0.10, 0.15, 0.25, 0.35 }) == Plane::Preserve);
+	CHECK(custom.treatment({ 0.09, 0.08, 0.15, 0.25, 0.35 }) == Plane::Reject);
+}
+
+TEST_CASE("settlement survey separates uneven ground and wet hollows from overall slope") {
+	using Plane = SettlementPlane;
+	Plane::Heights heights;
+	const auto &points = Plane::unit_offsets();
+	for (size_t i = 0; i < points.size(); ++i) {
+		heights[i] = 30.0 - 15.0 * std::abs(points[i].x);
+	}
+	const auto ridge = Plane::fit(heights, 100.0, 0.0).value();
+	CHECK(ridge.grade() < 1e-12);
+	CHECK(ridge.rms > 3.0);
+	CHECK(ridge.above > 5.0);
+	CHECK(ridge.below > 5.0);
+	CHECK(ridge.dry_clearance == doctest::Approx(15.0));
+	heights.fill(10.0);
+	heights[0] = 1.0;
+	const auto hollow = Plane::fit(heights, 100.0, 2.0).value();
+	CHECK(hollow.centre == 1.0);
+	CHECK(hollow.elevation > 9.0);
+	CHECK(hollow.dry_clearance == -1.0);
+	CHECK(hollow.below > 8.0);
+	CHECK(hollow.grade() < 1e-12);
+	heights[17] = -3.0;
+	CHECK(Plane::fit(heights, 100.0, 0.0)->dry_clearance == -3.0);
+	heights[17] = std::numeric_limits<double>::quiet_NaN();
+	CHECK_FALSE(Plane::fit(heights, 100.0, 0.0).has_value());
+}
+
+TEST_CASE("settlement sampling uses radial layer heights and ignores village earthworks") {
+	Terrain t;
+	TerrainLayer base;
+	base.shape = TerrainLayer::Shape::Level;
+	base.height = 54.0;
+	t.layers.push_back(base);
+	for (Vec3 centre : { Vec3(0, 1, 0), Vec3(0, -1, 0), Vec3(-1, 0, 0) }) {
+		const auto flat = t.survey_settlement(centre, 500.0, 4.0).value();
+		CHECK(flat.elevation == 54.0);
+		CHECK(flat.dry_clearance == 50.0);
+		CHECK(flat.rms == 0.0);
+		CHECK(flat.downhill().x == 0.0);
+		CHECK(flat.downhill().y == 0.0);
+	}
+	const Vec3 up(1, 0, 0);
+	CHECK_FALSE(t.survey_settlement({}, 50.0).has_value());
+	CHECK_FALSE(t.survey_settlement(up, 0.0).has_value());
+	// A smooth mask rises towards geographic east at the equator.
+	base.mask.axis = Vec3(0, 0, -1);
+	base.mask.outside = 0.0;
+	base.mask.inner_cos = 0.004;
+	base.mask.outer_cos = -0.004;
+	t.layers.push_back(base);
+	const auto before = t.survey_settlement(up, 80.0).value();
+	CHECK(before.east_grade > 0.04);
+	CHECK(std::abs(before.north_grade) < 1e-12);
+	CHECK(before.downhill().x == doctest::Approx(-1.0));
+	TerrainStamp village;
+	village.kind = TerrainStamp::Kind::Village;
+	village.direction = up;
+	village.raise = 10.0;
+	t.stamps.push_back(village);
+	t.finish();
+	const auto after = t.survey_settlement(up, 80.0).value();
+	CHECK(t.ground(up) > before.centre + 5.0);
+	CHECK(after.elevation == before.elevation);
+	CHECK(after.grade() == before.grade());
+	CHECK(after.rms == before.rms);
+	CHECK(after.dry_clearance == before.dry_clearance);
+}
+
 TEST_CASE("village placement scales requests before rounding and caps each size separately") {
 	TerrainScatter rule;
 	rule.kind = TerrainStamp::Kind::Village;

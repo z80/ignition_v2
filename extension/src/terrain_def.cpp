@@ -284,7 +284,7 @@ void IgnTerrainDef::set_list(Array &list, const Array &value) {
 	emit_changed();
 }
 
-ign::Terrain IgnTerrainDef::to_core(double radius, std::vector<ign::Terrain::SettlementAttempt> *trace) const {
+ign::Terrain IgnTerrainDef::natural_layers(double radius) const {
 	ign::Terrain out;
 	out.radius = radius;
 	for (int i = 0; i < layers.size(); ++i) {
@@ -293,6 +293,38 @@ ign::Terrain IgnTerrainDef::to_core(double radius, std::vector<ign::Terrain::Set
 			out.layers.push_back(layer->to_core());
 		}
 	}
+	return out;
+}
+
+Dictionary IgnTerrainDef::survey_settlement(double radius_km, double latitude, double longitude, double patch_radius_m, double water_level_m) const {
+	Dictionary out;
+	if (!std::isfinite(latitude) || std::abs(latitude) > 90.0 || !std::isfinite(longitude)) {
+		return out;
+	}
+	const double lat = latitude * degree, lon = longitude * degree;
+	const ign::Vec3 up(std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon));
+	const auto plane = natural_layers(radius_km * 1000.0).survey_settlement(up, patch_radius_m, water_level_m);
+	if (!plane) {
+		return out;
+	}
+	static constexpr const char *treatments[] = { "preserve", "smooth", "local_pads", "terraces", "exceptional", "reject" };
+	const auto down = plane->downhill();
+	out["centre_m"] = plane->centre;
+	out["elevation_m"] = plane->elevation;
+	out["east_grade"] = plane->east_grade;
+	out["north_grade"] = plane->north_grade;
+	out["grade"] = plane->grade();
+	out["downhill_en"] = Vector2(down.x, down.y);
+	out["rms_m"] = plane->rms;
+	out["above_m"] = plane->above;
+	out["below_m"] = plane->below;
+	out["dry_clearance_m"] = plane->dry_clearance;
+	out["slope_treatment"] = treatments[plane->treatment()];
+	return out;
+}
+
+ign::Terrain IgnTerrainDef::to_core(double radius, std::vector<ign::Terrain::SettlementAttempt> *trace) const {
+	ign::Terrain out = natural_layers(radius);
 	for (int i = 0; i < scatters.size(); ++i) {
 		const Ref<IgnTerrainScatter> scatter = scatters[i];
 		if (scatter.is_valid() && scatter->get_enabled() && scatter->get_share() > 0.0) {
@@ -457,6 +489,8 @@ void IgnTerrainDef::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_placed", "radius_km"), &IgnTerrainDef::get_placed);
 	ClassDB::bind_method(D_METHOD("get_villages", "radius_km"), &IgnTerrainDef::get_villages);
 	ClassDB::bind_method(D_METHOD("trace_settlements", "radius_km"), &IgnTerrainDef::trace_settlements);
+	ClassDB::bind_method(D_METHOD("survey_settlement", "radius_km", "latitude", "longitude", "patch_radius_m", "water_level_m"),
+			&IgnTerrainDef::survey_settlement, DEFVAL(0.0));
 	ClassDB::bind_method(D_METHOD("get_works", "radius_km"), &IgnTerrainDef::get_works);
 	ClassDB::bind_static_method("IgnTerrainDef", D_METHOD("get_village_plan", "size", "seed"), &IgnTerrainDef::get_village_plan);
 	ClassDB::bind_method(D_METHOD("set_things", "things"), &IgnTerrainDef::set_things);

@@ -229,6 +229,105 @@ double Terrain::layers_height(const Vec3 &direction, double detail) const {
 	return h;
 }
 
+const std::array<Village::Point, SettlementPlane::sample_count> &SettlementPlane::unit_offsets() {
+	static const auto offsets = [] {
+		std::array<Village::Point, sample_count> points{};
+		int next = 1;
+		for (int ring = 1; ring <= 3; ++ring) {
+			const double distance = ring / 3.0;
+			for (int i = 0; i < 4 * ring; ++i) {
+				const double angle = tau * i / (8 * ring);
+				const double x = distance * std::cos(angle), y = distance * std::sin(angle);
+				points[next++] = { x, y };
+				points[next++] = { -x, -y };
+			}
+		}
+		return points;
+	}();
+	return offsets;
+}
+
+std::optional<SettlementPlane> SettlementPlane::fit(const Heights &heights, double patch_radius, double water_level) {
+	if (!(patch_radius > 0.0) || !std::isfinite(patch_radius) || !std::isfinite(water_level)) {
+		return std::nullopt;
+	}
+	const auto &offsets = unit_offsets();
+	SettlementPlane result;
+	result.centre = heights[0];
+	double lowest = result.centre;
+	// Symmetric rings give zero mean x and y and zero cross moment. Fit radial
+	// elevation, not Cartesian height, so a level sphere has no spurious curvature.
+	double sum = 0.0, xx = 0.0, yy = 0.0, xh = 0.0, yh = 0.0;
+	for (int i = 0; i < sample_count; ++i) {
+		if (!std::isfinite(heights[i])) {
+			return std::nullopt;
+		}
+		const auto &p = offsets[i];
+		const double delta = heights[i] - result.centre;
+		sum += delta;
+		xx += p.x * p.x;
+		yy += p.y * p.y;
+		xh += p.x * delta;
+		yh += p.y * delta;
+		lowest = std::min(lowest, heights[i]);
+	}
+	result.elevation = result.centre + sum / sample_count;
+	result.east_grade = xh / xx / patch_radius;
+	result.north_grade = yh / yy / patch_radius;
+	result.dry_clearance = lowest - water_level;
+	double squared = 0.0;
+	for (int i = 0; i < sample_count; ++i) {
+		const auto &p = offsets[i];
+		const double error = heights[i] - result.height(p.x * patch_radius, p.y * patch_radius);
+		result.above = std::max(result.above, error);
+		result.below = std::max(result.below, -error);
+		squared += error * error;
+	}
+	result.rms = std::sqrt(squared / sample_count);
+	if (!std::isfinite(result.rms) || !std::isfinite(result.dry_clearance) || !std::isfinite(result.grade())) {
+		return std::nullopt;
+	}
+	return result;
+}
+
+Village::Point SettlementPlane::downhill() const {
+	const double slope = grade();
+	return slope > 1e-12 ? Village::Point{ -east_grade / slope, -north_grade / slope } : Village::Point{};
+}
+
+SettlementPlane::Treatment SettlementPlane::treatment(const Limits &limits) const {
+	const double slope = grade();
+	for (size_t i = 0; i < limits.size(); ++i) {
+		if (!std::isfinite(limits[i]) || limits[i] < 0.0 || (i && limits[i] < limits[i - 1])) {
+			return Reject;
+		}
+	}
+	for (size_t i = 0; i < limits.size(); ++i) {
+		if (slope <= limits[i] + 1e-12) { // Include exact boundary slopes after the fit.
+			return static_cast<Treatment>(i);
+		}
+	}
+	return Reject;
+}
+
+std::optional<SettlementPlane> Terrain::survey_settlement(const Vec3 &direction, double patch_radius, double water_level) const {
+	const Vec3 up = direction.normalized();
+	if (!(up.length_squared() > 0.0) || !(radius > 0.0) || !std::isfinite(radius) ||
+			!(patch_radius > 0.0) || !std::isfinite(patch_radius) || !std::isfinite(water_level)) {
+		return std::nullopt;
+	}
+	const Vec3 horizontal = Vec3(0, 1, 0).cross(up);
+	const Vec3 east = horizontal.length_squared() > 1e-24 ? horizontal.normalized() : Vec3(1, 0, 0);
+	const Vec3 north = up.cross(east);
+	const auto &offsets = SettlementPlane::unit_offsets();
+	SettlementPlane::Heights heights;
+	for (size_t i = 0; i < offsets.size(); ++i) {
+		const Vec3 offset = east * offsets[i].x + north * offsets[i].y;
+		heights[i] = layers_height((up * radius + offset * patch_radius).normalized(), 0.0);
+	}
+	return SettlementPlane::fit(heights, patch_radius, water_level);
+}
+
 Terrain::Region::Placed Terrain::prepare(const TerrainStamp &stamp) const {
 	Region::Placed out;
 	out.stamp = stamp;

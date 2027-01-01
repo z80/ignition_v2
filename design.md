@@ -969,7 +969,7 @@ Each cold village has a Christmas tree beside the well, with ornaments, twinklin
 
 #### Village development roadmap — V complete, S planned
 
-**Next: S2a — terrain sampling and inclined reference planes.** S1a–S1f are complete on the existing settlement layouts. Phase V is complete with V8 intentionally skipped. Keep the V7 defaults and compare against V9 and S1f when expanding settlements.
+**Next: S2b — reusable residential cluster generator.** S1a–S1f and the S2a terrain survey are complete. Existing layouts remain active. Phase V is complete with V8 intentionally skipped. Keep the V7 defaults and compare against V9 and S1f when expanding settlements.
 
 ##### Phase V — Village population
 
@@ -1107,7 +1107,13 @@ At 3× the height/latitude screen rejected 4372, local level/dry checks 565 and 
 
 Median frame time stayed below 16.67 ms, but p95 exceeded it even at 1×. Do not infer a sustained 60 FPS or attribute all slow frames to density. Recheck terrain query scaling and streaming before expanding active footprints. All nine traces matched live placement and industry totals. All 28 terrain tests passed. Repeat after S3–S5, including cluster fit and fallback outcomes.
 
-**Terrain suitability — Option C (agreed, planned for S2a–S6).** Follow the hillside at cluster scale and level individual plots only where necessary. Tilt the ground, not the buildings. Screen for a viable centre and respect protected sites without requiring the entire settlement to be flat. Clusters can sit at different elevations and orientations. Steep ground between buildable patches is acceptable if a traversable route connects them.
+**Terrain suitability — Option C (S2a implemented, S2b–S6 planned).** Follow the hillside at cluster scale and level individual plots only where necessary. Tilt the ground, not the buildings. Screen for a viable centre and respect protected sites without requiring the entire settlement to be flat. Clusters can sit at different elevations and orientations. Steep ground between buildable patches is acceptable if a traversable route connects them.
+
+**S2a survey.** `Terrain::survey_settlement` samples full-detail natural layers only, before stamps, paths, scatter and settlement edits. The 49 samples are the centre and three rings of 8, 16 and 24 points at one-third, two-thirds and the full patch radius. A least-squares plane fits radial elevation against east and north offsets in metres. It reports measured centre height separately from fitted elevation, both gradient components, grade as a ratio, unit downhill direction (zero if flat), RMS and maximum deviations above and below the plane, and the lowest sample's clearance above the specified water level. Treatment uses grade alone; sample clearance and residuals do not certify individual plots. S2c must still sample each footprint and entrance.
+
+Godot: `IgnTerrainDef.survey_settlement(radius_km, latitude, longitude, patch_radius_m, water_level_m = 0)` uses degrees and returns an empty dictionary for invalid inputs. This is an on-demand survey, not a change to the live placement filter. The core accepts custom grade limits.
+
+**S2a checks.** At 80 m radius on the 733 previously accepted sites (seed 21), 479 fell in the preserve band, 242 in smooth and 12 in local pads. No sampled points were at or below sea level. Little Apogee had 3.83% grade but up to 3.18 m of ground below the fitted plane; the bay village had 5.94% grade. These results describe the old placement sample, not the availability of new hillside sites. All 31 terrain tests and eight targeted Godot tests passed, including synthetic inclines in eight directions, grade boundaries, flat ground at the poles, ridge and hollow cases and independence from settlement edits.
 
 The current generator screens the village footprint against an 11% centre-to-sample grade and retains 20% of the original relief in the inner area. Replace that whole-footprint test with local checks, not just a higher global limit. S1f grouped slope and local dryness failures together; do not assume all 565 rejected candidates at 3× can be recovered.
 
@@ -1154,7 +1160,7 @@ Record requested and placed categories, cluster counts, terrain treatments, rero
 - [x] **S1d — Manual overrides.** Verified Little Apogee and the bay village retain their assigned classes and centres across seed changes.
 - [x] **S1e — Industry and fox defaults.** Verified the shared 60% chance, both climate counts, hard switch and independence from category selection.
 - [x] **S1f — Distribution and performance.** Recorded the nine-run pre-cluster baseline above. Repeat after S3–S5 to measure actual cluster fit and fallback rates.
-- [ ] **S2a — Terrain sampling and inclined reference planes.** Sample unmodified ground in a local tangent frame. Estimate elevation, grade, downhill direction, deviations from the fitted plane and dry clearance. Test flat ground, known inclines in several directions, grade boundaries, a ridge and a wet hollow. Keep the sampling deterministic and independent of settlement edits.
+- [x] **S2a — Terrain sampling and inclined reference planes.** Implemented and verified the deterministic natural-ground survey described above.
 - [ ] **S2b — Reusable residential cluster generator.** Give each cluster a centre, local reference plane, orientation, residential radius, smoothing strength, blend width and local street and pedestrian network. Verify one cluster forms a complete hamlet and two clusters can retain distinct elevations without duplicating the main square or well.
 - [ ] **S2c — Foundation-aware plots.** Plan upright buildings and the minimum necessary local levelling using the footprint checks above. Test uphill, downhill and side-facing entrances, differing foundation depths and neighbouring pads. Check support and a walkable route from each door to its street.
 - [ ] **S2d — Visual review before rollout.** Compare the same cluster on flat, gently sloping and steep terraced terrain. Inspect from the air and at street level, including uphill and downhill views. Look for buried doors, exposed foundation bottoms, abrupt banks, floating props and blocked paths before expanding to multiple clusters.

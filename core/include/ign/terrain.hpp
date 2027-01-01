@@ -4,8 +4,10 @@
 // overhangs are possible, and every object costs time only where it is.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "ign/cave.hpp"
@@ -106,6 +108,26 @@ struct TerrainPath {
 	uint32_t seed = 1;
 };
 
+// A first-pass survey, not proof that an individual foundation or road fits.
+// Horizontal offsets are metres east and north. Heights are radial elevations in metres.
+struct SettlementPlane {
+	enum Treatment { Preserve, Smooth, LocalPads, Terraces, Exceptional, Reject };
+	using Limits = std::array<double, 5>;
+	static constexpr Limits default_limits = { 0.05, 0.10, 0.15, 0.25, 0.35 };
+	static constexpr int sample_count = 49; // Centre, then 8, 16 and 24 points.
+	using Heights = std::array<double, sample_count>;
+	static const std::array<Village::Point, sample_count> &unit_offsets();
+	static std::optional<SettlementPlane> fit(const Heights &heights, double patch_radius, double water_level);
+	double centre = 0.0, elevation = 0.0; // Actual centre and fitted intercept.
+	double east_grade = 0.0, north_grade = 0.0;
+	double rms = 0.0, above = 0.0, below = 0.0; // Departures from the plane, all nonnegative.
+	double dry_clearance = 0.0; // Lowest sampled height minus water level.
+	double height(double east, double north) const { return elevation + east_grade * east + north_grade * north; }
+	double grade() const { return std::hypot(east_grade, north_grade); }
+	Village::Point downhill() const; // Unit vector, or zero on level ground.
+	Treatment treatment(const Limits &limits = default_limits) const;
+};
+
 class Terrain {
 public:
 	double radius = 200000.0;
@@ -197,6 +219,8 @@ public:
 
 	// Height of the noise layers alone.
 	double layers_height(const Vec3 &direction, double detail) const;
+	// Uses the natural layers only, even after finish(). No dependence on stamp order or LOD.
+	std::optional<SettlementPlane> survey_settlement(const Vec3 &direction, double patch_radius, double water_level = 0.0) const;
 
 private:
 	struct Segment {
