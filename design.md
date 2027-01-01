@@ -954,7 +954,7 @@ Before shipping changed terrain, check saved landed craft and engine craters at 
 - Measured: 7 ms of the graphics card for a picture with a whole plant in full HD; a low flight over the coast at 60 pictures per second, 21 ms at worst.
 - They have no effect on the game yet. For the economy they could be what delivers parts and fuel.
 
-**Fox villages (implemented).** Under *Villages → People → Fox villages*, the four controls are *Enabled* (on in the playable scene), *Seed* (42), *Summer Count* (3 villages) and *Winter Count* (4 villages). Rank villages by a stable combination of the population seed and each village’s terrain seed. Take the requested number in each climate, up to the available count. No elevation weights or additional geographical exclusions. Winter means more than 47° from the equator. *Winter Everywhere* changes clothes, not which villages are selected. Selected villages draw from the fox roster with Japanese first names and matching seasonal outfits. The buildings, settlement names, behaviour and map remain ordinary. Switching off restores the ordinary roster.
+**Fox villages (implemented).** Under *Villages → People → Fox villages*, the four controls are *Enabled* (on in the playable scene), *Seed* (42), *Summer Count* (9 villages) and *Winter Count* (12 villages). Rank villages by a stable combination of the fox seed and each village’s terrain seed. Take the requested number in each climate, up to the available count. No elevation weights or additional geographical exclusions. Winter means more than 47° from the equator. *Winter Everywhere* changes clothes, not which villages are selected. Selected villages draw from the fox roster with Japanese first names and matching seasonal outfits. The buildings, settlement names, behaviour and map remain ordinary. Switching off restores the ordinary roster.
 
 **Cold villages (implemented).** Beyond 47° north and south the villagers wear winter clothes, and spruces stand between the houses. From about 53° on, snow lies on the ground and the roofs; paths and yards are cleared.
 
@@ -969,7 +969,7 @@ Each cold village has a Christmas tree beside the well, with ornaments, twinklin
 
 #### Village development roadmap — V complete, S planned
 
-**Next: S1d — manual settlement overrides.** S1a–S1c are complete on the existing settlement layouts. Phase V is complete with V8 intentionally skipped. Keep the V7 defaults and use the V9 baseline below when expanding settlements.
+**Next: S1f — distribution and performance.** S1a–S1e are complete on the existing settlement layouts. Phase V is complete with V8 intentionally skipped. Keep the V7 defaults and use the V9 baseline below when expanding settlements.
 
 ##### Phase V — Village population
 
@@ -1041,7 +1041,7 @@ The nearest village requests only its selected seasonal models within 1,200 m. H
 
 **Density (S1a implemented).** The home planet uses **3×** density. On a village scatter rule, `village_density_multiplier` (default 1.0) scales the area-based request before rounding. `village_attempt_limit` (default 4,500) caps attempts per size class, not successful placements. Zero in either setting leaves hand-placed settlements intact. Other listed landmarks retain their 1,500-attempt limit. Terrain and spacing checks still apply, so the original estimate of 714 settlements is not a quota.
 
-**Home planet measurements, seed 21, pre-cluster layouts.** Settlement totals include Little Apogee and the bay village. Works count individual facilities, not industrial villages. At 1×, both the village and works lists matched their pre-change fingerprints. The industry probability remains 60%. Fox counts stay at 3 temperate and 4 winter until S1e.
+**Home planet measurements, seed 21, pre-cluster layouts.** Settlement totals include Little Apogee and the bay village. Works count individual facilities, not industrial villages. At 1×, both the village and works lists matched their pre-change fingerprints. The industry probability remains 60%. S1e increased the fox defaults from 3 temperate and 4 winter to 9 and 12 respectively.
 
 | Density | Attempt limit | Attempts used | Settlements | Works |
 |---|---:|---:|---:|---:|
@@ -1066,9 +1066,18 @@ The nearest village requests only its selected seasonal models within 1,200 m. H
 
 Cluster counts include the centre. Count homes, not shops, barns, mills or industrial facilities. Span describes the residential layout, not a mandatory circular footprint; coastal and valley settlements can stretch farther. Keep 32 as the default daytime baseline for the smallest settlement. Derive larger populations from residential size rather than fixed category quotas; revisit the size measure for multiple clusters in S7.
 
-**Hand-placed settlements.** Assign Little Apogee a standard village and the bay site a large village. Keep their centres fixed and use explicit category overrides rather than random draws.
+**Hand-placed settlements (S1d implemented).** Set *Settlement Category* on each `IgnTerrainStamp` of kind Village (default Standard Village). The stamp sets the centre and category directly. Its own seed selects the remaining request details within that category, independently of scatter seeds, density and weights. `get_villages()` marks these requests with `settlement_fixed = true` so later layout fitting must not move or downgrade them. The following are requests, not changes to the current buildings.
 
-**Industry and fox villages.** Preserve the industrial character of the planet. Keep the configurable **60% industrial development probability for every settlement category**, including hamlets. Do not reduce it to compensate for density. At the target density roughly 428 settlements could be selected for industry, not necessarily 428 facilities: a site can support several works or none. Keep terrain and clearance checks. At 3× density, use **9 temperate and 12 winter fox villages** as the proposed defaults to retain their rarity. Keep the independent fox seed, enable switch and editable counts. Fox status does not affect settlement size or industry.
+| Site | Centre (latitude, longitude) | Stamp seed | Category | Homes | Clusters | Span |
+|---|---|---:|---|---:|---:|---:|
+| Little Apogee | 7.10822°, −177.27267° | 114 | Standard village | 28 | 1 | 304 m |
+| Bay village | 6.45583°, −176.56590° | 16 | Large village | 51 | 3 | 462 m |
+
+**S1d checks.** Both records stayed unchanged with scatter seeds 21, 0 and 83, a hamlet-only mix and zero density. All five manual categories were exercised. Five targeted core tests and 11 Godot tests passed. Seed 21 still yields 731 procedural and two fixed sites.
+
+**Industry and fox villages (S1e implemented).** Every accepted procedural settlement, including hamlets, uses the same configurable 60% industry chance. `industry_selected` records the draw before terrain and clearance checks, not whether any facility fits. Hand-placed sites use authored works rather than the draw. With terrain seed 21, 431 of 731 procedural sites were selected: 112 hamlets, 107 small villages, 84 standard villages, 66 large villages and 62 small towns. The planet has 926 facilities including hand-placed works.
+
+The playable scene enables 9 temperate and 12 winter fox villages with independent fox seed 42. Both counts remain editable. Disabling fox villages restores ordinary residents without changing settlement requests or works. With only hamlets enabled for procedural generation, the same sites were selected for fox residents and industry and the facility list was unchanged. Six targeted core tests and 15 Godot tests passed.
 
 **Terrain suitability.** At settlement level, screen for a viable centre and respect protected sites, but do not require the whole requested span to be flat. A steep hillside between two buildable terraces is acceptable if a traversable route connects them. Check local slopes and drainage at each cluster, foundation support at each building and gradients along each connection. Evaluate industrial sites independently; failure to fit a facility must not downgrade an otherwise viable settlement.
 
@@ -1097,8 +1106,8 @@ Record requested and placed categories, cluster counts, reroutes, relocations, d
 - [x] **S1a — Density and attempt budget.** Verified the 1× baseline, zero settings, repeatability and 3× placement beyond the old ceiling. Existing layout rules are unchanged.
 - [x] **S1b — Category settings.** Expose the five classes and their weights. Test normalization, disabled categories and rejection of an all-zero configuration.
 - [x] **S1c — Deterministic requests.** Select category, residential building count, cluster count and indicative span. Verify repeatability, range boundaries and independence from fox settings.
-- [ ] **S1d — Manual overrides.** Verify Little Apogee and the bay village retain their assigned classes and centres across seed changes.
-- [ ] **S1e — Industry and fox defaults.** Apply the same 60% industry probability across all classes. Check the proposed fox counts in each climate, the hard switch and independence from category selection.
+- [x] **S1d — Manual overrides.** Verified Little Apogee and the bay village retain their assigned classes and centres across seed changes.
+- [x] **S1e — Industry and fox defaults.** Verified the shared 60% chance, both climate counts, hard switch and independence from category selection.
 - [ ] **S1f — Distribution and performance.** Compare 1×, 2× and 3× across multiple seeds. Report requested versus placed totals by class and climate, geographical spacing, industry selections versus facilities placed, generation time, memory, terrain queries and low-flight frame times. Repeat after S3–S5 to measure actual cluster fit and fallback rates.
 - [ ] **S2 — Reusable cluster generator.** Give each cluster a centre, local elevation, orientation, residential radius, levelling strength, blend width and local street and pedestrian network. Check that one cluster forms a complete hamlet and that two clusters at different elevations retain their own ground levels without duplicating the central well or square.
 - [ ] **S3 — Place the centre and satellites.** Find locally buildable patches with room for streets and gardens. Respect clearances and apply the fallback order above. Test a sloping site that fails a whole-footprint flatness check but supports several terraces. Verify repeatable placement and report the actual category and cluster count.

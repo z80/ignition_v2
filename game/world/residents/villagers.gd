@@ -46,12 +46,12 @@ const FIRST := 12.0 ## m between the ship and the first ones who look at it.
 		fox_seed = value
 		_selection_dirty = true
 ## Number of ordinary-climate villages with fox residents.
-@export_range(0, 1000, 1, "or_greater") var fox_summer_count := 3:
+@export_range(0, 1000, 1, "or_greater") var fox_summer_count := 9:
 	set(value):
 		fox_summer_count = maxi(value, 0)
 		_selection_dirty = true
 ## Number of cold-climate villages with fox residents.
-@export_range(0, 1000, 1, "or_greater") var fox_winter_count := 4:
+@export_range(0, 1000, 1, "or_greater") var fox_winter_count := 12:
 	set(value):
 		fox_winter_count = maxi(value, 0)
 		_selection_dirty = true

@@ -315,7 +315,7 @@ void Terrain::list(const TerrainScatter &s, uint32_t number) {
 	}
 	constexpr double away = 2500.0; // m between it and a launch site.
 	int of_size = 0;
-	std::vector<std::pair<TerrainStamp, bool>> villages_with_works;
+	std::vector<TerrainStamp> villages_with_works;
 	for (double size = s.largest; size > s.smallest * 0.999; size *= 0.5, ++of_size) {
 		Random random(hash3(static_cast<int32_t>(number), of_size, 431, s.seed));
 		const int count = s.listed_attempts(radius, size);
@@ -360,18 +360,18 @@ void Terrain::list(const TerrainScatter &s, uint32_t number) {
 					}
 					continue;
 				}
-				prepared.push_back(prepare(stamp));
-				if (stamp.kind == Kind::Village && s.industry > 0.0) {
-					villages_with_works.push_back({ stamp, random.next() < s.industry });
+				// One common chance for every category. Keep the original placement stream order.
+				if (stamp.settlement && s.industry > 0.0 && random.next() < s.industry) {
+					stamp.settlement->industry_selected = true;
+					villages_with_works.push_back(stamp);
 				}
+				prepared.push_back(prepare(stamp));
 			}
 		}
 	}
 	// After all villages have found their places.
-	for (const auto &entry : villages_with_works) {
-		if (entry.second) {
-			add_works(entry.first, s.lowest);
-		}
+	for (const auto &village : villages_with_works) {
+		add_works(village, s.lowest);
 	}
 }
 

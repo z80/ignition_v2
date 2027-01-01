@@ -31,6 +31,8 @@ std::optional<SettlementWeights::Values> SettlementWeights::probabilities() cons
 	return result;
 }
 
+static SettlementRequest settlement_details(Random &random, SettlementWeights::Category category);
+
 SettlementRequest request_settlement(uint32_t site_seed, const SettlementWeights::Values &probabilities) {
 	// A dedicated stream: never advance placement, works, house layout or population draws.
 	Random random(hash3(1, 0, 0x533143, site_seed));
@@ -46,6 +48,17 @@ SettlementRequest request_settlement(uint32_t site_seed, const SettlementWeights
 			}
 		}
 	}
+	return settlement_details(random, static_cast<SettlementWeights::Category>(selected));
+}
+
+SettlementRequest fixed_settlement(uint32_t site_seed, SettlementWeights::Category category) {
+	Random random(hash3(1, 0, 0x533144, site_seed));
+	SettlementRequest request = settlement_details(random, category);
+	request.fixed = true;
+	return request;
+}
+
+static SettlementRequest settlement_details(Random &random, SettlementWeights::Category category) {
 	struct Range {
 		int min_homes, max_homes, min_clusters, max_clusters, min_span, max_span;
 	};
@@ -57,8 +70,8 @@ SettlementRequest request_settlement(uint32_t site_seed, const SettlementWeights
 		{ 75, 150, 4, 7, 600, 1000 }, // Small town
 	};
 	const auto between = [&](int low, int high) { return low + static_cast<int>(random.next() * (high - low + 1)); };
-	const Range &r = ranges[selected];
-	return { static_cast<SettlementWeights::Category>(selected), between(r.min_homes, r.max_homes),
+	const Range &r = ranges[category];
+	return { category, between(r.min_homes, r.max_homes),
 		between(r.min_clusters, r.max_clusters), between(r.min_span, r.max_span) };
 }
 

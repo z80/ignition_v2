@@ -137,6 +137,14 @@ ign::TerrainStamp IgnTerrainStamp::to_core() const {
 	out.turn = turn * degree;
 	out.roughness = roughness;
 	out.seed = static_cast<uint32_t>(seed);
+	if (out.kind == ign::TerrainStamp::Kind::Village) {
+		using Weights = ign::SettlementWeights;
+		const bool valid = settlement_category >= 0 && settlement_category < Weights::Count;
+		if (!valid) {
+			WARN_PRINT("Invalid hand-placed settlement category. Using Standard Village.");
+		}
+		out.settlement = ign::fixed_settlement(out.seed, valid ? static_cast<Weights::Category>(settlement_category) : Weights::StandardVillage);
+	}
 	if (out.kind == ign::TerrainStamp::Kind::Cave && cave_settings.is_valid()) {
 		out.cave_settings = std::make_shared<const ign::CaveSettings>(cave_settings->to_core());
 	}
@@ -154,6 +162,7 @@ void IgnTerrainStamp::_bind_methods() {
 	IGN_BIND(IgnTerrainStamp, Variant::BOOL, keeps_free, PROPERTY_HINT_NONE, "");
 	IGN_BIND(IgnTerrainStamp, Variant::BOOL, protected_site, PROPERTY_HINT_NONE, "");
 	IGN_BIND(IgnTerrainStamp, Variant::INT, works, PROPERTY_HINT_ENUM, "Factory,Solar Tower,Nuclear Plant,Wind Turbines");
+	IGN_BIND(IgnTerrainStamp, Variant::INT, settlement_category, PROPERTY_HINT_ENUM, "Hamlet,Small Village,Standard Village,Large Village,Small Town");
 	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, turn, PROPERTY_HINT_RANGE, "-180,180,0.1,degrees");
 	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, roughness, PROPERTY_HINT_RANGE, "0,1,0.01");
 	IGN_BIND(IgnTerrainStamp, Variant::INT, seed, PROPERTY_HINT_RANGE, "0,10000,1,or_greater");
@@ -338,6 +347,10 @@ Array IgnTerrainDef::get_villages(double radius_km) const {
 			village["requested_homes"] = request.homes;
 			village["requested_clusters"] = request.clusters;
 			village["requested_span_m"] = request.span_m;
+			village["settlement_fixed"] = request.fixed;
+			if (!request.fixed) {
+				village["industry_selected"] = request.industry_selected;
+			}
 		}
 		out.push_back(village);
 	}

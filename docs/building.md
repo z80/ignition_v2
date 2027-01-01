@@ -204,7 +204,7 @@ While the game runs from the editor, the same values can be changed in the *Remo
 
 ## Villages
 
-**Fox villages** on **Villages/People** is enabled in the playable scene. The current seed is 42, with 3 summer and 4 winter villages. Turn off *Enabled* to restore ordinary residents everywhere. The counts are villages, not residents. Use zero to skip either climate. A count larger than the available villages selects them all in that climate. The same seed and terrain repeat the selection. *Winter Everywhere* only changes clothes.
+**Fox villages** on **Villages/People** is enabled in the playable scene. The current seed is 42, with 9 summer and 12 winter villages. Turn off *Enabled* to restore ordinary residents everywhere. The counts are villages, not residents. Use zero to skip either climate. A count larger than the available villages selects them all in that climate. The same seed and terrain repeat the selection. *Winter Everywhere* only changes clothes.
 
 `world/first_flight.tscn`, node **Villages/People**: **Count** sets the smallest village’s daytime population (default 32; zero disables villagers). **Scale by Size** is on by default. Population grows in proportion to residential diameter, excluding industry. Turn it off to use the same requested count everywhere. A village never repeats a resident to exceed its pool of 125 ordinary or 94 fox identities. **Population Seed** at zero uses the village seed; changing it reshuffles the residents without changing which villages are fox villages. The Talk hint shows each person's local first name.
 
@@ -215,11 +215,13 @@ Where villages stand is a rule of the terrain, see *Editing a planet*. Place one
 length, *Height* its width). *Seed* changes the plan. The editor shows the paths and fields; the houses appear in the game. The village closest to the launch pad is called Little Apogee; the names of the others are in `world/villages/village.gd`.
 
 *Works* is a factory or a power plant (property *Works* chooses which); keep its *Size* at 120, 190, 210 or 450 m for factory, solar tower, nuclear plant and turbines. How many villages have some is
-*Industry* of the rule `home_villages` in `game/bodies/home_system.tres`.
+*Industry* of the rule `home_villages` in `game/bodies/home_system.tres`. The default 0.6 gives every procedural category a 60% chance to try placing works. Each selected site can fit several facilities or none.
 
 On that rule, under **Villages**, *Village Density Multiplier* scales placement attempts (home: 3, new rules: 1). *Village Attempt Limit* caps attempts per size class (default 4,500). Terrain and spacing checks can reject sites. Set either value to zero to keep only hand-placed villages. These settings do not change population per village or the attempt limits for other landmarks. Start a new game after changing settlement placement.
 
 Under **Settlement Weights**, set the relative frequencies of hamlets, small villages, standard villages, large villages and small towns (defaults 8, 7, 6, 5, 4). Set a weight to zero to exclude that category. Keep all weights finite and nonnegative and at least one positive, or the rule is skipped. `get_settlement_probabilities()` returns the normalized mix or an empty dictionary for invalid weights. At S1c these settings change the requested layout, not the buildings shown in game.
+
+For a hand-placed village, choose **Settlement Category** on its terrain stamp. This fixes the requested category even when its procedural weight is zero. Latitude and longitude fix the centre, and the stamp's own seed determines the requested homes, clusters and span. As of S1d these are layout requests, not changes to the visible buildings.
 
 Beyond 47° north and south the villagers wear winter clothes (`COLD` in `world/villages/village.gd`) and use *Cold Phrases* too. To see these clothes anywhere, switch on *Winter Everywhere* of
 **Villages/People**, also while the game runs from the editor (*Remote* scene tree).

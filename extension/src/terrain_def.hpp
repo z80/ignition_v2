@@ -76,6 +76,7 @@ class IgnTerrainStamp : public godot::Resource {
 	IGN_PROPERTY(bool, keeps_free, false)
 	IGN_PROPERTY(bool, protected_site, false)
 	IGN_PROPERTY(int, works, 0)
+	IGN_PROPERTY(int, settlement_category, ign::SettlementWeights::StandardVillage)
 	IGN_PROPERTY(double, turn, 0.0)
 	IGN_PROPERTY(double, roughness, 0.2)
 	IGN_PROPERTY(int, seed, 1)
@@ -191,7 +192,8 @@ public:
 	// Canyons and volcanoes that the rules put onto a planet of this radius: kind, latitude, longitude, size, height.
 	godot::Array get_placed(double radius_km) const;
 	// All villages: latitude, longitude, heading of the main street, size, seed, number of houses.
-	// Procedural sites also carry requested_category, requested_homes, requested_clusters and requested_span_m.
+	// Settlement requests: requested_category, requested_homes, requested_clusters, requested_span_m, settlement_fixed.
+	// Procedural sites also report industry_selected before facility suitability checks.
 	godot::Array get_villages(double radius_km) const;
 	// Of one village: houses, things and ways. Places are x and z in m; the main street is the x axis.
 	static godot::Dictionary get_village_plan(double size, int64_t seed);

@@ -191,16 +191,27 @@ func test_settlement_requests() -> void:
 	terrain.scatters = rules
 	var placed := terrain.get_villages(home.radius_km)
 	var counts := {}
+	var industrial := {}
+	var selected := 0
+	check_near(rule.industry, 0.6, 0.000001, "shared industry probability")
 	var manual := 0
 	for site: Dictionary in placed:
-		if not site.has("requested_category"):
+		if site.settlement_fixed:
 			manual += 1
+			check(not site.has("industry_selected"), "manual works do not use the scatter draw")
 			continue
 		counts[site.requested_category] = counts.get(site.requested_category, 0) + 1
+		if site.industry_selected:
+			selected += 1
+			industrial[site.requested_category] = industrial.get(site.requested_category, 0) + 1
 		check(site.requested_homes > 0 and site.requested_clusters > 0 and site.requested_span_m > 0, "complete request")
 	print("Settlement requests: ", counts, ", manual: ", manual)
+	print("Industry selections: ", industrial, ", total: ", selected, ", facilities including manual: ", villages.works.size())
+	check_equal(industrial.size(), 5, "all five categories can receive industry")
 	check_equal(manual, 2, "manual sites excluded from random draws")
 	check_equal(counts.size(), 5, "all five categories represented")
+	people._choose_fox_villages()
+	var fox_sites := people._fox_villages.duplicate()
 	people.fox_enabled = not people.fox_enabled
 	people.fox_seed = 83
 	people._choose_fox_villages()
@@ -211,12 +222,58 @@ func test_settlement_requests() -> void:
 	check_equal(hamlets.size(), placed.size(), "weights do not move or remove sites")
 	for i in mini(hamlets.size(), placed.size()):
 		var site: Dictionary = hamlets[i]
-		if not placed[i].has("requested_category"):
+		if placed[i].settlement_fixed:
 			check_equal(site, placed[i], "manual site unchanged")
 			continue
 		check_equal(site.requested_category, "hamlet", "no disabled class selected")
+		check_equal(site.industry_selected, placed[i].industry_selected, "same industry decision regardless of category")
 		check(site.seed == placed[i].seed and site.latitude == placed[i].latitude and site.longitude == placed[i].longitude, "stable site")
 	check_equal(terrain.get_works(home.radius_km), home.terrain.get_works(home.radius_km), "industry independent of category mix")
+	people.fox_enabled = true
+	people.fox_seed = 42
+	var original_entries := villages.entries
+	villages.entries = hamlets
+	people._choose_fox_villages()
+	villages.entries = original_entries
+	check_equal(people._fox_villages, fox_sites, "same fox villages under a hamlet-only mix")
+
+
+func test_settlement_manual_overrides() -> void:
+	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
+	var terrain := home.terrain.duplicate() as IgnTerrainDef
+	var rules := terrain.scatters.duplicate()
+	var index := rules.find_custom(func(rule: IgnTerrainScatter) -> bool: return rule.kind == 8)
+	var rule := rules[index].duplicate() as IgnTerrainScatter
+	rules[index] = rule
+	terrain.scatters = rules
+	var fixed := func(site: Dictionary) -> bool: return site.settlement_fixed
+	var original := villages.entries.filter(fixed)
+	check_equal(original.size(), 2, "two authored sites")
+	var expected := {114: [MIDDLE, "standard_village"], 16: [Vector2(6.45583, -176.5659), "large_village"]}
+	for site: Dictionary in original:
+		print("Fixed settlement: ", site)
+		check(expected.has(site.seed), "known stamp seed")
+		if expected.has(site.seed):
+			check_equal(Vector2(site.latitude, site.longitude), expected[site.seed][0], "authored centre")
+			check_equal(site.requested_category, expected[site.seed][1], "authored category")
+			expected.erase(site.seed)
+	check(expected.is_empty(), "both sites present")
+	for scatter_seed in [0, 83]:
+		rule.seed = scatter_seed
+		var changed := terrain.get_villages(home.radius_km)
+		check(changed != villages.entries, "procedural generation changed")
+		check_equal(changed.filter(fixed), original, "fixed sites and requests unchanged")
+	rule.village_density_multiplier = 0.0
+	check_equal(terrain.get_villages(home.radius_km), original, "manual overrides independent of density")
+	var stamp := IgnTerrainStamp.new()
+	stamp.kind = 8
+	var isolated := IgnTerrainDef.new()
+	isolated.stamps = [stamp]
+	var categories := ["hamlet", "small_village", "standard_village", "large_village", "small_town"]
+	for i in categories.size():
+		stamp.settlement_category = i
+		var site: Dictionary = isolated.get_villages(home.radius_km)[0]
+		check(site.settlement_fixed and site.requested_category == categories[i], "editable category: " + categories[i])
 
 
 func test_places() -> void:
@@ -593,10 +650,11 @@ func test_cold_phrase_overrides() -> void:
 
 
 func test_fox_village_selection() -> void:
+	check(people.fox_enabled, "fox villages enabled in the playable scene")
+	check_equal(people.fox_seed, 42, "independent fox seed")
+	check_equal(people.fox_summer_count, 9, "temperate default")
+	check_equal(people.fox_winter_count, 12, "winter default")
 	people.fox_enabled = false
-	people.fox_seed = 42
-	people.fox_summer_count = 3
-	people.fox_winter_count = 4
 	people._choose_fox_villages()
 	check(people._fox_villages.is_empty(), "off overrides both counts")
 	people.fox_enabled = true
@@ -606,8 +664,8 @@ func test_fox_village_selection() -> void:
 	for index: int in original:
 		if absf(villages.entries[index]["latitude"]) > Village.COLD:
 			cold += 1
-	check_equal(cold, 4, "four winter villages")
-	check_equal(original.size() - cold, 3, "three summer villages")
+	check_equal(cold, 12, "twelve winter villages")
+	check_equal(original.size() - cold, 9, "nine temperate villages")
 	people.fox_seed = 83
 	people._choose_fox_villages()
 	check(people._fox_villages != original, "a different population seed changes the picks")
@@ -616,7 +674,7 @@ func test_fox_village_selection() -> void:
 	check_equal(people._fox_villages, original, "same seed restores the same villages")
 	people.fox_summer_count = 0
 	people._choose_fox_villages()
-	check_equal(people._fox_villages.size(), 4, "winter only")
+	check_equal(people._fox_villages.size(), 12, "winter only")
 	for index: int in people._fox_villages:
 		check(original.has(index) and absf(villages.entries[index]["latitude"]) > Village.COLD, "winter choices unchanged")
 	people.fox_winter_count = 0

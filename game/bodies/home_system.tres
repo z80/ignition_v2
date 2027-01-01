@@ -169,6 +169,7 @@ seed = 3
 
 [sub_resource type="IgnTerrainStamp" id="home_village"]
 kind = 8
+settlement_category = 2
 latitude = 7.10822
 longitude = -177.27267
 size = 190.0
@@ -221,6 +222,7 @@ seed = 5
 
 [sub_resource type="IgnTerrainStamp" id="bay_village"]
 kind = 8
+settlement_category = 3
 latitude = 6.45583
 longitude = -176.5659
 size = 180.0

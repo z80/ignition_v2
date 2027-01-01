@@ -24,9 +24,12 @@ struct SettlementWeights {
 struct SettlementRequest {
 	SettlementWeights::Category category;
 	int homes, clusters, span_m;
+	bool fixed = false; // Authored centre and category: neither may change during terrain fitting.
+	bool industry_selected = false; // Procedural development draw, not a guarantee that works fit.
 };
 
 SettlementRequest request_settlement(uint32_t site_seed, const SettlementWeights::Values &probabilities);
+SettlementRequest fixed_settlement(uint32_t site_seed, SettlementWeights::Category category);
 
 // All places in m from the middle: x along the main street, y to its left.
 struct Village {
