@@ -128,7 +128,21 @@ struct SettlementPlane {
 	Treatment treatment(const Limits &limits = default_limits) const;
 };
 
-// A local layout proposal. Terrain fitting and connections to other clusters come later.
+// Tuning for local residential earthworks. Heights and distances in metres.
+struct PlotLimits {
+	double support_margin = 0.15, max_burial = 0.10;
+	double max_cut = 2.5, max_fill = 2.5, max_path_grade = 0.15;
+	double water_level = 0.0, dry_margin = 0.25;
+};
+
+struct ResidentialPlot {
+	double base = 0.0; // Origin of the upright model, not the top of its front step.
+	double street = 0.0, shift = 0.0;
+	double cut = 0.0, fill = 0.0, peak_grade = 0.0;
+	bool pad = false, ramp = false;
+};
+
+// A local proposal. Fitted plots belong to the same index as their house and door path.
 struct ResidentialCluster {
 	Vec3 centre; // Unit direction on the planet.
 	SettlementPlane plane;
@@ -136,8 +150,10 @@ struct ResidentialCluster {
 	double smoothing = 0.0, blend_width = 0.0; // Strength [0,1], then outer transition in metres.
 	bool central = false;
 	Village plan; // plan.built is the residential radius in metres.
+	std::vector<ResidentialPlot> plots;
 	double reference_height(const Village::Point &local) const;
 	double smoothing_at(const Village::Point &local) const;
+	double plot_height(const Village::Point &local, double smoothed_height) const;
 };
 
 class Terrain {
@@ -235,6 +251,9 @@ public:
 	std::optional<SettlementPlane> survey_settlement(const Vec3 &direction, double patch_radius, double water_level = 0.0) const;
 	std::optional<ResidentialCluster> plan_cluster(const Vec3 &direction, double residential_radius, int homes,
 			bool central, uint32_t seed, std::optional<double> turn = std::nullopt) const;
+	// All-or-nothing: a failed fit leaves the original layout unchanged for the next attempt.
+	bool fit_plots(ResidentialCluster &cluster, const PlotLimits &limits = {}) const;
+	double cluster_height(const ResidentialCluster &cluster, const Village::Point &point) const;
 
 private:
 	struct Segment {

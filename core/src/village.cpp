@@ -141,6 +141,13 @@ constexpr Size sizes[] = { { 4.2, 3.4 }, { 5.8, 3.4 }, { 4.0, 3.8 }, { 5.2, 4.6 
 
 } // namespace
 
+Village::Point Village::House::entrance() const {
+	// Match the door origins in the village mesh generator, where +Z faces the street.
+	const double x = kind == Tall ? -1.2 : kind == Corner ? 1.1 : 0.0;
+	const double depth = kind == Corner ? 2.2 : kind == Mill ? 3.12 : half_y;
+	return outside({ x, -depth }, at, turn);
+}
+
 double Village::distance_to_way(const Point &p) const {
 	double nearest = std::hypot(p.x, p.y) - square;
 	for (const Way &way : ways) {
@@ -480,9 +487,10 @@ std::optional<Village> plan_neighbourhood(int homes, double residential_radius, 
 				}
 				h.seed = hash3(row, static_cast<int>(distance), slot, seed);
 				plan.houses.push_back(h);
-				doors.push_back({ { { x, y + side * setback }, { x, y } }, 0.6 });
-				lane.points.push_back({ x, y });
-				put(Thing::Bush, { x + 2.5, y + side * (setback - 1.0) }, h.turn);
+				const Point door = h.entrance();
+				doors.push_back({ { door, { door.x, y } }, 0.6 });
+				lane.points.push_back({ door.x, y });
+				put(Thing::Bush, { x + 3.0, y + side * 3.0 }, h.turn);
 				if (side > 0.0) {
 					put(Thing::Lamp, { x - 2.7, y + 2.8 }, 0.0);
 				}

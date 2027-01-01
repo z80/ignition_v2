@@ -192,7 +192,7 @@ public:
 	godot::Array trace_settlements(double radius_km) const;
 	godot::Dictionary survey_settlement(double radius_km, double latitude, double longitude, double patch_radius_m, double water_level_m) const;
 	godot::Dictionary plan_cluster(double radius_km, double latitude, double longitude, double residential_radius_m,
-			int homes, bool central, int64_t seed, const godot::Variant &turn_degrees) const;
+			int homes, bool central, int64_t seed, const godot::Variant &turn_degrees, bool fit_foundations) const;
 	// Canyons and volcanoes that the rules put onto a planet of this radius: kind, latitude, longitude, size, height.
 	godot::Array get_placed(double radius_km) const;
 	// All villages: latitude, longitude, heading of the main street, size, seed, number of houses.

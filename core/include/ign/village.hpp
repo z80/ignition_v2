@@ -47,6 +47,8 @@ struct Village {
 		int kind = Cottage;
 		double half_x = 4.0, half_y = 3.0; // Footprint.
 		uint32_t seed = 0;
+		Point entrance() const; // In plan coordinates, including offset and recessed doors.
+		double foundation_depth() const { return kind == Mill ? 1.2 : 1.3; }
 	};
 	struct Thing {
 		enum Kind { Lamp, Bench, Well, Sign, Tree, Fence, Bale, Cart, Bush };

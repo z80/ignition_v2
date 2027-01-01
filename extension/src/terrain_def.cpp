@@ -474,7 +474,7 @@ Dictionary IgnTerrainDef::get_village_plan(double size, int64_t seed) {
 }
 
 Dictionary IgnTerrainDef::plan_cluster(double radius_km, double latitude, double longitude, double residential_radius_m,
-		int homes, bool central, int64_t seed, const Variant &turn_degrees) const {
+		int homes, bool central, int64_t seed, const Variant &turn_degrees, bool fit_foundations) const {
 	if (!std::isfinite(latitude) || std::abs(latitude) > 90.0 || !std::isfinite(longitude)) {
 		return {};
 	}
@@ -487,11 +487,27 @@ Dictionary IgnTerrainDef::plan_cluster(double radius_km, double latitude, double
 	}
 	const double lat = latitude * degree, lon = longitude * degree;
 	const ign::Vec3 up(std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon));
-	const auto cluster = natural_layers(radius_km * 1000.0).plan_cluster(up, residential_radius_m, homes, central, static_cast<uint32_t>(seed), turn);
-	if (!cluster) {
+	const auto terrain = natural_layers(radius_km * 1000.0);
+	auto cluster = terrain.plan_cluster(up, residential_radius_m, homes, central, static_cast<uint32_t>(seed), turn);
+	if (!cluster || (fit_foundations && !terrain.fit_plots(*cluster))) {
 		return {};
 	}
 	Dictionary out = village_dictionary(cluster->plan);
+	out["foundations_fitted"] = fit_foundations;
+	Array houses = out["houses"];
+	for (size_t i = 0; i < cluster->plots.size(); ++i) {
+		const auto &plot = cluster->plots[i];
+		Dictionary house = houses[static_cast<int>(i)];
+		house["base_m"] = plot.base;
+		house["street_m"] = plot.street;
+		house["foundation_m"] = cluster->plan.houses[i].foundation_depth();
+		house["setback_change_m"] = plot.shift;
+		house["pad"] = plot.pad;
+		house["ramp"] = plot.ramp;
+		house["cut_m"] = plot.cut;
+		house["fill_m"] = plot.fill;
+		house["peak_path_grade"] = plot.peak_grade;
+	}
 	out["latitude"] = latitude;
 	out["longitude"] = longitude;
 	out["central"] = central;
@@ -535,8 +551,8 @@ void IgnTerrainDef::_bind_methods() {
 			&IgnTerrainDef::survey_settlement, DEFVAL(0.0));
 	ClassDB::bind_method(D_METHOD("get_works", "radius_km"), &IgnTerrainDef::get_works);
 	ClassDB::bind_static_method("IgnTerrainDef", D_METHOD("get_village_plan", "size", "seed"), &IgnTerrainDef::get_village_plan);
-	ClassDB::bind_method(D_METHOD("plan_cluster", "radius_km", "latitude", "longitude", "residential_radius_m", "homes", "central", "seed", "turn_degrees"),
-			&IgnTerrainDef::plan_cluster, DEFVAL(Variant()));
+	ClassDB::bind_method(D_METHOD("plan_cluster", "radius_km", "latitude", "longitude", "residential_radius_m", "homes", "central", "seed", "turn_degrees", "fit_foundations"),
+			&IgnTerrainDef::plan_cluster, DEFVAL(Variant()), DEFVAL(true));
 	ClassDB::bind_method(D_METHOD("set_things", "things"), &IgnTerrainDef::set_things);
 	ClassDB::bind_method(D_METHOD("get_things"), &IgnTerrainDef::get_things);
 	ADD_PROPERTY(list("things", "IgnSurfaceRule"), "set_things", "get_things");

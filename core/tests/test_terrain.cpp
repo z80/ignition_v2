@@ -826,6 +826,79 @@ TEST_CASE("residential clusters keep one centre and independent local planes") {
 	CHECK_FALSE(terrain.plan_cluster({ 1, 0, 0 }, 60, 0, true, 21).has_value());
 }
 
+TEST_CASE("residential foundations preserve flat ground and reject wet or conflicting plans atomically") {
+	Terrain t;
+	TerrainLayer level;
+	level.shape = TerrainLayer::Shape::Level;
+	level.height = 20.0;
+	t.layers.push_back(level);
+	auto cluster = t.plan_cluster({ 1, 0, 0 }, 60, 12, true, 17).value();
+	PlotLimits wet;
+	wet.water_level = 19.9;
+	CHECK_FALSE(t.fit_plots(cluster, wet));
+	CHECK(cluster.plots.empty());
+	auto collision = cluster;
+	collision.plan.houses.back() = collision.plan.houses.front();
+	CHECK_FALSE(t.fit_plots(collision));
+	CHECK(collision.plots.empty());
+	REQUIRE(t.fit_plots(cluster));
+	for (const auto &plot : cluster.plots) {
+		CHECK_FALSE(plot.pad);
+		CHECK_FALSE(plot.ramp);
+		CHECK(plot.shift == 0.0);
+		CHECK(plot.base == 20.0);
+	}
+	// The same bearing reserve is possible on the 1.3 m house base but not the 1.2 m mill.
+	PlotLimits deep;
+	deep.support_margin = 1.25;
+	auto single = t.plan_cluster({ 1, 0, 0 }, 40, 1, false, 5).value();
+	auto mill = single;
+	REQUIRE(t.fit_plots(single, deep));
+	mill.plan.houses[0].kind = Village::House::Mill;
+	mill.plan.houses[0].half_x = mill.plan.houses[0].half_y = 3.4;
+	CHECK_FALSE(t.fit_plots(mill, deep));
+	CHECK(t.fit_plots(mill));
+}
+
+TEST_CASE("residential pads support uphill downhill and cross-slope doorways without moving street junctions") {
+	Terrain t;
+	TerrainLayer hill;
+	hill.shape = TerrainLayer::Shape::Level;
+	hill.height = 144.0;
+	hill.mask.axis = { 0, 0, -1 };
+	hill.mask.outside = 0.0;
+	hill.mask.inner_cos = 0.004;
+	hill.mask.outer_cos = -0.004;
+	t.layers.push_back(hill);
+	for (double turn : { 0.0, pi / 2, -pi / 2 }) {
+		auto cluster = t.plan_cluster({ 1, 0, 0 }, 60, 12, true, 115, turn).value();
+		auto original = cluster;
+		PlotLimits no_edits;
+		no_edits.max_fill = no_edits.max_cut = 0.0;
+		CHECK_FALSE(t.fit_plots(cluster, no_edits));
+		REQUIRE(t.fit_plots(cluster));
+		int pads = 0;
+		for (size_t i = 0; i < cluster.plots.size(); ++i) {
+			const auto &plot = cluster.plots[i];
+			pads += plot.pad;
+			const auto &house = cluster.plan.houses[i];
+			const auto &path = cluster.plan.ways[cluster.plan.ways.size() - cluster.plots.size() + i].points;
+			CHECK(t.cluster_height(cluster, path.front()) == doctest::Approx(plot.base));
+			CHECK(t.cluster_height(cluster, path.back()) == doctest::Approx(t.cluster_height(original, path.back())));
+			CHECK(plot.peak_grade <= 0.150001);
+			CHECK(plot.fill <= 2.5);
+			CHECK(plot.cut <= 2.5);
+			const double level = t.cluster_height(cluster, house.at);
+			CHECK(level >= plot.base - house.foundation_depth() + 0.15);
+			CHECK(level <= plot.base + 0.1);
+		}
+		CHECK(pads > 0);
+	}
+	t.layers[0].height = 600.0;
+	auto steep = t.plan_cluster({ 1, 0, 0 }, 60, 12, true, 115, pi / 2).value();
+	CHECK_FALSE(t.fit_plots(steep));
+}
+
 TEST_CASE("residential cluster streets reach every door and lots fit their radius") {
 	using Node = std::pair<double, double>;
 	for (uint32_t seed = 0; seed < 12; ++seed) {
@@ -858,8 +931,8 @@ TEST_CASE("residential cluster streets reach every door and lots fit their radiu
 				for (size_t i = 0; i < plan.houses.size(); ++i) {
 					const auto &h = plan.houses[i];
 					const auto &door = plan.ways[plan.ways.size() - plan.houses.size() + i].points.front();
-					CHECK(door.x == h.at.x);
-					CHECK(door.y == doctest::Approx(h.at.y - h.half_y * std::cos(h.turn)));
+					CHECK(door.x == h.entrance().x);
+					CHECK(door.y == h.entrance().y);
 					CHECK(std::hypot(std::abs(h.at.x) + h.half_x, std::abs(h.at.y) + h.half_y) <= radius);
 					for (size_t j = 0; j < i; ++j) {
 						const auto &other = plan.houses[j];

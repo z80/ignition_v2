@@ -366,6 +366,235 @@ std::optional<ResidentialCluster> Terrain::plan_cluster(const Vec3 &direction, d
 	return cluster;
 }
 
+namespace {
+
+using PlotPoint = Village::Point;
+using PlotHouse = Village::House;
+constexpr double landing = 1.4; // The outer stone step ends 1.37 m beyond the wall.
+constexpr double apron = 1.1; // Blend outside a foundation, not across an adjacent plot.
+
+PlotPoint plot_offset(const PlotHouse &house, double across, double forward) {
+	const double c = std::cos(house.turn), s = std::sin(house.turn);
+	return { house.at.x + c * across + s * forward, house.at.y + s * across - c * forward };
+}
+
+double pad_distance(const PlotHouse &h, double x, double z) {
+	// Stone projects 8 cm past the walls. The corner house has two wings and a recessed door.
+	if (h.kind == PlotHouse::Mill) {
+		return std::hypot(x, z) - 3.5;
+	}
+	if (h.kind == PlotHouse::Corner) {
+		return std::min(std::max(std::abs(x) - 5.28, std::abs(z + 1.2) - 3.48),
+				std::max(std::abs(x + 2.6) - 2.68, std::abs(z - 1.2) - 3.28));
+	}
+	return std::max(std::abs(x) - h.half_x - 0.08, std::abs(z) - h.half_y - 0.08);
+}
+
+double apply_plot(const PlotHouse &h, const ResidentialPlot &plot, const PlotPoint &street, PlotPoint point, double ground) {
+	if (!plot.pad && !plot.ramp) {
+		return ground;
+	}
+	const double c = std::cos(h.turn), s = std::sin(h.turn);
+	const double x = point.x - h.at.x, y = point.y - h.at.y;
+	if (plot.pad) {
+		const double distance = pad_distance(h, c * x + s * y, s * x - c * y);
+		ground = mix(ground, plot.base, smooth(apron, 0.0, distance));
+	}
+	if (plot.ramp) {
+		const auto door = h.entrance();
+		const double dx = street.x - door.x, dy = street.y - door.y;
+		const double length = std::hypot(dx, dy);
+		const double along = ((point.x - door.x) * dx + (point.y - door.y) * dy) / length;
+		const double across = std::abs((point.x - door.x) * dy - (point.y - door.y) * dx) / length;
+		const double width = mix(1.12, 0.60, smooth(landing, landing + 1.0, along));
+		// Taper the sides at the junction, but carry the centre grade all the way
+		// to the street. Opposing paths must never edit one another's endpoints.
+		if (along >= length) {
+			return ground;
+		}
+		const double end_weight = across > 1e-9 ? smooth(length, length - across, along) : 1.0;
+		const double weight = smooth(-0.35, 0.0, along) * end_weight * smooth(width + 0.65, width, across);
+		const double t = std::clamp((along - landing) / (length - landing), 0.0, 1.0);
+		ground = mix(ground, mix(plot.base, plot.street, t), weight);
+	}
+	return ground;
+}
+
+} // namespace
+
+double ResidentialCluster::plot_height(const Village::Point &point, double ground) const {
+	const size_t first = plan.ways.size() - plan.houses.size();
+	for (size_t i = 0; i < plots.size(); ++i) {
+		ground = apply_plot(plan.houses[i], plots[i], plan.ways[first + i].points.back(), point, ground);
+	}
+	return ground;
+}
+
+double Terrain::cluster_height(const ResidentialCluster &cluster, const Village::Point &point) const {
+	const Vec3 up = cluster.centre;
+	const Vec3 horizontal = Vec3(0, 1, 0).cross(up);
+	const Vec3 east = horizontal.length_squared() > 1e-24 ? horizontal.normalized() : Vec3(1, 0, 0);
+	const Vec3 north = up.cross(east);
+	const double c = std::cos(cluster.turn), s = std::sin(cluster.turn);
+	const Vec3 offset = east * (point.x * c - point.y * s) + north * (point.x * s + point.y * c);
+	const double natural = layers_height((up * radius + offset).normalized(), 0.0);
+	return cluster.plot_height(point, mix(natural, cluster.reference_height(point), cluster.smoothing_at(point)));
+}
+
+bool Terrain::fit_plots(ResidentialCluster &cluster, const PlotLimits &limits) const {
+	if (cluster.plan.houses.empty() || cluster.plan.ways.size() < cluster.plan.houses.size() || !cluster.plots.empty()) {
+		return false;
+	}
+	for (double value : { limits.support_margin, limits.max_burial, limits.max_cut, limits.max_fill, limits.max_path_grade, limits.dry_margin }) {
+		if (!std::isfinite(value) || value < 0.0) {
+			return false;
+		}
+	}
+	if (!std::isfinite(limits.water_level)) {
+		return false;
+	}
+	ResidentialCluster candidate = cluster;
+	auto &plan = candidate.plan;
+	const size_t first = plan.ways.size() - plan.houses.size();
+	const double dry = limits.water_level + limits.dry_margin;
+	// Check against the same local surface used for the proposal. On the final pass this
+	// includes every neighbour, not just the plots that came earlier in the layout.
+	const auto validate = [&](size_t i, bool final) {
+		const auto &h = plan.houses[i];
+		auto &plot = candidate.plots[i];
+		const auto door = h.entrance();
+		const auto street = plan.ways[first + i].points.back();
+		const double length = std::hypot(street.x - door.x, street.y - door.y);
+		const double depth = h.foundation_depth() - limits.support_margin;
+		if (length <= landing || depth <= 0.0 || plot.base < dry) {
+			return false;
+		}
+		plot.cut = plot.fill = plot.peak_grade = 0.0;
+		const auto sample = [&](PlotPoint p, double &height) {
+			const double before = cluster_height(cluster, p);
+			height = final ? cluster_height(candidate, p) : apply_plot(h, plot, street, p, before);
+			plot.cut = std::max(plot.cut, before - height);
+			plot.fill = std::max(plot.fill, height - before);
+			return before >= dry && height >= dry && plot.cut <= limits.max_cut && plot.fill <= limits.max_fill;
+		};
+		const auto supported = [&](double x, double z) {
+			double level;
+			return sample(plot_offset(h, x, z), level) && level >= plot.base - depth &&
+					level <= plot.base + std::min(0.15, limits.max_burial);
+		};
+		// Test both wings at their true corners as well as the interior and edge midpoints.
+		const auto box = [&](double x, double z, double w, double d) {
+			for (int a = -3; a <= 3; ++a) {
+				for (int b = -3; b <= 3; ++b) {
+					if (!supported(x + a * w / 3, z + b * d / 3)) {
+						return false;
+					}
+				}
+			}
+			return true;
+		};
+		if (h.kind == PlotHouse::Corner) {
+			if (!box(0, -1.2, 5.28, 3.48) || !box(-2.6, 1.2, 2.68, 3.28)) {
+				return false;
+			}
+		} else if (h.kind == PlotHouse::Mill) {
+			if (!supported(0, 0)) {
+				return false;
+			}
+			for (int k = 0; k < 12; ++k) {
+				const double angle = tau * k / 12;
+				if (!supported(3.5 * std::cos(angle), 3.5 * std::sin(angle))) {
+					return false;
+				}
+			}
+		} else if (!box(0, 0, h.half_x + 0.08, h.half_y + 0.08)) {
+			return false;
+		}
+		// Step bearing and local grade, not merely the average grade at the endpoints.
+		const int steps = static_cast<int>(std::ceil(length / 0.2));
+		double previous = 0.0;
+		for (int k = 0; k <= steps; ++k) {
+			const double t = double(k) / steps;
+			const PlotPoint p{ mix(door.x, street.x, t), mix(door.y, street.y, t) };
+			double level;
+			if (!sample(p, level)) {
+				return false;
+			}
+			if (k > 0) {
+				plot.peak_grade = std::max(plot.peak_grade, std::abs(level - previous) * steps / length);
+			}
+			if (t * length <= landing) {
+				for (double side : { -1.0, 0.0, 1.0 }) {
+					double step;
+					if (!sample({ p.x + side * std::cos(h.turn), p.y + side * std::sin(h.turn) }, step) ||
+							step < plot.base - 0.4 || step > plot.base + 0.08) {
+						return false;
+					}
+				}
+			}
+			previous = level;
+		}
+		return plot.peak_grade <= limits.max_path_grade + 1e-9 && std::abs(previous - plot.street) < 1e-6;
+	};
+	for (size_t i = 0; i < plan.houses.size(); ++i) {
+		auto &path = plan.ways[first + i].points;
+		if (path.size() != 2) {
+			return false;
+		}
+		const auto original = plan.houses[i];
+		auto &h = plan.houses[i];
+		const auto street = path.back();
+		const double street_height = cluster_height(cluster, street);
+		candidate.plots.emplace_back();
+		auto &plot = candidate.plots.back();
+		bool fitted = false;
+		// Prefer an unmodified plot, then an approach alone, then a bounded pad.
+		for (int mode = 0; mode < 3 && !fitted; ++mode) {
+			for (double shift : { 0.0, -0.75, 0.75, -1.5, 1.5 }) {
+				h.at = plot_offset(original, 0, -shift);
+				if (std::hypot(std::abs(h.at.x) + h.half_x, std::abs(h.at.y) + h.half_y) > plan.built) {
+					continue;
+				}
+				const bool blocked = std::any_of(plan.houses.begin(), plan.houses.end(), [&](const PlotHouse &other) {
+					return &h != &other && std::abs(h.at.x - other.at.x) < h.half_x + other.half_x + 3.0 &&
+							std::abs(h.at.y - other.at.y) < h.half_y + other.half_y + 3.0;
+				});
+				if (blocked) {
+					continue;
+				}
+				path.front() = h.entrance();
+				const double length = std::hypot(street.x - path.front().x, street.y - path.front().y);
+				if (length < 4.5) {
+					continue;
+				}
+				plot.shift = shift;
+				plot.street = street_height;
+				plot.pad = mode == 2;
+				plot.ramp = mode != 0;
+				plot.base = cluster_height(cluster, path.front());
+				if (plot.ramp) {
+					const double rise = limits.max_path_grade * (length - landing);
+					plot.base = std::clamp(plot.base, street_height - rise, street_height + rise);
+				}
+				if (validate(i, false)) {
+					fitted = true;
+					break;
+				}
+			}
+		}
+		if (!fitted) {
+			return false;
+		}
+	}
+	for (size_t i = 0; i < plan.houses.size(); ++i) {
+		if (!validate(i, true)) {
+			return false;
+		}
+	}
+	cluster = std::move(candidate);
+	return true;
+}
+
 Terrain::Region::Placed Terrain::prepare(const TerrainStamp &stamp) const {
 	Region::Placed out;
 	out.stamp = stamp;

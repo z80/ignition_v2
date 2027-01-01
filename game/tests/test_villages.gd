@@ -171,9 +171,22 @@ func test_residential_clusters() -> void:
 		check_equal(cluster.ways.size() - cluster.street_count, cluster.houses.size(), "one path per door")
 		for i in cluster.houses.size():
 			var house: Dictionary = cluster.houses[i]
-			var door: Vector2 = house.at + Vector2(0, house.half.y).rotated(-house.turn)
+			var offset := Vector2(0, house.half.y)
+			if house.kind == 2:
+				offset.x = -1.2
+			elif house.kind == 3:
+				offset = Vector2(1.1, 2.2)
+			var door: Vector2 = house.at + offset.rotated(-house.turn)
 			var path: PackedVector2Array = cluster.ways[cluster.street_count + i]
 			check(door.is_equal_approx(path[0]), "Godot door matches path start")
+			check(house.peak_path_grade <= 0.150001, "walkable approach")
+			check(house.cut_m <= 2.5 and house.fill_m <= 2.5, "bounded earthworks")
+		var pads := 0
+		var ramps := 0
+		for house: Dictionary in cluster.houses:
+			pads += int(house.pad)
+			ramps += int(house.ramp)
+		print("S2c: ", cluster.homes, " homes, buildings: ", cluster.houses.size(), ", pads: ", pads, ", graded paths: ", ramps)
 	check_equal(main, terrain.plan_cluster(km, MIDDLE.x, MIDDLE.y, 80.0, 28, true, 114), "repeatable proposal")
 	check_near(satellite.turn_degrees, 35.0, 0.00001, "explicit orientation")
 	check(not is_equal_approx(main.elevation_m, satellite.elevation_m), "independent elevations")
