@@ -175,7 +175,7 @@ func _remove(list: Dictionary, number: int) -> void:
 func find_near(point: Vector3, reach: float) -> Village:
 	var out: Village = null
 	for village: Village in near.values():
-		var away := village.global_position.distance_to(point)
+		var away := village.nearest_centre_distance(point)
 		if village.visible and away < reach:
 			reach = away
 			out = village

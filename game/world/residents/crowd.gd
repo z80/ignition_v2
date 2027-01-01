@@ -91,11 +91,15 @@ func find_place_around(_middle: Vector3, now: Vector3, from: RandomNumberGenerat
 
 # --- Their life
 
+func _near_camera(camera: Camera3D) -> bool:
+	return camera.global_position.distance_to(global_position) < seen_from
+
+
 func _process(delta: float) -> void:
 	if world == null:
 		return
 	var camera := get_viewport().get_camera_3d()
-	var is_near := is_visible_in_tree() and camera != null and camera.global_position.distance_to(global_position) < seen_from
+	var is_near := is_visible_in_tree() and camera != null and _near_camera(camera)
 	for someone in people:
 		var here := is_near and _is_present(someone)
 		if someone.visible != here:

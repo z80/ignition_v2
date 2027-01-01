@@ -293,6 +293,18 @@ Keep `game/bodies/home_settlements.ignsettlements` with the matching source and 
 
 `plan_settlements` uses `cache: "auto"` for complete batches. Local entries are keyed by effective generator inputs and stored under `res://.godot/settlements/` in the editor or `user://settlements/` in an exported game. A missing or invalid entry is regenerated. A failed write still permits use of freshly generated plans. Use `off` for uncached generation, `require` to return an empty result on a miss, or `refresh` to rebuild a local entry. `bake` is reserved for the default-world maintenance script. `settlement_cache_info()` reports the last status, key and path where applicable. Old local files are disposable. The cache is separate from game saves. The inspection flag still controls whether the new terrain is installed on the in-memory resource.
 
+### Cluster population (S7)
+
+In the clustered inspection world, **Villages/People** uses **Count** for five homes, **Residents Per Extra Home** (0.64) for growth, **Local Walk Chance** (0.8) for outings from home, and **Detail Budget** (64) for full-detail walkers. The detail budget does not limit roster size. **Scale by Size** off and **Count** zero retain their V7 behaviour. Normal games continue using the original layouts and diameter scaling until S8.
+
+Run the cached seven-neighbourhood test and the 1080p comparison from the project root after rebuilding the extension. The profiler uses the pre-generated asset and runs the same 85-person town with 64 and then all 85 walkers at full detail.
+
+```powershell
+$godot = Get-Content godot.local
+& $godot --headless --path game res://tests/run_tests.tscn -- test_cluster_population
+& $godot --path game --windowed --resolution 800x450 --disable-vsync --audio-driver Dummy --script ../tools/profile_villages.gd -- s7
+```
+
 ### Village performance (V9)
 
 Run from the repository root with the normal graphics driver, not headless. Keep the window visible and avoid other heavy work. The profiler uses a 1080p viewport, independent of the window size. It uses the test save folder. It does not change the playable population defaults.

@@ -29,6 +29,7 @@ var title := ""
 var plan := {}
 var built := 100.0 ## m. Radius of the part with houses.
 var is_cold := false
+var satellites: Array[Village] = [] ## Same logical settlement, in cluster order after the centre.
 
 var _sails: Node3D
 var _lamps: Array[OmniLight3D] = []
@@ -52,10 +53,18 @@ func setup(new_world: IgnWorldView, new_body: StringName, entry: Dictionary, new
 			satellite.visible_to = visible_to
 			satellite.top_level = true
 			add_child(satellite)
+			satellites.append(satellite)
 	else:
 		plan = IgnTerrainDef.get_village_plan(entry["size"], entry["seed"])
 	built = plan["built"]
 	is_cold = absf(latitude) > COLD
+
+
+func nearest_centre_distance(point: Vector3) -> float:
+	var nearest := global_position.distance_to(point)
+	for satellite in satellites:
+		nearest = minf(nearest, satellite.global_position.distance_to(point))
+	return nearest
 
 
 func _ready() -> void:

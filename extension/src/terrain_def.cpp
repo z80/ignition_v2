@@ -786,6 +786,10 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 			if (preview) {
 				Dictionary live = entry.duplicate();
 				live["clusters"] = clusters;
+				if (summary) {
+					// The compact inspection catalogue still needs the inter-cluster foot routes.
+					live["links"] = road_profiles(layout.links);
+				}
 				live["heading"] = -centre.turn / degree;
 				live["size"] = site.size;
 				live["height"] = centre.plane.elevation;

@@ -18,6 +18,14 @@ const FIRST := 12.0 ## m between the ship and the first ones who look at it.
 	set(value):
 		scale_by_size = value
 		_population_dirty = true
+## Clustered layouts only: additional daytime residents per home beyond the smallest hamlet.
+@export_range(0.0, 2.0, 0.01) var residents_per_extra_home := 0.64:
+	set(value):
+		residents_per_extra_home = maxf(0.0, value)
+		_population_dirty = true
+## Nearby residents get normal animation and interactions. Others travel at reduced frequency.
+@export_range(1, 125) var detail_budget := 64
+@export_range(0.0, 1.0, 0.01) var local_walk_chance := 0.8
 ## Zero uses each village's terrain seed directly. Changing this reshuffles
 ## residents without moving settlements or changing fox village selection.
 @export var population_seed := 0:
@@ -64,6 +72,12 @@ var _fox_villages: Dictionary[int, bool] = {} ## Indices in Villages.entries.
 var _wearing_foxes := false
 var _village_number := -1
 var _smallest_size := INF
+var _centres: PackedVector2Array = []
+var _local_nodes: Array[PackedInt32Array] = []
+var _detail: Dictionary[Spectator, bool] = {}
+var _asleep: Dictionary[Spectator, bool] = {}
+var _detail_timer := 0.0
+var _distant_timer := 0.0
 
 var _walls: Array[Dictionary] = [] ## "at" (x, z), "turn", "half" (Vector2), "reach".
 var _posts: Array[Vector3] = [] ## x, z, radius: well, trees, lamps.
@@ -100,6 +114,33 @@ func daytime_count(size: float) -> int:
 	if not scale_by_size or count == 0 or size <= _smallest_size:
 		return count
 	return roundi(count * size / _smallest_size)
+
+
+func population_request(entry: Dictionary) -> int:
+	if not entry.has("clusters"):
+		return daytime_count(entry.size)
+	if not scale_by_size or count == 0:
+		return count
+	var homes := 0
+	for part: Dictionary in entry.clusters:
+		homes += part.homes
+	return count + roundi(maxi(0, homes - 5) * residents_per_extra_home)
+
+
+## Weighted round robin: one place per neighbourhood first, then proportional to housing.
+## Extending a roster never moves the existing prefix to other homes.
+static func home_assignments(parts: Array, total: int) -> PackedInt32Array:
+	var result := PackedInt32Array()
+	var assigned := PackedInt32Array()
+	assigned.resize(parts.size())
+	for i in total:
+		var chosen := 0
+		for k in range(1, parts.size()):
+			if assigned[k] * parts[chosen].homes < assigned[chosen] * parts[k].homes:
+				chosen = k
+		assigned[chosen] += 1
+		result.append(chosen)
+	return result
 
 
 ## Rank every village once by its own seed. Taking the first N in each climate
@@ -155,6 +196,8 @@ func _process(delta: float) -> void:
 		_collect_models()
 	if _loading and is_instance_valid(village):
 		_stage_population()
+	if not _centres.is_empty() and is_instance_valid(village):
+		_update_detail(delta)
 	super(delta)
 
 
@@ -169,6 +212,10 @@ func _discard_pending() -> void:
 
 func _clear_people() -> void:
 	hide()
+	_detail.clear()
+	_asleep.clear()
+	_detail_timer = 0.0
+	_distant_timer = 0.0
 	_wearing_foxes = false
 	balloons.clear()
 	_unsaid.clear()
@@ -190,7 +237,7 @@ func _prepare_population(fox: bool) -> void:
 	if population_seed != 0:
 		village_seed = hash([village_seed, population_seed])
 	# Clothing overrides never change identities, regional names or dialogue.
-	var requested := daytime_count(villages.entries[_village_number]["size"])
+	var requested := population_request(villages.entries[_village_number])
 	_pending = VillageRoster.build(village_seed, village.is_cold, fox, requested)
 	if not fox and _wearing_foxes:
 		_clear_people() # The hard switch must never leave foxes visible.
@@ -271,12 +318,18 @@ func _move_to(new_village: Village) -> void:
 	_village_number = villages.near.find_key(village) if village != null else -1
 	_discard_pending()
 	_clear_people()
+	_centres.clear()
+	_local_nodes.clear()
 	_population_dirty = true
 	if village == null:
 		return
 	global_transform = village.global_transform
 	_walls.clear()
 	_posts.clear()
+	var entry: Dictionary = villages.entries[_village_number]
+	if entry.has("clusters"):
+		_build_neighbourhoods(entry)
+		return
 	for house: Dictionary in village.plan["houses"]:
 		var half: Vector2 = house["half"] + Vector2(0.4, 0.4)
 		_walls.append({"at": house["at"], "turn": float(house["turn"]), "half": half, "reach": half.length()})
@@ -289,15 +342,28 @@ func _move_to(new_village: Village) -> void:
 
 func _place_people(positions: Dictionary) -> void:
 	var chance := RandomNumberGenerator.new()
-	chance.seed = villages.entries[_village_number]["seed"]
-	for person in people:
-		var at := _strolls[chance.randi() % _strolls.size()]
-		var start := keep_out(Vector3(at.x + chance.randf_range(-1.0, 1.0), 0.0, at.y + chance.randf_range(-1.0, 1.0)))
+	var entry: Dictionary = villages.entries[_village_number]
+	chance.seed = entry.seed
+	var homes := home_assignments(entry.clusters, people.size()) if not _centres.is_empty() else PackedInt32Array()
+	for i in people.size():
+		var person := people[i]
+		var at: Vector2
+		var spread := 1.0
+		if homes.is_empty():
+			at = _strolls[chance.randi() % _strolls.size()]
+		else:
+			person.home_cluster = homes[i]
+			var local := _local_nodes[homes[i]]
+			at = _strolls[local[chance.randi() % local.size()]]
+			spread = 0.55
+		var start := keep_out(Vector3(at.x + chance.randf_range(-spread, spread), 0.0, at.y + chance.randf_range(-spread, spread)))
 		person.group = positions.get(person.resident_id, start)
 		person.stand = person.group
 		person.go_to_stand()
 		person.reset_physics_interpolation()
 		person.visible = not _sleeping(person)
+		if not homes.is_empty() and not person.visible:
+			_asleep[person] = true
 		person.process_mode = Node.PROCESS_MODE_INHERIT if person.visible else Node.PROCESS_MODE_DISABLED
 
 
@@ -305,10 +371,79 @@ func _sleeping(person: Spectator) -> bool:
 	return person.get_index() < roundi(people.size() * sleepers) and villages.dark > 0.5 and event == Event.NOTHING
 
 
+func _near_camera(camera: Camera3D) -> bool:
+	if _centres.is_empty():
+		return super(camera)
+	return is_instance_valid(village) and village.nearest_centre_distance(camera.global_position) < seen_from
+
+
+func _near_residences(point: Vector2) -> bool:
+	if _centres.is_empty():
+		return point.length() < VISIT
+	for centre in _centres:
+		if point.distance_to(centre) < VISIT:
+			return true
+	return false
+
+
+func _update_detail(delta: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null or people.is_empty() or not _near_camera(camera):
+		return
+	_detail_timer -= delta
+	if _detail_timer <= 0.0:
+		_detail_timer = 0.25
+		var eye := to_local(camera.global_position)
+		var order := []
+		var selected: Dictionary[Spectator, bool] = {}
+		for i in people.size():
+			var person := people[i]
+			# Being outside the detail budget is not the same as sleeping. Only
+			# defer genuine bedtime changes while a nearby resident is in view.
+			var asleep := _sleeping(person)
+			var distance := person.position.distance_squared_to(eye)
+			if asleep != _asleep.has(person) and distance < 150.0 * 150.0 and camera.is_position_in_frustum(person.global_position + Vector3.UP):
+				asleep = _asleep.has(person)
+			if asleep:
+				_asleep[person] = true
+				continue
+			_asleep.erase(person)
+			if person.tumble != null or person._listener != null:
+				distance = -1.0
+			elif _detail.has(person):
+				distance *= 0.9 # Avoid repeated handoffs at the cutoff.
+			order.append([distance, i])
+		order.sort()
+		# Keep a walker in each occupied district, then fill by camera distance.
+		var represented := {}
+		for item: Array in order:
+			if selected.size() >= detail_budget:
+				break
+			var person := people[item[1]]
+			var home := person.home_cluster
+			if item[0] < 0.0 or (not represented.has(home) and Vector2(person.position.x, person.position.z).distance_to(_centres[home]) <= float(villages.entries[_village_number].clusters[home].built) + 2.0):
+				selected[person] = true
+				represented[home] = true
+		for item: Array in order:
+			if selected.size() >= detail_budget:
+				break
+			selected[people[item[1]]] = true
+		_detail = selected
+	_distant_timer += minf(delta, 0.1)
+	if _distant_timer < 0.4:
+		return
+	for person in people:
+		if not _detail.has(person) and not _asleep.has(person):
+			person.travel_distant(_distant_timer)
+	_distant_timer = 0.0
+
+
 ## Some go to bed. Nobody sees how.
 func _is_present(someone: Spectator) -> bool:
 	if village == null:
 		return false
+	if not _centres.is_empty():
+		return _detail.has(someone)
 	var sleeps := _sleeping(someone)
 	if sleeps == someone.visible:
 		var camera := get_viewport().get_camera_3d()
@@ -329,7 +464,7 @@ func _see_what_happens() -> void:
 			continue
 		var place := to_local(ship.to_global(ship.center_of_mass))
 		if ship.state == Vessel.State.RESTING:
-			if event != Event.LAUNCH and Vector2(place.x, place.z).length() < VISIT:
+			if event != Event.LAUNCH and _near_residences(Vector2(place.x, place.z)):
 				event = Event.WAITS if ship.crew.is_empty() else Event.READY
 				watched = place
 				guest = ship
@@ -369,7 +504,7 @@ func _get_phrases(who: String, occasion: StringName) -> Phrases:
 
 
 func keep_out(place: Vector3) -> Vector3:
-	if place.y > 40.0:
+	if place.y > 40.0 and _centres.is_empty():
 		return place
 	var flat := Vector2(place.x, place.z)
 	for wall in _walls:
@@ -393,6 +528,22 @@ func keep_out(place: Vector3) -> Vector3:
 	return Vector3(flat.x, place.y, flat.y)
 
 
+## Returning visitors head home. At home, most ordinary destinations stay local.
+func neighbourhood_goal(home: int, now: Vector3, rng: RandomNumberGenerator) -> Vector3:
+	var destination := home
+	var here := Vector2(now.x, now.z)
+	if _centres.size() > 1 and here.distance_to(_centres[home]) <= float(villages.entries[_village_number].clusters[home].built) + 2.0:
+		if rng.randf() >= local_walk_chance:
+			destination = (home + 1 + rng.randi() % (_centres.size() - 1)) % _centres.size()
+	var choices := _local_nodes[destination]
+	for attempt in 16:
+		var at := _strolls[choices[rng.randi() % choices.size()]]
+		var distance := here.distance_to(at)
+		if distance > 4.0 and (attempt >= 10 or distance < 45.0 or destination != home):
+			return Vector3(at.x, 0.0, at.y)
+	return now
+
+
 ## Somewhere on the streets, not too far away.
 func find_free_place(from: RandomNumberGenerator, now: Vector3) -> Vector3:
 	for attempt in 12:
@@ -412,7 +563,7 @@ func find_route(from: Vector3, to: Vector3) -> Array[Vector3]:
 	var far := Vector2(goal.x - from.x, goal.z - from.z).length()
 	if far < 0.6:
 		return []
-	if far < 60.0 and _is_open(from, goal):
+	if far < (5.0 if not _centres.is_empty() else 60.0) and _is_open(from, goal):
 		return [to]
 	var first := _find_node(from)
 	var last := _find_node(goal)
@@ -424,7 +575,7 @@ func find_route(from: Vector3, to: Vector3) -> Array[Vector3]:
 	if out.is_empty():
 		return out
 	# No detour at the beginning: the farthest corner that he can see is the first one.
-	while out.size() > 1 and Vector2(out[1].x - from.x, out[1].z - from.z).length() < 14.0 and _is_open(from, out[1]):
+	while out.size() > 1 and Vector2(out[1].x - from.x, out[1].z - from.z).length() < (4.0 if not _centres.is_empty() else 14.0) and _is_open(from, out[1]):
 		out.pop_front()
 	out.append(to)
 	return out
@@ -458,6 +609,86 @@ func _is_open(from: Vector3, to: Vector3) -> bool:
 		if not _is_free(a.lerp(b, float(k) / count)):
 			return false
 	return true
+
+
+## All clustered streets use the centre's local X/Z plane. Reuse explicit S4
+## junctions instead of joining unrelated roads that happen to pass nearby.
+func _build_neighbourhoods(entry: Dictionary) -> void:
+	_strolls.clear()
+	_streets.clear()
+	var junctions := {}
+	var ports: Array[PackedInt32Array] = []
+	for i in entry.clusters.size():
+		var part: Dictionary = entry.clusters[i]
+		var node := village if i == 0 else village.satellites[i - 1]
+		node.put_right()
+		var relative := global_transform.affine_inverse() * node.global_transform
+		var centre := Vector2(relative.origin.x, relative.origin.z)
+		_centres.append(centre)
+		var angle := Vector2(relative.basis.x.x, relative.basis.x.z).angle()
+		var transform := Transform2D(angle, centre)
+		for house: Dictionary in part.houses:
+			var half: Vector2 = house.half + Vector2(0.4, 0.4)
+			_walls.append({"at": transform * house.at, "turn": house.turn - angle, "half": half, "reach": half.length()})
+		for wall: Dictionary in part.walls:
+			var line: Vector2 = wall.b - wall.a
+			var half := Vector2(line.length() * 0.5 + 0.3, 0.5)
+			_walls.append({"at": transform * ((wall.a + wall.b) * 0.5), "turn": -line.angle() - angle, "half": half, "reach": half.length()})
+		for thing: Dictionary in part.things:
+			var room: float = {&"well": 1.5, &"bench": 0.95, &"lamp": 0.35}.get(Village.THINGS[thing.kind], 0.0)
+			if room > 0.0:
+				var at: Vector2 = transform * thing.at
+				_posts.append(Vector3(at.x, at.y, room))
+		var local := PackedInt32Array()
+		var ends := PackedInt32Array()
+		for w in part.ways.size():
+			var way: PackedVector2Array = part.ways[w]
+			var previous := -1
+			for j in range(1, way.size()):
+				var steps := maxi(1, ceili(way[j - 1].distance_to(way[j]) / 4.0))
+				for step in range(0 if j == 1 else 1, steps + 1):
+					var point := way[j] if step == steps else way[j - 1].lerp(way[j], float(step) / steps)
+					var at := transform * point
+					if w >= part.street_count and step == 0:
+						# Stop before the doorstep, outside the building collision margin.
+						at = transform * point.move_toward(way[j], 1.6)
+					if not _is_free(Vector3(at.x, 0.0, at.y)):
+						continue
+					var number := _street_node(at, previous, junctions)
+					if w < part.street_count:
+						local.append(number)
+						if step == 0 or (step == steps and j == way.size() - 1):
+							ends.append(number)
+					previous = number
+		_local_nodes.append(local)
+		ports.append(ends)
+	for link: Dictionary in entry.links:
+		var points: PackedFloat64Array = link.lat_lon_height
+		var previous := -1
+		for j in range(0, points.size(), 3):
+			var at := villages._get_place_in(entry, Vector2(points[j], points[j + 1]))
+			if j == 0 or j == points.size() - 3:
+				var ends := ports[link.from_cluster if j == 0 else link.to_cluster]
+				var closest := ends[0]
+				for port in ends:
+					if at.distance_squared_to(_strolls[port]) < at.distance_squared_to(_strolls[closest]):
+						closest = port
+				at = _strolls[closest]
+			elif at.distance_to(_strolls[previous]) < 3.0:
+				continue
+			previous = _street_node(at, previous, junctions)
+
+
+func _street_node(at: Vector2, previous: int, junctions: Dictionary) -> int:
+	var number: int = junctions.get(at, -1)
+	if number < 0:
+		number = _strolls.size()
+		junctions[at] = number
+		_strolls.append(at)
+		_streets.add_point(number, at)
+	if previous >= 0 and previous != number and not _streets.are_points_connected(previous, number):
+		_streets.connect_points(previous, number)
+	return number
 
 
 ## Streets and paths as a net, for [method find_route].

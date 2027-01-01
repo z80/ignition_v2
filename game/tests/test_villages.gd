@@ -965,6 +965,128 @@ func _check_cast(fox: bool, winter: bool) -> void:
 	check_equal(names.size(), expected.size(), "no duplicate names")
 
 
+func test_cluster_population() -> void:
+	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
+	# Isolate the inspection catalogue from all the normal game tests.
+	var terrain := home.terrain.duplicate() as IgnTerrainDef
+	var plans := terrain.plan_settlements(home.radius_km, 100000, {"cache": "require", "inspection": true, "summary": true})
+	check(not plans.is_empty(), "bundled settlement catalogue loaded")
+	if plans.is_empty():
+		return
+	var entries := terrain.get_villages(home.radius_km)
+	var smallest := 10000
+	var largest := 0
+	for site: Dictionary in entries:
+		var demand := people.population_request(site)
+		smallest = mini(smallest, demand)
+		largest = maxi(largest, demand)
+		var assignments := Villagers.home_assignments(site.clusters, mini(94, demand))
+		for i in site.cluster_count:
+			check(assignments.has(i), "every neighbourhood has homes assigned")
+	check_equal(smallest, 32, "smallest hamlet")
+	print("S7: ", entries.size(), " settlements, requested range ", smallest, " to ", largest)
+	var town: Dictionary = entries.filter(func(site: Dictionary) -> bool: return site.seed == 416514628)[0]
+	check_equal(town.cluster_count, 7, "seven clusters")
+	check_equal(people.population_request(town), 85, "88 homes, excluding industry and gaps")
+	var assignments := Villagers.home_assignments(town.clusters, 85)
+	check_equal(assignments.slice(0, 32), Villagers.home_assignments(town.clusters, 32), "stable home prefix")
+	people.scale_by_size = false
+	check_equal(people.population_request(town), 32, "fixed count")
+	people.scale_by_size = true
+	people.count = 0
+	check_equal(people.population_request(town), 0, "no residents")
+	people.count = 32
+	# Use an isolated scene resource so the terrain, placements and roster match.
+	var system := world.system.duplicate() as IgnSystemDef
+	var bodies := system.bodies.duplicate()
+	var body := home.duplicate() as IgnBodyDef
+	body.terrain = terrain
+	bodies[bodies.find(home)] = body
+	system.bodies = bodies
+	world.system = system
+	scene.new_game()
+	scene.player.leave()
+	scene.set_process(false)
+	villages.set_process(false)
+	people.set_process(false)
+	people.fox_enabled = false
+	world.place(&"home", town.latitude, town.longitude, 5.0)
+	scene._wait_for_sun(Vector2(12, 85))
+	world.time_warp = 0.0
+	var camera := Camera3D.new()
+	scene.add_child(camera)
+	camera.make_current()
+	var number := entries.find(town)
+	villages.entries = entries
+	villages.near.clear()
+	villages.dark = 0.0
+	var village := Village.new()
+	village.setup(world, &"home", town, "S7")
+	villages.near[number] = village
+	villages.add_child(village)
+	people._move_to(village)
+	for frame in 1800:
+		people._process(1.0 / 60.0)
+		if people.population_ready():
+			break
+		await tree.process_frame
+	check(people.population_ready(), "town loaded")
+	check_equal(people.people.size(), 85, "population exceeds detail budget")
+	var visible := 0
+	for i in people.people.size():
+		var resident := people.people[i]
+		check_equal(resident.home_cluster, assignments[i], "stable home")
+		visible += int(resident.visible)
+	check_equal(visible, 64, "nearby full-detail budget")
+	var represented := {}
+	for resident in people.people:
+		if resident.visible:
+			represented[resident.home_cluster] = true
+	check_equal(represented.size(), town.cluster_count, "every neighbourhood has visible walkers")
+	for nodes in people._local_nodes:
+		check(not nodes.is_empty(), "cluster has street nodes")
+		check(not people._streets.get_id_path(people._local_nodes[0][0], nodes[0]).is_empty(), "linked neighbourhood")
+	var outer := village.satellites.back() as Village
+	camera.global_position = outer.global_position + Vector3.UP * 4.0
+	people._detail_timer = 0.0
+	people._process(1.0 / 60.0)
+	var nearby := people.people.filter(func(person: Spectator) -> bool: return person.home_cluster == 6 and person.visible)
+	check(not nearby.is_empty(), "outer residents visible on approach")
+	var at := people.to_local(outer.global_position)
+	check(people._near_residences(Vector2(at.x, at.z)), "vessel by satellite is in range")
+	var traveller := people.people[0]
+	var target := people._strolls[people._local_nodes[6][0]]
+	var goal_position := Vector3(target.x, 0.0, target.y)
+	traveller._route = people.find_route(traveller.position, goal_position)
+	traveller._is_going = not traveller._route.is_empty()
+	check(traveller._is_going, "route from centre to outskirts")
+	var ticks := 0
+	while traveller._is_going and ticks < 5000:
+		traveller.travel_distant(0.4)
+		ticks += 1
+	check(Vector2(traveller.position.x, traveller.position.z).distance_to(target) < 1.0, "distant resident completes a cross-town walk")
+	check(ticks > 150, "trip lasts longer than the original one-minute limit")
+	# Observe bedtime changes from above the close-range visibility guard.
+	camera.global_position = outer.global_position + Vector3.UP * 200.0
+	for dark in [1.0, 0.0]:
+		villages.dark = dark
+		people._detail_timer = 0.0
+		people._process(1.0 / 60.0)
+		var active := people.people.filter(func(person: Spectator) -> bool: return person.visible)
+		check_equal(active.size(), 42 if dark > 0 else 64, "sleepers and distant walkers are separate")
+	people._gather_around(at)
+	for i in people.people.size():
+		check_equal(people.people[i].home_cluster, assignments[i], "gathering preserves homes")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 124
+	var local := 0
+	for sample in 1000:
+		var goal := people.neighbourhood_goal(6, at, rng)
+		local += int(Vector2(goal.x - at.x, goal.z - at.z).length() < 100.0)
+	check_near(local, 800, 45, "local outing share")
+	print("S7: active ", visible, ", outer active ", nearby.size(), ", local goals ", local, "/1000")
+
+
 func test_population_by_size() -> void:
 	var sizes: Array[float] = []
 	for entry: Dictionary in villages.entries:

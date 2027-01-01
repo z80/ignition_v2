@@ -14,6 +14,7 @@ var camera: Camera3D
 var gpu: RID
 var failed := false
 var quick := false
+var clustered := false
 
 
 func _initialize() -> void:
@@ -124,7 +125,10 @@ func _view(close: bool, night: bool) -> Dictionary:
 				if camera.global_position.distance_to(head) < 8.0:
 					nearby += 1
 	var sleeping := roundi(crowd.people.size() * crowd.sleepers) if night else 0
-	_check(visible == crowd.people.size() - sleeping, "Unexpected active population")
+	var expected: int = crowd.people.size() - sleeping
+	if clustered:
+		expected = mini(expected, crowd.detail_budget)
+	_check(visible == expected, "Unexpected active population")
 	return {"frame_p50": _percentile(elapsed, .5), "frame_p95": _percentile(elapsed, .95),
 		"frame_max": _percentile(elapsed, 1), "gpu_p50": _percentile(draw, .5),
 		"gpu_p95": _percentile(draw, .95), "update_p50": _percentile(cpu, .5),
@@ -144,7 +148,7 @@ func _case(number: int, fox: bool, count: int, night := false) -> void:
 	crowd.fox_winter_count = villages.entries.size()
 	crowd.count = 32 if count < 0 else count
 	crowd.scale_by_size = count < 0
-	var expected: int = crowd.daytime_count(villages.entries[number]["size"])
+	var expected: int = mini(crowd.population_request(villages.entries[number]), 94 if fox else 125)
 	var start := Time.get_ticks_usec()
 	var previous := start
 	var arrival := []
@@ -174,7 +178,9 @@ func _case(number: int, fox: bool, count: int, night := false) -> void:
 	if not night:
 		row.near = await _view(true, false)
 	row.merge(_routes())
-	print("V9 ", JSON.stringify(row))
+	if clustered:
+		row.budget = crowd.detail_budget
+	print("S7 " if clustered else "V9 ", JSON.stringify(row))
 
 
 ## Diagnostic close-up. Same twelve animated residents and camera in every pass.
@@ -247,6 +253,14 @@ func _run() -> void:
 	world = game.get_node("World")
 	villages = game.get_node("Villages")
 	crowd = villages.get_node("People")
+	clustered = "s7" in OS.get_cmdline_user_args()
+	if clustered:
+		var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
+		var plans := home.terrain.plan_settlements(home.radius_km, 100000, {"inspection": true, "summary": true, "cache": "require"})
+		if plans.is_empty():
+			push_error("S7 needs the bundled settlement plans")
+			quit(1)
+			return
 	root.add_child(game)
 	crowd.set_process(false) # Time exactly one live crowd callback per frame.
 	game.new_game()
@@ -265,6 +279,20 @@ func _run() -> void:
 	gpu = root.get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(gpu, true)
 	print("V9 device: ", RenderingServer.get_video_adapter_name(), " MSAA: ", root.msaa_3d)
+	if clustered:
+		var number: int = villages.entries.find_custom(func(entry: Dictionary) -> bool: return entry.seed == 416514628)
+		if number >= 0:
+			await _place(number)
+			for budget in [64, 125]:
+				crowd.detail_budget = budget
+				await _case(number, false, -1)
+		else:
+			_check(false, "Missing cached S7 town")
+		RenderingServer.viewport_set_measure_render_time(gpu, false)
+		game.free()
+		await create_timer(.3).timeout
+		quit(1 if failed else 0)
+		return
 	for cold in [false, true]:
 		var number := _site(cold)
 		if number < 0:

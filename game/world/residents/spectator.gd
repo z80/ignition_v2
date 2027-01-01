@@ -10,6 +10,7 @@ const Glow := preload("res://world/residents/glow.gd")
 
 var who := ""
 var resident_id := "" ## Stable village catalogue ID, independent of local names.
+var home_cluster := -1 ## Index within a clustered settlement. Not changed by ship gatherings.
 var given_name := "" ## Set by Villagers only. Never used to look up a model or crew member.
 var crowd: Crowd
 var stand: Vector3 ## Where he likes to watch from.
@@ -167,6 +168,31 @@ func update_reply(delta: float) -> bool:
 	return true
 
 
+## Coarse route progress for a distant villager. No animation, speech or crowd physics.
+func travel_distant(delta: float) -> void:
+	if tumble != null or crowd.event == Crowd.Event.LAUNCH:
+		return
+	_wait -= delta
+	var gathering := crowd.event == Crowd.Event.WAITS or crowd.event == Crowd.Event.READY
+	if gathering and (not _is_going or _route.is_empty() or _route[-1] != stand):
+		if Vector2(position.x - stand.x, position.z - stand.z).length() < 2.5:
+			return
+		_route = crowd.find_route(position, stand)
+		_is_going = not _route.is_empty()
+	elif not _is_going and _wait <= 0.0:
+		_route = crowd.find_route(position, _find_way())
+		_is_going = not _route.is_empty()
+		_wait = _own.randf_range(4.0, 14.0)
+	if _is_going:
+		var ahead := _follow_route()
+		if ahead.is_zero_approx():
+			_is_going = false
+			_wait = _own.randf_range(4.0, 14.0)
+		else:
+			position = crowd.keep_out(position + ahead * delta * (RUN if gathering else WALK))
+			position.y = crowd.get_ground(position)
+
+
 func live(delta: float) -> void:
 	_fade(delta)
 	var here := to_parent_place(position)
@@ -260,6 +286,8 @@ func _follow_route() -> Vector3:
 
 
 func _find_way() -> Vector3:
+	if home_cluster >= 0 and crowd is Villagers:
+		return (crowd as Villagers).neighbourhood_goal(home_cluster, position, _own)
 	return crowd.find_place_around(haunt, position, _own) if haunt.is_finite() else crowd.find_free_place(_own, position)
 
 
@@ -344,7 +372,8 @@ func _think(delta: float) -> Vector3:
 		_greet()
 	if _is_going:
 		var ahead := _follow_route()
-		if ahead == Vector3.ZERO or _wait < -60.0:
+		# Inter-cluster walks can take several minutes. The blocked-motion guard still applies.
+		if ahead == Vector3.ZERO or (home_cluster < 0 and _wait < -60.0):
 			_is_going = false
 			_wait = _own.randf_range(4.0, 14.0)
 			_mood = [&"idle", &"idle", &"idle", &"look_up"][_own.randi() % 4]

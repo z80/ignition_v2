@@ -969,7 +969,7 @@ Each cold village has a Christmas tree beside the well, with ornaments, twinklin
 
 #### Village development roadmap — V complete, S planned
 
-**Next: S7 — population scaling.** S1a–S6a are complete in the settlement planner. The default clustered world is pre-generated. Keep existing layouts active in normal games until population and save integration are ready. Phase V is complete with V8 intentionally skipped. Keep the V7 defaults and compare against V9 and S1f when expanding settlements.
+**Next: S8 — whole-settlement regression.** S1a–S7 are complete for the cached cluster inspection world. Keep existing layouts active in normal games until the new world passes discovery, landing, population, save and performance checks. Phase V is complete with V8 intentionally skipped. Keep the V7 defaults and compare against V9 and S1f when expanding settlements.
 
 ##### Phase V — Village population
 
@@ -1204,6 +1204,14 @@ Medians of the three runs. Do not infer a performance improvement from the flyov
 
 The default asset is 27,706,051 bytes. A clean bake and reload matched plans, catalogue and works: 853 sites, 1,769 clusters and 858 facilities. Three fresh Godot flyover processes loaded the catalogue plus facilities in 420.48, 402.99 and 403.56 ms (median 0.404 s), versus 66.07 s for the same seed and density in S6. This measures catalogue preparation, not full startup. Flyover p95 was 18.89–24.45 ms; caching does not solve frame pacing. All 17 targeted Godot tests passed, including local cache round-trip, key changes, damaged data and recovery. Windows export inclusion is configured, not yet verified in a packaged build.
 
+**S7 — Cluster population.** The daytime request uses the sum of fitted residential homes across all neighbourhoods. Shops, industrial buildings, roads and gaps contribute nothing. For a positive base count \(B\), home count \(H\) and configurable rate \(r\), request \(B + \operatorname{round}(r\max(0,H-5))\). Defaults are 32 and 0.64. Zero disables the crowd and disabling scaling uses the base count. Keep one climate, ordinary/fox selection and seeded roster per town. The unique identity pools still cap actual residents at 125 ordinary or 94 fox. Legacy villages still use the V7 diameter rule.
+
+Assign homes in stable roster order, giving each neighbourhood a resident before weighting additional assignments by housing. Each resident retains their home when visiting or gathering around a vessel. The default 80% local chance applies when choosing an ordinary outing from home, not time spent there. Visitors choose a return trip next. Project cluster streets, obstacles, retaining walls and S4 links into one walking network in the centre's local frame. A long trip no longer expires after one minute. A resting vessel within 170 m of any neighbourhood centre triggers the existing gathering behaviour. No new social groups or scripted street activities.
+
+**Detail and checks.** Default to 64 full-detail walkers, not a 64-person roster. Reconsider camera distance every 0.25 s, prioritising active conversations and tumbles and keeping representation in occupied neighbourhoods where possible. Other awake residents are hidden and advance along their routes at approximately 0.4 s intervals while the crowd is in range. Sleepers remain separate. Across the 853 cached settlements requests ranged from 32 to 125. The 88-home, seven-cluster test town had 85 residents. All seven neighbourhoods were represented, 803 of 1,000 seeded outing choices were local, and a distant walker completed a cross-town trip. Night/day and satellite gathering checks passed. The targeted Godot run passed 20 tests and 17,118 checks.
+
+**S7 profile.** Forward+, 1080p, RTX 4070, same temperate 85-person town. Street / staged gathering p95 frame times were 16.13 / 16.96 ms at 64 full-detail walkers and 19.77 / 21.65 ms with all 85 at full detail. All 64 route probes succeeded in each case. Retain the 64 default. The gathering still narrowly exceeded 16.67 ms. This is not a largest-town, winter, or slower-hardware guarantee. Check those cases and actual vessel arrival at outlying clusters in S8.
+
 **Terrain fallback.** Keep retry budgets bounded, configurable and deterministic. Preserve the requested category as long as possible:
 
 1. Try the requested layout at local elevations. Resolve plot failures with orientation, local pads or relocation before rotating or rearranging whole clusters.
@@ -1231,7 +1239,7 @@ Record requested and placed categories, cluster counts, terrain treatments, rero
 - [x] **S5 — Terrain blending and terraces.** Combined cluster, plot, road and square edits. Verified support, approach and road grades, drainage near the well, contact queries, field masks, vegetation and impact protection.
 - [x] **S6 — Suitability, fallback and validation.** Tested terrain scenarios, layout alternatives, independent industrial access and failure isolation. Repeated S1f and recorded the synchronous generation cost as a rollout blocker.
 - [x] **S6a — Pre-generation and caching.** Baked and verified the default world, tested cache invalidation and recovery, and repeated three cached flyovers.
-- [ ] **S7 — Population scaling.** Extend V7 population scaling to the combined residential clusters, excluding industrial sites and empty gaps, and assign home neighbourhoods. Try 80% of ordinary activity locally and occasional trips to the centre or another cluster. Check that outlying streets stay populated and use V9 measurements to limit full-detail simulation.
+- [x] **S7 — Population scaling.** Verified housing-based scaling, stable home neighbourhoods, local and cross-town trips, satellite visibility and the distance-based detail budget in the cached inspection world.
 - [ ] **S8 — Whole-settlement regression.** Verify approach from every cluster, on foot and by air. Revisit centre-based discovery, visibility, landing and gathering distances. Confirm a single discovery and map destination, connected routes, stable new-format saves and acceptable performance at the largest size.
 
 #### Terrain cost per chunk
