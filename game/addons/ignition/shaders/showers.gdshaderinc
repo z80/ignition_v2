@@ -29,8 +29,11 @@ float shower_distance(float n) {
 float shower_source(int index, vec3 normal, float height) {
 	Cloud layer = v.layers[index];
 	float below = layer.x.w - height;
-	if (layer.x.w <= 0.0 || below <= 0.0) {
+	if (layer.x.w <= 0.0 || below <= -layer.relief.x) {
 		return 0.0;
+	}
+	if (below < max(0.05, v.moisture[index].w) + layer.relief.x) {
+		below += height_offset(index, normal);
 	}
 	float field = cloud_cover(index, normal * (v.lengths.x + layer.x.w), 0.06 * layer.y.w);
 	return smoothstep(0.045, 0.28, field) * smoothstep(0.0, max(0.05, v.moisture[index].w), below);
@@ -43,7 +46,7 @@ vec2 shower_density(vec3 ray, float distance) {
 	float r = length(position);
 	float rise = distance * (2.0 * eye * dot(v.up_height.xyz, ray) + distance) / (r + eye);
 	float height = v.up_height.w + rise;
-	if (height < 0.0 || height >= max(v.layers[0].x.w, v.layers[1].x.w)) {
+	if (height < 0.0 || height >= max(v.layers[0].x.w + v.layers[0].relief.x, v.layers[1].x.w + v.layers[1].relief.x)) {
 		return vec2(0.0);
 	}
 	vec3 normal = position / r;
@@ -113,7 +116,8 @@ Shower trace_showers(Air air, vec3 direction, float end) {
 	vec3 depth = vec3(0.0);
 	float eye = air.radius + v.up_height.w;
 	float b = eye * dot(v.up_height.xyz, direction);
-	float low = v.layers[0].x.w;
+	float exit_low = low_crossing(true);
+	float enter_low = low_crossing(false);
 	float scale = shower_scale(direction);
 	float snow = 0.0, weight = 0.0, distance_sum = 0.0;
 	while (mask != 0u) {
@@ -131,13 +135,12 @@ Shower trace_showers(Air air, vec3 direction, float end) {
 		// next slice would pass the opaque cutoff.
 		sample_depth *= min(1.0, (6.0 - weight) / max(sample_depth.x, 1e-6));
 		float t = 0.5 * (start + stop);
-		// Signed squared distance from the low shell, without subtracting large radii.
-		float d = (v.up_height.w - low) * (eye + air.radius + low) + t * (2.0 * b + t);
-		// Split a straddling slice instead of jumping its entire opacity across
-		// the cloud when the camera moves by a few metres.
-		float half_span = max(0.001, abs(b + t) * (stop - start));
-		float below = clamp(0.5 - 0.5 * d / half_span, 0.0, 1.0);
+		// Split straddling slices at the displaced low sheet. If this ray
+		// misses it, compositing on that side of the tangent is equivalent.
 		float outbound = step(0.0, b + t);
+		float cross_at = mix(enter_low, exit_low, outbound);
+		float before = clamp((cross_at - start) / (stop - start), 0.0, 1.0);
+		float below = mix(1.0 - before, before, outbound);
 		depth += sample_depth.x * vec3((1.0 - below) * outbound, below, (1.0 - below) * (1.0 - outbound));
 		snow += sample_depth.y;
 		weight += sample_depth.x;

@@ -109,6 +109,8 @@ public:
 	godot::Vector3 get_ground(const godot::Vector3 &point) const;
 	// Local weather, or an empty dictionary on bodies without weather.
 	godot::Dictionary get_weather(const godot::Vector3 &point) const;
+	// Local centres of the three decks in metres above sea level, zero if absent.
+	godot::Vector3 get_cloud_heights(const godot::Vector3 &point) const;
 	godot::Dictionary get_lightning(const godot::Vector3 &point, int64_t slot) const;
 	godot::Vector2 get_surface_weather(const godot::Vector3 &point) const;
 	bool has_overhangs_near(const godot::Vector3 &point, double reach) const;

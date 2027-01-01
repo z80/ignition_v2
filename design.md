@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 60**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 61**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -548,7 +548,7 @@ Earth has moving cloud layers with local mist and optional cloud shadows (W1–W
 
 **Flames and smoke** have no depth. The air effect would treat them as if they were as far away as the sky behind them, and hide them. A second small effect, `IgnAirBefore`, therefore keeps the picture from before they are drawn, and they are added again after the air. Both belong into the compositor of a scene.
 
-#### W. Weather and clouds on Earth (W1–W6.7 implemented; W7 planned; lower-end GPU check pending)
+#### W. Weather and clouds on Earth (W1–W7.1 implemented; W7.2–4 planned; lower-end GPU check pending)
 
 **First aim:** give the clear sky some life. From the launch pad, see patches of blue between moving white clouds. After launch, look back down at the same cloud banks over the coast. From the Moon, see the larger formations on the sunlit side of Earth. Keep the navigation map clear.
 
@@ -762,23 +762,29 @@ The 1080p GPU differences varied by several milliseconds across sweeps and somet
 
 ![Matching camera views with Auto, High precipitation and maximum weather](docs/images/weather_w67.jpg)
 
-#### W7. Cloud shape and stability in motion (planned)
+#### W7. Cloud shape and stability in motion (W7.1 implemented; W7.2–4 planned)
 
 **Aim.** Break up the smooth spherical outline of the cloud decks seen from above and remove the flickering square patches visible in nearby High clouds during normal flight. Keep the cost comparable to the current High mode. Prioritize ordinary motion over perfect pictures during a rapid camera turn.
 
 **Why motion matters.** With the clock frozen and precipitation off, a matched camera pan at 1,580 m showed a repeating brightness error as the view moved across the sampling grid. High currently samples every 8 pixels at an internal height of 720 pixels or less, but every 16 pixels above that. Stationary pictures alone missed the problem. Separately, the low and middle volumes fade to spherical sheets by 4.8 km, and cirrus is a sheet even nearby.
 
-**W7.1 — Undulating layers, locally flat fog.** Vary the elevation of each sheet smoothly in the same rotating, drifting coordinates as its cloud pattern. Combine a broad undulation with smaller variations related to cloud density. Keep the planet's overall curvature and each layer's existing thickness. Heights remain relative to sea level: clouds may intersect mountains and must not follow the terrain.
+**W7.1 — Undulating layers, locally flat fog (implemented).** Vary the elevation of each sheet smoothly in the same rotating, drifting coordinates as its cloud pattern. Combine a broad undulation with smaller variations related to cloud density. Keep the planet's overall curvature and each layer's existing thickness. Heights remain relative to sea level: clouds may intersect mountains and must not follow the terrain.
 
-| Layer | Small Earth nominal height | Trial elevation variation | Horizontal scale | Thickness |
+| Layer | Small Earth nominal height | Default elevation variation | Horizontal scale | Thickness |
 |---|---:|---:|---:|---:|
 | Low | 1,600 m | ±120 m | 3–10 km | 500 m |
 | Middle | 3,400 m | ±300 m | 8–25 km | 720 m |
 | Cirrus | 7,500 m | ±200 m | 10–40 km | 240 m |
 
-These are starting values, not physical specifications. Preserve real Earth's own nominal elevations. Refine the nominal sphere hit against the varying height; near the horizon, bound the search by the minimum and maximum radii so grazing rays do not lose whole formations.
+The table gives tuning values, not physical specifications. Real Earth retains its 2.1, 4.6 and 10.5 km nominal heights. `IgnAirDef` exposes the three amplitudes in kilometres under Clouds: `cloud_relief_km`, `cloud_bank_relief_km` and `cloud_cirrus_relief_km`. Zero restores a constant-height sheet. The broad wavelengths are 10, 25 and 40 km. The smaller wave reuses the first large feature of the coverage pattern, so its scale follows the planet's cloud size. Calculate coverage at the nominal radius to avoid sliding the pattern when changing the elevation.
 
-For immersion, evaluate one elevation offset per layer at the camera's geographic position each update. Centre the existing flat fog profile on that local height, rather than evaluating height noise along every fog ray. Use the same local offset for nearby High volumes and blend toward the varying sheet at distance. Keep cirrus thin and non-volumetric. Check that crossings, shadows and precipitation still line up with the visible banks.
+- For each camera, evaluate one local offset per layer. Centre the existing flat fog profile and nearby High volumes there. Do not sample elevation noise at every fog or volume step. The sheet uses the local height out to 650 m and transitions to the varying surface by 2.5 km. High retains its existing blend from volumes to sheets. Cirrus remains thin and non-volumetric.
+- Bound each half of a ray by the minimum and maximum radii. At ordinary angles correct the nominal hit twice. For grazing rays sample eight intervals and refine the first sign change on each side of the tangent. Soften crest silhouettes and retain the scene depth of each pixel. This is not a full search for every fold: very shallow views can still miss overlapping wisps.
+- Use the same displacement for sunward shadow sampling, precipitation origins, distant curtain order and lightning height. `IgnWorldView.get_cloud_heights(point)` reports all three local centres in metres above sea level, independently of graphics settings. No terrain queries or flight changes are involved in the height field.
+
+**W7.1 checks.** On small Earth above the launch site at 3,060.2 s, the centres were 1,670, 3,459 and 7,647 m. Compared the same Medium views with all three amplitudes set to zero and then restored. The plots sample 60 km through the site at the same world time; they are not terrain profiles. Flew a scripted vertical sweep through each layer on Medium and High. Tested fog with depth markers, different cloud settings, clock reversal, origin and reference-frame changes, shadows and precipitation. At 1080p on the RTX 4070, High over Off measured about 1.5 ms on the coast, 2.4 ms at the bank edge, 3.9 ms looking up and 1.2 ms in orbit. These are whole cloud costs, not the cost of relief alone. The shared volumetric grid and frame history remain future work.
+
+![Matched Godot views and local cloud elevation profiles](docs/images/cloud_relief_w71.jpg)
 
 **W7.2 — Shared volumetric sampling grid.** Generate each boundary ray once in a GPU compute pass and let neighbouring tiles read the same samples. Start with an 8-pixel grid updated in full every frame, retaining 24 depth samples per ray. Keep atmosphere composition and solid-surface depth clipping at full pixel resolution. Measure this version in motion before adding any frame history, and retain it as the comparison for W7.3.
 
@@ -2890,7 +2896,7 @@ Learned so far:
 
 **Done when:** the camera moves from the ground to orbit to the moon without jitter, holes or visible switching, the terrain budget is met, and **you like how it looks**.
 
-**Weather on Earth** (section 6.5): W1 through W5 are complete. Volumetric clouds remain optional. W6.1–7 add local weather, rain and snow, distant showers, wet surfaces, shelter and storms. Auto defaults to Simple with clouds and Off without. W7 is planned: varying cloud elevations, a shared sampling grid and fixed four-frame updates, validated in motion. W7 and lower-end GPU measurements are not conditions for M1.
+**Weather on Earth** (section 6.5): W1 through W5 are complete. Volumetric clouds remain optional. W6.1–7 add local weather, rain and snow, distant showers, wet surfaces, shelter and storms. Auto defaults to Simple with clouds and Off without. W7.1 adds coherent cloud elevations and locally flat fog. A shared volumetric grid, fixed four-frame updates and motion validation remain planned (W7.2–4). These and lower-end GPU measurements are not conditions for M1.
 
 ### M2. First flight
 

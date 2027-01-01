@@ -59,6 +59,69 @@ func test_cloud_layers_only_on_earth() -> void:
 				check(body.air == null or body.air.cloud_height_km == 0.0, "no clouds on " + String(body.id))
 
 
+func test_cloud_heights_drift_and_bounds() -> void:
+	for body in [&"home", &"earth"]:
+		if body == &"earth":
+			world.body = body
+			world.system = REAL
+		world.place(body, 7.215, -177.36, 0.0)
+		world.time_days = 3060.2 / 86400.0
+		var air := world.get_body_def().air
+		var nominal := Vector3(air.cloud_height_km, air.cloud_bank_km, air.cloud_cirrus_km) * 1000.0
+		var amplitudes := Vector3(120.0, 300.0, 200.0)
+		var centre := world.get_cloud_heights(Vector3.ZERO)
+		var span := Vector3.ZERO
+		var extremes := Vector3.ZERO
+		for i in range(-8, 9):
+			for j in range(-8, 9):
+				var sample := world.get_cloud_heights(Vector3(2500 * i, 0, 2500 * j))
+				span = span.max((sample - centre).abs())
+				extremes = extremes.max((sample - nominal).abs())
+		for layer in 3:
+			check(extremes[layer] <= amplitudes[layer] + 0.01, "bounded relief %s" % layer)
+			check(span[layer] > 0.5 * amplitudes[layer], "each layer undulates")
+		check_near(world.get_cloud_heights(Vector3.RIGHT).distance_to(centre), 0, 1.0, "continuous across one metre")
+		check_near(world.get_cloud_heights(Vector3.UP * 10000).distance_to(centre), 0, 0.01, "independent of eye altitude")
+		world.time_days += 600.0 / 86400.0
+		check(world.get_cloud_heights(Vector3.ZERO).distance_to(centre) > 1.0, "drifts with world time")
+		world.time_days = 3060.2 / 86400.0
+		world.cloud_quality = 0
+		var offset := Vector3(1600.0, 375.0, -650.0)
+		world.move_origin(offset)
+		world.set_turning_with_ground(false)
+		check_near(world.get_cloud_heights(-offset).distance_to(centre), 0, 0.1, "same displaced layers after rebase")
+
+
+func test_cloud_relief_controls() -> void:
+	var system := HOME.duplicate(true)
+	for body: IgnBodyDef in system.bodies:
+		if body.id == &"home":
+			body.air.cloud_relief_km = 0.0
+			body.air.cloud_bank_relief_km = 0.0
+			body.air.cloud_cirrus_relief_km = 0.0
+	world.system = system
+	world.place(&"home", 7.215, -177.36, 1.7)
+	world.time_days = 3060.2 / 86400.0
+	check_equal(world.get_cloud_heights(Vector3.ZERO), Vector3(1600, 3400, 7500), "zero relief restores flat layers")
+	world.get_body_def().air.cloud_bank_relief_km = 0.15
+	var changed := world.get_cloud_heights(Vector3.ZERO)
+	check(changed.x == 1600 and changed.z == 7500, "independent relief controls")
+	check(absf(changed.y - 3400.0) > 1.0 and absf(changed.y - 3400.0) <= 150.0, "bank alone moves")
+
+
+func test_displaced_cloud_precipitation() -> void:
+	world.place(&"home", 7.215, -177.36, 0.0)
+	world.time_days = 20988.0 / 86400.0
+	var top := world.get_cloud_heights(Vector3.ZERO).y
+	check(top > 3500.0, "reference bank rises above the old sheet")
+	var below := Vector3.UP * (3500.0 - world.get_height())
+	check(world.get_weather(below).precipitation > 0.01, "rain still falls below the raised centre")
+	var above := Vector3.UP * (top + 2.0 - world.get_height())
+	check_equal(world.get_weather(above).precipitation, 0.0, "nothing falls above the local bank")
+	world.place(&"moon", 0, 0, 1.7)
+	check_equal(world.get_cloud_heights(Vector3.ZERO), Vector3.ZERO, "cloudless body")
+
+
 func test_cloud_shadow_on_local_light() -> void:
 	world.place(&"home", 7.215, -177.36, 2.0)
 	var sun: DirectionalLight3D
@@ -68,8 +131,13 @@ func test_cloud_shadow_on_local_light() -> void:
 	check(sun != null, "directional light for nearby objects")
 	if not sun:
 		return
-	# A dense bank, then a break, with the home planet's current seed and drift.
+	# The elevated sheet shifts the shadow edge past this point at 1820 s.
 	world.time_days = 1820.0 / 86400.0
+	var uncovered := sun.light_energy
+	world.cloud_shadows = true
+	check_near(sun.light_energy / uncovered, 0.403, 0.015, "partial shade at the displaced edge")
+	world.cloud_shadows = false
+	world.time_days = 1900.0 / 86400.0
 	var clear := sun.light_energy
 	var sky := world.get_skylight()
 	var exposure := world.get_current_exposure()
@@ -84,7 +152,7 @@ func test_cloud_shadow_on_local_light() -> void:
 	var gap := sun.light_energy
 	world.cloud_shadows = false
 	check_near(gap, sun.light_energy, 0.01, "gap passes sunlight")
-	world.time_days = 1820.0 / 86400.0
+	world.time_days = 1900.0 / 86400.0
 	world.cloud_shadows = true
 	check_near(sun.light_energy / clear, 0.35, 0.01, "same clock restores shade")
 	world.move(world.get_up() * 2500.0)
@@ -107,7 +175,8 @@ func test_rain_weather_field() -> void:
 	var aloft := world.get_weather(Vector3.UP * 1800.0)
 	check(aloft.rain > 0.4 and aloft.rain < wet.rain, "only the middle deck rains here")
 	check(aloft.temperature_c < wet.temperature_c, "cooler at height")
-	check_equal(world.get_weather(Vector3.UP * 3500.0).precipitation, 0.0, "no rain above middle bank")
+	var bank_top := world.get_cloud_heights(Vector3.ZERO).y
+	check_equal(world.get_weather(Vector3.UP * bank_top).precipitation, 0.0, "no rain above middle bank")
 	world.time_days = 3240.0 / 86400.0
 	check_equal(world.get_weather(Vector3.ZERO).rain, 0.0, "clear gap")
 	world.time_days = 3540.0 / 86400.0
@@ -287,7 +356,7 @@ func test_lightning_field() -> void:
 	var target := world.get_weather(point)
 	check_equal(world.get_weather(Vector3.ZERO).rain, 0.0, "dry observer")
 	check(target.storm > 0.75 and target.rain > 0.45, "channel reaches an active rain column")
-	check_near(event.height + world.get_height_of(point), 3400.0, 0.2, "channel starts in the middle bank")
+	check_near(event.height + world.get_height_of(point), world.get_cloud_heights(point).y, 0.2, "channel starts in the middle bank")
 	var offset := Vector3(110, 60, 64)
 	world.move_origin(offset)
 	world.cloud_quality = 0
@@ -307,7 +376,7 @@ func test_lightning_field() -> void:
 	if not real.is_empty():
 		world.time_days = real.time / 86400.0
 		var foot: Vector3 = world.get_planet_transform() * real.ground
-		check_near(world.get_height_of(foot) + real.height, 4600.0, 1.0, "real Earth cloud height")
+		check_near(world.get_height_of(foot) + real.height, world.get_cloud_heights(foot).y, 1.0, "real Earth cloud height")
 	check(world.get_lightning(Vector3.UP * 60000.0, 729).is_empty(), "no events in orbit")
 
 

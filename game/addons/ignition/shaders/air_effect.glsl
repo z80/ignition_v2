@@ -16,7 +16,8 @@ struct Cloud {
 	vec4 x; // View to drifting pattern, row 0; height in km (0: off).
 	vec4 y; // Row 1; characteristic size in km.
 	vec4 z; // Row 2; pattern seed.
-	vec4 weather; // Coverage bias, volume half height, signed eye offset, reach (km).
+	vec4 weather; // Coverage bias, volume half height, signed local eye offset, reach (km).
+	vec4 relief; // Amplitude, broad wavelength, displacement at the eye (km), unused.
 };
 
 layout(set = 0, binding = 4, std140) uniform Values {
@@ -70,6 +71,13 @@ float cirrus_field(vec3 p, float footprint) {
 	return field;
 }
 
+float height_offset(int index, vec3 normal) {
+	Cloud layer = v.layers[index];
+	vec3 hit = normal * (v.lengths.x + layer.x.w);
+	vec3 p = vec3(dot(layer.x.xyz, hit), dot(layer.y.xyz, hit), dot(layer.z.xyz, hit));
+	return cloud_offset(p, layer.y.w, layer.z.w, layer.relief.xy, index == 2);
+}
+
 float cloud_cover(int index, vec3 hit, float footprint) {
 	Cloud layer = v.layers[index];
 	vec3 p = vec3(dot(layer.x.xyz, hit), dot(layer.y.xyz, hit), dot(layer.z.xyz, hit));
@@ -107,7 +115,7 @@ void prepare_mist() {
 			vec2 corner = vec2(i & 1u, (i >> 1u) & 1u);
 			vec3 ray = view_ray((vec2(gl_WorkGroupID.xy) + corner) * vec2(gl_WorkGroupSize.xy));
 			float distance = float(i / 4u + 1u) * (MIST_REACH / 6.0);
-			normal = normalize(up * (radius + v.mist.y) + normalize(ray) * distance);
+			normal = normalize(up * (v.lengths.x + v.up_height.w) + normalize(ray) * distance);
 		}
 		mist_grid[index] = mist_density(normal, radius);
 	}
@@ -158,7 +166,7 @@ vec4 cloud_mist(Air air, vec3 direction, float end, out float replace_sheet) {
 	// Keep cockpit-scale details visible and attenuate only up to the first surface.
 	float extinction = v.mist.z == 2.0 ? 1.4 : 22.0;
 	float optical_depth = extinction * max(path - 0.006, 0.0) * vertical * density * blend;
-	float altitude = v.layers[int(v.mist.z)].x.w;
+	float altitude = v.layers[int(v.mist.z)].x.w + v.layers[int(v.mist.z)].relief.z;
 	float sun_up = dot(up, v.to_sun.xyz);
 	vec3 direct = air_sunlight(air, sunlight, altitude, sun_up);
 	vec3 ambient = textureLod(scattered, vec2(sun_up * 0.5 + 0.5, altitude / air.thickness), 0.0).rgb;
@@ -190,16 +198,16 @@ vec3 storm_light(vec3 light, int index, vec3 normal, vec3 hit, float density) {
 }
 
 #include "cloud_volume.gdshaderinc"
-#include "showers.gdshaderinc"
 
 // Premultiply before filtering so that clear samples do not darken the edge.
 vec4 sheet_light(Air air, int index, vec3 direction, float t) {
-	float height = v.layers[index].x.w;
+	float nominal = v.layers[index].x.w;
 	vec3 hit = v.up_height.xyz * (air.radius + v.up_height.w) + direction * t;
 	vec3 normal = normalize(hit);
 	float slope = dot(normal, direction);
 	float footprint = 2.0 * t / (abs(v.projection.y) * v.depth_size.w * max(abs(slope), 0.08));
-	float field = cloud_cover(index, hit, footprint);
+	float field = cloud_cover(index, normal * (air.radius + nominal), footprint);
+	float height = max(0.0, length(hit) - air.radius);
 	float opacity = index == 2 ? 0.23 : (index == 1 ? 0.84 : 0.965);
 	float alpha = smoothstep(-0.045, 0.19, field) * opacity;
 	if (alpha <= 0.0) {
@@ -226,28 +234,132 @@ vec4 sheet_light(Air air, int index, vec3 direction, float t) {
 	}
 	vec3 haze, through;
 	air_look(air, sunlight, scattered, v.up_height.w, v.up_height.xyz, direction, v.to_sun.xyz, t, 8, haze, through);
+	// The top of a trough receives less skylight than a raised crest. Fade
+	// this small contrast cue out at orbital distances.
+	float lift = clamp((height - nominal) / max(v.layers[index].relief.x, 0.001), -1.0, 1.0);
+	float relief = v.layers[index].relief.x > 0.0 ? top * (1.0 - smoothstep(25.0, 100.0, t)) : 0.0;
+	cloud *= 1.0 - relief * (index == 2 ? 0.10 : 0.17) * (1.0 - lift);
 	cloud = storm_light(cloud, index, normal, direction * t, thickness);
 	return vec4(haze + through * cloud, 1.0) * alpha;
 }
 
-// Use the stable root for the near hit, especially just above or below a layer.
-float sheet_hit(float eye, float b, float tangent2, float height, bool outbound) {
-	float radius = v.lengths.x + height;
-	float d = radius * radius - tangent2;
-	if (d <= 0.0 || height <= 0.0) {
-		return -1.0;
+// A relief sheet is confined between two spheres. Split each ray at its
+// closest approach to the planet, preserving far/near order at the limb.
+float sphere_root(float eye, float b, float tangent2, float h, bool outward) {
+	float radius = v.lengths.x + h;
+	float c = (v.up_height.w - h) * (eye + radius);
+	// Avoid subtracting the squares of Earth-sized radii near the ground.
+	float d = eye < 2.0 * radius ? b * b - c : radius * radius - tangent2;
+	if (d <= 0.0) {
+		return -b; // Inner sphere missed: the interval ends at the tangent.
 	}
 	float root = sqrt(d);
-	float c = (v.up_height.w - height) * (eye + radius);
-	if (outbound) {
+	if (outward) {
 		return b > 0.0 ? -c / (b + root) : root - b;
 	}
 	return b < 0.0 ? c / (root - b) : -b - root;
 }
 
-// Half-resolution lighting of the nearest sheet hits. The 9th row and column
-// coincide with adjacent tiles. Depth, hill intersections and mist stay native.
-shared vec4 sheet_grid[3 * 81];
+float sheet_level(int index, vec3 ray, float eye, float t) {
+	Cloud layer = v.layers[index];
+	// Match the flat immersion approximation at the eye. Use the actual
+	// displaced surface before the nearby High volumes yield to the sheets.
+	float blend = smoothstep(MIST_REACH, 2.5, t);
+	float lift = layer.relief.z;
+	if (blend > 0.0) {
+		vec3 normal = normalize(v.up_height.xyz * eye + ray * t);
+		lift = mix(lift, height_offset(index, normal), blend);
+	}
+	return layer.x.w + lift;
+}
+
+float sheet_gap(int index, vec3 ray, float eye, float b, float t) {
+	float h = sheet_level(index, ray, eye, t);
+	float r = v.lengths.x + h;
+	float squared_gap = (v.up_height.w - h) * (eye + r) + t * (2.0 * b + t);
+	return squared_gap / (length(v.up_height.xyz * eye + ray * t) + r);
+}
+
+float sheet_hit(int index, vec3 ray, float eye, float b, float tangent2, bool outward, out float silhouette) {
+	silhouette = 1.0;
+	Cloud layer = v.layers[index];
+	float h = layer.x.w;
+	float amplitude = layer.relief.x;
+	if (h <= 0.0 || (!outward && b >= 0.0)) {
+		return -1.0;
+	}
+	// The far crossing behind solid Earth cannot contribute to the image.
+	if (outward && b < 0.0 && tangent2 < v.lengths.x * v.lengths.x) {
+		return -1.0;
+	}
+	if (amplitude <= 0.0) {
+		float r = v.lengths.x + h;
+		return tangent2 < r * r ? sphere_root(eye, b, tangent2, h, outward) : -1.0;
+	}
+	float outer = sphere_root(eye, b, tangent2, h + amplitude, outward);
+	float inner = sphere_root(eye, b, tangent2, h - amplitude, outward);
+	float start = max(0.0, outward ? inner : outer);
+	float stop = outward ? outer : inner;
+	if (stop <= start) {
+		return -1.0;
+	}
+	// At ordinary angles a pair of corrections to the nominal hit suffices.
+	float slope = abs(b + inner) / (v.lengths.x + h);
+	if (slope > 0.12) {
+		if (start == 0.0 && (outward ? layer.weather.z >= 0.0 : layer.weather.z <= 0.0)) {
+			return -1.0;
+		}
+		float t = clamp(sphere_root(eye, b, tangent2, h, outward), start, stop);
+		for (int n = 0; n < 2; ++n) {
+			float level = sheet_level(index, ray, eye, t);
+			t = clamp(sphere_root(eye, b, tangent2, level, outward), start, stop);
+		}
+		return t;
+	}
+	// Near the horizon even a nominal miss may cross a crest. Walk only the
+	// bounded interval, then refine the first sign change with a guarded secant.
+	float a = max(0.001, start);
+	float fa = sheet_gap(index, ray, eye, b, a);
+	float closest = a, gap = abs(fa);
+	for (int n = 1; n <= 8; ++n) {
+		float z = mix(start, stop, float(n) / 8.0);
+		float fz = sheet_gap(index, ray, eye, b, z);
+		if (fa * fz <= 0.0) {
+			for (int j = 0; j < 3; ++j) {
+				float m = mix(a, z, clamp(abs(fa) / max(1e-8, abs(fa) + abs(fz)), 0.08, 0.92));
+				float fm = sheet_gap(index, ray, eye, b, m);
+				if (fm * fa <= 0.0) {
+					z = m;
+					fz = fm;
+				} else {
+					a = m;
+					fa = fm;
+				}
+			}
+			return mix(a, z, abs(fa) / max(1e-8, abs(fa) + abs(fz)));
+		}
+		if (abs(fz) < gap) {
+			gap = abs(fz);
+			closest = z;
+		}
+		a = z;
+		fa = fz;
+	}
+	// A ray through a half-resolution sample can just miss the crest within
+	// its pixel footprint. Feather that silhouette, never outside the bounds.
+	float width = min(amplitude * 0.3, 4.0 * closest / (v.depth_size.w * abs(v.projection.y)));
+	if (gap < width && closest > MIST_REACH) {
+		silhouette = 1.0 - smoothstep(0.0, width, gap);
+		return closest;
+	}
+	return -1.0;
+}
+
+// The same 9x9 grid for each deck. Store the refined distances as well as
+// premultiplied light; every pixel still clips to its own solid scene depth.
+const int SHEET_SIDE = 3 * 81;
+shared vec4 sheet_grid[2 * SHEET_SIDE];
+shared float sheet_depth[2 * SHEET_SIDE];
 
 void prepare_sheets(Air air) {
 	int lane = int(gl_LocalInvocationIndex);
@@ -261,28 +373,54 @@ void prepare_sheets(Air air) {
 	float eye = air.radius + v.up_height.w;
 	float b = eye * dot(v.up_height.xyz, ray);
 	vec3 sideways = eye * cross(v.up_height.xyz, ray);
-	float h = v.layers[index].x.w;
-	float t = sheet_hit(eye, b, dot(sideways, sideways), h, h > v.up_height.w);
-	vec4 sample_light = vec4(0.0);
-	if (t > SHEET_FADE_START * v.layers[index].weather.w) {
-		sample_light = sheet_light(air, index, ray, t);
+	for (int side = 0; side < 2; ++side) {
+		float silhouette;
+		float t = sheet_hit(index, ray, eye, b, dot(sideways, sideways), side == 0, silhouette);
+		vec4 sample_light = vec4(0.0);
+		float reach = v.layers[index].weather.w;
+		if (t > SHEET_FADE_START * reach) {
+			float blend = reach > 0.0 ? sheet_weight(t, reach) : 1.0;
+			sample_light = sheet_light(air, index, ray, t) * blend * silhouette * smoothstep(0.0, 0.09, t);
+		}
+		int i = side * SHEET_SIDE + lane;
+		sheet_grid[i] = sample_light;
+		sheet_depth[i] = t;
 	}
-	sheet_grid[lane] = sample_light;
 }
 
-vec4 filtered_sheet(int index) {
-	vec2 p = (vec2(gl_LocalInvocationID.xy) + 0.5) * 0.5;
-	int i = index * 81 + 9 * int(p.y) + int(p.x);
-	vec2 f = fract(p);
-	return mix(mix(sheet_grid[i], sheet_grid[i + 1], f.x),
-			mix(sheet_grid[i + 9], sheet_grid[i + 10], f.x), f.y);
+vec4 visible_sheet(int i, float end, float replace_sheet) {
+	float t = sheet_depth[i];
+	float fade = 1.0 - replace_sheet * (1.0 - smoothstep(0.25, MIST_REACH, t));
+	return sheet_grid[i] * (fade * smoothstep(0.0, 0.025, end - t));
 }
+
+vec4 filtered_sheet(int index, bool outward, float end, float replace_sheet) {
+	vec2 p = (vec2(gl_LocalInvocationID.xy) + 0.5) * 0.5;
+	int i = (outward ? 0 : SHEET_SIDE) + index * 81 + 9 * int(p.y) + int(p.x);
+	vec2 f = fract(p);
+	return mix(mix(visible_sheet(i, end, replace_sheet), visible_sheet(i + 1, end, replace_sheet), f.x),
+			mix(visible_sheet(i + 9, end, replace_sheet), visible_sheet(i + 10, end, replace_sheet), f.x), f.y);
+}
+
+// Use the same crossing to order precipitation against the low sheet. A
+// missing sheet (including Clouds Off) needs no such split.
+float low_crossing(bool outward) {
+	if (v.mist.w <= 0.0) {
+		return -1.0;
+	}
+	vec2 p = (vec2(gl_LocalInvocationID.xy) + 0.5) * 0.5;
+	int i = (outward ? 0 : SHEET_SIDE) + 9 * int(p.y) + int(p.x);
+	vec2 f = fract(p);
+	vec4 rays = vec4(sheet_depth[i], sheet_depth[i + 1], sheet_depth[i + 9], sheet_depth[i + 10]);
+	vec4 weights = vec4(1.0 - f.x, f.x, 1.0 - f.x, f.x) * vec4(1.0 - f.y, 1.0 - f.y, f.y, f.y);
+	weights *= step(0.0, rays);
+	float count = dot(weights, vec4(1.0));
+	return count > 0.0 ? dot(weights, rays) / count : -1.0;
+}
+
+#include "showers.gdshaderinc"
 
 void add_clouds(Air air, vec3 direction, float end, float replace_sheet, inout vec3 light, inout vec3 pass) {
-	float eye = air.radius + v.up_height.w;
-	float b = eye * dot(v.up_height.xyz, direction);
-	vec3 sideways = eye * cross(v.up_height.xyz, direction);
-	float tangent2 = dot(sideways, sideways);
 	int count = int(v.mist.w);
 	bool showers = v.precipitation.z > 0.0;
 	Shower shower;
@@ -294,7 +432,7 @@ void add_clouds(Air air, vec3 direction, float end, float replace_sheet, inout v
 			return;
 		}
 	}
-	// Concentric spheres: outbound crossings are farthest on the highest layer,
+	// Separated cloud bands: outbound crossings are farthest on the highest layer,
 	// then inbound crossings are farthest on the lowest. This also orders the limb
 	// correctly when both sides are visible, without sorting or a second air pass.
 	for (int k = -count; k < count; k++) {
@@ -302,25 +440,11 @@ void add_clouds(Air air, vec3 direction, float end, float replace_sheet, inout v
 		if (showers && index == 0) {
 			apply_shower(shower.tint, k < 0 ? shower.opacity.x : shower.opacity.y, light, pass);
 		}
-		float height = v.layers[index].x.w;
-		float t = sheet_hit(eye, b, tangent2, height, k < 0);
 		vec4 weather = v.layers[index].weather;
-		if (t > 0.0 && t < end) {
-			float sheet = weather.w > 0.0 ? sheet_weight(t, weather.w) : 1.0;
-			if (index == int(v.mist.z)) {
-				sheet *= 1.0 - replace_sheet * (1.0 - smoothstep(0.25, MIST_REACH, t));
-			}
-			if (sheet > 0.0) {
-				// The far side of a grazing ray has a different hit and cannot
-				// reuse the nearest sample. Its narrow limb stays at full detail.
-				bool nearest = (k < 0) == (height > v.up_height.w);
-				vec4 cloud = nearest ? filtered_sheet(index) : sheet_light(air, index, direction, t);
-				sheet *= smoothstep(0.0, 0.09, t) * smoothstep(0.0, 0.025, end - t);
-				float through = 1.0 - sheet * cloud.a;
-				light = through * light + sheet * cloud.rgb;
-				pass *= through;
-			}
-		}
+		float fade = index == int(v.mist.z) ? replace_sheet : 0.0;
+		vec4 cloud = filtered_sheet(index, k < 0, end, fade);
+		light = (1.0 - cloud.a) * light + cloud.rgb;
+		pass *= 1.0 - cloud.a;
 		// Only once per deck, even for rays missing the centre or crossing it
 		// twice. When inside the deck put the volume in front of both hits.
 		if (weather.w > 0.0 && ((k < 0) == (weather.z < -weather.y))) {

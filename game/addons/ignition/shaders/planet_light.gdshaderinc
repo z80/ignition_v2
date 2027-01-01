@@ -20,22 +20,31 @@ uniform sampler2D skylight : filter_linear, repeat_disable;
 
 uniform vec3 shadow_layer = vec3(0.0); // Height (zero: off), patch size in km, seed.
 uniform vec4 shadow_bank = vec4(0.0); // As above, plus weather bias.
+uniform vec4 shadow_relief; // Amplitude and broad wavelength (km) for each deck.
 uniform mat3 to_bank;
 uniform mat3 to_cloud; // Same rotating, drifting coordinates as the visible layer.
 
 // Trace from the surface towards the sun. A stable positive root avoids a loss of
 // precision on real Earth. Filter out small wisps rather than casting hard speckles.
-float layer_light(vec3 radial, float altitude, float pixel_size, vec4 params, mat3 rotation) {
+float layer_light(vec3 radial, float altitude, float pixel_size, vec4 params, mat3 rotation, vec2 relief) {
 	float layer = params.x * 1000.0;
 	float elevation = dot(radial, to_sun);
-	if (layer <= 0.0 || altitude >= layer || elevation <= 0.0) {
+	if (layer <= 0.0 || altitude >= layer + relief.x * 1000.0 || elevation <= 0.0) {
 		return 1.0;
 	}
 	float r = radius + altitude;
 	float b = r * elevation;
-	float c = (layer - altitude) * (r + radius + layer);
-	float along = c / (sqrt(b * b + c) + b);
-	vec3 hit = rotation * ((radial * r + to_sun * along) * 0.001);
+	// Match local_cloud_light for nearby Godot materials.
+	float nominal = layer;
+	vec3 hit = vec3(0.0);
+	for (int i = 0; i < 3; ++i) {
+		float c = max(0.0, layer - altitude) * (r + radius + layer);
+		float along = c / (sqrt(b * b + c) + b);
+		hit = rotation * (normalize(radial * r + to_sun * along) * ((radius + nominal) * 0.001));
+		if (i < 2) {
+			layer = nominal + 1000.0 * cloud_offset(hit, params.y, params.z, relief, false);
+		}
+	}
 	float blur = max(params.y * 0.06, pixel_size * 0.001);
 	float cover = cloud_field(hit, blur, params.y, params.z) + params.w;
 	float fade = smoothstep(0.0, 0.12, elevation) * smoothstep(0.0, 100.0, layer - altitude);
@@ -44,9 +53,9 @@ float layer_light(vec3 radial, float altitude, float pixel_size, vec4 params, ma
 
 // The thin cirrus does not cast a separate ground shadow.
 float cloud_light(vec3 radial, float altitude, float pixel_size) {
-	float low = layer_light(radial, altitude, pixel_size, vec4(shadow_layer, 0.0), to_cloud);
+	float low = layer_light(radial, altitude, pixel_size, vec4(shadow_layer, 0.0), to_cloud, shadow_relief.xy);
 	if (shadow_bank.x > 0.0) {
-		low *= layer_light(radial, altitude, pixel_size, shadow_bank, to_bank);
+		low *= layer_light(radial, altitude, pixel_size, shadow_bank, to_bank, shadow_relief.zw);
 	}
 	return low;
 }

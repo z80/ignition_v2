@@ -29,10 +29,10 @@ func _markers() -> void:
 		camera.add_child(marker)
 
 
-func _read(seconds: float, offset: float, enabled: bool) -> PackedInt32Array:
+func _read(seconds: float, offset: float, enabled: bool, layer := 0) -> PackedInt32Array:
 	world.time_days = seconds / 86400.0
 	world.clouds = enabled
-	var target := world.get_body_def().air.cloud_height_km * 1000.0 + offset
+	var target := world.get_cloud_heights(Vector3.ZERO)[layer] + offset
 	world.move(world.get_up() * (target - world.get_height()))
 	for frame in 6:
 		await RenderingServer.frame_post_draw
@@ -74,6 +74,22 @@ func _check(body: StringName, latitude: float, longitude: float, bank_time: floa
 	if not good or clear[1] > 45:
 		push_error("Volumetric visibility regression on " + String(body))
 		failed = true
+
+
+func _check_upper(seconds: float, layer: int) -> void:
+	# Horizontal markers isolate immersion from the distant sheet. The middle
+	# bank uses a volume on High; cirrus uses the same local fog in both modes.
+	camera.basis = Basis(Vector3.UP, 0.7)
+	var clearance := 450.0 if layer == 1 else 180.0
+	for quality in [2, 3]:
+		world.cloud_quality = quality
+		var inside := await _read(seconds, 0.0, true, layer)
+		var above := await _read(seconds, clearance, true, layer)
+		var below := await _read(seconds, -clearance, true, layer)
+		print(world.get_reference(), " layer ", layer, " quality ", quality, " centre ", inside, " above ", above, " below ", below)
+		if inside[0] > 40 or inside[4] < 120 or maxi(above[4], below[4]) > 50:
+			push_error("Local height / immersion mismatch at layer %s" % layer)
+			failed = true
 
 
 func _shadow_view(enabled: bool) -> Image:
@@ -253,8 +269,11 @@ func _run() -> void:
 	_markers()
 	await _check_showers()
 	await _check(&"home", 7.215, -177.36, 3060.2, 2970.2)
+	await _check_upper(20988.0, 1)
+	await _check_upper(3060.2, 2)
 	world.body = &"earth"
 	world.system = load("res://bodies/solar_system.tres")
 	await _check(&"earth", 0.0, 12.0, 53487.06, 57087.06)
+	await _check_upper(53487.06, 1)
 	scene.free()
 	quit(1 if failed else 0)

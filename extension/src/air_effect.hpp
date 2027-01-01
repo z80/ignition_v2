@@ -14,6 +14,10 @@ struct CloudLayer {
 	godot::Basis to_cloud;
 	double height_km = 0.0, size_km = 1.0, half_km = 0.0, bias = 0.0;
 	int seed = 0;
+	// The pattern is sampled at the nominal radius even when the surface moves.
+	double amplitude_km = 0.0, wavelength_km = 1.0;
+	bool cirrus = false;
+	float offset_at(const godot::Vector3 &nominal_point_km) const;
 };
 
 // Air of one planet as the graphics card needs it.

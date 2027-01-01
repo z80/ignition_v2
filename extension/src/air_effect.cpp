@@ -257,10 +257,14 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 				four(pattern[2].x, pattern[2].y, pattern[2].z, layer.seed);
 				// High replaces the local sheet and mist together, never thin cirrus.
 				// Pass the signed offset separately to retain precision on real Earth.
-				const double delta = height * 0.001 - layer.height_km;
+				// One height sample per layer and camera, shared by fog and near volumes.
+				const Vector3 nominal = Vector3(up.x, up.y, up.z) * (p.air.radius * 0.001 + layer.height_km);
+				const double local = source ? layer.offset_at(nominal) : 0.0;
+				const double delta = height * 0.001 - layer.height_km - local;
 				const double reach = 4.8; // km; strict upper bound on any local cloud ray.
 				const bool volume = active && p.near_volumes && i < 2 && layer.half_km > 0.0 && std::abs(delta) < reach + layer.half_km;
 				four(layer.bias, volume ? layer.half_km : 0.0, delta, volume ? reach : 0.0);
+				four(layer.amplitude_km, layer.wavelength_km, local, 0.0);
 				if (active && !volume && std::abs(delta) < layer.half_km && (half == 0.0 || std::abs(delta) < std::abs(offset))) {
 					half = layer.half_km;
 					offset = delta;

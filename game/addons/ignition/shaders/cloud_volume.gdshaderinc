@@ -45,7 +45,7 @@ vec2 volume_interval(int index, vec3 ray) {
 float volume_density(int index, vec3 offset, float blur) {
 	Cloud layer = v.layers[index];
 	float radius = v.lengths.x + layer.x.w;
-	float r = radius + layer.weather.z;
+	float r = v.lengths.x + v.up_height.w;
 	vec3 up = v.up_height.xyz;
 	vec3 pos = up * r + offset;
 	float rise = (2.0 * r * dot(up, offset) + dot(offset, offset)) / (length(pos) + r);
@@ -145,7 +145,7 @@ void volume_crossing(Air air, int index, vec3 ray, float end, inout vec3 light, 
 		return;
 	}
 	float distance = distance_sum / coverage;
-	float height = v.layers[index].x.w;
+	float height = v.layers[index].x.w + v.layers[index].relief.z;
 	vec3 radial = normalize(v.up_height.xyz * (air.radius + v.up_height.w) + ray * distance);
 	float sun_up = dot(radial, v.to_sun.xyz);
 	vec3 direct = air_sunlight(air, sunlight, height, sun_up);

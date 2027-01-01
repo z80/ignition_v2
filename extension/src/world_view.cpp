@@ -61,12 +61,17 @@ float cloud_noise(const Vector3 &p) {
 	return std::clamp(result, 0.0f, 1.0f);
 }
 
+Vector3 cloud_bend(const Vector3 &p) {
+	const Vector3 region = p * 0.075f;
+	return Vector3(cloud_noise(region), cloud_noise(Vector3(region.y, region.z, region.x) + Vector3(8, 8, 8)),
+			cloud_noise(Vector3(region.z, region.x, region.y) - Vector3(2, 2, 2)));
+}
+
 // Same filtered footprint for surface shadows and the overhead weather sample.
 float local_cloud_field(const CloudLayer &cloud, const Vector3 &hit) {
 	Vector3 p = cloud.to_cloud.xform(hit) / cloud.size_km + cloud_gradient(cloud.seed, 3, 7) * 41.0f;
 	const Vector3 region = p * 0.075f;
-	const Vector3 bend(cloud_noise(region), cloud_noise(Vector3(region.y, region.z, region.x) + Vector3(8, 8, 8)),
-			cloud_noise(Vector3(region.z, region.x, region.y) - Vector3(2, 2, 2)));
+	const Vector3 bend = cloud_bend(p);
 	float field = 0.78f * (cloud_noise(region * 0.43f + bend) - 0.5f);
 	p += bend * 4.0f;
 	p.y *= 1.55f;
@@ -80,14 +85,22 @@ float local_cloud_field(const CloudLayer &cloud, const Vector3 &hit) {
 }
 
 float local_cloud_light(const AirForDrawing &air, const CloudLayer &cloud, double height, double sun_up) {
-	const double layer = cloud.height_km * 1000.0;
-	if (layer <= 0.0 || height >= layer || sun_up <= 0.0) {
+	const double nominal = cloud.height_km * 1000.0;
+	if (nominal <= 0.0 || height >= nominal + cloud.amplitude_km * 1000.0 || sun_up <= 0.0) {
 		return 1.0f;
 	}
 	const double r = air.air.radius + height, b = r * sun_up;
-	const double c = (layer - height) * (r + air.air.radius + layer);
-	const double distance = c / (std::sqrt(b * b + c) + b);
-	const Vector3 hit = to_godot((air.up * r + air.to_sun * distance) * 0.001);
+	double layer = nominal;
+	Vector3 hit;
+	// Refine the sunward hit, then project it back to the coverage sphere.
+	for (int i = 0; i < 3; ++i) {
+		const double c = std::max(0.0, layer - height) * (r + air.air.radius + layer);
+		const double distance = c / (std::sqrt(b * b + c) + b);
+		hit = to_godot((air.up * r + air.to_sun * distance).normalized() * ((air.air.radius + nominal) * 0.001));
+		if (i < 2) {
+			layer = nominal + 1000.0 * cloud.offset_at(hit);
+		}
+	}
 	const float strength = Math::smoothstep(0.0f, 0.12f, float(sun_up)) * Math::smoothstep(0.0f, 100.0f, float(layer - height));
 	return 1.0f - 0.65f * strength * Math::smoothstep(-0.045f, 0.19f, local_cloud_field(cloud, hit));
 }
@@ -115,6 +128,13 @@ void set_cloud_layers(AirForDrawing &air, const IgnAirDef &def, const Basis &to_
 		layer.size_km = size * scale;
 		layer.seed = seed + 101 * index;
 		layer.bias = bias;
+		layer.cirrus = index == 2;
+		const double amplitudes[] = { def.get_cloud_relief_km(), def.get_cloud_bank_relief_km(), def.get_cloud_cirrus_relief_km() };
+		constexpr double wavelengths[] = { 10.0, 25.0, 40.0 };
+		layer.wavelength_km = wavelengths[index];
+		// Bound custom decks by sea level, the atmosphere and the preceding deck.
+		const double bottom = air.layer_count > 0 ? previous + air.layers[air.layer_count - 1].amplitude_km : 0.0;
+		layer.amplitude_km = std::max(0.0, std::min({ amplitudes[index], altitude - bottom, ceiling - altitude - layer.half_km }));
 		previous = altitude;
 		air.layer_count = index + 1;
 	};
@@ -150,6 +170,25 @@ Ref<ImageTexture> to_texture(const ign::AirTable &table) {
 Vector4 per_km(const ign::Vec3 &v, double last) { return Vector4(v.x * 1000.0, v.y * 1000.0, v.z * 1000.0, last); }
 
 } // namespace
+
+// Match cloud_offset in cloud_field.gdshaderinc. The smaller wave is the
+// dominant coverage octave, not an independent pattern sliding across it.
+float CloudLayer::offset_at(const Vector3 &nominal_point_km) const {
+	if (amplitude_km <= 0.0) {
+		return 0.0f;
+	}
+	const Vector3 point = to_cloud.xform(nominal_point_km);
+	const float broad = cloud_noise(point / wavelength_km + cloud_gradient(seed, 5, 11) * 29.0f) - 0.5f;
+	Vector3 p = point / size_km + cloud_gradient(seed, 3, 7) * 41.0f;
+	if (cirrus) {
+		p *= 0.53f;
+	} else {
+		p += cloud_bend(p) * 4.0f;
+		p.y *= 1.55f;
+	}
+	const float shape = 1.6f * broad + 0.65f * (cloud_noise(p) - 0.5f);
+	return float(amplitude_km) * (2.0f * Math::smoothstep(-0.68f, 0.68f, shape) - 1.0f);
+}
 
 // --- Definition and appearance
 
@@ -805,11 +844,14 @@ IgnWorldView::Weather IgnWorldView::weather_at(const ign::Vec3 &at, double time)
 	set_cloud_layers(weather, **bodies[reference].atmosphere, Basis(), time, 2);
 	const CloudLayer &low = weather.layers[0], &bank = weather.layers[1];
 	const auto source = [&](const CloudLayer &layer) -> float {
-		if (layer.height_km <= 0.0 || height >= layer.height_km) {
+		if (layer.height_km <= 0.0 || height >= layer.height_km + layer.amplitude_km) {
 			return 0.0f;
 		}
-		const float field = local_cloud_field(layer, up * (radius * 0.001 + layer.height_km));
-		const float below = float((layer.height_km - height) / std::max(0.05, layer.half_km));
+		const Vector3 hit = up * (radius * 0.001 + layer.height_km);
+		const float field = local_cloud_field(layer, hit);
+		const double half = std::max(0.05, layer.half_km);
+		const double gap = layer.height_km - height;
+		const float below = gap >= half + layer.amplitude_km ? 1.0f : float((gap + layer.offset_at(hit)) / half);
 		return Math::smoothstep(0.045f, 0.28f, field) * Math::smoothstep(0.0f, 1.0f, below);
 	};
 	const float drizzle = source(low), shower = source(bank);
@@ -824,6 +866,24 @@ IgnWorldView::Weather IgnWorldView::weather_at(const ign::Vec3 &at, double time)
 	// Drizzle alone never reaches this threshold. Snow alone is not electrified.
 	const float storm = Math::smoothstep(0.32f, 0.62f, liquid) * Math::smoothstep(0.38f, 0.82f, shower);
 	return { temperature, moisture, amount, liquid, storm };
+}
+
+Vector3 IgnWorldView::get_cloud_heights(const Vector3 &point) const {
+	Vector3 result;
+	if (bodies.empty() || !bodies[reference].has_air) {
+		return result;
+	}
+	const Drawn &d = bodies[reference];
+	AirForDrawing column;
+	column.air.radius = d.air.air.radius;
+	set_cloud_layers(column, **d.atmosphere, Basis(), clock.time(), 2);
+	const Vector3 up = to_godot(to_planet(point).normalized());
+	for (int i = 0; i < column.layer_count; ++i) {
+		const CloudLayer &layer = column.layers[i];
+		const Vector3 hit = up * (column.air.radius * 0.001 + layer.height_km);
+		result[i] = 1000.0 * (layer.height_km + layer.offset_at(hit));
+	}
+	return result;
 }
 
 Dictionary IgnWorldView::get_weather(const Vector3 &point) const {
@@ -862,6 +922,10 @@ Dictionary IgnWorldView::get_lightning(const Vector3 &point, int64_t slot) const
 	const uint32_t seed = uint32_t(body_view.atmosphere->get_cloud_seed());
 	const uint32_t window = uint32_t(slot);
 	const double onset = double(slot) * 12.0 + 6.0 + 4.0 * cloud_gradient(window, seed, 79).x;
+	AirForDrawing column;
+	column.air.radius = radius;
+	set_cloud_layers(column, **body_view.atmosphere, Basis(), onset, 2);
+	const CloudLayer &source = column.layers[1];
 	constexpr double cell = 3200.0;
 	const Vector3i centre(to_godot(observer / cell).floor());
 	double nearest = 14000.0;
@@ -875,7 +939,7 @@ Dictionary IgnWorldView::get_lightning(const Vector3 &point, int64_t slot) const
 				}
 				const ign::Vec3 up = candidate.normalized();
 				const ign::Vec3 on_sphere = up * radius;
-				if ((on_sphere - observer).length() > nearest + bank) {
+				if ((on_sphere - observer).length() > nearest + bank + 1000.0 * source.amplitude_km) {
 					continue;
 				}
 				const float threshold = 0.5f + 0.5f * cloud_gradient(x + seed, y - window, z + 7u).y;
@@ -885,7 +949,8 @@ Dictionary IgnWorldView::get_lightning(const Vector3 &point, int64_t slot) const
 				const double ground = ground_height(reference, up);
 				const ign::Vec3 strike = up * (radius + ground);
 				const double distance = (strike - observer).length();
-				if (distance >= nearest || bank - ground < 400.0) {
+				const double top = bank + 1000.0 * source.offset_at(to_godot(up * ((radius + bank) * 0.001)));
+				if (distance >= nearest || top - ground < 400.0) {
 					continue;
 				}
 				const Weather local = weather_at(strike, onset);
@@ -895,7 +960,7 @@ Dictionary IgnWorldView::get_lightning(const Vector3 &point, int64_t slot) const
 				nearest = distance;
 				result["time"] = onset;
 				result["ground"] = to_godot(strike);
-				result["height"] = bank - ground;
+				result["height"] = top - ground;
 				result["strength"] = local.storm;
 				result["seed"] = int64_t(uint32_t(x) * 73856093u ^ uint32_t(y) * 19349663u ^ uint32_t(z) * 83492791u ^ window);
 			}
@@ -1304,6 +1369,7 @@ void IgnWorldView::refresh() {
 				material->set_shader_parameter("to_sun", to_godot(to_sun));
 				if (shaded) {
 					material->set_shader_parameter("to_cloud", low.to_cloud);
+					material->set_shader_parameter("shadow_relief", Vector4(low.amplitude_km, low.wavelength_km, bank.amplitude_km, bank.wavelength_km));
 				}
 				if (bank_shadow) {
 					material->set_shader_parameter("to_bank", bank.to_cloud);
@@ -1527,6 +1593,7 @@ void IgnWorldView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_surface_weather", "response", "cover", "to_cover"), &IgnWorldView::set_surface_weather);
 	ClassDB::bind_method(D_METHOD("has_overhangs_near", "point", "reach"), &IgnWorldView::has_overhangs_near);
 	ClassDB::bind_method(D_METHOD("get_lightning", "point", "slot"), &IgnWorldView::get_lightning);
+	ClassDB::bind_method(D_METHOD("get_cloud_heights", "point"), &IgnWorldView::get_cloud_heights);
 	ClassDB::bind_method(D_METHOD("get_weather", "point"), &IgnWorldView::get_weather);
 	ClassDB::bind_method(D_METHOD("get_time_seconds"), &IgnWorldView::get_time_seconds);
 	ClassDB::bind_method(D_METHOD("get_place_transform", "latitude", "longitude", "height", "heading"), &IgnWorldView::get_place_transform);
