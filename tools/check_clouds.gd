@@ -309,6 +309,15 @@ func _check_interleaving() -> void:
 	if effect.get_cloud_grid_stats().rebuilds != before:
 		push_error("Continuous flight unexpectedly reset the cloud grid")
 		failed = true
+	# Advance through several discontinuities, then resume ordinary cadence.
+	var saved_time := world.time_days
+	world.time_warp = 10000.0
+	for step in 3:
+		await _expect_grid(-1, 130351, 2, "time warp")
+	world.time_warp = 0.0
+	await _expect_grid(0, counts[0], 2, "warp stopped")
+	world.time_days = saved_time
+	await _expect_grid(-1, 130351, 2, "restore after warp")
 	world.time_days += 300.0 / 86400.0
 	await _expect_grid(-1, 130351, 2, "clock jump")
 	world.time_days -= 300.0 / 86400.0

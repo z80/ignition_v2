@@ -50,7 +50,23 @@ Append `-- 1080p` to exercise the six-ray curtain grid as well as the normal nin
 
 For the W7.2–3 checks, append `-- grid` or `-- 1080p grid` to the cloud visibility command. The extra checks pan at matched focal lengths at 1280 × 720 and 1280 × 736, and compare the partial right and bottom tiles of a 1271 × 723 view with the same rays in a padded viewport. The test also reports the 1080p frozen-clock pan score (lower is better, not a pass threshold). It uses a crop starting at (912, 452), 256 × 96 pixels, at 1,580 m and 2,700.2 s on small Earth. Render the same view for comparisons: 62° vertical field of view, heading rotation 0.7 radians, pitch −5°, High clouds, no cloud shadows or precipitation. It compares bilinearly aligned brightness over 32 yaw steps. The procedure is diagnostic, not a frame-rate benchmark. W7.3 advances the pan every rendered frame so old phases must actually move with the view.
 
-The same command verifies the full 4-pixel refresh, two fixed four-frame cycles with camera motion and cloud drift, a floating-origin shift, time jumps, camera changes, explicit placement, one-deck rendering, orbit, switching out of High, and resizing. `IgnAirEffect.get_cloud_grid_stats()` reports CPU-side dispatch counts and allocated bytes, not measured GPU traffic. A phase of −1 means a rebuild if there are active decks, otherwise no dispatch.
+The same command verifies the full 4-pixel refresh, two fixed four-frame cycles with camera motion and cloud drift, a floating-origin shift, time warp and recovery, time jumps, camera changes, explicit placement, one-deck rendering, orbit, switching out of High, and resizing. `IgnAirEffect.get_cloud_grid_stats()` reports CPU-side dispatch counts and allocated bytes, not measured GPU traffic. A phase of −1 means a rebuild if there are active decks, otherwise no dispatch.
+
+## Cloud motion replay
+
+Use the same Forward+ build and import as the visibility check. Turn off other GPU workloads for timing runs.
+
+```powershell
+$godot = Get-Content .\godot.local -First 1
+& $godot --path game --windowed --resolution 960x540 --audio-driver Dummy --disable-vsync --script ../tools/check_cloud_motion.gd
+if ($LASTEXITCODE -ne 0) { throw 'Cloud motion check failed' }
+```
+
+The default run covers both Earths. Append `-- flight fast` to select paths. Choices are `pan720`, `pan736`, `pan1080`, `walk`, `flight` (250 m/s), `fast` (900 m/s), `ascent`, `gap`, `low`, `middle`, `cirrus` and `orbit`. Walking, flight, fast flight and ascent also run at a second time with High precipitation and cloud shadows enabled. Lightning flashes are suppressed. Except for the frozen pans, the clock advances by 1/60 s per pose (1/20 s on ascent). These are camera paths, not vehicle simulations.
+
+For each path, replay 33 poses on High, then repeat with a full grid rebuild every frame. The script checks the phase sequence and reports the mean and worst frame-average absolute luminance difference (0–255) against the matching pose, sampling every third pixel in a 384 × 192 crop. This isolates history differences better than comparing successive frames, but terrain streaming and rain streaks can still change between runs. The `aligned` pan score instead compares the same directions with the first frame using a 216 × 96 crop, narrower than the visibility test to leave room for camera motion. Lower is better. Scores are diagnostics, not pass thresholds.
+
+For GPU timing **instead** of image comparison, append `-- timings flight`. Each row contains four block medians in milliseconds per setting, alternating the order of settings. Each block runs 15 lead-in poses then 33 measured frames with no image readback. The wet row keeps the same world time for Off, Medium, High, High with precipitation, then both precipitation and shadows. These are whole-viewport GPU times, not shader timings. Compare repeated runs on the same hardware after terrain streaming settles.
 
 ## Cloud GPU timings
 

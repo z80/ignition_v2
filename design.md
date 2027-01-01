@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 63**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 64**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -548,7 +548,7 @@ Earth has moving cloud layers with local mist and optional cloud shadows (W1–W
 
 **Flames and smoke** have no depth. The air effect would treat them as if they were as far away as the sky behind them, and hide them. A second small effect, `IgnAirBefore`, therefore keeps the picture from before they are drawn, and they are added again after the air. Both belong into the compositor of a scene.
 
-#### W. Weather and clouds on Earth (W1–W7.3 implemented; W7.4 planned; lower-end GPU check pending)
+#### W. Weather and clouds on Earth (W1–W7.4 implemented; lower-end GPU check pending)
 
 **First aim:** give the clear sky some life. From the launch pad, see patches of blue between moving white clouds. After launch, look back down at the same cloud banks over the coast. From the Moon, see the larger formations on the sunlit side of Earth. Keep the navigation map clear.
 
@@ -762,7 +762,7 @@ The 1080p GPU differences varied by several milliseconds across sweeps and somet
 
 ![Matching camera views with Auto, High precipitation and maximum weather](docs/images/weather_w67.jpg)
 
-#### W7. Cloud shape and stability in motion (W7.1–3 implemented; W7.4 planned)
+#### W7. Cloud shape and stability in motion (W7.1–4 implemented)
 
 **Aim.** Break up the smooth spherical outline of the cloud decks seen from above and remove the flickering square patches visible in nearby High clouds during normal flight. Keep the cost comparable to the current High mode. Prioritize ordinary motion over perfect pictures during a rapid camera turn.
 
@@ -816,9 +816,26 @@ Compared the same W7.2 and W7.3 camera paths, advancing the pan one pixel per fr
 
 These are nominal counts, not timings. W7.3 counts steady-state updates only. Measure buffer traffic, extra passes, history rebuilds and GPU memory as well as the cost of sampling.
 
-**W7.4 — Motion and performance checks.** Replay identical camera paths and world times on both Earths. Compare the pre-W7.2 renderer, W7.2 and W7.3. Repeat the frozen-clock pan on either side of 720 pixels and inspect motion-compensated frame differences. Test walking, level flight at 250 m/s, supersonic passes, rocket ascent, entry and exit through dense clouds and clear gaps, views just above each deck, orbit, time warp and camera changes. Repeat with precipitation and shadows enabled.
+**W7.4 — Motion and performance checks (implemented).** The [motion replay](docs/building.md#cloud-motion-replay) runs 33 poses per path on both Earths. It covers frozen-clock pans, walking, flight at 250 and 900 m/s, ascent through the banks, a gap, views above each deck and orbit. Walking, both flights and ascent repeat with High precipitation and cloud shadows enabled. The separate visibility check covers immersion, camera changes and history resets, including sustained time warp and resuming normal cadence.
 
-Accept when ordinary flight shows no obvious square clusters, slow pans are stable, cloud tops no longer look like perfect shells at aircraft altitudes, immersion follows the visible layer and High stays near its previous GPU cost. Occasional artifacts during aggressive camera movement are acceptable; stale clouds after a jump are not.
+**Pan results.** Mean absolute brightness change after aligning viewing directions, on a 0–255 scale. The 216 × 96 crop is narrower than W7.2's. The 720 and 736 views match focal length. The old jump in flicker just above 720 pixels is gone. Most of the gain came from sharing the grid at W7.2, not from W7.4 tuning.
+
+| Renderer | Small Earth 720 / 736 / 1080 | Real Earth 720 / 736 / 1080 |
+|---|---|---|
+| W7.1 | 0.540 / 1.064 / 0.660 | 0.314 / 0.331 / 0.272 |
+| W7.2 | 0.540 / 0.541 / 0.354 | 0.314 / 0.313 / 0.268 |
+| W7.3 | 0.546 / 0.491 / 0.335 | 0.310 / 0.310 / 0.269 |
+| W7.4 | 0.491 / 0.491 / 0.335 | 0.310 / 0.310 / 0.269 |
+
+![Same camera pan on three High renderers; lower row amplifies brightness changes after alignment](docs/images/cloud_motion_w74.png)
+
+**Flight.** Compare each interleaved frame with a second run rebuilding the same 4-pixel grid at every pose. This measures disagreement with a fresh grid, not physical accuracy. In dry flight at 250 m/s, mean absolute luminance difference was 0.96 on small Earth and 0.17 on real Earth. At 900 m/s it rose to 3.18 and 0.47. No conspicuous repeating squares in the ordinary flight crops. Expect some lag at fast, high-contrast edges. Clouds above the middle bank still use the undulating sheets and local fog, not a third volume.
+
+**Tuning.** Each tile now skips gathering and filtering slices beyond the farthest visible point of any pixel in that deck. This saves work behind solid objects without changing generation, interpolation neighbours or the depth cut at each pixel. Skip cloud-shadow projection on water hidden by opaque land, with a margin for shorelines. Under high sun and well below a deck, use one height correction instead of two when the maximum projected relief is below 2.4% of the patch size. Blend the second correction back by 4% or near the deck. Match this rule in the local CPU lighting calculation.
+
+**GPU cost.** RTX 4070, Forward+, 1080p, small Earth. Whole-viewport GPU milliseconds, not isolated cloud costs. Four alternating sweeps of 33 measured frames per setting. In the wet 250 m/s pass, High with precipitation and shadows went from about 12.1 ms at W7.3 to 11.1–11.4 ms. In a repeat the final renderer measured 7.8 ms with both extras off, 9.3 ms with precipitation, 11.3 ms with both. Shadows remain optional. In dry flight W7.3 and W7.4 were close (7.5 and 7.4 ms). Terrain streaming can affect early blocks.
+
+The finer grid is not uniformly faster. Looking up, High measured about 5.9 ms at W7.1, 4.4 ms at W7.2 and 5.3 ms at both W7.3 and W7.4. Keep the fixed four-frame schedule, 24 slices and existing defaults. Lower-end GPU measurements are still outstanding.
 
 **Deferred.** Adaptive temporal updates, advanced ghosting suppression, a world-space volume cache, variable layer thickness and fully volumetric cirrus. No flight or weather simulation changes are required.
 
@@ -2914,7 +2931,7 @@ Learned so far:
 
 **Done when:** the camera moves from the ground to orbit to the moon without jitter, holes or visible switching, the terrain budget is met, and **you like how it looks**.
 
-**Weather on Earth** (section 6.5): W1 through W5 are complete. Volumetric clouds remain optional. W6.1–7 add local weather, rain and snow, distant showers, wet surfaces, shelter and storms. Auto defaults to Simple with clouds and Off without. W7.1 adds coherent cloud elevations and locally flat fog. W7.2 shares the 8-pixel volumetric grid. W7.3 interleaves a 4-pixel grid across four frames. Broader motion validation (W7.4) and lower-end GPU measurements remain follow-ups, not conditions for M1.
+**Weather on Earth** (section 6.5): W1 through W5 are complete. Volumetric clouds remain optional. W6.1–7 add local weather, rain and snow, distant showers, wet surfaces, shelter and storms. Auto defaults to Simple with clouds and Off without. W7.1 adds coherent cloud elevations and locally flat fog. W7.2 shares the 8-pixel volumetric grid. W7.3 interleaves a 4-pixel grid across four frames. W7.4 validates motion and reduces hidden volume and shadow work. Lower-end GPU measurements remain a follow-up, not a condition for M1.
 
 ### M2. First flight
 

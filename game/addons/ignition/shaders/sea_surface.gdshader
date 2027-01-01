@@ -129,7 +129,13 @@ void fragment() {
 	vec3 from_sun, other;
 	float cover;
 	shade_water(normal, wave_normal, direction, deep, rough, max(foam, splash), from_sun, other, cover);
-	sunlit = from_sun * cloud_light(normal, 0.0, pixel);
+	// Writing DEPTH defers the hardware depth test. Skip the expensive cloud
+	// projection where opaque land already hides the sea. Leave a margin at
+	// the shoreline and let the usual per-sample depth test handle the edge.
+	sunlit = from_sun;
+	if (shadow_layer.x > 0.0 && t <= ground + max(0.25, 2.0 * pixel)) {
+		sunlit *= cloud_light(normal, 0.0, pixel);
+	}
 	under_lamps = vec3(0.02, 0.03, 0.04);
 	ALBEDO = vec3(1.0);
 	ALPHA = max(cover, 0.001);

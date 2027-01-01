@@ -92,14 +92,20 @@ float local_cloud_light(const AirForDrawing &air, const CloudLayer &cloud, doubl
 	const double r = air.air.radius + height, b = r * sun_up;
 	double layer = nominal;
 	Vector3 hit;
-	// Refine the sunward hit, then project it back to the coverage sphere.
+	// Same bounds as layer_light in planet_light.gdshaderinc. Fade in the
+	// second correction at low sun or near the deck, never snap between hits.
+	const double bound = cloud.amplitude_km * std::sqrt(std::max(0.0, 1.0 - sun_up * sun_up)) / (cloud.size_km * sun_up);
+	const double clearance = nominal - height - 1000.0 * cloud.amplitude_km;
+	const double refine = std::max(Math::smoothstep(0.024, 0.040, bound), 1.0 - Math::smoothstep(100.0, 200.0, clearance));
 	for (int i = 0; i < 3; ++i) {
 		const double c = std::max(0.0, layer - height) * (r + air.air.radius + layer);
 		const double distance = c / (std::sqrt(b * b + c) + b);
 		hit = to_godot((air.up * r + air.to_sun * distance).normalized() * ((air.air.radius + nominal) * 0.001));
-		if (i < 2) {
-			layer = nominal + 1000.0 * cloud.offset_at(hit);
+		if (i == 2 || (i == 1 && refine <= 0.0) || cloud.amplitude_km <= 0.0) {
+			break;
 		}
+		const double corrected = nominal + 1000.0 * cloud.offset_at(hit);
+		layer = i == 0 ? corrected : layer + refine * (corrected - layer);
 	}
 	const float strength = Math::smoothstep(0.0f, 0.12f, float(sun_up)) * Math::smoothstep(0.0f, 100.0f, float(layer - height));
 	return 1.0f - 0.65f * strength * Math::smoothstep(-0.045f, 0.19f, local_cloud_field(cloud, hit));

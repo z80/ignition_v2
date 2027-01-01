@@ -11,6 +11,28 @@ const int BANK_SIZE = VOLUME_STEPS * HALO * HALO;
 const float SHEET_FADE_START = 0.54;
 shared uint volume_grid[2 * BANK_SIZE];
 shared uint occupied[2];
+shared uint visible_slices[2]; // Farthest slice any pixel in this tile can see.
+
+// Inverse of slice_distance's quadratic spacing, in slice units.
+float slice_coordinate(float f) {
+	return float(VOLUME_STEPS) * (2.0 * f / (0.55 + sqrt(0.55 * 0.55 + 1.8 * f)));
+}
+
+// A per-tile upper bound only. Keep the full generation schedule and all
+// interpolation neighbours, even where the previous frame had a solid object.
+vec2 visible_span(int index, vec3 ray, float end) {
+	vec2 span = volume_interval(index, ray);
+	float stop = min(end, span.y);
+	if (stop > max(0.006, span.x)) {
+		uint count = uint(VOLUME_STEPS);
+		if (stop < span.y) {
+			float f = (stop - span.x) / (span.y - span.x);
+			count = min(count, 1u + uint(slice_coordinate(f)));
+		}
+		atomicMax(visible_slices[index], count);
+	}
+	return span;
+}
 
 float sheet_weight(float distance, float reach) {
 	return smoothstep(SHEET_FADE_START * reach, reach, distance);
@@ -63,8 +85,7 @@ uint gather_sample(int index, ivec2 node, int slice) {
 				// Invert the quadratic spacing in slice_distance, then interpolate
 				// between actual sample centres, not slice boundaries.
 				float q = (distance - previous.x) / (previous.y - previous.x);
-				float f = 2.0 * q / (0.55 + sqrt(0.55 * 0.55 + 1.8 * q));
-				float z = clamp(f * float(VOLUME_STEPS) - 0.5, 0.0, float(VOLUME_STEPS - 1));
+				float z = clamp(slice_coordinate(q) - 0.5, 0.0, float(VOLUME_STEPS - 1));
 				int lo = int(z);
 				vec2 a = phase_sample(phase, coord, base + lo);
 				vec2 b = phase_sample(phase, coord, base + min(lo + 1, VOLUME_STEPS - 1));
@@ -88,7 +109,8 @@ vec2 filter_row(int i) {
 void load_volume(int index) {
 	int first = index * BANK_SIZE;
 	int id = int(gl_LocalInvocationIndex);
-	for (int lane = id; lane < BANK_SIZE; lane += 256) {
+	int slices = int(visible_slices[index]);
+	for (int lane = id; lane < slices * HALO * HALO; lane += 256) {
 		int slice = lane / (HALO * HALO);
 		ivec2 corner = ivec2(lane % HALO, (lane / HALO) % HALO) - 1;
 		ivec2 node = (TILE_SIDE - 1) * ivec2(gl_WorkGroupID.xy) + corner;
@@ -97,7 +119,7 @@ void load_volume(int index) {
 	barrier();
 	uint filtered[3]; // 600 values distributed over the 256 lanes.
 	uint mask = 0u;
-	for (int lane = id; lane < VOLUME_STEPS * TILE_RAYS; lane += 256) {
+	for (int lane = id; lane < slices * TILE_RAYS; lane += 256) {
 		int slice = lane / TILE_RAYS;
 		int i = first + slice * HALO * HALO + ((lane / TILE_SIDE) % TILE_SIDE + 1) * HALO + lane % TILE_SIDE + 1;
 		vec2 value = (filter_row(i - HALO) + 2.0 * filter_row(i) + filter_row(i + HALO)) / 16.0;
@@ -109,7 +131,7 @@ void load_volume(int index) {
 	}
 	// Compact in place only after all readers have finished with the halo.
 	barrier();
-	for (int lane = id; lane < VOLUME_STEPS * TILE_RAYS; lane += 256) {
+	for (int lane = id; lane < slices * TILE_RAYS; lane += 256) {
 		volume_grid[first + lane] = filtered[lane / 256];
 	}
 	if (mask != 0u) {
@@ -119,12 +141,11 @@ void load_volume(int index) {
 
 // Integrate front to back. Interpolate weather, never scene depth: the final step
 // is cut at this pixel's first opaque surface, including the near side of a vessel.
-void volume_crossing(Air air, int index, vec3 ray, float end, inout vec3 light, inout vec3 pass) {
+void volume_crossing(Air air, int index, vec3 ray, float end, vec2 span, inout vec3 light, inout vec3 pass) {
 	uint mask = occupied[index];
 	if (mask == 0u) {
 		return;
 	}
-	vec2 span = volume_interval(index, ray);
 	float start = max(span.x, 0.006);
 	float stop = min(span.y, end);
 	if (stop <= start) {

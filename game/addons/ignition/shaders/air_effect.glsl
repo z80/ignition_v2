@@ -392,7 +392,7 @@ float low_crossing(bool outward) {
 
 #include "showers.gdshaderinc"
 
-void add_clouds(Air air, vec3 direction, float end, float replace_sheet, inout vec3 light, inout vec3 pass) {
+void add_clouds(Air air, vec3 direction, float end, float replace_sheet, vec4 spans, inout vec3 light, inout vec3 pass) {
 	int count = int(v.mist.w);
 	bool showers = v.precipitation.z > 0.0;
 	Shower shower;
@@ -420,7 +420,7 @@ void add_clouds(Air air, vec3 direction, float end, float replace_sheet, inout v
 		// Only once per deck, even for rays missing the centre or crossing it
 		// twice. When inside the deck put the volume in front of both hits.
 		if (weather.w > 0.0 && ((k < 0) == (weather.z < -weather.y))) {
-			volume_crossing(air, index, direction, end, light, pass);
+			volume_crossing(air, index, direction, end, index == 0 ? spans.xy : spans.zw, light, pass);
 		}
 		if (showers && k == 0) {
 			apply_shower(shower.tint, shower.opacity.z, light, pass);
@@ -459,6 +459,7 @@ void main() {
 		prepare_sheets(air);
 	}
 	// Uniform branch before the viewport bounds check: every lane must reach the barrier.
+	vec4 spans = vec4(0.0);
 	bool volumes = v.layers[0].weather.w > 0.0 || v.layers[1].weather.w > 0.0;
 	bool showers = v.precipitation.z > 0.0;
 	if (volumes || showers) {
@@ -468,13 +469,22 @@ void main() {
 		}
 		if (gl_LocalInvocationIndex < 2u) {
 			occupied[gl_LocalInvocationIndex] = 0u;
+			visible_slices[gl_LocalInvocationIndex] = 0u;
 		}
 		barrier();
 		if (showers) {
 			// Nonnegative distances have the same order as their unsigned bits.
 			// Keep padded lanes in both barriers without reading outside the image.
 			atomicMax(shower_end, valid ? floatBitsToUint(end) : 0u);
-			barrier();
+		}
+		if (valid && v.layers[0].weather.w > 0.0) {
+			spans.xy = visible_span(0, ray / ray_length, end);
+		}
+		if (valid && v.layers[1].weather.w > 0.0) {
+			spans.zw = visible_span(1, ray / ray_length, end);
+		}
+		barrier();
+		if (showers) {
 			prepare_showers();
 		}
 		if (v.layers[0].weather.w > 0.0) {
@@ -499,7 +509,7 @@ void main() {
 	if (v.mist.w > 0.0 || showers) {
 		float replace_sheet;
 		vec4 fog = cloud_mist(air, ray / ray_length, end, replace_sheet);
-		add_clouds(air, ray / ray_length, end, replace_sheet, light, pass);
+		add_clouds(air, ray / ray_length, end, replace_sheet, spans, light, pass);
 		// Even rays that miss the middle sheet can travel through local mist.
 		light = mix(light, fog.rgb, fog.a);
 		pass *= 1.0 - fog.a;

@@ -37,13 +37,20 @@ float layer_light(vec3 radial, float altitude, float pixel_size, vec4 params, ma
 	// Match local_cloud_light for nearby Godot materials.
 	float nominal = layer;
 	vec3 hit = vec3(0.0);
+	// Under high sun the first correction already lands very close to the
+	// filtered shadow. Keep both corrections for raking sun and near a deck.
+	float bound = relief.x * sqrt(max(0.0, 1.0 - elevation * elevation)) / (params.y * elevation);
+	float clearance = nominal - altitude - 1000.0 * relief.x;
+	float refine = max(smoothstep(0.024, 0.040, bound), 1.0 - smoothstep(100.0, 200.0, clearance));
 	for (int i = 0; i < 3; ++i) {
 		float c = max(0.0, layer - altitude) * (r + radius + layer);
 		float along = c / (sqrt(b * b + c) + b);
 		hit = rotation * (normalize(radial * r + to_sun * along) * ((radius + nominal) * 0.001));
-		if (i < 2) {
-			layer = nominal + 1000.0 * cloud_offset(hit, params.y, params.z, relief, false);
+		if (i == 2 || (i == 1 && refine <= 0.0) || relief.x <= 0.0) {
+			break;
 		}
+		float corrected = nominal + 1000.0 * cloud_offset(hit, params.y, params.z, relief, false);
+		layer = i == 0 ? corrected : mix(layer, corrected, refine);
 	}
 	float blur = max(params.y * 0.06, pixel_size * 0.001);
 	float cover = cloud_field(hit, blur, params.y, params.z) + params.w;
