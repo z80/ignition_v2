@@ -24,6 +24,10 @@ const HAIR_PREVIEWS := {
 	"front_braids_long": {"who": "Ada", "title": "Long twin front braids"},
 	"drape_straight": {"who": "Lin", "title": "Over shoulders · Straight"},
 	"drape_waves": {"who": "Lin", "title": "Over shoulders · Waves"},
+	"braid_left": {"who": "Ada", "title": "Side braid · Left"},
+	"braid_right": {"who": "Ada", "title": "Side braid · Right"},
+	"braid_left_long": {"who": "Ada", "title": "Long side braid · Left"},
+	"braid_right_long": {"who": "Ada", "title": "Long side braid · Right"},
 }
 const FOX_ORIGINAL := {
 	"Pippa": "trimmed", "Sakura": "trimmed", "Rin": "trimmed", "Saki": "trimmed",

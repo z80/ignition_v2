@@ -349,6 +349,17 @@ def hair_path(o):
     style = o["style"]
     if style not in HAIR_ENDS:
         return []
+    if o.get('braid_side'):
+        # From the nape behind one ear, round the shoulder and over the skirt.
+        # The first four spans follow the head/chest, like the front pair.
+        route = [(.115, 1.103, -.185), (.189, 1.056, -.077), (.181, 1.014, .045),
+                 (.135, .944, .128), (.110, .850, .193), (.098, .731, .209),
+                 (.086, .613, .221), (.095, .495, .261), (.121, .377, .310)]
+        if o.get('long_braid'):
+            # Continue past the skirt, with the loose tuft just above the shoe.
+            tip = BONES['footL'][1][1] + .053
+            route.extend([(.131, .250, .329), (.135, tip, .332)])
+        return [(o['braid_side']*x, y, z) for x, y, z in route]
     if o.get('twins'):
         return twin_path(o['twins'])
     end = HAIR_ENDS[style] + o.get("hair_length", (sum(map(ord, o["name"])) % 5 - 2)*.012)
@@ -392,6 +403,7 @@ def along(path, t):
 def woven_braid(path, scale=1.0, mirrored=False, front=False):
     """Three interleaved locks, following the same centreline and tie as the original."""
     segments = []
+    handedness = -1 if path[0][0] < 0 else 1
     crossings = round(14*(len(path) - 1)/6) if front else 21
     for lock in range(3):
         points = []
@@ -407,13 +419,14 @@ def woven_braid(path, scale=1.0, mirrored=False, front=False):
                 tangent = along(path, .955*t + .04) - along(path, .955*t - .04)
                 normal = V(0, tangent[2], -tangent[1])
                 normal /= np.linalg.norm(normal)
-            point = centre + width*(V(.56*np.sin(turn), 0, 0) + .31*np.sin(2*turn)*normal)
+            point = centre + width*(V(handedness*.56*np.sin(turn), 0, 0) + .31*np.sin(2*turn)*normal)
             radius = width*(.44 + .014*np.cos(2*turn + lock))
             points.append((point, radius))
         for (a, r), (b, s) in zip(points, points[1:]):
             segments.append((a, b, r, s, lock))
     knot = along(path, .955)
     for lock, (side, length, depth) in enumerate([(-.026, .065, .004), (.004, .081, -.008), (.025, .055, .003)]):
+        side *= handedness
         mid = knot + V(side*.56, -.029, depth)*scale
         segments.append((knot, mid, .019*scale, .016*scale, lock))
         segments.append((mid, knot + V(side, -length, depth)*scale, .016*scale, .004*scale, lock))
@@ -492,7 +505,7 @@ class Person:
         self.shape = SHAPES[o.get("shape", "hourglass")]
         self.bones = dict(BONES)
         path = self.hair = hair_path(o)
-        front = o.get('twins') in FRONT_BRAIDS
+        front = o.get('twins') in FRONT_BRAIDS or o.get('braid_side')
         parent_bone = 'chest' if front else 'head'
         if front:
             path = path[SHOULDER_SPANS:]
@@ -714,12 +727,13 @@ class Person:
 
         # Hair
         style = o["style"]
+        braid_side = o.get('braid_side') if style == 'braid' else None
         rnd = np.random.default_rng(o.get("seed", 1))
         bun_y = hc + .264  # Leave room between the bun and the curved glass.
         def front_locks(p):
             # Mirror a lock from the temple down over the shoulder. The lower part follows the chest.
             q = p.copy()
-            q[..., 0] = np.abs(q[..., 0])
+            q[..., 0] = -braid_side*q[..., 0] if braid_side else np.abs(q[..., 0])
             tied = style in ("braid", "ponytail")
             wave = .016 if style in ("waves", "mane") else 0
             points = [(.182, 1.310, .088), (.205, 1.215, .077), (.195, 1.105, .089),
@@ -730,6 +744,10 @@ class Person:
                 radii = [r*.65 for r in radii]
                 points[7] = (.078, .720, .120) if style == "braid" else (.116, .755, .135)
                 radii[7] = .006
+            if braid_side:
+                points[5] = (.124, .860, .135)
+                radii[5] = .005
+                return smin(*[cap(q, points[i], points[i+1], radii[i], radii[i+1]) for i in range(5)], k=.018)
             # End inside a high fur collar, never in front of it.
             last = 3 if o.get("collar") else 7 if tied else 8
             return smin(*[cap(q, points[i], points[i+1], radii[i], radii[i+1]) for i in range(last)], k=.018)
@@ -768,7 +786,7 @@ class Person:
             x, y, _ = v.T
             hanging = SHOULDER_TIPS if o.get('drape') else self.hair[SHOULDER_SPANS:]
             count = len(hanging) - 1
-            weights = np.zeros((len(y), 2*count + 2))
+            weights = np.zeros((len(y), count + 2 if braid_side else 2*count + 2))
             follow = np.clip((1.105 - y)/.15, 0, 1)
             swing = np.clip((.855 - y)/.105, 0, 1)
             weights[:, 0] = 1 - follow
@@ -780,15 +798,15 @@ class Person:
                 heights = np.array(hanging)[:, 1]
                 centres = (heights[:-1] + heights[1:])*.5
                 at = np.interp(-y, -centres, np.arange(count))
-            first = np.where(x >= 0, 1, count + 2)
+            first = 1 if braid_side else np.where(x >= 0, 1, count + 2)
             for i in range(count):
                 weights[np.arange(len(y)), first + i] = swing*np.maximum(1 - np.abs(at - i), 0)
             return weights
 
         front_braids = o.get('twins') in FRONT_BRAIDS
         twin_braids = front_braids or o.get('twins') == 'rear_braids'
-        braid_scale = .70 if twin_braids else 1.0
-        strands = woven_braid(self.hair, braid_scale, twin_braids, front_braids) if style == 'braid' else None
+        braid_scale = .88 if braid_side else .70 if twin_braids else 1.0
+        strands = woven_braid(self.hair, braid_scale, twin_braids, front_braids or braid_side) if style == 'braid' else None
 
         def braid_colour(vertices, normals):
             distances = strands(vertices)
@@ -914,7 +932,12 @@ class Person:
                 d = shell(p, .022, .100, -.05)
                 for s in (1, -1):
                     d = smin(d, cap(p, (s*.03, hc + .205, .110), (s*.170, hc + .085, .105), .036, .022), k=.02)
-                    if twin_braids:
+                    if braid_side:
+                        # Gather both sides towards one root rather than leaving a central stub.
+                        gather = (s*.105, 1.155, -.177)
+                        d = smin(d, cap(p, (s*.16, hc + .02, -.10), gather, .055, .049), k=.035)
+                        d = smin(d, cap(p, gather, self.hair[0], .049, .050), k=.025)
+                    elif twin_braids:
                         root = V(*self.hair[0])*V(s, 1, 1)
                         d = smin(d, cap(p, (s*.16, hc + .02, -.10), root, .055, .046), k=.04)
                     else:
@@ -965,13 +988,13 @@ class Person:
             if strands:
                 colour = braid_colour
             weigh = weigh_ponytail if style == 'ponytail' or twin_braids else self.weigh_hair
-            if front_braids:
+            if front_braids or braid_side:
                 weigh = weigh_front_sections
             span = .445 if style == 'ponytail' and o.get('twins') else .33
             bones = ['head'] + self.hair_bones + ['chest']
             if o.get('twins'):
                 bones += self.other_hair
-            front_limit = .41 if o.get('twins') == 'front_braids_long' else .30
+            front_limit = .41 if braid_side or o.get('twins') == 'front_braids_long' else .30
             self.add(long_hair, (-span, lowest, -.56), (span, hc + .37, front_limit), .0095, colour, bones, .6, weigh)
             if o.get('drape'):
                 left, right = self.shoulder_bones
@@ -2065,7 +2088,7 @@ def walk(phase, style):
     return pose, (0, .012*np.cos(4*np.pi*phase + .4), 0)
 
 
-def run(phase, style, drape=False):
+def run(phase, style, drape=False, braid_side=None, long_braid=False):
     """One running cycle: long steps, bent arms, both feet off the ground twice."""
     s = np.sin(2*np.pi*phase)
     knee = lambda p: 16 + 78*np.clip(np.sin(2*np.pi*p + 1.0), 0, 1)**1.3
@@ -2091,6 +2114,12 @@ def run(phase, style, drape=False):
             pose[f'lock{side}0'] = [(X, -10 - 6*rise), (Z, -sign*8*(1 - rise))]
             pose[f'lock{side}1'] = [(X, -5 - 5*rise), (Z, sign*8)]
             pose[f'lock{side}2'] = [(X, -5)]
+    if braid_side:
+        # Keep the single braid in front of the flaring coat as the torso leans.
+        pose['hair0'] = [(X, -12), (Z, -braid_side*4)]
+        pose['hair1'] = [(X, -4), (Z, braid_side*5)]
+        if long_braid:
+            pose['hair3'] = [(X, -6)]  # Clear the forward shoe below the skirt.
     return pose, (0, .045*np.cos(4*np.pi*phase + .4), 0)
 
 
@@ -2509,7 +2538,8 @@ def animation_clips(look, style, vertices):
     clips = {
         "walk": (0.9, [walk(k / 16, style) for k in range(17)]),
         "idle": (3.0, [breathe(k / 12) for k in range(13)]),
-        "run": (0.6, [run(k / 16, style, look.get('drape')) for k in range(17)]),
+        "run": (0.6, [run(k / 16, style, look.get('drape'), look.get('braid_side'),
+                         look.get('long_braid')) for k in range(17)]),
         "fall": (1.2, [fall(k / 8) for k in range(9)]),
         "wave": (1.6, [wave_(k / 16) for k in range(17)]),
         "cheer": (0.7, [cheer(k / 14) for k in range(15)]),
@@ -2729,6 +2759,11 @@ def resident_tasks(folder):
         if look['name'] == 'Ada':
             for cut in ('rear_braids', *FRONT_BRAIDS):
                 tasks.append((dict(look, twins=cut), style, '', 21000, folder / f'ada_{cut}.glb'))
+            for side, sign in [('left', 1), ('right', -1)]:
+                file = folder / f'ada_braid_{side}.glb'
+                tasks.append((dict(look, braid_side=sign), style, '', 21000, file))
+                long_file = folder / f'ada_braid_{side}_long.glb'
+                tasks.append((dict(look, braid_side=sign, long_braid=True), style, '', 21000, long_file))
         if look['name'] == 'Lin':
             for cut in ('straight', 'waves'):
                 tasks.append((dict(look, drape=cut), style, '', 21000, folder / f'lin_drape_{cut}.glb'))

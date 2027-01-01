@@ -537,6 +537,9 @@ func test_parade_coats() -> void:
 	check(paths.has(Figure.FOLDER + "ada_rear_braids.glb"), "parade includes Ada with twin rear braids")
 	check(paths.has(Figure.FOLDER + "ada_front_braids.glb"), "parade includes Ada with twin front braids")
 	check(paths.has(Figure.FOLDER + "ada_front_braids_long.glb"), "parade includes Ada with long front braids")
+	for side: String in ["left", "right"]:
+		check(paths.has(Figure.FOLDER + "ada_braid_%s.glb" % side), "Ada side braid: " + side)
+		check(paths.has(Figure.FOLDER + "ada_braid_%s_long.glb" % side), "Ada long side braid: " + side)
 	for cut: String in ["straight", "waves"]:
 		check(paths.has(Figure.FOLDER + "lin_drape_%s.glb" % cut), "Lin over both shoulders: " + cut)
 	for who: String in ["Lotte", "Anouk"]:

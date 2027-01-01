@@ -2083,7 +2083,7 @@ These are observations from looking at the generated residents. Unless marked **
 | H3 | Twin rear braids | Preview on Ada: two independently swinging braids start behind the ears and taper to mid-calf. Each uses 70% of the single braid’s weave width, with its own tie and tuft. The original braid and helmet bun are unchanged. |
 | H4 | Twin front braids | Ada has waist-length (14 crossings) and ankle-length (23 crossings) previews. Both replace the long front locks. The shoulder weave follows the head and chest; the ends swing independently. The long pair curves over the skirt and ends just above the shoes. |
 | H5 | Loose hair over both shoulders | Straight and wavy previews on Lin. Aim for roughly 60% behind and 20% over each shoulder. Both front locks taper to mid-calf, matching the layered back when standing. The three sections move independently, with less swing in front. |
-| H6 | Side braid | Gather at the nape, carry one braid forward and leave a smaller opposite lock. Mirror left/right. |
+| H6 | Side braid | Four parade previews on Ada: left and right, each in upper-thigh and ankle lengths. A single tapered braid gathers at the nape, with a short loose lock opposite. The long cut adds two lower joints and sweeps forward during a run to clear the shoes. |
 | H7 | Side-swept loose hair | Side part, most hair over one shoulder, smaller rear section. |
 | H8 | Half-up, half-down | Small high ponytail over a loose lower layer; optional ribbon. |
 | H9 | Twin buns with loose hair | Two small upper buns above a long loose back. |

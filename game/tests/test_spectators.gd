@@ -646,9 +646,38 @@ func test_shoulder_hair() -> void:
 		suited.free()
 
 
+func test_side_braids() -> void:
+	for style: String in ["braid_left", "braid_right", "braid_left_long", "braid_right_long"]:
+		var model := Figure.make("Ada", false, false, false, style)
+		tree.root.add_child(model)
+		var rig: Skeleton3D = model.find_child("Skeleton3D")
+		var hair: SpringBoneSimulator3D = rig.find_child("Hair", true, false)
+		check_equal(hair.setting_count, 1, style + ": one swinging braid")
+		var chest := rig.find_bone("chest")
+		check_equal(rig.get_bone_parent(rig.find_bone("hair0")), chest, style + ": follows shoulder")
+		var last := rig.find_bone(hair.get_end_bone_name(0))
+		var player := Figure.get_player(model)
+		var sign_of_side := 1.0 if style.begins_with("braid_left") else -1.0
+		if style.ends_with("_long"):
+			var end := rig.get_bone_global_rest(last).origin
+			var previous := rig.get_bone_global_rest(rig.get_bone_parent(last)).origin
+			check_near(2 * end.y - previous.y, 0.123, 0.01, style + ": ankle-length chain")
+		for motion in [&"idle", &"walk", &"run", &"look_up", &"wave", &"fall"]:
+			player.play(motion, 0.0)
+			player.seek(player.current_animation_length * 0.25, true)
+			var tip := rig.get_bone_global_pose(last).origin
+			var local_tip := rig.get_bone_global_pose(chest).affine_inverse() * tip
+			check(sign_of_side * local_tip.x > 0.05, style + ": correct side in " + motion)
+			check(local_tip.z > (0.30 if motion == &"run" else 0.22), style + ": coat clearance in " + motion)
+		model.free()
+		var suited := Figure.make("Ada", true, false, false, style)
+		check(suited.find_child("Hair", true, false) == null, style + ": keep helmet bun")
+		suited.free()
+
+
 func test_twin_ponytails_and_braids() -> void:
 	for style: String in Figure.HAIR_PREVIEWS:
-		if style.begins_with("drape_"):
+		if not (style.begins_with("twins_") or style.begins_with("front_braids") or style == "rear_braids"):
 			continue
 		var who: String = Figure.HAIR_PREVIEWS[style].who
 		var model := Figure.make(who, false, false, false, style)
