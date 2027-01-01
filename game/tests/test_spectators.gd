@@ -603,6 +603,42 @@ func test_long_hair() -> void:
 	check(ends.min() > 0.12 and ends.min() < 0.24, "the longest at the lower leg: %.2f m" % ends.min())
 
 
+func test_twin_buns_with_loose_hair() -> void:
+	for style: String in ["buns_straight", "buns_waves"]:
+		var model := Figure.make("Lin", false, false, false, style)
+		tree.root.add_child(model)
+		var rig: Skeleton3D = model.find_child("Skeleton3D")
+		var hair: SpringBoneSimulator3D = rig.find_child("Hair", true, false)
+		check_equal(hair.setting_count, 1, style + ": only the loose layer swings")
+		var part: MeshInstance3D = model.find_children("*", "MeshInstance3D", true, false)[0]
+		var surface := part.mesh.surface_get_arrays(0)
+		var points: PackedVector3Array = surface[Mesh.ARRAY_VERTEX]
+		var weights: PackedFloat32Array = surface[Mesh.ARRAY_WEIGHTS]
+		var bones: PackedInt32Array = surface[Mesh.ARRAY_BONES]
+		var sides := {}
+		var rigid := true
+		for i in points.size():
+			if points[i].y > 1.46 and absf(points[i].x) > 0.15:
+				sides[signf(points[i].x)] = true
+				for j in range(4 * i, 4 * i + 4):
+					if weights[j] > 0 and part.skin.get_bind_name(bones[j]) != &"head":
+						rigid = false
+		check(sides.size() == 2 and rigid, style + ": both buns stay on the head")
+		var player := Figure.get_player(model)
+		var last := rig.find_bone(hair.get_end_bone_name(0))
+		for motion in [&"idle", &"walk", &"run", &"look_up", &"wave", &"fall"]:
+			player.play(motion, 0.0)
+			player.seek(player.current_animation_length * 0.25, true)
+			var tip := rig.get_bone_global_pose(last).origin
+			check(tip.is_finite(), style + ": " + motion)
+			if motion == &"run" or motion == &"look_up":
+				check(tip.z < -0.15, style + ": loose layer behind body in " + motion)
+		model.free()
+		var suited := Figure.make("Lin", true, false, false, style)
+		check_equal(suited.scene_file_path, Figure.FOLDER + "lin_suit.glb", style + ": helmet bob")
+		suited.free()
+
+
 func test_half_up_hair() -> void:
 	for style: String in ["half_straight", "half_waves", "half_waves_long"]:
 		var model := Figure.make("Lin", false, false, false, style)

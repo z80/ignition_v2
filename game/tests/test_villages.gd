@@ -543,6 +543,7 @@ func test_parade_coats() -> void:
 	check(paths.has(Figure.FOLDER + "lin_half_waves_long.glb"), "Lin half-up with matching lengths")
 	for cut: String in ["straight", "waves"]:
 		check(paths.has(Figure.FOLDER + "lin_half_%s.glb" % cut), "Lin half-up: " + cut)
+		check(paths.has(Figure.FOLDER + "lin_buns_%s.glb" % cut), "Lin twin buns: " + cut)
 		check(paths.has(Figure.FOLDER + "lin_drape_%s.glb" % cut), "Lin over both shoulders: " + cut)
 		for side: String in ["left", "right"]:
 			check(paths.has(Figure.FOLDER + "lin_sweep_%s_%s.glb" % [cut, side]), "Lin side sweep: " + cut + side)

@@ -35,6 +35,8 @@ const HAIR_PREVIEWS := {
 	"half_straight": {"who": "Lin", "title": "Half-up · Straight"},
 	"half_waves": {"who": "Lin", "title": "Half-up · Waves with ribbon"},
 	"half_waves_long": {"who": "Lin", "title": "Half-up · Long ponytail with ribbon"},
+	"buns_straight": {"who": "Lin", "title": "Twin buns · Straight"},
+	"buns_waves": {"who": "Lin", "title": "Twin buns · Waves"},
 }
 const FOX_ORIGINAL := {
 	"Pippa": "trimmed", "Sakura": "trimmed", "Rin": "trimmed", "Saki": "trimmed",
