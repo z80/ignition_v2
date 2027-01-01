@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <godot_cpp/classes/rd_sampler_state.hpp>
+#include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/classes/rd_shader_spirv.hpp>
 #include <godot_cpp/classes/rd_uniform.hpp>
 #include <godot_cpp/classes/render_scene_buffers_rd.hpp>
@@ -116,10 +117,123 @@ IgnAirEffect::~IgnAirEffect() {
 		device->free_rid(rid);
 	}
 	release_grids(device);
-	for (const RID &rid : { smooth_sampler, exact_sampler, shader, grid_shader, empty_grid }) { // The pipeline goes with the shader.
+	for (const RID &rid : { smooth_sampler, exact_sampler, shader, grid_shader, jet_shader, empty_grid }) { // The pipeline goes with the shader.
 		if (rid.is_valid()) {
 			device->free_rid(rid);
 		}
+	}
+}
+
+bool IgnAirEffect::set_jet(int64_t id, const Transform3D &box, double strength, bool reheat) {
+	const std::lock_guard<std::mutex> lock(mutex);
+	if (jet_failed || planets.empty() || !get_enabled()) {
+		return false;
+	}
+	if (!jet_pipeline.is_valid()) {
+		if (jet_file.is_null()) {
+			jet_file = ResourceLoader::get_singleton()->load("res://parts/models/jet_plume.glsl");
+			jet_failed = jet_file.is_null();
+		}
+		return false; // Keep drawing the spatial version until ready.
+	}
+	for (Jet &jet : jets) {
+		if (jet.id == id) {
+			jet = { id, box, strength, reheat };
+			return true;
+		}
+	}
+	jets.push_back({ id, box, strength, reheat });
+	return true;
+}
+
+void IgnAirEffect::remove_jet(int64_t id) {
+	const std::lock_guard<std::mutex> lock(mutex);
+	jets.erase(std::remove_if(jets.begin(), jets.end(), [id](const Jet &jet) { return jet.id == id; }), jets.end());
+}
+
+// Water writes depth during transparency. Its colour and a foreground jet
+// cannot be separated by subtracting the pre-transparent picture. Instead
+// draw each nearby jet once, after all planets, clipped to the final depth.
+void IgnAirEffect::draw_jets(RenderingDevice *device, RID target, RID depth, const Vector2i &size,
+		const Transform3D &camera, const Projection &projection) {
+	if (jet_file.is_null() || jet_failed) {
+		return;
+	}
+	if (!jet_pipeline.is_valid()) {
+		const Ref<RDShaderSPIRV> code = jet_file->get_spirv();
+		if (code.is_valid() && code->get_stage_compile_error(RenderingDevice::SHADER_STAGE_COMPUTE).is_empty()) {
+			jet_shader = device->shader_create_from_spirv(code);
+			if (jet_shader.is_valid()) {
+				jet_pipeline = device->compute_pipeline_create(jet_shader);
+			}
+		}
+		jet_failed = !jet_pipeline.is_valid();
+		ERR_FAIL_COND_MSG(jet_failed, "Cannot create jet pipeline. Using spatial exhaust.");
+	}
+	if (jets.empty()) {
+		return;
+	}
+	const double upright = projection.columns[1][1] < 0.0 ? -1.0 : 1.0;
+	const double near_plane = projection.columns[3][2] / (1.0 + projection.columns[2][2]);
+	const double moment = std::fmod(Time::get_singleton()->get_ticks_msec() * 0.001, 3600.0);
+	const Transform3D view = camera.affine_inverse();
+	RID set;
+	for (const Jet &jet : jets) {
+		const Transform3D box = view * jet.box;
+		// Project a conservative rectangle. If the eye cuts the box, the
+		// projected corners no longer bound it; let the slab test decide.
+		Vector2 lo(size), hi;
+		int behind = 0;
+		for (int i = 0; i < 8; ++i) {
+			const Vector3 corner = box.xform(Vector3((i & 1) - 0.5, ((i >> 1) & 1) - 0.5, (i >> 2) - 0.5));
+			if (corner.z >= -near_plane) {
+				++behind;
+				continue;
+			}
+			const Vector3 ndc = projection.xform(corner);
+			const Vector2 pixel((1.0 + ndc.x) * size.x * 0.5, (1.0 - upright * ndc.y) * size.y * 0.5);
+			lo = lo.min(pixel);
+			hi = hi.max(pixel);
+		}
+		if (behind == 8) {
+			continue;
+		}
+		const Vector2i start = behind ? Vector2i() : Vector2i(lo.max(Vector2()).floor());
+		const Vector2i end = behind ? size : Vector2i(hi.min(Vector2(size)).ceil());
+		if (end.x <= start.x || end.y <= start.y) {
+			continue;
+		}
+		const Transform3D local = box.affine_inverse();
+		PackedFloat32Array params;
+		for (int row = 0; row < 3; ++row) {
+			for (int col = 0; col < 3; ++col) {
+				params.push_back(local.basis[row][col]);
+			}
+			params.push_back(local.origin[row]);
+		}
+		const auto four = [&](double a, double b, double c, double d) {
+			for (double value : { a, b, c, d }) {
+				params.push_back(static_cast<float>(value));
+			}
+		};
+		four(projection.columns[0][0], projection.columns[1][1] * upright, projection.columns[2][0], projection.columns[2][1] * upright);
+		four(start.x, start.y, end.x, end.y);
+		four(projection.columns[2][2], projection.columns[3][2], near_plane, 0);
+		four(3.2 * box.basis.get_column(1).length() / box.basis.get_column(0).length(), jet.strength, jet.reheat, moment);
+		const PackedByteArray bytes = params.to_byte_array();
+		if (!set.is_valid()) {
+			TypedArray<Ref<RDUniform>> inputs;
+			inputs.push_back(uniform(RenderingDevice::UNIFORM_TYPE_IMAGE, 0, { target }));
+			inputs.push_back(uniform(RenderingDevice::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 1, { exact_sampler, depth }));
+			set = UniformSetCacheRD::get_cache(jet_shader, 0, inputs);
+		}
+		// Separate lists order overlapping engines' read/modify/write operations.
+		const int64_t list = device->compute_list_begin();
+		device->compute_list_bind_compute_pipeline(list, jet_pipeline);
+		device->compute_list_bind_uniform_set(list, set, 0);
+		device->compute_list_set_push_constant(list, bytes, bytes.size());
+		device->compute_list_dispatch(list, (end.x - start.x + 7) / 8, (end.y - start.y + 7) / 8, 1);
+		device->compute_list_end();
 	}
 }
 
@@ -530,10 +644,14 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 			device->compute_list_dispatch(list, (size.x + 15) / 16, (size.y + 15) / 16, 1);
 			device->compute_list_end();
 		}
+		draw_jets(device, scene_buffers->get_color_layer(view), scene_buffers->get_depth_layer(view), size,
+				camera.translated_local(scene->get_view_eye_offset(view)), projection);
 	}
 }
 
 void IgnAirEffect::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_jet", "id", "box", "strength", "reheat"), &IgnAirEffect::set_jet);
+	ClassDB::bind_method(D_METHOD("remove_jet", "id"), &IgnAirEffect::remove_jet);
 	ClassDB::bind_method(D_METHOD("reset_cloud_history"), &IgnAirEffect::reset_cloud_history);
 	ClassDB::bind_method(D_METHOD("get_cloud_grid_stats"), &IgnAirEffect::get_cloud_grid_stats);
 	ClassDB::bind_method(D_METHOD("set_storm", "strength", "source", "impact", "pulse"), &IgnAirEffect::set_storm);

@@ -240,6 +240,68 @@ func _check_daylight() -> void:
 	camera.fov = fov
 
 
+# A hidden coastline used to cut holes in the jet: the ocean wrote depth
+# between the before and after passes, so the jet was treated as ocean light.
+func _check_jet() -> void:
+	var fov := camera.fov
+	camera.fov = 62.0
+	world.place(&"home", 7.215, -177.36, 2.0)
+	world.time_days = 3060.2 / 86400.0
+	world.move(world.get_up() * (4400.0 - world.get_height()))
+	camera.basis = Basis(Vector3.UP, deg_to_rad(60.0)) * Basis(Vector3.RIGHT, deg_to_rad(-50.0))
+	var engine: Node3D = load("res://parts/turbojet.tscn").instantiate()
+	camera.add_child(engine)
+	engine.rotation.z = PI / 2.0
+	engine.position = Vector3(-1.2, 0.0, -10.0)
+	var plume = load("res://parts/modules/turbojet_module.gd").JetPlume.new()
+	plume.radius = engine.get_node("Engine").flame_radius
+	plume.strength = 1.0
+	plume.world = world
+	engine.add_child(plume)
+	for frame in 100:
+		await RenderingServer.frame_post_draw
+	var unlit := 0.0
+	for quality in [2, 3]:
+		world.cloud_quality = quality
+		plume.hide()
+		var background := await _shadow_view(false)
+		var centre := Vector2i(background.get_size() / 2)
+		unlit = background.get_pixelv(centre).b
+		for reheat in [false, true]:
+			plume.reheat = reheat
+			plume.show()
+			var lit := await _shadow_view(false)
+			var weakest := 1.0
+			for step in 6:
+				var along := lerpf(0.4, 3.8 if reheat else 1.5, step / 5.0)
+				var x := centre.x + roundi((along - 1.2) * centre.y / (10.0 * tan(deg_to_rad(31.0))))
+				var p := Vector2i(x, centre.y)
+				weakest = minf(weakest, lit.get_pixelv(p).b - background.get_pixelv(p).b)
+			print("Jet over coast: quality ", quality, ", reheat ", reheat, ", minimum blue gain ", weakest)
+			if weakest < 0.045:
+				push_error("Exhaust interrupted by distant clouds")
+				failed = true
+	# An opaque foreground must still block the plume. Also check removal
+	# after a running engine leaves the tree, without a final throttle update.
+	var blocker := MeshInstance3D.new()
+	blocker.mesh = QuadMesh.new()
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = Color.BLACK
+	blocker.material_override = material
+	camera.add_child(blocker)
+	blocker.position.z = -5.0
+	var blocked := await _shadow_view(false)
+	var centre := Vector2i(blocked.get_size() / 2)
+	blocker.free()
+	engine.free()
+	var stopped := await _shadow_view(false)
+	if blocked.get_pixelv(centre).b > 0.25 or absf(stopped.get_pixelv(centre).b - unlit) > 0.04:
+		push_error("Exhaust visible behind a solid or after engine removal")
+		failed = true
+	camera.fov = fov
+
+
 func _check_showers() -> void:
 	# The observer starts dry, looking back at a wet column from 5.6 km away.
 	# Toggle the distance pass only. Markers already in the camera test depth clipping.
@@ -488,6 +550,7 @@ func _run() -> void:
 	await _check_layers()
 	await _check_volumes()
 	await _check_daylight()
+	await _check_jet()
 	if "grid" in OS.get_cmdline_user_args():
 		await _check_shared_grid()
 	_markers()

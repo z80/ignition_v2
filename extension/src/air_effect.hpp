@@ -71,6 +71,9 @@ public:
 	// Farthest planet first.
 	void set_planets(std::vector<AirForDrawing> value);
 	void reset_cloud_history();
+	// Returns false until the render thread has prepared the jet pipeline.
+	bool set_jet(int64_t id, const godot::Transform3D &box, double strength, bool reheat);
+	void remove_jet(int64_t id);
 	godot::Dictionary get_cloud_grid_stats();
 	void set_precipitation(double liquid, double frozen);
 	void set_storm(double strength, const godot::Vector3 &source, const godot::Vector3 &impact, double pulse);
@@ -109,6 +112,19 @@ private:
 	void release_grids(godot::RenderingDevice *device);
 	int update_history(Grid &grid, const AirForDrawing &planet, const Pose (&current)[2], int mask,
 			const godot::Vector2i &size, godot::RID target, godot::PackedFloat32Array &values);
+
+	struct Jet {
+		int64_t id;
+		godot::Transform3D box;
+		double strength;
+		bool reheat;
+	};
+	std::vector<Jet> jets;
+	godot::Ref<godot::RDShaderFile> jet_file;
+	godot::RID jet_shader, jet_pipeline;
+	bool jet_failed = false;
+	void draw_jets(godot::RenderingDevice *device, godot::RID target, godot::RID depth, const godot::Vector2i &size,
+			const godot::Transform3D &camera, const godot::Projection &projection);
 
 	std::mutex mutex;
 	std::vector<AirForDrawing> planets;

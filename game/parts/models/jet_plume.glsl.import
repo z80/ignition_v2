@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bryfvgwrnxncg"
+path="res://.godot/imported/jet_plume.glsl-e5cc1874dc30691fac94872f14dea6c1.res"
+
+[deps]
+
+source_file="res://parts/models/jet_plume.glsl"
+dest_files=["res://.godot/imported/jet_plume.glsl-e5cc1874dc30691fac94872f14dea6c1.res"]
+
+[params]
+
