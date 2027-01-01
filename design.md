@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 64**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 65**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -548,7 +548,7 @@ Earth has moving cloud layers with local mist and optional cloud shadows (W1–W
 
 **Flames and smoke** have no depth. The air effect would treat them as if they were as far away as the sky behind them, and hide them. A second small effect, `IgnAirBefore`, therefore keeps the picture from before they are drawn, and they are added again after the air. Both belong into the compositor of a scene.
 
-#### W. Weather and clouds on Earth (W1–W7.4 implemented; lower-end GPU check pending)
+#### W. Weather and clouds on Earth (W1–W7.4 implemented; visual review open; lower-end GPU check pending)
 
 **First aim:** give the clear sky some life. From the launch pad, see patches of blue between moving white clouds. After launch, look back down at the same cloud banks over the coast. From the Moon, see the larger formations on the sunlit side of Earth. Keep the navigation map clear.
 
@@ -724,17 +724,19 @@ Drops and flakes share one draw and one limit: 6,000 instances on Simple, 18,000
 
 ![High precipitation: splash droplets and expanding rain rings](docs/images/wet_surfaces_w65.webp)
 
-**W6.6 — Thunderstorms (implemented).** With precipitation active, intense rain under a dense middle bank can produce lightning on either Earth. Drizzle alone and pure snow do not. The observer can be outside the shower. Dense storm clouds darken, and High also shades distant moist banks. *Game → Comfort → Lightning flashes* hides the bolt and its illumination without muting thunder. Precipitation Off disables the entire effect. It does not damage people or vessels, apply forces, change the flight clock or write events into saves.
+**W6.6 — Thunderstorms (implemented).** With precipitation active, intense rain under a dense middle bank can produce lightning on either Earth. Drizzle alone and pure snow do not. The observer can be outside the shower. Dense storm clouds darken, and High also shades distant moist banks. Turning off *Picture → Lightning flashes* hides the bolt and its illumination without muting thunder. Precipitation Off disables the entire effect. It does not damage people or vessels, apply forces, change the flight clock or write events into saves.
 
-- A seeded 3.2 km lattice in rotating planet coordinates provides candidate columns. Test the local weather at the onset, including the temperature at the actual ground or sea surface. Select at most one nearby strike within 14 km per 12-second window, with a varying onset. This is an observer-local selection, not a global electrical simulation.
+- A seeded 3.2 km lattice in rotating planet coordinates provides candidate columns. Test the local weather at the onset, including the temperature at the actual ground or sea surface. Select at most one nearby strike within 14 km per 6-second window, with onset in its middle half. Consecutive flashes are at least 3 seconds apart. This is an observer-local selection, not a global electrical simulation.
 - The channel starts at the middle bank and branches towards the terrain or water. A single 0.48 s pulse illuminates nearby cloud and the contact area. The channel depth-tests against geometry. It fades out at altitude, and events stop at 10 km. No full-screen strobe or permanent ground marks.
 - Thunder propagates from the strike at an assumed 343 m/s. Recheck the distance in the rotating frame until the sound reaches the listener. A small pool of spatial voices on the Effects bus plays a synthesized crack and rolling decay, quieter with distance and under shelter. Time warp, a clock discontinuity, a large camera jump, leaving the world view or turning precipitation off cancels pending events. Pausing does not accumulate new events.
 
-**W6.6 checks.** From the launch-site coordinates on small Earth, slot 211 gives a strike about 1.62 km away. With 0.05 s sampling, the Effects bus received thunder at 4.75 s for a stationary listener and 3.70 s for one approaching at 100 m/s. Repeated with flashes disabled. Verified a dry observer, a cold snow column, the real Earth, other bodies, a change of origin and a time jump. For the dusk view below, approach 23,092.79 s at normal speed near the launch site and look southeast. The pictures are separate frames, not a flashing animation.
+**W6.6 checks, updated during W7 review.** At the small Earth launch site, slot 441 gives a strike about 1.71 km away. Check delayed thunder at rest and approaching at 100 m/s, flashes disabled, a dry observer, pure snow, both Earths, other bodies, an origin change and a time jump. To find a dusk strike, approach 23,095.61 s at normal speed near the launch site and look east-southeast. The pictures below are separate frames from W6.6, not a flashing animation.
+
+In one-hour samples starting at 20,400 s on small Earth and 159,600 s on real Earth, changing the window from 12 to 6 seconds raised the number of selected strikes from 156 to 304 and 102 to 207 respectively. These counts include all directions within 14 km, not just strikes in view. The rain and temperature requirements are unchanged.
 
 ![Lightning before and during the discharge at three times of day](docs/images/thunderstorms_w66.jpg)
 
-**W6.7 — Cost and defaults (implemented; lower-end hardware check pending).** *Picture → Precipitation* now starts on **Auto**. It resolves to Off when Clouds is Off, otherwise Simple. Auto is not a GPU detector and does not change the weather field. The preset buttons still never overwrite a manual Off, Simple or High choice. The original numeric settings retain their meanings. Auto uses a separate value. The cloud shadow and lightning preferences are independent. Lightning flashes start off unless explicitly saved; thunder still follows precipitation.
+**W6.7 — Cost and defaults (implemented; lower-end hardware check pending).** *Picture → Precipitation* now starts on **Auto**. It resolves to Off when Clouds is Off, otherwise Simple. Auto is not a GPU detector and does not change the weather field. The preset buttons still never overwrite a manual Off, Simple or High choice. The original numeric settings retain their meanings. Auto uses a separate value. The cloud shadow and lightning preferences are independent. Lightning flashes now default to On. Keep the original saved preference, including explicit Off. Thunder still follows precipitation.
 
 | Picture preset | Clouds | Precipitation on Auto | Cloud shadows by default |
 |---|---|---|---|
@@ -762,7 +764,7 @@ The 1080p GPU differences varied by several milliseconds across sweeps and somet
 
 ![Matching camera views with Auto, High precipitation and maximum weather](docs/images/weather_w67.jpg)
 
-#### W7. Cloud shape and stability in motion (W7.1–4 implemented)
+#### W7. Cloud shape and stability in motion (W7.1–4 implemented; visual review open)
 
 **Aim.** Break up the smooth spherical outline of the cloud decks seen from above and remove the flickering square patches visible in nearby High clouds during normal flight. Keep the cost comparable to the current High mode. Prioritize ordinary motion over perfect pictures during a rapid camera turn.
 
@@ -836,6 +838,10 @@ These are nominal counts, not timings. W7.3 counts steady-state updates only. Me
 **GPU cost.** RTX 4070, Forward+, 1080p, small Earth. Whole-viewport GPU milliseconds, not isolated cloud costs. Four alternating sweeps of 33 measured frames per setting. In the wet 250 m/s pass, High with precipitation and shadows went from about 12.1 ms at W7.3 to 11.1–11.4 ms. In a repeat the final renderer measured 7.8 ms with both extras off, 9.3 ms with precipitation, 11.3 ms with both. Shadows remain optional. In dry flight W7.3 and W7.4 were close (7.5 and 7.4 ms). Terrain streaming can affect early blocks.
 
 The finer grid is not uniformly faster. Looking up, High measured about 5.9 ms at W7.1, 4.4 ms at W7.2 and 5.3 ms at both W7.3 and W7.4. Keep the fixed four-frame schedule, 24 slices and existing defaults. Lower-end GPU measurements are still outstanding.
+
+**W7 visual review — daylight compositing.** A translucent foreground could subtract a fraction of the raw Sun from a sky already dimmed by clouds, leaving a black disc. Keep any loss with the background before atmospheric attenuation. Only add positive foreground light afterwards. This is an approximation for transparent effects without depth. The test below uses an 18% opaque foreground at 3,160 s on small Earth. Direct sky views alone did not reproduce the black disc. The GPU check covers the Sun, Moon and Mars on Medium and High.
+
+![Sun through clouds with the old and corrected blending, and without the test foreground](docs/images/daylight_clouds_w7.png)
 
 **Deferred.** Adaptive temporal updates, advanced ghosting suppression, a world-space volume cache, variable layer thickness and fully volumetric cirrus. No flight or weather simulation changes are required.
 

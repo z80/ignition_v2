@@ -347,7 +347,7 @@ func test_rain_shelter_columns() -> void:
 
 func test_lightning_field() -> void:
 	world.place(&"home", 7.215, -177.36, 2.0)
-	var event := world.get_lightning(Vector3.ZERO, 273)
+	var event := world.get_lightning(Vector3.ZERO, 539)
 	check(not event.is_empty(), "storm across the valley")
 	if event.is_empty():
 		return
@@ -361,31 +361,51 @@ func test_lightning_field() -> void:
 	world.move_origin(offset)
 	world.cloud_quality = 0
 	world.set_turning_with_ground(false)
-	check_equal(world.get_lightning(-offset, 273), event, "same strike after origin and frame changes")
+	check_equal(world.get_lightning(-offset, 539), event, "same strike after origin and frame changes")
 	world.place(&"home", 60.858674185, -160.62499294, 3.0)
 	world.time_days = 21708.0 / 86400.0
 	check_equal(world.get_weather(Vector3.ZERO).storm, 0.0, "pure snow has no charge")
 	for id in [&"moon", &"rust"]:
 		world.place(id, 0.0, 0.0, 1.7)
-		check(world.get_lightning(Vector3.ZERO, 273).is_empty(), "no terrestrial discharges on " + String(id))
+		check(world.get_lightning(Vector3.ZERO, 539).is_empty(), "no terrestrial discharges on " + String(id))
 	world.body = &"earth"
 	world.system = REAL
 	world.place(&"earth", 0.0, 12.0, 2.0)
-	var real := world.get_lightning(Vector3.ZERO, 729)
+	var real := world.get_lightning(Vector3.ZERO, 1457)
 	check(not real.is_empty(), "real-size Earth storm")
 	if not real.is_empty():
 		world.time_days = real.time / 86400.0
 		var foot: Vector3 = world.get_planet_transform() * real.ground
 		check_near(world.get_height_of(foot) + real.height, world.get_cloud_heights(foot).y, 1.0, "real Earth cloud height")
-	check(world.get_lightning(Vector3.UP * 60000.0, 729).is_empty(), "no events in orbit")
+	check(world.get_lightning(Vector3.UP * 60000.0, 1457).is_empty(), "no events in orbit")
+
+
+func test_lightning_frequency() -> void:
+	world.body = &"earth"
+	world.system = REAL
+	world.place(&"earth", 0.0, 12.0, 2.0)
+	# Two minutes of active weather. Check actual scheduled events rather
+	# than assuming that every window will have a suitable rain column.
+	var first := floori(160140.0 / IgnWorldView.LIGHTNING_WINDOW)
+	var previous := 0.0
+	var strikes := 0
+	for slot in range(first, first + floori(120.0 / IgnWorldView.LIGHTNING_WINDOW)):
+		var event := world.get_lightning(Vector3.ZERO, slot)
+		if event.is_empty():
+			continue
+		check(event.time - previous >= 3.0, "no rapid flashes")
+		check_equal(floori(event.time / IgnWorldView.LIGHTNING_WINDOW), slot, "strike within its window")
+		previous = event.time
+		strikes += 1
+	check(strikes >= 15 and strikes <= 20, "active storm: %d strikes over two minutes" % strikes)
 
 
 func test_thunder_timing_and_warp() -> void:
 	world.place(&"home", 7.215, -177.36, 2.0)
 	var storm := preload("res://world/thunderstorm.gd").new()
 	world.add_child(storm)
-	storm._flashes = true # Exercise the opt-in visual channel as well as audio.
-	var event := world.get_lightning(Vector3.ZERO, 211)
+	storm._flashes = true # Exercise visuals even with a saved Off preference.
+	var event := world.get_lightning(Vector3.ZERO, 441)
 	check(not event.is_empty(), "nearby seeded discharge")
 	if event.is_empty():
 		return

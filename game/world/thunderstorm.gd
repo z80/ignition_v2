@@ -2,7 +2,7 @@ extends Node3D
 ## Weather audio and the one brief discharge closest to the observer. Lives on
 ## the world, not the drop mesh: a viewer outside the rain can see the storm.
 
-const WINDOW := 12.0
+const WINDOW := float(IgnWorldView.LIGHTNING_WINDOW)
 const DURATION := 0.48
 const SOUND_SPEED := 343.0 # m/s, constant visual-weather approximation
 const BOLT := preload("res://addons/ignition/shaders/lightning.gdshader")

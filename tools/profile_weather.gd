@@ -68,7 +68,7 @@ func _place(view: String) -> void:
 				world.move(world.get_up() * 45.0)
 			"storm":
 				world.move(world.get_up() * 700.0)
-				var strike := world.get_lightning(Vector3.ZERO, 1924)
+				var strike := world.get_lightning(Vector3.ZERO, 3849)
 				if strike.is_empty():
 					push_error("Missing reference strike")
 					failed = true

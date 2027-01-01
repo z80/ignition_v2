@@ -10,7 +10,7 @@ const DEFAULTS := {
 	"graphics": {"fullscreen": false, "vsync": true, "frame_limit": 0,
 		"render_scale": 1.0, "smoothing": 2, "shadows": 2, "clouds": 2, "cloud_shadows": false, "precipitation": -1,
 		"landscape": 2, "plants": 2},
-	"access": {"lightning": false, "text_size": 1.0, "camera_shake": 1.0, "hold_to_run": true},
+	"access": {"lightning": true, "text_size": 1.0, "camera_shake": 1.0, "hold_to_run": true},
 	"pad": {"dead_zone": 0.2},
 }
 

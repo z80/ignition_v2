@@ -201,6 +201,45 @@ func _check_volumes() -> void:
 			failed = true
 
 
+# A transparent foreground can dim the raw HDR sun by much more than the
+# entire sky brightness after clouds. That loss must not be subtracted last.
+func _check_daylight() -> void:
+	var fov := camera.fov
+	camera.fov = 18.0
+	world.place(&"home", 7.215, -177.36, 2.0)
+	world.time_days = 3160.0 / 86400.0
+	var veil := MeshInstance3D.new()
+	veil.mesh = QuadMesh.new()
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = Color(0.4, 0.4, 0.4, 0.18)
+	veil.material_override = material
+	camera.add_child(veil)
+	veil.position.z = -3.0
+	for quality in [2, 3]:
+		world.cloud_quality = quality
+		for body in [&"sun", &"moon", &"rust"]:
+			camera.look_at(world.get_direction(body))
+			veil.hide()
+			var sky := await _shadow_view(false)
+			veil.show()
+			var covered := await _shadow_view(false)
+			var centre := Vector2i(sky.get_size() / 2)
+			var dark := 0
+			for y in range(-16, 16):
+				for x in range(-16, 16):
+					var p := centre + Vector2i(x, y)
+					if covered.get_pixelv(p).get_luminance() < 0.5 * sky.get_pixelv(p).get_luminance():
+						dark += 1
+			print("Daylight ", body, " quality ", quality, " dark pixels: ", dark)
+			if dark > 0 or sky.get_pixelv(centre).get_luminance() < 0.2:
+				push_error("Daylight compositing regression: " + String(body))
+				failed = true
+	veil.free()
+	camera.fov = fov
+
+
 func _check_showers() -> void:
 	# The observer starts dry, looking back at a wet column from 5.6 km away.
 	# Toggle the distance pass only. Markers already in the camera test depth clipping.
@@ -448,6 +487,7 @@ func _run() -> void:
 		await _check_shadows()
 	await _check_layers()
 	await _check_volumes()
+	await _check_daylight()
 	if "grid" in OS.get_cmdline_user_args():
 		await _check_shared_grid()
 	_markers()

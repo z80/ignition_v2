@@ -151,7 +151,8 @@ func _show_picture() -> void:
 	cloud_shadows.disabled = Settings.get_value("graphics", "clouds") == 0
 	_choice("Precipitation", "graphics", "precipitation",
 		[["Auto", Graphics.AUTO_PRECIPITATION], ["Off", 0], ["Simple", 1], ["High", 2]],
-		"Auto: Simple with clouds, Off without. High adds distant showers and splashes. Enable lightning flashes under Game.")
+		"Auto: Simple with clouds, Off without. High adds distant showers and splashes.")
+	_switch("Lightning flashes", "access", "lightning", "Show lightning and its glow during storms. Turn off to keep thunder without flashes.")
 	_choice("Landscape", "graphics", "landscape", [["Coarse", 0], ["Medium", 1], ["Fine", 2]])
 	_choice("Plants and stones", "graphics", "plants", [["Near", 0], ["Medium", 1], ["Far", 2]])
 	_switch("Full screen", "graphics", "fullscreen")
@@ -172,7 +173,6 @@ func _show_game() -> void:
 	_heading("Comfort")
 	_slider("Size of all texts", "access", "text_size", 0.8, 1.3, 0.05, _percent)
 	_slider("Shaking of the camera", "access", "camera_shake", 0.0, 1.5, 0.1, _percent)
-	_switch("Lightning flashes", "access", "lightning", "Show lightning and its glow during storms. Turn off to keep thunder without flashes.")
 	_switch("Hold the key to run", "access", "hold_to_run", "Off: one press starts running, another one stops.")
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 10.0

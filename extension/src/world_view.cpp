@@ -927,7 +927,7 @@ Dictionary IgnWorldView::get_weather(const Vector3 &point) const {
 	return result;
 }
 
-// Each 12 s window has a seeded onset and a sparse lattice of possible strikes
+// Each window has a seeded onset and a sparse lattice of possible strikes
 // in planet axes. Project only lattice points in a thin shell onto the planet.
 // A moving observer selects the nearest qualifying discharge, not its location.
 Dictionary IgnWorldView::get_lightning(const Vector3 &point, int64_t slot) const {
@@ -944,7 +944,9 @@ Dictionary IgnWorldView::get_lightning(const Vector3 &point, int64_t slot) const
 	}
 	const uint32_t seed = uint32_t(body_view.atmosphere->get_cloud_seed());
 	const uint32_t window = uint32_t(slot);
-	const double onset = double(slot) * 12.0 + 6.0 + 4.0 * cloud_gradient(window, seed, 79).x;
+	// Stay within the middle half of each window, at least three seconds
+	// between flashes even when two consecutive windows have a strike.
+	const double onset = (double(slot) + 0.5 + 0.25 * cloud_gradient(window, seed, 79).x) * LIGHTNING_WINDOW;
 	AirForDrawing column;
 	column.air.radius = radius;
 	set_cloud_layers(column, **body_view.atmosphere, Basis(), onset, 2);
@@ -1628,6 +1630,7 @@ void IgnWorldView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_surface_weather", "point"), &IgnWorldView::get_surface_weather);
 	ClassDB::bind_method(D_METHOD("set_surface_weather", "response", "cover", "to_cover"), &IgnWorldView::set_surface_weather);
 	ClassDB::bind_method(D_METHOD("has_overhangs_near", "point", "reach"), &IgnWorldView::has_overhangs_near);
+	BIND_CONSTANT(LIGHTNING_WINDOW);
 	ClassDB::bind_method(D_METHOD("get_lightning", "point", "slot"), &IgnWorldView::get_lightning);
 	ClassDB::bind_method(D_METHOD("get_cloud_heights", "point"), &IgnWorldView::get_cloud_heights);
 	ClassDB::bind_method(D_METHOD("get_weather", "point"), &IgnWorldView::get_weather);

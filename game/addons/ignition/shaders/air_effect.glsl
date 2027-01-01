@@ -562,8 +562,12 @@ void main() {
 		vec4 earlier = imageLoad(before, pixel);
 		vec3 near = vec3(0.0);
 		if (depth == texelFetch(before_depth, pixel, 0).r) { // Otherwise it is water.
-			near = color.rgb - earlier.rgb;
-			color.rgb = earlier.rgb;
+			// Keep only added foreground light (flames, lit smoke) in front
+			// of the air. A transparent surface can also remove background
+			// light. Attenuate that loss with the background, not after the
+			// clouds: a small fraction of the raw sun can black out the sky.
+			near = max(color.rgb - earlier.rgb, vec3(0.0));
+			color.rgb = min(color.rgb, earlier.rgb);
 		}
 		imageStore(before, pixel, vec4(near, 1.0));
 	}

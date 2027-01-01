@@ -265,21 +265,32 @@ func test_wet_pavement_restores_dry_materials() -> void:
 	check_equal(concrete.get_surface_override_material(0), null, "pad override cleared")
 
 
-func test_lightning_comfort_setting() -> void:
+func _flash_control(tab: String) -> CheckButton:
+	menu._settings.show_tab(SettingsPage.TABS.find(tab))
+	for line in menu._settings._lines.get_children():
+		if line is HBoxContainer and line.get_child(0).text == "Lightning flashes":
+			return line.get_child(1) as CheckButton
+	return null
+
+
+func test_lightning_picture_setting() -> void:
 	var storm = scene.get_node("Rain").storms
 	world.place(&"home", 7.215, -177.36, 2.0)
-	var event := world.get_lightning(Vector3.ZERO, 211)
+	var event := world.get_lightning(Vector3.ZERO, 441)
 	check(not event.is_empty(), "known storm")
 	if event.is_empty():
 		return
-	check(not Settings.get_value("access", "lightning"), "automatic weather starts without flashes")
-	Settings.set_value("access", "lightning", true)
+	check(_flash_control("Game") == null, "no duplicate lightning setting in Game")
+	var flashes := _flash_control("Picture")
+	check(flashes != null and flashes.button_pressed, "Picture starts with flashes on")
+	if flashes == null:
+		return
 	Settings.set_value("graphics", "precipitation", 1)
 	for t in [-0.06, 0.07]:
 		world.time_days = (event.time + t) / 86400.0
 		storm.update(Vector3.ZERO, 0.0, false)
 	check(storm._bolt.visible, "visible on Simple")
-	Settings.set_value("access", "lightning", false)
+	flashes.button_pressed = false
 	check(not storm._bolt.visible and storm._pending.size() == 1, "switch off the flash, not thunder")
 	Settings.set_value("graphics", "precipitation", 0)
 	check(storm._pending.is_empty(), "Off cancels thunder immediately")
