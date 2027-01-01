@@ -228,7 +228,7 @@ Beyond 47° north and south the villagers wear winter clothes (`COLD` in `world/
 
 `tools/village/make_village.gd` builds the houses and the industry, and `tools/residents/generate_residents.py` the people (lists `VILLAGERS` and `WINTER`).
 
-### Inspecting residential clusters (S2d)
+### Inspecting residential clusters (S5)
 
 After rebuilding the extension, run from the repository root with a graphics window:
 
@@ -236,7 +236,7 @@ After rebuilding the extension, run from the repository root with a graphics win
 & (Get-Content godot.local) --path game --windowed --resolution 960x540 --disable-vsync --audio-driver Dummy --script ../tools/village/inspect_clusters.gd
 ```
 
-This regenerates `docs/images/settlement_s2d.jpg` with five views of the same hamlet at three grades. It uses in-memory terrain rules, not a player save. `S2d` console lines give the measured grades, pad counts, maximum approach grades and contact checks. Review the views for abrupt banks, square slope and blocked entrances. The coloured preview is not the final world mesh.
+This regenerates `docs/images/settlement_s5.jpg` with five views of the same hamlet at three grades. The original S2d sheet is retained for comparison. It uses in-memory terrain rules, not a player save. `S5` console lines give the measured grades, pad and wall counts, maximum approach grades and post-blend checks. Review the views for abrupt banks, square slope and blocked entrances. The coloured preview is not the final world mesh.
 
 ### Settlement distribution and low flight (S1f)
 

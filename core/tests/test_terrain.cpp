@@ -923,6 +923,87 @@ TEST_CASE("settlement roads reroute around protected land and never commit a dis
 	CHECK_FALSE(t.connect_cluster(empty, broken, site, settings));
 }
 
+TEST_CASE("settlement surface shares terraced ground, paths, planting and impact protection") {
+	Terrain t;
+	TerrainLayer hill;
+	hill.shape = TerrainLayer::Shape::Level;
+	hill.height = 192.0;
+	hill.mask.axis = { 0, 1, 0 };
+	hill.mask.outside = 0.0;
+	hill.mask.inner_cos = 0.004;
+	hill.mask.outer_cos = -0.004;
+	t.layers.push_back(hill);
+	t.finish();
+	SettlementLayout layout;
+	SettlementSearch settings;
+	settings.mountain_roads = true;
+	auto central = t.plan_cluster({ 1, 0, 0 }, 44, 8, true, 16, 0.0).value();
+	REQUIRE(t.fit_plots(central));
+	REQUIRE(t.connect_cluster(layout, central, {}, settings));
+	auto &c = layout.clusters.front();
+	t.prepare_terraces(c);
+	REQUIRE_FALSE(c.walls.empty());
+	REQUIRE_FALSE(c.plan.fields.empty());
+	const auto blended = t.with_settlements({ layout });
+	REQUIRE(blended->check_surface(layout, settings));
+	const auto well = c.centre;
+	const auto rim = c.direction({ 0, 3 }, t.radius);
+	CHECK(t.ground(rim) - t.ground(well) > 0.5);
+	CHECK(blended->ground(well) - blended->ground(rim) == doctest::Approx(0.036).epsilon(0.01));
+	const auto far = c.direction({ 0, 90 }, t.radius);
+	CHECK(blended->ground(far) == t.ground(far));
+	CHECK_FALSE(blended->is_kept_free(far));
+	const auto garden = c.direction(c.plan.fields.front().at, t.radius);
+	CHECK(blended->is_kept_free(garden, true));
+	CHECK(blended->used(blended->collect(garden * t.radius, 0, 0), garden).field > 0.95);
+	CHECK(blended->is_kept_free(well, true));
+	const Vec3 centre = well * (t.radius + blended->ground(well));
+	const auto mesh = build_terrain_mesh(*blended, centre, 16.0);
+	REQUIRE_FALSE(mesh.empty());
+	REQUIRE_FALSE(mesh.path.empty());
+	CHECK(*std::max_element(mesh.path.begin(), mesh.path.end()) > 0.9f);
+	CHECK(blended->ray(centre + well * 5, -well, 10.0) == doctest::Approx(5.0).epsilon(0.01));
+	TerrainStamp impact;
+	impact.kind = TerrainStamp::Kind::Crater;
+	impact.size = 4.0;
+	impact.height = 2.0;
+	impact.direction = well;
+	CHECK(blended->with_dug({ impact })->ground(well) == blended->ground(well));
+	impact.direction = far;
+	CHECK(blended->with_dug({ impact })->ground(far) < blended->ground(far) - 1.5);
+	settings.plots.water_level = 120.0;
+	CHECK_FALSE(blended->check_surface(layout, settings));
+}
+
+TEST_CASE("settlement surface blends narrow corridors without flattening land between clusters") {
+	Terrain t;
+	TerrainLayer flat;
+	flat.shape = TerrainLayer::Shape::Level;
+	flat.height = 20.0;
+	t.layers.push_back(flat);
+	t.finish();
+	SettlementLayout layout;
+	SettlementRoad link;
+	const auto at = [&](double x, double y) { return Vec3(t.radius, y, -x).normalized(); };
+	for (int i = -50; i <= 50; ++i) {
+		link.samples.push_back({ at(i, 0), 20.0 + 0.5 * std::cos(i * pi / 100.0) });
+	}
+	layout.links.push_back(link);
+	const auto road = t.with_settlements({ layout });
+	const auto large = road->collect(at(0, 0) * t.radius, 64.0, 0.0);
+	for (int i = -50; i <= 50; ++i) {
+		const auto d = at(i, 0);
+		CHECK(road->ground(d) == doctest::Approx(link.samples[i + 50].elevation));
+		CHECK(std::abs(road->value(large, d * (t.radius + road->ground(d)))) < 1e-6);
+		CHECK(road->used(large, d).path > 0.95);
+		CHECK(road->is_kept_free(d, true));
+	}
+	CHECK(road->ground(at(0, 2.5)) > 20.0);
+	CHECK(road->ground(at(0, 2.5)) < 20.5);
+	CHECK(road->ground(at(0, 5.0)) == t.ground(at(0, 5.0)));
+	CHECK_FALSE(road->is_kept_free(at(0, 5.0)));
+}
+
 TEST_CASE("multi-elevation settlement fits terraces on a hillside rejected by the old footprint") {
 	Terrain t;
 	TerrainLayer hill;

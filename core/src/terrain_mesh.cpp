@@ -39,7 +39,7 @@ TerrainMesh build_terrain_mesh(const Terrain &terrain, const Vec3 &center, doubl
 		return grid[i];
 	};
 	// From coarse to fine: blocks far from the ground are filled, only the others are examined.
-	double least_steep = 1.3;
+	double least_steep = region.neighbourhoods.empty() && region.corridors.empty() ? 1.3 : 12.0;
 	for (const Terrain::Region::Placed &placed : region.placed) {
 		if (placed.stamp.kind == TerrainStamp::Kind::Canyon) {
 			least_steep = 3.0; // Its walls begin suddenly.
@@ -249,7 +249,7 @@ TerrainMesh build_terrain_mesh(const Terrain &terrain, const Vec3 &center, doubl
 	out.positions.reserve(positions.size() * 3);
 	out.normals.reserve(positions.size() * 3);
 	out.heights.reserve(positions.size());
-	const bool burnt = std::any_of(region.placed.begin(), region.placed.end(), [](const Terrain::Region::Placed &p) {
+	const bool burnt = !region.neighbourhoods.empty() || !region.corridors.empty() || std::any_of(region.placed.begin(), region.placed.end(), [](const Terrain::Region::Placed &p) {
 		using Kind = TerrainStamp::Kind;
 		const Kind k = p.stamp.kind;
 		return p.stamp.soot > 0.0 || k == Kind::Volcano || k == Kind::ShieldVolcano || k == Kind::Village || k == Kind::Track || k == Kind::Works;

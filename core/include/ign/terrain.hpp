@@ -158,6 +158,11 @@ struct SettlementRoad {
 
 // A local proposal. Fitted plots belong to the same index as their house and door path.
 struct ResidentialCluster {
+	struct Wall {
+		Village::Point a, b;
+		double bottom, top;
+	};
+	std::vector<Wall> walls;
 	Vec3 centre; // Unit direction on the planet.
 	SettlementPlane plane;
 	double turn = 0.0; // Radians from east towards north along the main street.
@@ -169,6 +174,8 @@ struct ResidentialCluster {
 	double reference_height(const Village::Point &local) const;
 	double smoothing_at(const Village::Point &local) const;
 	double plot_height(const Village::Point &local, double smoothed_height) const;
+	Vec3 direction(Village::Point p, double radius) const;
+	Village::Point local(Vec3 up, double radius) const;
 };
 
 struct SettlementSearch {
@@ -190,11 +197,13 @@ struct SettlementLayout {
 	struct Diagnostics {
 		int patches = 0, clearance = 0, wet = 0, slope = 0, rough = 0, footprint = 0, foundation = 0;
 		int street_failures = 0, link_failures = 0, route_trials = 0;
+		int surface_failures = 0;
 	} attempts;
 };
 
 class Terrain {
 public:
+	struct SettlementSurface;
 	double radius = 200000.0;
 	std::vector<TerrainLayer> layers;
 	std::vector<TerrainScatter> scatters;
@@ -217,6 +226,10 @@ public:
 
 	// The same terrain with other craters. Much quicker than finish().
 	std::shared_ptr<const Terrain> with_dug(std::vector<TerrainStamp> craters) const;
+	// A separate immutable terrain for a batch of connected, fitted proposals.
+	std::shared_ptr<const Terrain> with_settlements(const std::vector<SettlementLayout> &layouts) const;
+	void prepare_terraces(ResidentialCluster &cluster) const;
+	bool check_surface(const SettlementLayout &layout, const SettlementSearch &settings) const;
 	// How black the ground is here, 0 to 1.
 	struct Region;
 	double soot(const Region &region, const Vec3 &direction) const;
@@ -247,6 +260,7 @@ public:
 		};
 		std::vector<Placed> placed;
 		std::vector<size_t> segments;
+		std::vector<size_t> neighbourhoods, corridors;
 		double detail = 0.0; // Forms smaller than twice this are left out.
 	};
 	struct Underground {
@@ -300,6 +314,11 @@ public:
 			const std::vector<SettlementLayout> &reserved = {}) const;
 
 private:
+	std::shared_ptr<const SettlementSurface> settlements;
+	void collect_settlements(Region &region, Vec3 position, double reach) const;
+	double settlement_height(const Region &region, Vec3 direction, double ground) const;
+	void settlement_use(const Region &region, Vec3 direction, Used &use) const;
+	bool settlement_overlap(Vec3 direction, double reach, bool small = false) const;
 	struct Segment {
 		TerrainPath::Point a, b;
 		Vec3 middle, tangent;

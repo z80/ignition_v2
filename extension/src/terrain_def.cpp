@@ -537,6 +537,25 @@ static Dictionary cluster_dictionary(const ign::ResidentialCluster &data) {
 		widths.push_back(way.half_width);
 	}
 	out["way_half_widths"] = widths;
+	Array walls, fields;
+	for (const auto &wall : data.walls) {
+		Dictionary face;
+		face["a"] = Vector2(wall.a.x, -wall.a.y);
+		face["b"] = Vector2(wall.b.x, -wall.b.y);
+		face["bottom"] = wall.bottom;
+		face["top"] = wall.top;
+		walls.push_back(face);
+	}
+	for (const auto &field : data.plan.fields) {
+		Dictionary bed;
+		bed["at"] = Vector2(field.at.x, -field.at.y);
+		bed["half"] = Vector2(field.half_x, field.half_y);
+		bed["turn"] = field.turn;
+		bed["tone"] = field.tone;
+		fields.push_back(bed);
+	}
+	out["walls"] = walls;
+	out["fields"] = fields;
 	return out;
 }
 
@@ -554,7 +573,7 @@ Dictionary IgnTerrainDef::plan_cluster(double radius_km, double latitude, double
 	}
 	const double lat = latitude * degree, lon = longitude * degree;
 	const ign::Vec3 up(std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon));
-	const auto terrain = natural_layers(radius_km * 1000.0);
+	auto terrain = natural_layers(radius_km * 1000.0);
 	auto cluster = terrain.plan_cluster(up, residential_radius_m, homes, central, static_cast<uint32_t>(seed), turn);
 	if (!cluster || (fit_foundations && !terrain.fit_plots(*cluster))) {
 		return {};
@@ -562,6 +581,22 @@ Dictionary IgnTerrainDef::plan_cluster(double radius_km, double latitude, double
 	Dictionary out = cluster_dictionary(*cluster);
 	// Opt-in inspection only. Row-major X/Z grid, in metres relative to the fitted centre.
 	if (preview_cells > 0) {
+		terrain.finish();
+		ign::SettlementLayout preview;
+		ign::SettlementSearch settings;
+		settings.mountain_roads = true;
+		std::shared_ptr<const ign::Terrain> surface;
+		if (central && fit_foundations) {
+			if (!terrain.connect_cluster(preview, *cluster, {}, settings)) {
+				return {};
+			}
+			cluster = preview.clusters.front();
+			terrain.prepare_terraces(*cluster);
+			preview.clusters.front() = *cluster;
+			surface = terrain.with_settlements({ preview });
+			out = cluster_dictionary(*cluster);
+			out["surface_valid"] = surface->check_surface(preview, settings);
+		}
 		const double reach = residential_radius_m + cluster->blend_width;
 		const double step = 2.0 * reach / preview_cells;
 		PackedVector2Array samples;
@@ -570,7 +605,8 @@ Dictionary IgnTerrainDef::plan_cluster(double radius_km, double latitude, double
 		for (int z = 0; z <= preview_cells; ++z) {
 			for (int x = 0; x <= preview_cells; ++x) {
 				const ign::Village::Point p{ x * step - reach, reach - z * step };
-				const double height = terrain.cluster_height(*cluster, p) - cluster->plane.elevation;
+				const double level = surface ? surface->ground(cluster->direction(p, terrain.radius)) : terrain.cluster_height(*cluster, p);
+				const double height = level - cluster->plane.elevation;
 				*dest++ = Vector2(static_cast<real_t>(height), static_cast<real_t>(cluster->plan.distance_to_way(p)));
 			}
 		}
@@ -632,6 +668,7 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 		stats["street_failures"] = layout.attempts.street_failures;
 		stats["link_failures"] = layout.attempts.link_failures;
 		stats["route_trials"] = layout.attempts.route_trials;
+		stats["surface_failures"] = layout.attempts.surface_failures;
 		entry["links"] = road_profiles(layout.links);
 		entry["attempts"] = stats;
 		Array clusters;

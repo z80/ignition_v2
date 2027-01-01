@@ -1,5 +1,5 @@
 extends SceneTree
-## S2d: render identical seeded layouts against three controlled terrain profiles.
+## S5: repeat the S2d inspection with blended corridors, square and retaining walls.
 ## Run with Forward+ from the project root. See docs/building.md.
 
 const CELLS := 576
@@ -7,7 +7,7 @@ const SIDE := CELLS + 1
 const TILE := Vector2i(960, 540)
 const GRADES := [0, 7, 18]
 const VIEWS := ["Aerial", "Shop entrance", "Downhill house", "Rear bank  /  side", "Square and cross street"]
-const OUTPUT := "res://../docs/images/settlement_s2d.jpg"
+const OUTPUT := "res://../docs/images/settlement_s5.jpg"
 
 
 class SampleVillage extends Village:
@@ -25,6 +25,7 @@ class SampleVillage extends Village:
 			groups.get_or_add(house.kind, []).append([Transform3D(Basis(Vector3.UP, house.turn), pos), get_colors(chance)])
 		for kind: int in groups:
 			_add_group(_model(HOUSES[kind]), groups[kind], LOOK)
+		_build_retaining_walls()
 		_build_things()
 
 	func get_ground(x: float, z: float) -> float:
@@ -165,8 +166,8 @@ func _inspect(village: SampleVillage) -> bool:
 			if gap > worst_gap:
 				worst_gap = gap
 				worst_prop = str(kind)
-	print("S2d min foundation cover=", min_cover, " max burial=", max_burial, " prop bottom gap=", worst_gap, " ", worst_prop)
-	return is_finite(min_cover) and min_cover >= 0.15 and max_burial <= 0.1
+	print("S5 min foundation cover=", min_cover, " max burial=", max_burial, " prop bottom gap=", worst_gap, " ", worst_prop)
+	return is_finite(min_cover) and min_cover >= 0.15 and max_burial <= 0.1 and worst_gap < 0.01
 
 
 func _run() -> void:
@@ -225,7 +226,8 @@ func _run() -> void:
 		for house: Dictionary in plan.houses:
 			pads += int(house.pad)
 			peak = maxf(peak, house.peak_path_grade)
-		print("S2d grade=", plan.north_grade, " pads=", pads, " peak=", peak)
+		print("S5 grade=", plan.north_grade, " pads=", pads, " peak=", peak, " wall sections=", plan.walls.size(), " checked=", plan.surface_valid)
+		passed = passed and plan.surface_valid
 		for row in VIEWS.size():
 			_view(camera, village, row)
 			label.text = "%d%% grade    /    %s" % [grade, VIEWS[row]]

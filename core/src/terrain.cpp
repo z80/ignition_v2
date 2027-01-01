@@ -371,7 +371,7 @@ namespace {
 using PlotPoint = Village::Point;
 using PlotHouse = Village::House;
 constexpr double landing = 1.4; // The outer stone step ends 1.37 m beyond the wall.
-constexpr double apron = 1.1; // Blend outside a foundation, not across an adjacent plot.
+constexpr double apron = 2.8; // Leave a shoulder on gentle fills; steep cuts use a retained edge.
 
 PlotPoint plot_offset(const PlotHouse &house, double across, double forward) {
 	const double c = std::cos(house.turn), s = std::sin(house.turn);
@@ -398,7 +398,9 @@ double apply_plot(const PlotHouse &h, const ResidentialPlot &plot, const PlotPoi
 	const double x = point.x - h.at.x, y = point.y - h.at.y;
 	if (plot.pad) {
 		const double distance = pad_distance(h, c * x + s * y, s * x - c * y);
-		ground = mix(ground, plot.base, smooth(apron, 0.0, distance));
+		const double bank = smooth(0.75, 1.35, std::abs(ground - plot.base));
+		const double shoulder = mix(apron, 1.15, bank);
+		ground = mix(ground, plot.base, smooth(shoulder, mix(0.08, 0.72, bank), distance));
 	}
 	if (plot.ramp) {
 		const auto door = h.entrance();
@@ -430,15 +432,34 @@ double ResidentialCluster::plot_height(const Village::Point &point, double groun
 	return ground;
 }
 
-double Terrain::cluster_height(const ResidentialCluster &cluster, const Village::Point &point) const {
-	const Vec3 up = cluster.centre;
+Vec3 ResidentialCluster::direction(Village::Point point, double radius) const {
+	const Vec3 up = centre;
 	const Vec3 horizontal = Vec3(0, 1, 0).cross(up);
 	const Vec3 east = horizontal.length_squared() > 1e-24 ? horizontal.normalized() : Vec3(1, 0, 0);
 	const Vec3 north = up.cross(east);
-	const double c = std::cos(cluster.turn), s = std::sin(cluster.turn);
+	const double c = std::cos(turn), s = std::sin(turn);
 	const Vec3 offset = east * (point.x * c - point.y * s) + north * (point.x * s + point.y * c);
-	const double natural = layers_height((up * radius + offset).normalized(), 0.0);
-	return cluster.plot_height(point, mix(natural, cluster.reference_height(point), cluster.smoothing_at(point)));
+	return (up * radius + offset).normalized();
+}
+
+Village::Point ResidentialCluster::local(Vec3 up, double radius) const {
+	const Vec3 horizontal = Vec3(0, 1, 0).cross(centre);
+	const Vec3 east = horizontal.length_squared() > 1e-24 ? horizontal.normalized() : Vec3(1, 0, 0);
+	const Vec3 x = east * std::cos(turn) + centre.cross(east) * std::sin(turn);
+	const double scale = radius / up.dot(centre);
+	return { up.dot(x) * scale, up.dot(centre.cross(x)) * scale };
+}
+
+double Terrain::cluster_height(const ResidentialCluster &cluster, const Village::Point &point) const {
+	const double natural = layers_height(cluster.direction(point, radius), 0.0);
+	double level = mix(natural, cluster.reference_height(point), cluster.smoothing_at(point));
+	if (cluster.central && cluster.plan.square > 0 && !cluster.plan.houses.empty()) {
+		const double r = std::hypot(point.x, point.y);
+		const double square = cluster.plan.square;
+		// A slight crown sheds water away from the well. Blend out before the first doors.
+		level = mix(level, cluster.plane.elevation - 0.012 * r, smooth(square + 5.0, square, r));
+	}
+	return cluster.plot_height(point, level);
 }
 
 bool Terrain::fit_plots(ResidentialCluster &cluster, const PlotLimits &limits) const {
@@ -739,6 +760,13 @@ SettlementLayout Terrain::plan_settlement(const TerrainStamp &site, const Settle
 				}
 			}
 			if (int(result.clusters.size()) == count) {
+				for (auto &cluster : result.clusters) {
+					prepare_terraces(cluster);
+				}
+				if (!with_settlements({ result })->check_surface(result, settings)) {
+					++stats.surface_failures;
+					continue;
+				}
 				result.homes = homes;
 				result.moved_satellites = moved;
 				result.centre_shift = distance(origin, middle);
@@ -1122,6 +1150,7 @@ double Terrain::path_cut(const Region &region, const Vec3 &surface) const {
 }
 
 void Terrain::finish(std::vector<SettlementAttempt> *trace, std::vector<TerrainStamp> *cluster_candidates) {
+	settlements.reset();
 	if (cluster_candidates) {
 		cluster_candidates->clear();
 		for (const auto &s : stamps) {
@@ -1199,6 +1228,9 @@ void Terrain::add_dug() {
 	low = low_before;
 	high = high_before;
 	for (const TerrainStamp &s : dug) {
+		if (settlements && settlement_overlap(s.direction.normalized(), reach_of(s))) {
+			continue;
+		}
 		Region::Placed placed;
 		placed.stamp = s;
 		placed.stamp.direction = s.direction.normalized();
@@ -1288,6 +1320,9 @@ Terrain::Used Terrain::used(const Region &region, const Vec3 &direction) const {
 			}
 		}
 	}
+	if (settlements) {
+		settlement_use(region, direction, out);
+	}
 	return out;
 }
 
@@ -1330,6 +1365,9 @@ Terrain::Region Terrain::collect(const Vec3 &center, double reach, double detail
 	const Vec3 on_ground = center.normalized() * radius;
 	// On the ground, the region is at most this wide.
 	const double wide = distance > reach ? reach * std::max(radius / (distance - reach), 1.0) : 2.0 * radius;
+	if (settlements) {
+		collect_settlements(region, on_ground, wide);
+	}
 	for (size_t i = 0; i < segments.size(); ++i) {
 		if (segments[i].near(on_ground, wide)) {
 			region.segments.push_back(i);
@@ -1381,7 +1419,7 @@ Terrain::Region Terrain::collect(const Vec3 &center, double reach, double detail
 							continue;
 						}
 						// Reject whole objects, including the outer ejecta. Never clip them at a chunk edge.
-						if (near_path(stamp.direction * radius, reach_of(stamp))) {
+						if (near_path(stamp.direction * radius, reach_of(stamp)) || (settlements && settlement_overlap(stamp.direction, reach_of(stamp)))) {
 							continue;
 						}
 						if (std::any_of(stamps.begin(), stamps.end(), [&](const TerrainStamp &site) {
@@ -1406,6 +1444,9 @@ Terrain::Region Terrain::collect(const Vec3 &center, double reach, double detail
 		}
 	}
 	for (const Region::Placed &p : prepared) {
+		if (settlements && p.village) {
+			continue; // The new plans replace the old circular village stamps.
+		}
 		if (p.stamp.soot > 0.0 && p.stamp.size < 1.5 * detail) {
 			continue; // A small crater of the game, seen from far away.
 		}
@@ -1546,6 +1587,9 @@ double Terrain::value(const Region &region, const Vec3 &p) const {
 			} break;
 		}
 	}
+	if (!region.neighbourhoods.empty() || !region.corridors.empty()) {
+		f = r - radius - settlement_height(region, direction, r - radius - f);
+	}
 	return f;
 }
 
@@ -1599,7 +1643,13 @@ bool Terrain::has_cliffs(const Vec3 &center, double reach) const {
 }
 
 bool Terrain::is_kept_free(const Vec3 &direction, bool is_small) const {
+	if (settlements && settlement_overlap(direction, 0.0, is_small)) {
+		return true;
+	}
 	for (const Region::Placed &p : prepared) {
+		if (settlements && p.village) {
+			continue;
+		}
 		if (p.stamp.kind == Kind::Village || p.stamp.kind == Kind::Track || p.stamp.kind == Kind::Works) {
 			const Vec3 beside = (direction - p.stamp.direction) * radius;
 			if (beside.length_squared() > 1.2 * 1.2 * p.stamp.size * p.stamp.size) {

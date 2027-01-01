@@ -1,0 +1,337 @@
+// One immutable set of edits for the terrain mesh, contact queries and ground cover.
+#include "ign/terrain.hpp"
+
+#include <algorithm>
+
+namespace ign {
+namespace {
+
+using Point = Village::Point;
+constexpr double verge = 2.0;
+
+double fade(double d, double inner, double outer) {
+	const double t = std::clamp((outer - d) / (outer - inner), 0.0, 1.0);
+	return t * t * (3.0 - 2.0 * t);
+}
+
+// Short groups let collect() discard distant sections of a winding road.
+struct Corridor {
+	Vec3 centre;
+	double reach, width;
+	std::vector<SettlementRoad::Sample> points;
+};
+
+struct Contact {
+	double distance = 1e30, level = 0.0;
+};
+
+Contact nearest(const Corridor &road, Vec3 up, double radius) {
+	Contact result;
+	for (size_t i = 1; i < road.points.size(); ++i) {
+		const auto &a = road.points[i - 1], &b = road.points[i];
+		const Vec3 line = b.direction - a.direction, offset = up - a.direction;
+		const double t = std::clamp(offset.dot(line) / std::max(1e-24, line.length_squared()), 0.0, 1.0);
+		const double distance = (offset - line * t).length() * radius;
+		if (distance < result.distance) {
+			result = { distance, a.elevation + (b.elevation - a.elevation) * t };
+		}
+	}
+	return result;
+}
+
+double door_distance(const ResidentialCluster &cluster, Point p) {
+	double nearest_door = 1e30;
+	for (size_t i = cluster.plan.ways.size() - cluster.plan.houses.size(); i < cluster.plan.ways.size(); ++i) {
+		const auto &path = cluster.plan.ways[i].points;
+		const Point a = path.front(), b = path.back();
+		const double x = b.x - a.x, y = b.y - a.y;
+		const double t = std::clamp(((p.x - a.x) * x + (p.y - a.y) * y) / std::max(1e-12, x*x + y*y), 0.0, 1.0);
+		nearest_door = std::min(nearest_door, std::hypot(p.x - a.x - t*x, p.y - a.y - t*y));
+	}
+	return nearest_door;
+}
+
+} // namespace
+
+struct Terrain::SettlementSurface {
+	std::vector<ResidentialCluster> clusters;
+	std::vector<Corridor> roads;
+	void add(const SettlementRoad &road, double radius) {
+		for (size_t start = 0; start + 1 < road.samples.size(); start += 16) {
+			const size_t last = std::min(start + 16, road.samples.size() - 1);
+			const Vec3 centre = road.samples[(start + last) / 2].direction;
+			double extent = 0.0;
+			for (size_t i = start; i <= last; ++i) {
+				extent = std::max(extent, (road.samples[i].direction - centre).length() * radius);
+			}
+			roads.push_back({ centre, extent + road.half_width + verge + 0.1, road.half_width,
+					{ road.samples.begin() + start, road.samples.begin() + last + 1 } });
+		}
+	}
+};
+
+std::shared_ptr<const Terrain> Terrain::with_settlements(const std::vector<SettlementLayout> &layouts) const {
+	auto terrain = std::make_shared<Terrain>(*this);
+	auto surface = std::make_shared<SettlementSurface>();
+	for (const auto &layout : layouts) {
+		for (const auto &cluster : layout.clusters) {
+			surface->clusters.push_back(cluster);
+			for (const auto &road : cluster.streets) {
+				surface->add(road, radius);
+			}
+		}
+		for (const auto &road : layout.links) {
+			surface->add(road, radius);
+		}
+	}
+	terrain->settlements = surface;
+	for (const auto &c : surface->clusters) {
+		const double rise = c.plane.grade() * (c.plan.built + c.blend_width);
+		terrain->high_before = std::max(terrain->high_before, c.plane.elevation + rise);
+		terrain->low_before = std::min(terrain->low_before, c.plane.elevation - rise);
+		for (const auto &plot : c.plots) {
+			terrain->high_before = std::max(terrain->high_before, plot.base);
+			terrain->low_before = std::min(terrain->low_before, plot.base);
+		}
+	}
+	for (const auto &road : surface->roads) {
+		for (const auto &p : road.points) {
+			terrain->high_before = std::max(terrain->high_before, p.elevation);
+			terrain->low_before = std::min(terrain->low_before, p.elevation);
+		}
+	}
+	terrain->add_dug();
+	return terrain;
+}
+
+void Terrain::collect_settlements(Region &region, Vec3 position, double reach) const {
+	for (size_t i = 0; i < settlements->clusters.size(); ++i) {
+		const auto &c = settlements->clusters[i];
+		if ((c.centre * radius - position).length() <= reach + c.plan.built + c.blend_width) {
+			region.neighbourhoods.push_back(i);
+		}
+	}
+	for (size_t i = 0; i < settlements->roads.size(); ++i) {
+		const auto &road = settlements->roads[i];
+		if ((road.centre * radius - position).length() <= reach + road.reach) {
+			region.corridors.push_back(i);
+		}
+	}
+}
+
+double Terrain::settlement_height(const Region &region, Vec3 up, double ground) const {
+	double door = 1e30, square = 0.0;
+	for (size_t i : region.neighbourhoods) {
+		const auto &c = settlements->clusters[i];
+		const double d = (up - c.centre).length() * radius;
+		if (d >= c.plan.built + c.blend_width) {
+			continue;
+		}
+		const auto p = c.local(up, radius);
+		// Keep the well's drainage crown clear of the shoulders of the two
+		// streets around it. Fade back to full road influence before their axes.
+		if (c.central && c.plan.square > 0.0 && !c.plan.houses.empty()) {
+			square = fade(std::hypot(p.x, p.y), 3.0, 3.75);
+		}
+		const double weight = fade(d, c.plan.built + 2.0, c.plan.built + c.blend_width);
+		ground += weight * (cluster_height(c, p) - ground);
+		door = std::min(door, door_distance(c, p));
+	}
+	// Distance-weighted joins, with the sampled centreline pinned exactly and a
+	// smooth shoulder. Preserve S2c access heights where driveways meet the road.
+	double sum = 0.0, weights = 0.0, influence = 0.0;
+	for (size_t i : region.corridors) {
+		const auto &road = settlements->roads[i];
+		if ((up - road.centre).length() * radius > road.reach) {
+			continue;
+		}
+		const auto hit = nearest(road, up, radius);
+		const double mask = fade(hit.distance, road.width, road.width + verge);
+		if (mask == 0.0) {
+			continue;
+		}
+		const double weight = mask / std::max(1e-12, hit.distance * hit.distance);
+		weights += weight;
+		sum += hit.level * weight;
+		const double junction = door / std::max(1e-9, std::hypot(door, hit.distance));
+		influence = std::max(influence, mask * junction * junction);
+	}
+	return weights > 0.0 ? ground + (sum / weights - ground) * influence * (1.0 - square) : ground;
+}
+
+void Terrain::settlement_use(const Region &region, Vec3 up, Used &use) const {
+	const double soft = std::max(0.3, 1.6 * region.detail);
+	for (size_t i : region.neighbourhoods) {
+		const auto &c = settlements->clusters[i];
+		const double d = (up - c.centre).length() * radius;
+		if (d > c.plan.built + c.blend_width) {
+			continue;
+		}
+		const auto p = c.local(up, radius);
+		use.garden = std::max(use.garden, fade(d, c.plan.built, c.plan.built + c.blend_width));
+		use.path = std::max(use.path, fade(c.plan.distance_to_way(p), -soft, soft));
+		double tone = 0.0;
+		const double field = fade(-c.plan.inside_field(p, tone), -soft, soft);
+		if (field > use.field) {
+			use.field = field;
+			use.tone = tone;
+		}
+	}
+	for (size_t i : region.corridors) {
+		const auto &road = settlements->roads[i];
+		if ((up - road.centre).length() * radius <= road.reach) {
+			use.path = std::max(use.path, fade(nearest(road, up, radius).distance - road.width, -soft, soft));
+		}
+	}
+	use.field *= 1.0 - use.path;
+}
+
+bool Terrain::settlement_overlap(Vec3 up, double reach, bool small) const {
+	for (const auto &c : settlements->clusters) {
+		if ((c.centre - up).length() * radius > c.plan.built + c.blend_width + reach) {
+			continue;
+		}
+		if (!small) {
+			return true;
+		}
+		const auto p = c.local(up, radius);
+		double tone = 0.0;
+		if (c.plan.distance_to_house(p) < 1.4 || c.plan.distance_to_way(p) < 0.25 || c.plan.inside_field(p, tone) > 0.0) {
+			return true;
+		}
+	}
+	for (const auto &road : settlements->roads) {
+		if ((road.centre - up).length() * radius <= road.reach + reach &&
+				nearest(road, up, radius).distance <= road.width + verge + reach) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void Terrain::prepare_terraces(ResidentialCluster &c) const {
+	c.walls.clear();
+	c.plan.fields.clear();
+	for (size_t i = 0; i < c.plots.size(); ++i) {
+		const auto &h = c.plan.houses[i];
+		const auto &plot = c.plots[i];
+		const double cs = std::cos(h.turn), sn = std::sin(h.turn);
+		const auto behind = [&](double x, double y) -> Point {
+			return { h.at.x + x * cs - y * sn, h.at.y + x * sn + y * cs };
+		};
+		// A narrow stone retaining face just outside the rear shoulder. Segment it
+		// to follow the elevation of the neighbouring ground without blocking doors.
+		if (plot.pad) {
+			const double extent = h.half_x + 0.8;
+			const int pieces = static_cast<int>(std::ceil(extent));
+			for (int j = 0; j < pieces; ++j) {
+				const double x = extent * (2.0 * j / pieces - 1.0), dx = 2 * extent / pieces;
+				const auto outer = behind(x + dx / 2, h.half_y + 1.35);
+				const double level = cluster_height(c, outer);
+				if (std::abs(level - plot.base) < 0.85 || c.plan.distance_to_way(outer) < 1.0) {
+					continue;
+				}
+				const double y = h.half_y + 0.97;
+				c.walls.push_back({ behind(x, y), behind(x + dx, y), std::min(level, plot.base) - 0.30, std::max(level, plot.base) + 0.13 });
+			}
+		}
+		// Small kitchen gardens in unused strips behind lots. Do not tile gaps
+		// between clusters or paint crops across roads or adjoining foundations.
+		Village::Field field;
+		field.at = behind(0, h.half_y + 6.0);
+		field.half_x = 3.5;
+		field.half_y = 2.0;
+		field.turn = h.turn;
+		field.tone = 0.5 * (h.seed % 3);
+		const double r = std::hypot(field.half_x, field.half_y);
+		double tone;
+		if (std::hypot(field.at.x, field.at.y) + r < c.plan.built && c.plan.distance_to_way(field.at) > r + 1 &&
+				c.plan.distance_to_house(field.at) > r + 1 && c.plan.inside_field(field.at, tone) < -r - 1) {
+			c.plan.fields.push_back(field);
+		}
+	}
+}
+
+bool Terrain::check_surface(const SettlementLayout &layout, const SettlementSearch &settings) const {
+	if (!settlements || layout.clusters.empty()) {
+		return false;
+	}
+	const auto &limits = settings.plots;
+	const double dry = limits.water_level + limits.dry_margin;
+	const double road_grade = settings.mountain_roads ? 0.20 : 0.15;
+	const auto valid_road = [&](const SettlementRoad &road) {
+		double last = 0.0;
+		for (size_t i = 0; i < road.samples.size(); ++i) {
+			const auto &p = road.samples[i];
+			const double level = ground(p.direction);
+			if (!std::isfinite(level) || level < dry || std::abs(level - p.elevation) > 0.002) {
+				return false;
+			}
+			if (i) {
+				const auto &a = road.samples[i - 1];
+				const double middle = ground((p.direction + a.direction).normalized());
+				const double rise = road_grade * radius * (p.direction - a.direction).length() * 0.5;
+				if (!std::isfinite(middle) || middle < dry || std::max(std::abs(level - middle), std::abs(middle - last)) > rise + 1e-6) {
+					return false;
+				}
+			}
+			last = level;
+		}
+		return road.samples.size() >= 2;
+	};
+	for (const auto &c : layout.clusters) {
+		if (c.plots.size() != c.plan.houses.size() || !std::all_of(c.streets.begin(), c.streets.end(), valid_road)) {
+			return false;
+		}
+		const auto height = [&](Point p) { return ground(c.direction(p, radius)); };
+		if (c.central) {
+			const double well = height({});
+			for (int i = 0; i < 12; ++i) {
+				const double angle = tau * i / 12;
+				const double rim = height({ 3.0 * std::cos(angle), 3.0 * std::sin(angle) });
+				if (rim < dry || rim > well + 1e-5 || well - rim > 0.15) {
+					return false;
+				}
+			}
+		}
+		for (size_t i = 0; i < c.plots.size(); ++i) {
+			const auto &h = c.plan.houses[i];
+			const auto &plot = c.plots[i];
+			const auto &path = c.plan.ways[c.plan.ways.size() - c.plots.size() + i].points;
+			const auto a = path.front(), b = path.back();
+			const double run = std::hypot(a.x - b.x, a.y - b.y);
+			const int steps = static_cast<int>(std::ceil(run / 0.2));
+			double last = plot.base;
+			for (int j = 0; j <= steps; ++j) {
+				const double t = double(j) / steps;
+				const double level = height({ a.x + t * (b.x - a.x), a.y + t * (b.y - a.y) });
+				if (!std::isfinite(level) || level < dry || std::abs(level - last) > limits.max_path_grade * run / steps + 1e-6 ||
+						(j == 0 && std::abs(level - plot.base) > 0.002) || (j == steps && std::abs(level - plot.street) > 0.002)) {
+					return false;
+				}
+				last = level;
+			}
+			const auto supported = [&](double x, double z, double w, double d) {
+				for (int ix = -2; ix <= 2; ++ix) {
+					for (int iz = -2; iz <= 2; ++iz) {
+						const double u = x + ix * w * 0.5, v = z + iz * d * 0.5;
+						const double level = height({ h.at.x + u * std::cos(h.turn) + v * std::sin(h.turn),
+								h.at.y + u * std::sin(h.turn) - v * std::cos(h.turn) });
+						if (!std::isfinite(level) || level < dry || level < plot.base - h.foundation_depth() + limits.support_margin ||
+								level > plot.base + limits.max_burial + 1e-6) {
+							return false;
+						}
+					}
+				}
+				return true;
+			};
+			if (h.kind == Village::House::Corner ? (!supported(0, -1.2, 5.28, 3.48) || !supported(-2.6, 1.2, 2.68, 3.28)) :
+					!supported(0, 0, h.half_x + 0.08, h.half_y + 0.08)) {
+				return false;
+			}
+		}
+	}
+	return std::all_of(layout.links.begin(), layout.links.end(), valid_road);
+}
+
+} // namespace ign

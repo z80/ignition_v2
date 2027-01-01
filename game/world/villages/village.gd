@@ -48,6 +48,7 @@ func setup(new_world: IgnWorldView, new_body: StringName, entry: Dictionary, new
 func _ready() -> void:
 	super()
 	_build_houses()
+	_build_retaining_walls()
 	_steps = [_build_things, _build_lights]
 	if is_cold:
 		_steps.append(_build_winter)
@@ -89,6 +90,27 @@ func _build_houses() -> void:
 			add_child(_sails)
 	for kind: int in by_kind:
 		_add_group(_model(HOUSES[kind]), by_kind[kind], LOOK)
+
+
+## Render and collide with the same terrace face. Original village plans have no walls.
+func _build_retaining_walls() -> void:
+	for wall: Dictionary in plan.get("walls", []):
+		var middle: Vector2 = (wall.a + wall.b) * 0.5
+		var line: Vector2 = wall.b - wall.a
+		var level: float = (wall.bottom + wall.top) * 0.5 - plan.elevation_m
+		var place := Transform3D(Basis(Vector3.UP, -line.angle()), Vector3(middle.x, level, middle.y))
+		var size := Vector3(line.length() + 0.01, wall.top - wall.bottom, 0.38)
+		_add_box(size, place)
+		var block := BoxMesh.new()
+		block.size = size
+		var stone := StandardMaterial3D.new()
+		stone.albedo_color = Color("898277")
+		stone.roughness = 1.0
+		block.material = stone
+		var face := MeshInstance3D.new()
+		face.mesh = block
+		face.transform = place
+		add_child(face)
 
 
 func _build_things() -> void:
