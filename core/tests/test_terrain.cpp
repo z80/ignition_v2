@@ -800,6 +800,129 @@ TEST_CASE("settlement sampling uses radial layer heights and ignores village ear
 	CHECK(after.dry_clearance == before.dry_clearance);
 }
 
+TEST_CASE("settlement roads reject a steep middle even with identical endpoint heights") {
+	Terrain terrain;
+	TerrainLayer level;
+	level.shape = TerrainLayer::Shape::Level;
+	level.height = 30.0;
+	terrain.layers.push_back(level);
+	TerrainStamp site;
+	site.direction = { 1, 0, 0 };
+	ResidentialCluster cluster;
+	cluster.centre = site.direction;
+	cluster.central = true;
+	cluster.blend_width = 8.0;
+	cluster.plan.built = 40.0;
+	cluster.plan.ways.push_back({ { { -10, 0 }, { 10, 0 } }, 1.4 });
+	SettlementLayout layout;
+	SettlementSearch settings;
+	settings.road_earthwork = 0.0;
+	settings.route_attempts = 1;
+	REQUIRE(terrain.connect_cluster(layout, cluster, site, settings));
+	CHECK(layout.clusters.front().streets[0].peak_grade == 0.0);
+	CHECK(layout.clusters.front().streets[0].bends == 0);
+	TerrainLayer bump = level;
+	bump.height = 3.0;
+	bump.mask.axis = site.direction;
+	bump.mask.outside = 0.0;
+	bump.mask.inner_cos = 1.0;
+	bump.mask.outer_cos = std::cos(4.0 / terrain.radius);
+	terrain.layers.push_back(bump);
+	layout = {};
+	CHECK(terrain.cluster_height(cluster, { -10, 0 }) == terrain.cluster_height(cluster, { 10, 0 }));
+	CHECK(terrain.cluster_height(cluster, { 0, 0 }) == doctest::Approx(33.0));
+	CHECK_FALSE(terrain.connect_cluster(layout, cluster, site, settings));
+	CHECK(layout.clusters.empty());
+	settings.route_attempts = 13;
+	REQUIRE(terrain.connect_cluster(layout, cluster, site, settings));
+	CHECK(layout.clusters[0].streets.front().bends > 0);
+}
+
+TEST_CASE("settlement roads use switchbacks before exceptional mountain grades") {
+	Terrain terrain;
+	TerrainLayer hill;
+	hill.shape = TerrainLayer::Shape::Level;
+	hill.mask.axis = { 0, 0, -1 };
+	hill.mask.outside = 0.0;
+	hill.mask.inner_cos = 0.004;
+	hill.mask.outer_cos = -0.004;
+	hill.height = 0.20 * 800.0 / 0.75;
+	terrain.layers.push_back(hill);
+	TerrainStamp site;
+	ResidentialCluster cluster;
+	cluster.central = true;
+	cluster.centre = { 1, 0, 0 };
+	cluster.plan.built = 40;
+	cluster.blend_width = 6;
+	cluster.plan.ways.push_back({ { { -10, 0 }, { 10, 0 } }, 1.4 });
+	SettlementSearch settings;
+	settings.road_earthwork = 0.0;
+	SettlementLayout layout;
+	REQUIRE(terrain.connect_cluster(layout, cluster, site, settings));
+	const auto &street = layout.clusters[0].streets.front();
+	CHECK(street.bends == 2);
+	CHECK(street.length > 26.0);
+	CHECK(street.peak_grade <= 0.15 + 1e-9);
+	layout = {};
+	settings.route_attempts = 1;
+	CHECK_FALSE(terrain.connect_cluster(layout, cluster, site, settings));
+	settings.mountain_roads = true;
+	REQUIRE(terrain.connect_cluster(layout, cluster, site, settings));
+	CHECK(layout.clusters[0].streets.front().peak_grade > 0.15);
+	CHECK(layout.clusters[0].streets.front().peak_grade <= 0.20 + 1e-9);
+	layout = {};
+	terrain.layers[0].height *= 1.2;
+	CHECK_FALSE(terrain.connect_cluster(layout, cluster, site, settings));
+}
+
+TEST_CASE("settlement roads reroute around protected land and never commit a disconnected satellite") {
+	Terrain t;
+	TerrainLayer level;
+	level.shape = TerrainLayer::Shape::Level;
+	level.height = 45.0;
+	t.layers.push_back(level);
+	TerrainStamp site;
+	site.direction = { 1, 0, 0 };
+	SettlementSearch settings;
+	auto main = t.plan_cluster({ t.radius, 0, 120 }, 40, 5, true, 21, 0.0).value();
+	auto next = t.plan_cluster({ t.radius, 0, -120 }, 40, 5, false, 42, 0.0).value();
+	REQUIRE(t.fit_plots(main));
+	REQUIRE(t.fit_plots(next));
+	SettlementLayout layout;
+	REQUIRE(t.connect_cluster(layout, main, site, settings));
+	auto flat = layout;
+	REQUIRE(t.connect_cluster(flat, next, site, settings));
+	REQUIRE(flat.links.size() == 1);
+	CHECK(flat.links.front().bends == 0);
+	CHECK(flat.links.front().length == doctest::Approx(160.0).epsilon(1e-5));
+	TerrainStamp obstacle;
+	obstacle.kind = TerrainStamp::Kind::Flat;
+	obstacle.protected_site = true;
+	obstacle.size = 15.0;
+	obstacle.direction = site.direction;
+	t.stamps.push_back(obstacle);
+	t.finish();
+	settings.route_attempts = 1;
+	CHECK_FALSE(t.connect_cluster(layout, next, site, settings));
+	CHECK(layout.clusters.size() == 1);
+	CHECK(layout.links.empty());
+	CHECK(layout.attempts.link_failures == 1);
+	settings.route_attempts = 13;
+	REQUIRE(t.connect_cluster(layout, next, site, settings));
+	REQUIRE(layout.links.size() == 1);
+	const auto &road = layout.links.front();
+	CHECK(road.from == 0);
+	CHECK(road.to == 1);
+	CHECK(road.bends > 0);
+	for (const auto &p : road.samples) {
+		CHECK((p.direction - site.direction).length() * t.radius > obstacle.size + road.half_width);
+	}
+	auto broken = main;
+	broken.plan.ways.back().points.back().x += 0.25;
+	SettlementLayout empty;
+	CHECK_FALSE(t.connect_cluster(empty, broken, site, settings));
+}
+
 TEST_CASE("multi-elevation settlement fits terraces on a hillside rejected by the old footprint") {
 	Terrain t;
 	TerrainLayer hill;

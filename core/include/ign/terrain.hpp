@@ -143,6 +143,19 @@ struct ResidentialPlot {
 	bool pad = false, ramp = false;
 };
 
+// Road centreline in planet-fixed unit directions and radial elevations (metres).
+// Local profiles correspond to the street ways in order, excluding S2c door paths.
+struct SettlementRoad {
+	struct Sample {
+		Vec3 direction;
+		double elevation;
+	};
+	std::vector<Sample> samples;
+	double length = 0.0, peak_grade = 0.0, half_width = 1.5;
+	int from = -1, to = -1; // For inter-cluster links: cluster indices.
+	int bends = 0;
+};
+
 // A local proposal. Fitted plots belong to the same index as their house and door path.
 struct ResidentialCluster {
 	Vec3 centre; // Unit direction on the planet.
@@ -152,6 +165,7 @@ struct ResidentialCluster {
 	bool central = false;
 	Village plan; // plan.built is the residential radius in metres.
 	std::vector<ResidentialPlot> plots;
+	std::vector<SettlementRoad> streets;
 	double reference_height(const Village::Point &local) const;
 	double smoothing_at(const Village::Point &local) const;
 	double plot_height(const Village::Point &local, double smoothed_height) const;
@@ -161,6 +175,9 @@ struct SettlementSearch {
 	int centre_retries = 4, satellite_attempts = 12, orientations = 3;
 	bool allow_downgrade = true;
 	double gap = 6.0, max_rms = 2.5;
+	int route_attempts = 13;
+	bool mountain_roads = false; // Explicit opt-in to exceptional grades above 15%.
+	double road_earthwork = 0.8; // Maximum vertical adjustment in metres, not a grade allowance.
 	PlotLimits plots;
 };
 
@@ -169,8 +186,10 @@ struct SettlementLayout {
 	int homes = 0, moved_satellites = 0;
 	double centre_shift = 0.0, span = 0.0;
 	std::vector<ResidentialCluster> clusters;
+	std::vector<SettlementRoad> links;
 	struct Diagnostics {
 		int patches = 0, clearance = 0, wet = 0, slope = 0, rough = 0, footprint = 0, foundation = 0;
+		int street_failures = 0, link_failures = 0, route_trials = 0;
 	} attempts;
 };
 
@@ -272,6 +291,10 @@ public:
 	// All-or-nothing: a failed fit leaves the original layout unchanged for the next attempt.
 	bool fit_plots(ResidentialCluster &cluster, const PlotLimits &limits = {}) const;
 	double cluster_height(const ResidentialCluster &cluster, const Village::Point &point) const;
+	// Fit every local street and attach the candidate to an already connected network.
+	// On failure only the diagnostic counters change.
+	bool connect_cluster(SettlementLayout &layout, ResidentialCluster candidate, const TerrainStamp &site,
+			const SettlementSearch &settings, const std::vector<SettlementLayout> &reserved = {}) const;
 	// Plan against this finished terrain and all earlier reservations in the batch.
 	SettlementLayout plan_settlement(const TerrainStamp &site, const SettlementSearch &settings = {},
 			const std::vector<SettlementLayout> &reserved = {}) const;

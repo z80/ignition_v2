@@ -640,12 +640,22 @@ SettlementLayout Terrain::plan_settlement(const TerrainStamp &site, const Settle
 		const auto overlaps = [&](const ResidentialCluster &c) {
 			return distance(c.centre, at) < reach + c.plan.built + c.blend_width;
 		};
+		const auto crosses = [&](const SettlementLayout &other_layout) {
+			for (const auto &road : other_layout.links) {
+				for (const auto &point : road.samples) {
+					if (distance(at, point.direction) < reach + road.half_width + 0.5) {
+						return true;
+					}
+				}
+			}
+			return false;
+		};
 		for (const auto &layout : reserved) {
-			if (std::any_of(layout.clusters.begin(), layout.clusters.end(), overlaps)) {
+			if (std::any_of(layout.clusters.begin(), layout.clusters.end(), overlaps) || crosses(layout)) {
 				return false;
 			}
 		}
-		return std::none_of(result.clusters.begin(), result.clusters.end(), overlaps);
+		return std::none_of(result.clusters.begin(), result.clusters.end(), overlaps) && !crosses(result);
 	};
 	auto &stats = result.attempts;
 	const auto fit = [&](Vec3 at, double size, int homes, int index) {
@@ -675,15 +685,19 @@ SettlementLayout Terrain::plan_settlement(const TerrainStamp &site, const Settle
 			return false;
 		}
 		const double contour = candidate->turn;
+		bool fitted = false;
 		for (int k = 0; k < orientations; ++k) {
 			const double turns[] = { contour, site.turn, contour + pi, contour + pi / 6, contour - pi / 6, contour + pi / 2 };
-			candidate->turn = turns[k];
-			if (fit_plots(*candidate, settings.plots)) {
-				result.clusters.push_back(std::move(*candidate));
-				return true;
+			auto trial = *candidate;
+			trial.turn = turns[k];
+			if (fit_plots(trial, settings.plots)) {
+				fitted = true;
+				if (connect_cluster(result, std::move(trial), site, settings, reserved)) {
+					return true;
+				}
 			}
 		}
-		++stats.foundation;
+		stats.foundation += !fitted;
 		return false;
 	};
 	// Fit the centre once per candidate; retry individual satellites before moving it.
@@ -691,6 +705,7 @@ SettlementLayout Terrain::plan_settlement(const TerrainStamp &site, const Settle
 		const double nominal = std::clamp(16.0 * std::sqrt(std::ceil(double(homes) / count)), 40.0, 124.0);
 		for (int c = 0; c < centres; ++c) {
 			result.clusters.clear();
+			result.links.clear();
 			const Vec3 middle = c == 0 ? origin : offset(origin, phase + c * 2.39996323, (0.20 + 0.35 * c / centres) * site.size);
 			if (c && rule) {
 				const double h = layers_height(middle, 0.0);
@@ -736,6 +751,7 @@ SettlementLayout Terrain::plan_settlement(const TerrainStamp &site, const Settle
 			}
 		}
 		result.clusters.clear();
+		result.links.clear();
 		return false;
 	};
 	for (int category = request.category; category >= 0; --category) {

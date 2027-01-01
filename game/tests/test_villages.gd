@@ -193,16 +193,58 @@ func test_residential_clusters() -> void:
 	check(terrain.plan_cluster(km, MIDDLE.x, MIDDLE.y, 25.0, 28, true, 114).is_empty(), "no partial result for an undersized patch")
 
 
+func _check_road_profile(road: Dictionary, radius: float) -> void:
+	var samples: PackedFloat64Array = road.lat_lon_height
+	check(samples.size() >= 6 and samples.size() % 3 == 0, "complete road samples")
+	var peak := 0.0
+	var length := 0.0
+	for i in range(3, samples.size(), 3):
+		var a := deg_to_rad(samples[i - 3])
+		var b := deg_to_rad(samples[i])
+		var lon := deg_to_rad(samples[i + 1] - samples[i - 2])
+		var run := 2.0 * radius * sqrt(sin((b - a) / 2.0) ** 2 + cos(a) * cos(b) * sin(lon / 2.0) ** 2)
+		check(run > 0.0 and run <= 1.001, "road sample interval")
+		peak = maxf(peak, absf(samples[i + 2] - samples[i - 1]) / run)
+		length += run
+	check_near(peak, road.peak_grade, 0.000001, "grade calculated from exported samples")
+	check_near(length, road.length_m, 0.0001, "road length")
+	check(peak <= 0.150001 and not road.mountain, "ordinary road grade")
+
+
+func _joins_street(cluster: Dictionary, point: PackedFloat64Array) -> bool:
+	for street: Dictionary in cluster.street_profiles:
+		var profile: PackedFloat64Array = street.lat_lon_height
+		for i in [0, profile.size() - 3]:
+			if absf(profile[i] - point[0]) < 1e-8 and absf(profile[i + 1] - point[1]) < 1e-8 and absf(profile[i + 2] - point[2]) < 0.0001:
+				return true
+	return false
+
+
 func test_settlement_cluster_placement() -> void:
 	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
 	var layouts := home.terrain.plan_settlements(home.radius_km, 8)
 	check_equal(layouts.size(), 8, "bounded candidate batch")
 	var occupied := []
+	var links := 0
+	var bent := 0
 	for layout: Dictionary in layouts:
+		check_equal(layout.links.size(), maxi(layout.cluster_count - 1, 0), "one connection per satellite")
+		for i in layout.links.size():
+			var road: Dictionary = layout.links[i]
+			check(road.to_cluster == i + 1 and road.from_cluster >= 0 and road.from_cluster <= i, "attached to the rooted network")
+			_check_road_profile(road, home.radius_km * 1000.0)
+			var points: PackedFloat64Array = road.lat_lon_height
+			check(_joins_street(layout.clusters[road.from_cluster], points.slice(0, 3)), "parent street junction")
+			check(_joins_street(layout.clusters[road.to_cluster], points.slice(points.size() - 3)), "satellite street junction")
+			links += 1
+			bent += int(road.bends > 0)
 		var elevations := []
 		var homes := 0
 		var central := 0
 		for cluster: Dictionary in layout.clusters:
+			check_equal(cluster.street_profiles.size(), cluster.street_count, "every street has a fitted profile")
+			for road: Dictionary in cluster.street_profiles:
+				_check_road_profile(road, home.radius_km * 1000.0)
 			elevations.append(snappedf(cluster.elevation_m, 0.01))
 			central += int(cluster.central)
 			homes += cluster.homes
@@ -218,7 +260,9 @@ func test_settlement_cluster_placement() -> void:
 		if layout.settlement_fixed:
 			check(layout.placed and layout.category == layout.requested_category, "authored category retained")
 			check_near(layout.centre_shift_m, 0.0, 0.0001, "authored centre fixed")
-	check_equal(layouts, home.terrain.plan_settlements(home.radius_km, 8), "repeatable placement")
+	print("S4 inter-cluster links: ", links, ", bent: ", bent)
+	check(links > 0, "sample includes satellite connections")
+	check(layouts == home.terrain.plan_settlements(home.radius_km, 8), "repeatable placement and profiles")
 	var flooded := home.terrain.plan_settlements(home.radius_km, 2, {"water_level_m": 5000.0})
 	for site: Dictionary in flooded:
 		check(not site.placed and site.clusters.is_empty(), "infeasible fixed sites fail without moving")

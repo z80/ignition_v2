@@ -473,6 +473,30 @@ Dictionary IgnTerrainDef::get_village_plan(double size, int64_t seed) {
 	return village_dictionary(ign::plan_village(size, static_cast<uint32_t>(seed)));
 }
 
+static Array road_profiles(const std::vector<ign::SettlementRoad> &roads) {
+	Array rows;
+	for (const auto &road : roads) {
+		Dictionary row;
+		row["from_cluster"] = road.from;
+		row["to_cluster"] = road.to;
+		row["length_m"] = road.length;
+		row["half_width_m"] = road.half_width;
+		row["peak_grade"] = road.peak_grade;
+		row["bends"] = road.bends;
+		row["mountain"] = road.peak_grade > 0.15 + 1e-9;
+		// Double precision keeps the centreline usable across the longitude seam.
+		PackedFloat64Array points;
+		for (const auto &sample : road.samples) {
+			points.push_back(std::asin(std::clamp(sample.direction.y, -1.0, 1.0)) / degree);
+			points.push_back(std::atan2(-sample.direction.z, sample.direction.x) / degree);
+			points.push_back(sample.elevation);
+		}
+		row["lat_lon_height"] = points;
+		rows.push_back(row);
+	}
+	return rows;
+}
+
 static Dictionary cluster_dictionary(const ign::ResidentialCluster &data) {
 	const auto *cluster = &data;
 	const double latitude = std::asin(std::clamp(data.centre.y, -1.0, 1.0)) / degree;
@@ -507,6 +531,7 @@ static Dictionary cluster_dictionary(const ign::ResidentialCluster &data) {
 	out["smoothing"] = cluster->smoothing;
 	out["blend_width_m"] = cluster->blend_width;
 	out["street_count"] = static_cast<int>(cluster->plan.ways.size() - cluster->plan.houses.size());
+	out["street_profiles"] = road_profiles(cluster->streets);
 	PackedFloat64Array widths;
 	for (const auto &way : cluster->plan.ways) {
 		widths.push_back(way.half_width);
@@ -567,6 +592,9 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 	settings.allow_downgrade = options.get("allow_downgrade", settings.allow_downgrade);
 	settings.gap = options.get("gap_m", settings.gap);
 	settings.max_rms = options.get("max_rms_m", settings.max_rms);
+	settings.route_attempts = options.get("route_attempts", settings.route_attempts);
+	settings.mountain_roads = options.get("mountain_roads", settings.mountain_roads);
+	settings.road_earthwork = options.get("road_earthwork_m", settings.road_earthwork);
 	settings.plots.water_level = options.get("water_level_m", settings.plots.water_level);
 	std::vector<ign::TerrainStamp> sites;
 	const auto terrain = to_core(radius_km * 1000.0, nullptr, &sites);
@@ -601,6 +629,10 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 		stats["rough"] = layout.attempts.rough;
 		stats["footprint"] = layout.attempts.footprint;
 		stats["foundation"] = layout.attempts.foundation;
+		stats["street_failures"] = layout.attempts.street_failures;
+		stats["link_failures"] = layout.attempts.link_failures;
+		stats["route_trials"] = layout.attempts.route_trials;
+		entry["links"] = road_profiles(layout.links);
 		entry["attempts"] = stats;
 		Array clusters;
 		for (const auto &cluster : layout.clusters) {
