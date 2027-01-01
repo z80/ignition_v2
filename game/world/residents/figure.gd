@@ -16,6 +16,11 @@ const COATS := {
 	"Imani": ["buttoned", "fur"], "Lotte": ["fluffy", "short"], "Anouk": ["fluffy", "short"],
 }
 const FOX_CUTS := ["quilted", "buttoned", "trimmed"]
+const HAIR_PREVIEWS := {
+	"twins_high": {"who": "Olga", "title": "High twin ponytails"},
+	"twins_low": {"who": "Olga", "title": "Low twin ponytails"},
+	"rear_braids": {"who": "Ada", "title": "Twin rear braids"},
+}
 const FOX_ORIGINAL := {
 	"Pippa": "trimmed", "Sakura": "trimmed", "Rin": "trimmed", "Saki": "trimmed",
 	"Shiori": "buttoned", "Hana": "buttoned", "Nao": "buttoned", "Sumire": "buttoned",
@@ -46,6 +51,8 @@ static func make(who: String, needs_suit: bool, is_hurt := false, is_cold := fal
 		path = get_villager_path(who, is_cold, coat)
 	elif who in ANIMAL_PREVIEW:
 		path = FOLDER + "%s/%s%s.glb" % [ANIMAL_PREVIEW[who], who.to_lower(), _outfit_suffix(who, is_cold, coat)]
+	if not needs_suit and not is_cold and coat in HAIR_PREVIEWS and HAIR_PREVIEWS[coat].who == who:
+		path = path.get_basename() + "_" + coat + ".glb"
 	if not ResourceLoader.exists(path):
 		who = "Lin"
 		path = FOLDER + ("lin_suit.glb" if needs_suit else "lin.glb")
@@ -114,19 +121,22 @@ static func _let_hair_swing(skeleton: Skeleton3D, is_cold := false) -> void:
 		return
 	var springs := SpringBoneSimulator3D.new()
 	springs.name = "Hair"
-	springs.setting_count = 1
-	springs.set_root_bone_name(0, "hair0")
-	springs.set_end_bone_name(0, "hair%d" % last)
-	springs.set_extend_end_bone(0, true)
-	springs.set_end_bone_direction(0, SkeletonModifier3D.BONE_DIRECTION_FROM_PARENT)
-	springs.set_end_bone_length(0, 0.12)
-	springs.set_stiffness(0, 3.6)
-	springs.set_drag(0, 0.42)
-	springs.set_radius(0, 0.03)
-	springs.set_gravity(0, 0.0) # It hangs already, and down is not the same direction everywhere.
+	# Mirrored tails have separate joint chains but share the body colliders.
+	springs.setting_count = 2 if skeleton.find_bone("hairR0") >= 0 else 1
+	for i in springs.setting_count:
+		var prefix := "hair" if i == 0 else "hairR"
+		springs.set_root_bone_name(i, prefix + "0")
+		springs.set_end_bone_name(i, prefix + str(last))
+		springs.set_extend_end_bone(i, true)
+		springs.set_end_bone_direction(i, SkeletonModifier3D.BONE_DIRECTION_FROM_PARENT)
+		springs.set_end_bone_length(i, 0.12)
+		springs.set_stiffness(i, 3.6)
+		springs.set_drag(i, 0.42)
+		springs.set_radius(i, 0.03)
+		springs.set_gravity(i, 0.0) # Down is not the same direction everywhere.
+		springs.set_enable_all_child_collisions(i, true)
 	skeleton.add_child(springs)
 	# It stays outside of back, hips and legs, and of a wide skirt, over which it lies.
-	springs.set_enable_all_child_collisions(0, true)
 	var places := [["chest", Vector3(0.0, 0.03, 0.0), 0.10, 0.24], ["hips", Vector3(0.0, 0.03, 0.0), 0.125, 0.30]]
 	var over_skirt := false
 	var end := 1.0
@@ -152,8 +162,9 @@ static func _let_hair_swing(skeleton: Skeleton3D, is_cold := false) -> void:
 static func ignore_motion_of(figure: Node3D, ground: Node3D) -> void:
 	var springs: SpringBoneSimulator3D = figure.find_child("Hair", true, false)
 	if springs:
-		springs.set_center_from(0, SpringBoneSimulator3D.CENTER_FROM_NODE)
-		springs.set_center_node(0, springs.get_path_to(ground))
+		for i in springs.setting_count:
+			springs.set_center_from(i, SpringBoneSimulator3D.CENTER_FROM_NODE)
+			springs.set_center_node(i, springs.get_path_to(ground))
 
 
 ## Call it after the figure has been put somewhere else.

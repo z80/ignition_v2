@@ -261,11 +261,35 @@ def straight_fall(p, path):
     return smax(section, np.maximum(tip - y, y - 1.265), k=.012)
 
 
+def twin_path(height):
+    """One side, mirrored at the centre of the head. First point is the tie."""
+    if height == 'high':
+        tip = BONES['shinL'][1][1] - .035  # Just below the knee.
+        return [(.196, 1.342, -.100), (.300, 1.246, -.155), (.331, 1.126, -.195),
+                (.322, 1.008, -.222), (.297, .890, -.237), (.266, .772, -.247),
+                (.246, .654, -.265), (.237, .536, -.289), (.234, .436, -.319),
+                (.240, .340, -.344), (.254, tip, -.354)]
+    if height == 'low':
+        tip = BONES['footL'][1][1] + .048  # Just above the shoe in the standing pose.
+        return [(.148, 1.116, -.156), (.206, 1.005, -.220), (.223, .895, -.242),
+                (.215, .785, -.250), (.189, .675, -.263), (.166, .565, -.292),
+                (.158, .455, -.326), (.161, .345, -.350), (.166, .232, -.360),
+                (.176, tip, -.358)]
+    if height == 'rear_braids':
+        # Gather behind each ear, fan over the shoulders, then clear the skirt.
+        return [(.139, 1.112, -.158), (.173, .997, -.207), (.189, .882, -.219),
+                (.182, .767, -.218), (.168, .652, -.239), (.156, .537, -.282),
+                (.146, .422, -.339), (.144, .307, -.362), (.153, .192, -.368)]
+    raise ValueError(height)
+
+
 def hair_path(o):
     """The joints from top to bottom, or nothing for short hair."""
     style = o["style"]
     if style not in HAIR_ENDS:
         return []
+    if o.get('twins'):
+        return twin_path(o['twins'])
     end = HAIR_ENDS[style] + o.get("hair_length", (sum(map(ord, o["name"])) % 5 - 2)*.012)
     if style == 'waist' and 'hair_length' not in o:
         _, end = straight_landmarks()
@@ -304,7 +328,7 @@ def along(path, t):
     return np.array([np.interp(x, np.arange(len(path)), path[:, i]) for i in range(3)])
 
 
-def woven_braid(path):
+def woven_braid(path, scale=1.0, mirrored=False):
     """Three interleaved locks, following the same centreline and tie as the original."""
     segments = []
     crossings = 21
@@ -313,7 +337,7 @@ def woven_braid(path):
         for t in np.linspace(0, 1, crossings*4 + 1):
             centre = along(path, .955*t)
             turn = t*crossings*np.pi/3 + .085*np.sin(11*t) + lock*2*np.pi/3
-            width = (.061 - .018*.88*t)*1.83*(.85 - .20*t)
+            width = (.061 - .018*.88*t)*1.83*(.85 - .20*t)*scale
             gather = np.clip((t - .91)/.09, 0, 1)**1.5
             width *= 1 - .47*gather
             point = centre + width*V(.56*np.sin(turn), 0, .31*np.sin(2*turn))
@@ -323,16 +347,20 @@ def woven_braid(path):
             segments.append((a, b, r, s, lock))
     knot = along(path, .955)
     for lock, (side, length, depth) in enumerate([(-.026, .065, .004), (.004, .081, -.008), (.025, .055, .003)]):
-        mid = knot + V(side*.56, -.029, depth)
-        segments.append((knot, mid, .019, .016, lock))
-        segments.append((mid, knot + V(side, -length, depth), .016, .004, lock))
+        mid = knot + V(side*.56, -.029, depth)*scale
+        segments.append((knot, mid, .019*scale, .016*scale, lock))
+        segments.append((mid, knot + V(side, -length, depth)*scale, .016*scale, .004*scale, lock))
+
+    reach_x = max(abs(point[0]) for point in path) + .15
 
     def strands(p):
         # Evaluate only in each segment's neighbourhood; keep separate distances for shading.
         flat = p.reshape(-1, 3)
-        bounds = (np.abs(flat[:, 0]) < .15) & (flat[:, 2] < -.06) & (flat[:, 1] < 1.19)
+        bounds = (np.abs(flat[:, 0]) < reach_x) & (flat[:, 2] < -.06) & (flat[:, 1] < 1.19)
         near = np.flatnonzero(bounds)
         vertices = flat[near]
+        if mirrored:
+            vertices[:, 0] = np.abs(vertices[:, 0])
         # Flatten the plait along its curved back without flattening the loose tuft.
         y = vertices[:, 1]
         centre = np.interp(-y, -np.array(path)[:, 1], np.array(path)[:, 2])
@@ -395,6 +423,12 @@ class Person:
         self.hair_bones = [f"hair{i}" for i in range(len(path) - 1)]
         for i, bone in enumerate(self.hair_bones):
             self.bones[bone] = ("head" if i == 0 else f"hair{i - 1}", path[i], path[i + 1])
+        if path and o.get('twins'):
+            mirrored = np.array(path)*V(-1, 1, 1)
+            self.other_hair = [f'hairR{i}' for i in range(len(path) - 1)]
+            for i, bone in enumerate(self.other_hair):
+                parent = 'head' if i == 0 else self.other_hair[i - 1]
+                self.bones[bone] = (parent, mirrored[i], mirrored[i + 1])
         if o.get('animal'):
             self.animal = ANIMAL_SHAPES[o['animal']]
             sx, sy, sz = self.animal['scale']
@@ -628,15 +662,25 @@ class Person:
             weights = self.weigh_hair(v)
             # A flat depth cutoff pins the inner arc to the head as the tail widens.
             # Only anchor the scalp itself; blend through the 20 mm smooth join.
-            free = np.clip(ponytail_scalp(v)/.020, 0, 1)
+            scalp = shell(v, .022, .100, -.05) if style == 'braid' else ponytail_scalp(v)
+            free = np.clip(scalp/.020, 0, 1)
             free = free*free*(3 - 2*free)
             # Keep the existing temple attachment above the front locks.
             free[(v[:, 2] > -.045) & (v[:, 1] > 1.0)] = 0
             weights *= free[:, None]
             weights[:, 0] += 1 - free
+            if o.get('twins'):
+                # Both scalp and front locks retain their head/chest weights.
+                # The two rear sections share no moving joints.
+                other = v[:, 0] < 0
+                right = weights[:, 1:-1]*other[:, None]
+                weights[other, 1:-1] = 0
+                weights = np.column_stack((weights, right))
             return weights
 
-        strands = woven_braid(self.hair) if style == 'braid' else None
+        twin_braids = o.get('twins') == 'rear_braids'
+        braid_scale = .70 if twin_braids else 1.0
+        strands = woven_braid(self.hair, braid_scale, twin_braids) if style == 'braid' else None
 
         def braid_colour(vertices, normals):
             distances = strands(vertices)
@@ -706,10 +750,18 @@ class Person:
                 return d
             if style == "ponytail":
                 d = ponytail_scalp(p)
-                pts = [V(0, hc + .16, -.20)] + [along(self.hair, t) for t in np.linspace(0, 1, 11)]
-                thick = [.047, .069, .087, .102, .109, .106, .099, .089, .076, .061, .040, .012]
-                for i in range(11):
-                    d = smin(d, cap(p, pts[i], pts[i + 1], thick[i], thick[i + 1]), k=.02)
+                if o.get('twins'):
+                    q = p.copy()
+                    q[..., 0] = np.abs(q[..., 0])
+                    pts = [V(*self.hair[0])*.94 + V(0, .073, .028)] + self.hair
+                    thick = np.interp(np.linspace(0, 1, len(pts)), [0, .11, .29, .48, .77, 1],
+                                      [.040, .043, .072, .079, .055, .009])
+                else:
+                    q = p
+                    pts = [V(0, hc + .16, -.20)] + [along(self.hair, t) for t in np.linspace(0, 1, 11)]
+                    thick = [.047, .069, .087, .102, .109, .106, .099, .089, .076, .061, .040, .012]
+                for i in range(len(pts) - 1):
+                    d = smin(d, cap(q, pts[i], pts[i + 1], thick[i], thick[i + 1]), k=.02)
                 for i, x in enumerate(np.linspace(-.12, .10, 5)):
                     d = smin(d, cap(p, (.10, hc + .205, .080), (x, hc + .135 - .04*i*0 - abs(x)*.25, .188 - x*x*2.5), .036, .016), k=.015)
                 return d
@@ -754,7 +806,11 @@ class Person:
                 d = shell(p, .022, .100, -.05)
                 for s in (1, -1):
                     d = smin(d, cap(p, (s*.03, hc + .205, .110), (s*.170, hc + .085, .105), .036, .022), k=.02)
-                    d = smin(d, cap(p, (s*.16, hc + .02, -.10), (0, hc - .10, -.205), .055, .046), k=.04)
+                    if twin_braids:
+                        root = V(*self.hair[0])*V(s, 1, 1)
+                        d = smin(d, cap(p, (s*.16, hc + .02, -.10), root, .055, .046), k=.04)
+                    else:
+                        d = smin(d, cap(p, (s*.16, hc + .02, -.10), (0, hc - .10, -.205), .055, .046), k=.04)
                 return smin(d, smin(*strands(p), k=.006), k=.014)
             if style == "mane":
                 # Curls all the way down, wide at the shoulders.
@@ -798,14 +854,23 @@ class Person:
             colour = straight_colour(hair, self.hair) if style == 'waist' else hair
             if strands:
                 colour = braid_colour
-            weigh = weigh_ponytail if style == 'ponytail' else self.weigh_hair
-            self.add(long_hair, (-.33, lowest, -.56), (.33, hc + .37, .30), .0095, colour, ["head"] + self.hair_bones + ["chest"], .6, weigh)
+            weigh = weigh_ponytail if style == 'ponytail' or twin_braids else self.weigh_hair
+            span = .445 if style == 'ponytail' and o.get('twins') else .33
+            bones = ['head'] + self.hair_bones + ['chest']
+            if o.get('twins'):
+                bones += self.other_hair
+            self.add(long_hair, (-span, lowest, -.56), (span, hc + .37, .30), .0095, colour, bones, .6, weigh)
         else:
             self.add(hair_fn, (-.33, hc - .36, -.44), (.33, hc + .37, .30), .0095, hair, ["head"], .75)
         if style == "braid":
             knot = along(self.hair, .955)
-            tie = V(.034, .015, .029)
-            self.add(lambda p: ell(p, knot, tie), knot - .06, knot + .06, .0055, srgb(o["accent"]), [self.hair_bones[-1]], .4)
+            tie = V(.034, .015, .029)*braid_scale
+            ties = [(knot, self.hair_bones[-1])]
+            if twin_braids:
+                ties.append((knot*V(-1, 1, 1), self.other_hair[-1]))
+            for centre, bone in ties:
+                self.add(lambda p, c=centre: ell(p, c, tie), centre - .06, centre + .06,
+                         .0055*braid_scale, srgb(o['accent']), [bone], .4)
         if style == "two_buns":
             def bands(p):
                 out = []
@@ -819,7 +884,22 @@ class Person:
         if style == "bun":
             self.add(lambda p: cap(p, (-.13, bun_y - .035, -.060), (.115, bun_y + .045, -.090), .0075), (-.16, hc + .2, -.12), (.15, hc + .35, -.03), .0045,
                      lambda p, n: np.where((p[:, :1] > .092), srgb("#e58a8a"), np.where(p[:, :1] < -.115, srgb("#e8cfa0"), srgb("#f0b323"))), ["head"], .15)
-        if style == "ponytail":
+        if style == 'ponytail' and o.get('twins'):
+            centre = V(*self.hair[0])
+            axis = V(*self.hair[1]) - centre
+            axis /= np.linalg.norm(axis)
+
+            def ties(p):
+                q = p.copy()
+                q[..., 0] = np.abs(q[..., 0])
+                q -= centre
+                along_tie = q @ axis
+                radial = np.linalg.norm(q - along_tie[..., None]*axis, axis=-1)
+                return np.hypot(radial - .049, along_tie) - .015
+
+            self.add(ties, (-.29, centre[1] - .08, centre[2] - .08),
+                     (.29, centre[1] + .08, centre[2] + .08), .0055, srgb(o['accent']), ['head'], .4)
+        elif style == "ponytail":
             self.add(lambda p: np.hypot(np.hypot(p[..., 0], p[..., 1] - hc - .165) - .046, p[..., 2] + .222) - .014, (-.08, hc + .08, -.26), (.08, hc + .25, -.18), .0055, srgb(o.get("accent", "#d04a6a")), ["head"])
 
         if o.get("hat") and not o.get("suit"):
@@ -1920,7 +2000,7 @@ def cheer(k):
     return pose, (0, .13*up - .035*bent, 0)
 
 
-def look_up(k, ponytail=False):
+def look_up(k, ponytail=False, twins=False):
     """Follows a rocket with the eyes, one hand above them."""
     s = np.sin(2*np.pi*k)
     pitch = -24 - 2*s
@@ -1928,10 +2008,15 @@ def look_up(k, ponytail=False):
         **DOWN_R, "spine": [(X, -4)], "chest": [(X, -6 + s)], "head": [(X, pitch), (Y_, 4*s)],
         "upperarmL": [(X, -52), (Z, 34)], "forearmL": [(X, -30), (Z, 118)],
     }
-    if ponytail:
+    if ponytail or twins:
         # The tie moves with the head, but the high-rooted tail should hang
         # relative to the chest instead of swinging forward through the hips.
-        pose['hair0'] = [(X, -pitch)]
+        # The nape drops when looking up. Sweep the ankle-length pair farther
+        # back in this pose so the tips clear the floor.
+        lift = -pitch * (1.8 if twins == 'low' else 1.0)
+        pose['hair0'] = [(X, lift)]
+        if twins:
+            pose['hairR0'] = [(X, lift)]
     return pose, (0, .002*s, 0)
 
 
@@ -2297,7 +2382,7 @@ def animation_clips(look, style, vertices):
         "fall": (1.2, [fall(k / 8) for k in range(9)]),
         "wave": (1.6, [wave_(k / 16) for k in range(17)]),
         "cheer": (0.7, [cheer(k / 14) for k in range(15)]),
-        "look_up": (3.0, [look_up(k / 12, look['style'] == 'ponytail') for k in range(13)]),
+        "look_up": (3.0, [look_up(k / 12, look['style'] == 'ponytail', look.get('twins')) for k in range(13)]),
         "brace": (0.5, [brace(k / 8) for k in range(9)]),
         "tumble": (0.8, [tumble(k / 12) for k in range(13)]),
         "lie": (2.4, [lie(k / 12) for k in range(13)]),
@@ -2509,12 +2594,18 @@ def resident_tasks(folder):
     for look, style in zip(CAST, STYLES):
         for suffix in ("", "_suit"):
             tasks.append((look, style, suffix, 21000 if look["sex"] == "f" and not suffix else 18000, folder / f"{look['name'].lower()}{suffix}.glb"))
+        if look['name'] == 'Ada':
+            tasks.append((dict(look, twins='rear_braids'), style, '', 21000, folder / 'ada_rear_braids.glb'))
     tasks.append((GUEST, {"sway": 1.6, "swing": 15, "lean": 1, "nod": -2}, "", 20000, folder / "braun.glb"))
     for number, look in enumerate(CROWD + more_people(22)):
         style = STYLES[number*2 % 6 + (1 if look["sex"] == "f" else 0)]
         # The first ones can be asked to fly.
         for suffix in ("", "_suit") if number < len(CROWD) else ("",):
             tasks.append((look, style, suffix, 4300 if look["sex"] == "f" and not suffix else 3600, folder / "crowd" / f"{look['name'].lower()}{suffix}.glb"))
+        if look['name'] == 'Olga':
+            for height in ('high', 'low'):
+                file = folder / 'crowd' / f'olga_twins_{height}.glb'
+                tasks.append((dict(look, twins=height), style, '', 12000, file))
     (folder / "village").mkdir(exist_ok=True)
     for number, look in enumerate(VILLAGERS):
         style = STYLES[number*2 % 6 + (1 if look["sex"] == "f" else 0)]

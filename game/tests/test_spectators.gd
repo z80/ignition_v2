@@ -603,6 +603,37 @@ func test_long_hair() -> void:
 	check(ends.min() > 0.12 and ends.min() < 0.24, "the longest at the lower leg: %.2f m" % ends.min())
 
 
+func test_twin_ponytails_and_braids() -> void:
+	for style: String in Figure.HAIR_PREVIEWS:
+		var who: String = Figure.HAIR_PREVIEWS[style].who
+		var model := Figure.make(who, false, false, false, style)
+		tree.root.add_child(model)
+		var rig: Skeleton3D = model.find_child("Skeleton3D")
+		var hair: SpringBoneSimulator3D = rig.find_child("Hair", true, false)
+		check_equal(hair.setting_count, 2, style + ": independent springs")
+		var player := Figure.get_player(model)
+		for i in 2:
+			var prefix := "hair" if i == 0 else "hairR"
+			var root := rig.find_bone(prefix + "0")
+			check_equal(hair.get_root_bone_name(i), prefix + "0", style + ": separate tie")
+			check_equal(rig.get_bone_parent(root), rig.find_bone("head"), style + ": follows head")
+			var last := rig.find_bone(hair.get_end_bone_name(i))
+			for motion in [&"idle", &"walk", &"run", &"look_up", &"wave", &"fall"]:
+				player.play(motion, 0.0)
+				player.seek(player.current_animation_length * 0.25, true)
+				var tip := rig.get_bone_global_pose(last).origin
+				check(tip.is_finite(), style + ": " + motion)
+				if motion == &"look_up":
+					check(tip.z < -0.20, style + ": stays behind waist")
+		model.free()
+		var original := Figure.make(who, false)
+		check_equal(original.scene_file_path.get_file(), who.to_lower() + ".glb", who + ": ordinary outfit unchanged")
+		original.free()
+		var suited := Figure.make(who, true, false, false, style)
+		check(suited.find_child("Hair", true, false) == null, who + ": no hanging hair in a helmet")
+		suited.free()
+
+
 ## Check the animated chain before the springs add motion: a high tie should not
 ## rotate the lower tail into the waist as the wearer tracks a launch.
 func test_ponytail_look_up() -> void:

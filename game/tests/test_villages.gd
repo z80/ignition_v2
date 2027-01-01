@@ -531,7 +531,10 @@ func test_parade_coats() -> void:
 	var paths := {}
 	for person in parade.people:
 		paths[person._figure.scene_file_path] = true
-	check_equal(paths.size(), 90, "every parade outfit has its own model")
+	check_equal(paths.size(), 90 + Figure.HAIR_PREVIEWS.size(), "every parade outfit has its own model")
+	for style: String in ["twins_high", "twins_low"]:
+		check(paths.has(Figure.FOLDER + "crowd/olga_%s.glb" % style), "parade includes " + style)
+	check(paths.has(Figure.FOLDER + "ada_rear_braids.glb"), "parade includes Ada with twin rear braids")
 	for who: String in ["Lotte", "Anouk"]:
 		check(paths.has(Figure.get_villager_path(who, true, "short")), "short coat for " + who)
 		check(paths.has(Figure.get_villager_path(who, true)), "original coat kept for " + who)

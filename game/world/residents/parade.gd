@@ -49,6 +49,9 @@ func _populate(foxes_only: bool) -> void:
 				_add_variant(who, false, true, coat)
 		elif who in Agency.PEOPLE or who in Figure.CROWD.slice(0, Figure.VOLUNTEERS):
 			_add_variant(who, true)
+	if not animal_preview:
+		for style: String in Figure.HAIR_PREVIEWS:
+			_add_variant(Figure.HAIR_PREVIEWS[style].who, false, false, style)
 	_roster.set_item_text(0, "All %d variants" % people.size())
 	# Give the first walkers a head start instead of waiting for every initial idle.
 	for tick in 30:
@@ -72,6 +75,8 @@ func _add_variant(who: String, suited := false, winter := false, coat := "") -> 
 		outfit = "Winter · " + String({"short": "Short coat", "fur": "Fur front"}.get(coat, coat.capitalize()))
 	if coat == "quilted":
 		outfit = "Winter · Fur coat"
+	if coat in Figure.HAIR_PREVIEWS:
+		outfit = Figure.HAIR_PREVIEWS[coat].title
 	_roster.add_item("%s  /  %s" % [title, outfit])
 	people.append(person)
 

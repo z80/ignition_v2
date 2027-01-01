@@ -2023,7 +2023,7 @@ Belts, stripes and badges are thin shapes of their own. That keeps their borders
 
 **Animal preview.** Run `world/residents/fox_preview.tscn` with F6. It starts with 14 foxes in summer and winter clothes (52 models). Every female winter villager wears either a full fur coat or one with fur trim. Each of the 12 fox women has three winter options: full fur, a short buttoned coat with fur collar, cuffs and hem, and a short coat with additional vertical fur trim. The full fur option retains the internal `quilted` key for stable model paths and village rotation. Sakura keeps her large round hat; the others wear full-size pompom hats. In a winter fox village four women wear each of the three outfit groups. The village seed determines the rotation; identities do not change. Akane has ginger waves, Shiori white hair with a fringe, Aoi a blue ponytail and Sakura a pink braid. Ren and Haru have short hair and ginger and white tails respectively. Hana, Rin, Kaede, Hina, Nao, Saki, Koharu and Sumire complete the roster, bringing it to 12 women and two men. Tail and tip colours are independent of hair colour. Everyone wears trousers, boots and fluffy leg warmers in both seasons. Switch off *Foxes only* to include Mina and Kaito (cats) and Yuna and Daichi (wolves). The preview shows Japanese given names while keeping existing model IDs stable. Only fox appearances can be enabled in villages. Cats and wolves remain preview-only. The agency, launch crowd and ordinary parade are unchanged.
 
-**Review in motion.** Run `world/residents/parade.tscn` with F6 to see all 90 variants together: 55 residents in everyday clothes, 18 in suits and 17 in winter clothes. They use the regular crowd behaviour. Click to follow, right-drag to orbit, use the wheel to zoom, O to compare outfits and Space to pause. Home restores the overview.
+**Review in motion.** Run `world/residents/parade.tscn` with F6 to see the 90 regular variants (55 everyday, 18 suits and 17 winter outfits) plus hairstyle previews. They use the regular crowd behaviour. Click to follow, right-drag to orbit, use the wheel to zoom, O to compare outfits and Space to pause. Home restores the overview.
 
 These are observations from looking at the generated residents. Unless marked **implemented**, the ideas below are proposals, not changes to the style rules. Keep the large heads and small bodies as the starting point. Try one change at a time.
 
@@ -2074,6 +2074,21 @@ These are observations from looking at the generated residents. Unless marked **
 **Rollout and verification.** Only skinning data changed across 17 outfits for Olga, Lena, Lotte, Aoi, Hina and Koharu. Resting geometry, skeletons and animation clips were unchanged. In sampled frames of Aoi’s walk and run with Godot’s hair springs enabled, the maximum stretch of mesh edges in the affected area fell from 32.9% to 1.5% while walking and from 92.6% to 2.4% while running. `test_ponytail_weights` checks all six characters for stray non-hair weights below the nape. It passed alongside `test_long_hair` and `test_figures` (624 checks in total).
 
 **How to check a change.** Reproduce the issue in the relevant parade or in play. Compare the same pose and camera angle before and after, then watch the character walk and turn. Check other outfits that share the style, including helmets, winter collars, hats, ears and tails where applicable. Keep the helmet clearance rule above. Review one change at a time.
+
+**Additional hairstyles (H2–H9).** Add variants, not replacements. Compare each new style on one existing resident in the parade before deciding where to use it. Preview entries are not new residents, volunteers or village selections.
+
+| Stage | Style | First design |
+|---|---|---|
+| H2 | Twin ponytails | Preview on Olga: the high pair starts above the ears and ends just below the knees. The low pair starts near the nape and reaches just above the shoes when standing. Each tail fans out and moves independently behind its shoulder. |
+| H3 | Twin rear braids | Preview on Ada: two independently swinging braids start behind the ears and taper to mid-calf. Each uses 70% of the single braid’s weave width, with its own tie and tuft. The original braid and helmet bun are unchanged. |
+| H4 | Twin front braids | Route both over the shoulders towards the waist, without extra long front locks. |
+| H5 | Loose hair over both shoulders | Keep roughly 60% behind and 20% on each side in front. Try straight first, then waves. |
+| H6 | Side braid | Gather at the nape, carry one braid forward and leave a smaller opposite lock. Mirror left/right. |
+| H7 | Side-swept loose hair | Side part, most hair over one shoulder, smaller rear section. |
+| H8 | Half-up, half-down | Small high ponytail over a loose lower layer; optional ribbon. |
+| H9 | Twin buns with loose hair | Two small upper buns above a long loose back. |
+
+Redistribute the hair volume rather than doubling it. Give separate hanging sections independent movement; keep front sections close to the chest. Review front, side and back at rest and during walking, running, looking up, waving and falling. Before wider use, check winter hats and collars, fox ears and tails, and compact helmet substitutions. Minor hair–tail overlap is acceptable.
 
 ##### Spectators
 
