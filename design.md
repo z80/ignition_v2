@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 68**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 70**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -927,7 +927,7 @@ Before shipping changed terrain, check saved landed craft and engine craters at 
 
 #### Phobos and Deimos
 
-**P1–P2 implemented · P3–P7 proposed. Next: P3.1 — Stickney.** Work on the small Solar System first. Leave the real-size system unchanged and keep testing it. Build both moons together, then develop Phobos first. The aim is to recognise each moon by its outline from orbit and to find a reason to explore it after landing. Exaggerate what makes it distinctive, not every detail.
+**P1–P3 implemented · P4–P7 proposed. Next: P4.1 — the Ivory Plains, Swift and Voltaire.** Work on the small Solar System first. Leave the real-size system unchanged and keep testing it. Build both moons together, then develop Phobos first. The aim is to recognise each moon by its outline from orbit and to find a reason to explore it after landing. Exaggerate what makes it distinctive, not every detail.
 
 **P1 values and P2 shape targets.** Keep the approximate relative sizes and orbital distances, but enlarge both moons to make room for landscapes and give them enough gravity for encounters. The dimensions are full extents, not semi-axes. Periods, escape speeds and spheres of influence are estimates from the current game model, not flight tests. Recalculate them if the inputs change.
 
@@ -984,11 +984,26 @@ Before shipping changed terrain, check saved landed craft and engine craters at 
 
 ##### P3. Phobos — the fractured moon
 
-- [ ] **P3.1** Place Stickney on the Mars-facing side. Try a basin about 4 km across with a broken rim, terraces and a smaller crater inside. Choose a viewpoint on the floor where the broken rim frames Mars. Check the rim, floor and approach against the terrain mesh.
-- [ ] **P3.2** Add the Claw Marks: long, nearly parallel grooves that cross or fade under debris. Try the existing `IgnTerrainPath` first; add a fracture profile only if it is needed. Keep a quieter Rubble Sea nearby for landing.
-- [ ] **P3.3** Compare dark graphite and rusty brown rock, pale fresh exposures and coarse rubble under low and high sunlight. Keep the main grooves readable from orbit and the landing area clear of large hazards.
+- [x] **P3.1** Place Stickney on the Mars-facing side. Try a basin about 4 km across with a broken rim, terraces and a smaller crater inside. Choose a viewpoint on the floor where the broken rim frames Mars. Check the rim, floor and approach against the terrain mesh.
+- [x] **P3.2** Add the Claw Marks: long, nearly parallel grooves that cross or fade under debris. Try the existing `IgnTerrainPath` first; add a fracture profile only if it is needed. Keep a quieter Rubble Sea nearby for landing.
+- [x] **P3.3** Compare dark graphite and rusty brown rock, pale fresh exposures and coarse rubble under low and high sunlight. Keep the main grooves readable from orbit and the landing area clear of large hazards.
 
-**Review:** show the crater and grooves from orbit, a low pass along a trench, and Mars framed by the rim from the floor. Pick the strongest composition that still leaves a practical route down.
+**Initial P3 review — selected the middle row for depth and palette.** This comparison predates the rim revision. Left to right: lower and higher sunlight from the same orbital camera, then Mars from 1.7 m above the floor. The shallow graphite version (798 m) lost the rim under high sun. In the deepest, rustier version (1,368 m) the rim hid too much of Mars. At 1,140 m below the original centre surface, the pale broken ridge just overlaps the planet, and the rusty fines separate the graphite rock and exposed walls. These are game-scale choices, not measured topography.
+
+![Stickney depth and palette comparison: shallow graphite, selected mixed rock, deep rust](docs/images/phobos-profiles-p3.jpg)
+
+**Stickney rim revision.** The first rim looked like a raised arena. Keep the 1,140 m centre excavation but cut the bowl into the local slope instead of building up the low flank. The nominal added lip is 7.5% of depth, down from 22%; only short, displaced shelves survive. The north route and secondary impact remain. [Before and after](docs/images/stickney-before-after.jpg) · [Six orbital angles and lighting checks](docs/images/stickney-rim-p3.jpg) · [Original P3 views](docs/images/phobos-p3.jpg).
+
+At 6° S, 78° W the west rim is now 696 m above the floor instead of 1,098 m. Across 72 radial profiles, sampled every 20 m from 600 to 2,700 m out, the 95th percentile of absolute radial slopes fell from 58.9° to 43.9°. Some local scarps remain steep. The route from the Rubble Sea is unchanged.
+
+**Explore in the small system.** In Explorer hold Shift and press **6** for the orbital view, **7** for a 98 m pass along the middle trench, **8** for the Rubble Sea approach or **9** to look up at Mars from Stickney. Below: the orbital view at two sun angles, trench and approach, then the inner impact and the view from the floor.
+
+![Phobos in Godot: Claw Marks, Rubble Sea, revised Stickney and Mars](docs/images/phobos-refined-p3.jpg)
+
+- Stickney is centred at **6° S, 52° W**. The new `Terraced Crater` stamp has a nominal 2 km radius, slumped benches, a broken lip and an open sector pointing north at zero turn. A separate 300 m radius impact lies west of the viewpoint. Five `IgnTerrainPath` rifts run east, tapering out in places under debris. The existing rift profile worked with shorter-scale wall noise on small bodies. Two later impacts interrupt a bank.
+- Land at **25° N, 52° W**. The Rubble Sea has a level, rock-free central radius of about 180 m. Head south along 52° W through the gap, not over the terraces. Sampling every 0.1° gave a 2,438 m route, a 647 m drop and a steepest sampled grade of 28.1°. The walker stood at the landing site, partway down and on the floor. Robin settled in a 15 m drop with legs deployed. This is not an end-to-end traverse or a transfer from Mars.
+- **Initial P3 checks.** All 160 core tests passed, including a regression for a near-centre terrain chunk that could stall the orbital view. Godot checked both systems, the shortcuts, all five trench depths and the descent. Map positions, ground queries and Jolt collision agreed at six new sites (bed, inner impact, rim, ramp, landing site and trench) within the 25 cm collision tolerance.
+- **Repeat.** Run `tools/review_phobos.gd` with Forward+ at 1280 × 720 and a fresh image name after `--`. Append `profiles` for the three variants with the current rim, `rim` for six orbital views, or run headless with `-- survey` for the route and slope measurements.
 
 ##### P4. Deimos — the dust-covered moon
 

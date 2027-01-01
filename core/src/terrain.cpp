@@ -12,6 +12,7 @@ namespace ign {
 namespace {
 
 using Kind = TerrainStamp::Kind;
+constexpr double max_crater_lip = 0.16; // Fraction of the excavation depth for a terraced crater.
 
 double smooth(double from, double to, double x) {
 	const double t = std::clamp((x - from) / (to - from), 0.0, 1.0);
@@ -35,6 +36,8 @@ double reach_of(const TerrainStamp &s) {
 	switch (s.kind) {
 		case Kind::Crater:
 			return 2.0 * s.size;
+		case Kind::TerracedCrater:
+			return 1.35 * s.size;
 		case Kind::Cave:
 			return 1.2 * std::clamp(s.size, Cave::min_size, Cave::max_size) + 32.0;
 		case Kind::Arch:
@@ -1163,13 +1166,15 @@ double Terrain::path_cut(const Region &region, const Vec3 &surface) const {
 			continue;
 		}
 		// Body-fixed noise runs through bends without restarting at each control point.
-		const double drift = broken(surface / 5400.0, s.seed + 7u);
-		const double cracks = broken(surface / 1900.0, s.seed);
+		// Keep the wall fractures smaller than a moon rather than kilometres apart.
+		const Vec3 pattern = surface * std::max(1.0, 30000.0 / radius);
+		const double drift = broken(pattern / 5400.0, s.seed + 7u);
+		const double cracks = broken(pattern / 1900.0, s.seed);
 		const double warp = std::tanh(2.8 * drift + 1.4 * cracks);
 		const double collapse = smooth(0.06, 0.36, cracks);
 		const double x = d / (width * (1.0 + s.roughness * (0.36 * warp + 0.36 * collapse)));
 		if (x < 1.0) {
-			const double uneven = std::clamp(2.2 * broken(surface / 1500.0, s.seed + 4u), -1.0, 1.0);
+			const double uneven = std::clamp(2.2 * broken(pattern / 1500.0, s.seed + 4u), -1.0, 1.0);
 			const double depth = std::min(0.72 * width, mix(s.a.depth, s.b.depth, t));
 			cut = std::max(cut, depth * canyon_wall(x, s.roughness * uneven));
 		}
@@ -1248,6 +1253,12 @@ void Terrain::finish(std::vector<SettlementAttempt> *trace, std::vector<TerrainS
 	for (const Region::Placed &placed : prepared) {
 		const TerrainStamp &s = placed.stamp;
 		const double base = placed.base;
+		if (s.kind == Kind::TerracedCrater && s.height >= 0.0) {
+			// The bed is relative to the centre, not excavated below the lowest point on the body.
+			up = std::max(up, std::max(base - high, 0.0) + max_crater_lip * s.height);
+			down = std::max(down, low - base + 1.05 * s.height);
+			continue;
+		}
 		const double more = is_three_dimensional(s.kind) ? reach_of(s) : std::abs(s.height) * (1.0 + s.roughness);
 		up = std::max(up, std::max(base - high, 0.0) + more);
 		down = std::max(down, std::max(low - base, 0.0) + more);
@@ -1399,8 +1410,9 @@ Terrain::Region Terrain::collect(const Vec3 &center, double reach, double detail
 	region.detail = detail;
 	const double distance = center.length();
 	const Vec3 on_ground = center.normalized() * radius;
-	// On the ground, the region is at most this wide.
-	const double wide = distance > reach ? reach * std::max(radius / (distance - reach), 1.0) : 2.0 * radius;
+	// A cliff chunk can almost touch the centre. Never search scatter cells beyond
+	// the maximum chord, even when the projection scale tends to infinity.
+	const double wide = distance > reach ? std::min(2.0 * radius, reach * std::max(radius / (distance - reach), 1.0)) : 2.0 * radius;
 	if (settlements) {
 		collect_settlements(region, on_ground, wide);
 	}
@@ -1526,6 +1538,35 @@ double Terrain::value(const Region &region, const Vec3 &p) const {
 					u *= 1.0 + s.roughness * 0.5 * noise(on_ground * (1.3 / s.size), s.seed) * std::max(1.0 - 0.5 * u, 0.0);
 				}
 				f -= s.height * crater(u);
+			} break;
+			case Kind::TerracedCrater: {
+				// Cut into the local flank, not a raised platform at the centre's elevation.
+				// Broad slumps distort the bowl; finer fractures only roughen the low lip.
+				const Vec3 at = beside / s.size;
+				const double slump = s.roughness * noise(at * 1.65, s.seed + 4u);
+				const double x = u + 0.12 * slump * smooth(0.20, 0.65, u);
+				// Preserve short shelves on opposite sides of displaced rock masses, never whole rings.
+				const double block = s.roughness * noise(at * 3.1, s.seed + 5u);
+				const double shelf = smooth(0.08, 0.34, block) * smooth(0.36, 0.51, x) * smooth(0.72, 0.51, x)
+						- smooth(-0.08, -0.34, block) * smooth(0.52, 0.73, x) * smooth(0.88, 0.73, x);
+				const double rise = smooth(0.24, 1.04, x + 0.06 * shelf);
+				const double crest = smooth(0.69, 0.99, x) * smooth(1.35, 0.99, u);
+				const double fault = s.roughness * broken(at * 3.5, s.seed);
+				const double lip = std::clamp(0.075 + 0.12 * fault - 0.10 * slump, 0.0, max_crater_lip);
+				const double datum = r - radius - placed.base;
+				const double floor = datum + s.height * (1.0 + 0.011 * s.roughness * broken(at * 19.0, s.seed + 1u));
+				// Excavate through high ground on the uphill side instead of reproducing
+				// the original ridge inside the bowl. Never fill the low side to match it.
+				const double high_ground = std::max(0.0, datum - f);
+				const double flank = f + 0.78 * high_ground * smooth(1.35, 0.65, u);
+				const double wall = mix(floor, flank, rise) - s.height * lip * crest;
+				// Rotate the collapsed sector with the stamp. A continuous talus ramp bypasses the steps.
+				const double north = beside.dot(placed.north), east = beside.dot(placed.east);
+				const double breach = smooth(0.87, 0.985, north / std::max(1e-6, std::hypot(east, north)));
+				const double t = std::clamp((u - 0.12) / 0.98, 0.0, 1.0);
+				const double ramp_end = mix(datum + 0.42 * s.height, f, smooth(0.72, 1.10, u));
+				const double ramp = mix(floor, ramp_end, mix(t, smooth(0.0, 1.0, t), 0.2));
+				f = mix(f, mix(wall, ramp, breach), smooth(1.35, 1.0, u));
 			} break;
 			case Kind::Basin: {
 				// Sediments bury the old relief. Preserve channels and bars through the rim and across the floor.
@@ -1670,7 +1711,8 @@ bool Terrain::has_cliffs(const Vec3 &center, double reach) const {
 		}
 	}
 	for (const Region::Placed &p : prepared) {
-		const bool steep = p.stamp.kind == Kind::Canyon || p.stamp.kind == Kind::Mesa || p.stamp.kind == Kind::ShieldVolcano;
+		const bool steep = p.stamp.kind == Kind::Canyon || p.stamp.kind == Kind::Mesa ||
+				p.stamp.kind == Kind::ShieldVolcano || p.stamp.kind == Kind::TerracedCrater;
 		if (steep && (p.stamp.direction * radius - on_ground).length() < wide + p.reach) {
 			return true;
 		}

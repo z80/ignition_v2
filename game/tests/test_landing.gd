@@ -266,6 +266,16 @@ func test_robin_at_hellas() -> void:
 	await _mars_landing(-33.16683, -50.03167, "Hellas", 70.0)
 
 
+func test_phobos_rubble_sea_touchdown() -> void:
+	await _above_site(&"Robin", &"phobos", 25.0, -52.0, 15.0, 0.5, 0.0, true)
+	_separate_robin()
+	vessel.legs_out = true
+	scene.pilot.autopilot = false
+	Engine.time_scale = 4.0
+	await _wait(func() -> bool: return vessel.state in [Vessel.State.RESTING, Vessel.State.DESTROYED], 4000)
+	check_equal(vessel.state, Vessel.State.RESTING, "Robin settles on the Rubble Sea")
+
+
 func _mars_landing(latitude: float, longitude: float, site: String, tolerance: float) -> void:
 	# Start relative to the rotating ground, not an inertial direction in space.
 	await _above_site(&"Robin", &"rust", latitude, longitude, 400.0, 15.0, 0.0, true)

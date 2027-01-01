@@ -929,19 +929,102 @@ height = 0.28
 roughness = 0.32
 seed = 313
 
+[sub_resource type="IgnTerrainStamp" id="stickney"]
+resource_name = "Stickney"
+kind = 13
+latitude = -6.0
+longitude = -52.0
+size = 2000.0
+height = 1140.0
+roughness = 0.7
+seed = 314
+protected_site = true
+
+[sub_resource type="IgnTerrainStamp" id="stickney_inner"]
+resource_name = "Stickney • inner impact"
+kind = 2
+latitude = -8.0
+longitude = -58.0
+size = 300.0
+height = 105.0
+roughness = 0.25
+seed = 315
+
+[sub_resource type="IgnTerrainStamp" id="rubble_sea"]
+resource_name = "Rubble Sea"
+kind = 3
+latitude = 25.0
+longitude = -52.0
+size = 260.0
+protected_site = true
+keeps_free = true
+
+[sub_resource type="IgnTerrainStamp" id="claw_impact"]
+resource_name = "Claw Marks • broken bank"
+kind = 2
+latitude = -15.0
+longitude = 14.0
+size = 235.0
+height = 86.0
+roughness = 0.5
+seed = 321
+
+[sub_resource type="IgnTerrainStamp" id="claw_satellite"]
+resource_name = "Claw Marks • satellite pit"
+kind = 2
+latitude = -12.5
+longitude = 11.0
+size = 103.0
+height = 44.0
+roughness = 0.32
+seed = 322
+
+[sub_resource type="IgnTerrainPath" id="claw_north"]
+resource_name = "Claw Marks • north"
+roughness = 0.8
+seed = 316
+points = PackedVector4Array(16, -26, 90, 0, 14, -13, 135, 80, 12, -5, 72, 24, 10, 0, 120, 74, 4, 18, 94, 36, -2, 36, 110, 0, -5, 45, 95, 0, -9, 57, 130, 70, -13, 78, 80, 0)
+
+[sub_resource type="IgnTerrainPath" id="claw_upper"]
+resource_name = "Claw Marks • upper"
+roughness = 0.67
+seed = 317
+points = PackedVector4Array(10, -23, 100, 0, 7, -10, 165, 104, 4, 0, 160, 95, -2, 18, 172, 109, -8, 36, 155, 102, -14, 57, 138, 82, -18, 78, 150, 87, -20, 96, 75, 0)
+
+[sub_resource type="IgnTerrainPath" id="claw_middle"]
+resource_name = "Claw Marks • middle"
+roughness = 0.65
+seed = 318
+points = PackedVector4Array(3, -23, 110, 0, 0, -10, 130, 79, -3, 0, 164, 105, -9, 18, 176, 114, -15, 36, 165, 106, -21, 57, 165, 100, -24, 78, 124, 66, -25, 92, 90, 0)
+
+[sub_resource type="IgnTerrainPath" id="claw_lower"]
+resource_name = "Claw Marks • lower"
+roughness = 0.82
+seed = 319
+points = PackedVector4Array(-4, -22, 80, 0, -7, -10, 110, 52, -10, 0, 136, 80, -14, 12, 90, 0, -16, 18, 90, 0, -20, 31, 85, 42, -23, 42, 105, 0, -27, 57, 130, 72, -30, 79, 85, 0)
+
+[sub_resource type="IgnTerrainPath" id="claw_south"]
+resource_name = "Claw Marks • south"
+roughness = 0.78
+seed = 320
+points = PackedVector4Array(-10, -24, 90, 0, -13, -10, 140, 87, -16, 0, 125, 75, -20.5, 13, 115, 50, -21, 18, 132, 84, -27, 36, 110, 62, -31, 52, 85, 0)
+
 [sub_resource type="IgnTerrainDef" id="phobos_terrain"]
 shape_axes_m = Vector3(5820, 3830, 4560)
 shape_distortion_m = 620.0
 shape_seed = 137
 shape_faces = PackedVector4Array(14, 12, 4730, 330, -34, -26, 4150, 260, 48, 148, 3960, 420, -20, 107, 3700, 380, 9, -128, 4030, 290, 74, -40, 3500, 300)
 layers = Array[IgnTerrainLayer]([SubResource("phobos_highlands"), SubResource("phobos_rubble")])
+stamps = Array[IgnTerrainStamp]([SubResource("stickney"), SubResource("stickney_inner"), SubResource("rubble_sea"), SubResource("claw_impact"), SubResource("claw_satellite")])
+paths = Array[IgnTerrainPath]([SubResource("claw_north"), SubResource("claw_upper"), SubResource("claw_middle"), SubResource("claw_lower"), SubResource("claw_south")])
 scatters = Array[IgnTerrainScatter]([SubResource("phobos_craters")])
 things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_boulders"), ExtResource("thing_bare_pebbles")])
-ground_color = Color(0.34, 0.29, 0.27, 1)
-dry_color = Color(0.44, 0.32, 0.25, 1)
-rock_color = Color(0.27, 0.26, 0.27, 1)
+ground_color = Color(0.23, 0.215, 0.215, 1)
+dry_color = Color(0.305, 0.235, 0.205, 1)
+rock_color = Color(0.325, 0.305, 0.30, 1)
 ground_material = 5
-dry_material = 5
+dry_material = 4
+rock_material = 6
 
 [sub_resource type="IgnBodyDef" id="phobos"]
 id = &"phobos"

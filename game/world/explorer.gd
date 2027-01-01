@@ -37,7 +37,7 @@ const PLACES: Array[Dictionary] = [
 		"sun": 35.0, "morning": false, "heading": 11.285, "look": "", "pitch": -8.0},
 ]
 
-## Shift + 1–5. Seconds from the epoch, not local sunrise: preserve the alignment of all three bodies.
+## Shift + 1–9. Seconds from the epoch, not local sunrise: preserve the alignment of all three bodies.
 const MARS_VIEWS: Array[Dictionary] = [
 	{"name": "Both moons at dusk", "body": "rust", "latitude": 10.0, "longitude": 140.0,
 		"height": 18.0, "seconds": 178680.0, "look": "phobos", "fov": 40.0},
@@ -49,6 +49,14 @@ const MARS_VIEWS: Array[Dictionary] = [
 		"height": 3800.0, "seconds": 1328.0, "look": "deimos"},
 	{"name": "Mars from Deimos", "body": "deimos", "latitude": -5.0, "longitude": -17.0,
 		"height": 8.0, "seconds": 13576.0, "look": "rust"},
+	{"name": "Stickney and the Claw Marks", "body": "phobos", "latitude": -8.0, "longitude": -26.0,
+		"height": 4650.0, "seconds": 2180.0, "look": "phobos"},
+	{"name": "Down the middle trench", "body": "phobos", "latitude": -9.0, "longitude": 18.0,
+		"height": 98.0, "seconds": 2500.0, "look": "", "heading": 161.0, "pitch": -12.0},
+	{"name": "Rubble Sea approach", "body": "phobos", "latitude": 25.0, "longitude": -52.0,
+		"height": 420.0, "seconds": 3300.0, "look": "", "heading": -90.0, "pitch": -38.0},
+	{"name": "Mars over Stickney", "body": "phobos", "latitude": -6.0, "longitude": -52.0,
+		"height": 1.7, "seconds": 4030.0, "look": "rust", "fov": 72.0},
 ]
 
 var _last_up := Vector3.UP
@@ -220,7 +228,7 @@ func _describe() -> String:
 	var keys := "Enter fly   WASD walk   Shift run   Space jump%s   V view   mouse look" % (", hold for the jetpack" if walker.has_jetpack else "") if walks \
 		else "Enter walk   1-9 places   0 cave   WASD, Shift, Ctrl move   Alt faster   right mouse button look"
 	if not walks and _has_mars_views:
-		keys += "\nShift + 1 Mars sky   2–3 Phobos   4–5 Deimos"
+		keys += "\nShift + 1 Mars sky   2–3 Phobos   4–5 Deimos   6–9 Stickney & Claw Marks"
 	return "%s   height %s   sun %.1f°   time x%s\n%s   , . time" % [
 		String(world.get_reference()).capitalize(), _length(height), world.get_sun_elevation(), String.num(world.time_warp, 0), keys]
 

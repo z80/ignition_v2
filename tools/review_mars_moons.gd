@@ -45,7 +45,7 @@ func _review() -> void:
 	if args.size() == 2 and args[1] == "match":
 		await _compare(scene, world, explorer, path)
 		return
-	for i in explorer.MARS_VIEWS.size():
+	for i in 5: # Original pair of views per moon plus dusk on Mars.
 		var place: Dictionary = explorer.MARS_VIEWS[i]
 		explorer.go_to(place)
 		print("%s: sunlight %.2f°, height %.1f m" % [place.name, world.get_sun_elevation(), world.get_height_above_ground()])

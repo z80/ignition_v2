@@ -11,7 +11,7 @@ namespace {
 constexpr double degree = ign::pi / 180.0;
 // In the order of tools/ground_textures.py.
 const char *materials = "Grass,Meadow,Sand,Ripples,Gravel,Dust,Rock,Layered Rock,Scree,Snow";
-const char *stamp_kinds = "Hill,Mesa,Crater,Flat,Canyon,Cave,Arch,Volcano,Village,Track,Works,Shield Volcano,Basin";
+const char *stamp_kinds = "Hill,Mesa,Crater,Flat,Canyon,Cave,Arch,Volcano,Village,Track,Works,Shield Volcano,Basin,Terraced Crater";
 
 ign::TerrainMask region_mask(double latitude, double longitude, double inner, double outer, double outside, double warp) {
 	ign::TerrainMask mask;

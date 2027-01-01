@@ -28,7 +28,7 @@ func test_mars_moons_explorer_shortcuts() -> void:
 	var event := InputEventKey.new()
 	event.pressed = true
 	event.shift_pressed = true
-	var bodies := [&"rust", &"phobos", &"phobos", &"deimos", &"deimos"]
+	var bodies := [&"rust", &"phobos", &"phobos", &"deimos", &"deimos", &"phobos", &"phobos", &"phobos", &"phobos"]
 	for i in bodies.size():
 		event.physical_keycode = (KEY_1 + i) as Key
 		explorer._unhandled_input(event)
@@ -45,10 +45,12 @@ func test_mars_moons_explorer_shortcuts() -> void:
 					"Phobos descends while Deimos climbs in the eastern sky")
 			explorer._unhandled_input(event)
 			check_equal(world.time_days, moment, "repeatable after advancing the clock")
-		elif i == 2 or i == 4:
+		elif i == 2 or i == 4 or i == 8:
 			check(world.get_direction(&"rust").y > 0.1, "Mars above the horizon")
 			var width := 2.0 * rad_to_deg(asin(106404.0182 / world.get_distance(&"rust")))
-			check_near(width, 42.5 if i == 2 else 16.7, 0.5, "Mars angular diameter")
+			check_near(width, 16.7 if i == 4 else 42.5, 0.5, "Mars angular diameter")
+		elif i == 6 or i == 7:
+			check_near(world.get_height_above_ground(), 98.0 if i == 6 else 420.0, 0.01, "low pass or landing approach")
 		else:
 			check_equal(explorer.fov, normal_fov, "restore the normal lens")
 			check(world.get_height_above_ground() > 3000.0, "approach from space")
@@ -56,6 +58,7 @@ func test_mars_moons_explorer_shortcuts() -> void:
 	event.physical_keycode = KEY_1
 	explorer._unhandled_input(event)
 	check_equal(world.get_reference(), &"home", "plain 1 still goes to the beach")
+	check_equal(explorer.fov, normal_fov, "restore the lens after Stickney")
 	event.physical_keycode = KEY_0
 	explorer._unhandled_input(event)
 	check_near(world.get_current_latitude(), 7.4083552, 0.00001, "0 still goes to the cave")
@@ -69,6 +72,12 @@ func _stand(body: StringName, latitude: float, longitude: float) -> void:
 		if world.is_solid_near(player) and player.is_on_floor():
 			break
 	check(player.is_on_floor(), "stands on " + body)
+
+
+func test_phobos_north_descent() -> void:
+	for latitude in [25.0, 9.0, -6.0]:
+		await _stand(&"phobos", latitude, -52.0)
+		player.leave()
 
 
 func _above_ground() -> float:

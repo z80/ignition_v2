@@ -44,8 +44,8 @@ TerrainMesh build_terrain_mesh(const Terrain &terrain, const Vec3 &center, doubl
 		least_steep = std::max(least_steep, 2.5);
 	}
 	for (const Terrain::Region::Placed &placed : region.placed) {
-		if (placed.stamp.kind == TerrainStamp::Kind::Canyon) {
-			least_steep = 3.0; // Its walls begin suddenly.
+		if (placed.stamp.kind == TerrainStamp::Kind::Canyon || placed.stamp.kind == TerrainStamp::Kind::TerracedCrater) {
+			least_steep = std::max(least_steep, 3.0); // Their walls begin suddenly.
 		}
 	}
 	const auto near_cave = [&](const Vec3 &at, double reach) {

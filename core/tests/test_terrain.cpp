@@ -583,6 +583,55 @@ TEST_CASE("the mesh lies on the ground, faces outwards and has no holes") {
 	CHECK(wrong <= static_cast<int>(mesh.surface_indices / 3 / 100));
 }
 
+TEST_CASE("a cliff chunk grazing the centre searches at most the whole moon") {
+	Terrain t;
+	t.radius = 4500.0;
+	TerrainScatter craters;
+	craters.smallest = craters.largest = 350.0;
+	t.scatters = { craters };
+	t.finish();
+	const Vec3 center(1024, 1024, 1024);
+	const auto all = t.collect(center, center.length(), 32.0);
+	const auto grazing = t.collect(center, center.length() - 0.01, 32.0);
+	CHECK_FALSE(all.placed.empty());
+	CHECK(grazing.placed.size() == all.placed.size());
+}
+
+TEST_CASE("terraced crater cuts a broad bowl with a low lip and a rotating breach") {
+	Terrain t;
+	t.radius = 4500.0;
+	TerrainStamp stamp;
+	stamp.kind = TerrainStamp::Kind::TerracedCrater;
+	stamp.direction = Vec3(1, 0, 0);
+	stamp.size = 2000.0;
+	stamp.height = 1140.0;
+	stamp.roughness = 0.0;
+	t.stamps = { stamp };
+	t.finish();
+	const auto sample = [&](double u, Vec3 along) {
+		const double angle = 2.0 * std::asin(u * stamp.size / (2.0 * t.radius));
+		return t.ground(stamp.direction * std::cos(angle) + along * std::sin(angle));
+	};
+	const Vec3 north(0, 1, 0), east(0, 0, -1);
+	CHECK(sample(0.0, north) == doctest::Approx(-stamp.height));
+	CHECK(sample(0.5, east) < -0.6 * stamp.height);
+	CHECK(sample(1.0, east) > 0.04 * stamp.height);
+	CHECK(sample(1.0, east) < 0.10 * stamp.height);
+	// With no faults the wall should rise continuously, not in concentric stairs.
+	for (int i = 25; i <= 95; ++i) {
+		const double rise = sample(i * 0.01, east) - sample((i - 1) * 0.01, east);
+		CHECK(rise > 0.0);
+		CHECK(rise < stamp.size * 0.012);
+	}
+	CHECK(sample(1.0, north) < 0.0);
+	CHECK(sample(1.1, east) > 0.0);
+	CHECK(sample(1.349, east) == doctest::Approx(0.0));
+	t.stamps[0].turn = std::acos(-1.0);
+	t.finish();
+	CHECK(sample(1.0, north) == doctest::Approx(sample(1.0, east)));
+	CHECK(sample(1.0, north * -1.0) < 0.0);
+}
+
 TEST_CASE("flood channels and deposits cross a sediment basin without adding twice") {
 	Terrain t;
 	t.radius = 106404.0;

@@ -536,7 +536,12 @@ func test_mars_moons_ground_map_and_collision() -> void:
 					top = altitude
 					highest = Vector2(lat, lon)
 		check(bottom < -200.0 and top > 200.0, "relief on both sides of datum: " + String(id))
-		for site: Vector2 in [highest, lowest, Vector2(0, tip), Vector2(0, tip - 180), Vector2(0, tip + 90), Vector2(90, 0), Vector2(-90, 0)]:
+		var sites := [highest, lowest, Vector2(0, tip), Vector2(0, tip - 180), Vector2(0, tip + 90), Vector2(90, 0), Vector2(-90, 0)]
+		if id == &"phobos":
+			# Stickney bed, inner crater, west rim, north ramp, Rubble Sea and middle groove.
+			sites.append_array([Vector2(-6, -52), Vector2(-8, -58), Vector2(-6, -78),
+				Vector2(9, -52), Vector2(25, -52), Vector2(-9, 18)])
+		for site: Vector2 in sites:
 			world.place(id, site.x, site.y, 4.0)
 			var label := "%s %s" % [id, site]
 			var on_map := map.get_place_position(id, site.x, site.y).length() * 1000.0
@@ -556,6 +561,39 @@ func test_mars_moons_ground_map_and_collision() -> void:
 				check_near(hit.position.y, -4.0, 0.25, label + " collision surface")
 	world.keep_solid_near(marker, 0.0)
 	map.free()
+
+
+func test_phobos_landmarks() -> void:
+	world.place(&"phobos", 25.0, -52.0, 4.0)
+	var landing := world.get_height() - 4.0
+	for lat in range(24, 27):
+		for lon in range(-53, -50):
+			check_near(world.get_height_of(world.get_point(lat, lon)), landing, 0.002, "level inside Rubble Sea")
+	var last := landing
+	var steepest := 0.0
+	for i in range(1, 311):
+		var h := world.get_height_of(world.get_point(25.0 - 0.1 * i, -52.0))
+		var run := deg_to_rad(0.1) * (4500.0 + h)
+		steepest = maxf(steepest, rad_to_deg(atan2(absf(h - last), run)))
+		last = h
+	check(steepest < 35.0, "north descent, maximum grade %.1f degrees" % steepest)
+	check(landing - last > 500.0, "the breach reaches the crater floor")
+	check(world.get_height_of(world.get_point(-8, -58)) < last - 75.0, "inner crater")
+	var west := world.get_height_of(world.get_point(-6, -78)) - last
+	check(west > 500.0 and west < 800.0, "deep bowl without a towering west rim: %.1f m" % west)
+	var cuts := PackedFloat64Array()
+	var latitudes := [10, 4, -3, -10, -16]
+	for lat in latitudes:
+		cuts.append(world.get_height_of(world.get_point(lat, 0)))
+	var uncut := HOME.duplicate(true) as IgnSystemDef
+	for body in uncut.bodies:
+		if body.id == &"phobos":
+			body.terrain.paths = []
+	world.system = uncut
+	world.place(&"phobos", 25.0, -52.0, 4.0)
+	for i in latitudes.size():
+		var depth := world.get_height_of(world.get_point(latitudes[i], 0)) - cuts[i]
+		check(depth > 50.0 and depth < 130.0, "claw %d depth %.1f m" % [i, depth])
 
 
 func test_objects_change_the_ground_where_they_are() -> void:
