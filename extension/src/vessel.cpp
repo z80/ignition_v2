@@ -790,9 +790,15 @@ void IgnVessel::keep(IgnWorldView *world) {
 	if (elapsed > 0.0) {
 		vessel.update_temperatures(world->air_at(vessel.flight), elapsed);
 	}
+	const auto center = vessel.mass().center;
 	last = ign::Vessel::Forces();
 	for (auto &p : vessel.parts) {
 		p.burns = p.reheat = false;
+		for (auto &fin : p.fins) {
+			if (fin.role != ign::Fin::Automatic) {
+				fin.step(fin.command(center, controls.turn), elapsed);
+			}
+		}
 		p.brake_chute.step(elapsed);
 		p.airbrake.step(controls.airbrakes, elapsed);
 	}
@@ -977,7 +983,7 @@ PackedVector3Array IgnVessel::get_push(IgnWorldView *world, double delta) {
 	if (sea_height < 0.5 && controls.throttle == 0.0) {
 		wanted.hold = ign::Controls::Hold::Off;
 	}
-	last = vessel.forces(air, wanted, m, delta);
+	last = vessel.forces(air, wanted, m, delta, delta);
 	vessel.pushed += vessel.q * last.push * (delta / m.mass);
 	vessel.consume(air, controls, delta);
 	const ign::Quat to_world = world->to_fixed().conjugate();
@@ -1299,6 +1305,7 @@ Dictionary IgnVessel::test_aircraft(const Vector3 &turn, double fuel) {
 		ign::Controls input;
 		input.hold = ign::Controls::Hold::Off;
 		input.turn = stick;
+		plane.set_surface_pose(mass.center, stick);
 		return plane.forces({ 1.225, 1.0 }, input, mass, 0);
 	};
 	const auto lo = sample(3, 0), hi = sample(7, 0);
@@ -1695,7 +1702,21 @@ Dictionary IgnVessel::write() const {
 	Dictionary d;
 	Array parts;
 	for (const ign::VesselPart &p : vessel.parts) {
-		parts.push_back(from_part(p));
+		Dictionary saved = from_part(p);
+		// Keep panel order within each named wing. JSON arrays also cover a
+		// cranked wing whose individual hinges may be at different angles.
+		if (!p.fins.empty()) {
+			Array angles;
+			for (const auto &fin : p.fins) {
+				if (fin.role != ign::Fin::Automatic) {
+					angles.push_back(fin.deflection);
+				}
+			}
+			if (!angles.is_empty()) {
+				saved["hinge_angles"] = angles;
+			}
+		}
+		parts.push_back(saved);
 	}
 	d["parts"] = parts;
 	d["reference"] = vessel.flight.reference;
@@ -1739,6 +1760,18 @@ void IgnVessel::read(const Dictionary &d) {
 				part.scorch = p.ablative ? std::clamp(static_cast<double>(saved.get("scorch", 0.0)), 0.0, 1.0) : 0.0;
 				part.running = !part.afterburner && saved.get("running", false);
 				part.burns = part.reheat = false;
+				if (!part.fins.empty()) {
+					const Array angles = saved.get("hinge_angles", Array());
+					int hinge = 0;
+					for (auto &fin : part.fins) {
+						if (fin.role == ign::Fin::Automatic) {
+							continue;
+						}
+						const double angle = hinge < angles.size() ? double(angles[hinge]) : fin.trim;
+						fin.deflection = std::isfinite(angle) ? std::clamp(angle, -fin.steer, fin.steer) : fin.trim;
+						++hinge;
+					}
+				}
 				part.chute_armed = saved.get("chute_armed", false);
 				part.chute_open = saved.get("chute_open", 0.0);
 				if (!part.airbrake.panels.empty()) {
@@ -1778,7 +1811,10 @@ void IgnVessel::read(const Dictionary &d) {
 	vessel.momentum = from_array(d.get("momentum", Array()));
 	controls.throttle = d.get("throttle", 0.0);
 	controls.afterburner = d.get("afterburner", false);
-	controls.airbrakes = false; // A held key is not saved with the actuator position.
+	// Restore actuator positions, never the input that moved them.
+	controls.turn = {};
+	controls.jet_stick = false;
+	controls.airbrakes = false;
 	controls.jets = d.get("uses_gas", false);
 	vessel.members.clear();
 	const Array members = d.get("members", Array());
@@ -1829,6 +1865,7 @@ void IgnVessel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_ground_velocity", "world"), &IgnVessel::get_ground_velocity);
 	ClassDB::bind_method(D_METHOD("get_ground_spin", "world"), &IgnVessel::get_ground_spin);
 	ClassDB::bind_method(D_METHOD("from_body", "world", "transform", "velocity", "spin"), &IgnVessel::from_body);
+	ClassDB::bind_method(D_METHOD("set_surface_pose"), &IgnVessel::set_surface_pose);
 	ClassDB::bind_method(D_METHOD("get_push", "world", "delta"), &IgnVessel::get_push);
 	ClassDB::bind_method(D_METHOD("get_stage"), &IgnVessel::get_stage);
 	ClassDB::bind_method(D_METHOD("activate_stage"), &IgnVessel::activate_stage);

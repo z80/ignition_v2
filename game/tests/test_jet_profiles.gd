@@ -20,6 +20,500 @@ func after() -> void:
 	world.free()
 
 
+## A12.0: open-loop keyboard response. Each manoeuvre and its hands-off
+## reference start from the same full-fuel snapshot, not the last trial.
+const CONTROL_KEYS := [[&"pitch_up", &"pitch_down"], [&"roll_right", &"roll_left"], [&"yaw_right", &"yaw_left"]]
+const CONTROL_WINDOW := 3 * HZ
+
+
+func test_aircraft_control_baseline() -> void:
+	await _control_trials(false)
+
+
+func test_surface_powered_cruise() -> void:
+	await _control_trials(true)
+
+
+## A12.5: paired with the existing full-fuel, ATT-off tests. Use a
+## separate hands-off trajectory at each combination of fuel and ATT.
+func test_matched_controls_full_att() -> void:
+	await _control_trials(false, true)
+	await _control_trials(true, true)
+
+
+func test_matched_controls_light_manual() -> void:
+	await _control_trials(false, false, 0.25)
+	await _control_trials(true, false, 0.25)
+
+
+func test_matched_controls_light_att() -> void:
+	await _control_trials(false, true, 0.25)
+	await _control_trials(true, true, 0.25)
+
+
+func _control_trials(powered: bool, att := false, fuel := 1.0) -> void:
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
+	var elevation := world.get_height_of(Vector3.ZERO)
+	for title: StringName in [&"Skylark", &"Peregrine", &"Peregrine Mk II", &"Raven", &"Raven Mk II"]:
+		var plane := await _gear_up_plane(title)
+		var pilot := Pilot.new()
+		pilot.vessel = plane
+		pilot.active = true
+		pilot.holds = att
+		var full_fuel := plane.get_fuel()
+		if fuel < 1.0:
+			var saved := plane.core.write()
+			for part: Dictionary in saved.parts:
+				part.fuel *= fuel
+			plane.core.read(saved)
+		var prop := title == &"Skylark"
+		for approach in [false, true]:
+			if powered and approach:
+				continue
+			var height := 300.0 if approach else 1500.0
+			var speed := (30.0 if prop else 60.0) if approach else (36.0 if prop else START_SPEED)
+			world.place(&"home", Villages.PAD.x, Villages.PAD.y, height - elevation)
+			plane.gear_up = not approach and not prop
+			plane._update_shape()
+			while not plane.core.is_shape_ready():
+				await tree.process_frame
+			var initial := plane.core
+			var seed := initial.copy()
+			seed.activate_stage()
+			seed.hold = IgnVessel.HOLD_ATTITUDE if att else IgnVessel.HOLD_OFF
+			# A12.0 copied the vessel without the controls, so its CSV is idle at both speeds.
+			seed.throttle = (0.70 if prop else 0.60) if powered else 0.0
+			seed.afterburner = false
+			var radius := world.get_body_def().radius_km * 1000.0 + height
+			_forces(seed, speed, deg_to_rad(5.0 if approach else 0.0), 0.0, radius)
+			var at := seed.get_instruments(world)
+			check_near(at.total_fuel, full_fuel * fuel, 0.01, "matched entry fuel")
+			check_near(at.height, height, 0.1, "matched entry height")
+			check_near(at.surface_speed, speed, 0.1, "matched entry speed")
+			var condition := "approach" if approach else ("powered" if powered else "cruise")
+			var label := "%s,%s,%d" % [title, condition, speed]
+			# Retain the A12.0 row format for the original comparison group.
+			var prefix := "A12.0" if not att and fuel == 1.0 else "A12.5,%d,%d" % [int(att), int(fuel * 100)]
+			print("Entry,", label, ",", at.total_fuel, ",", at.height, ",", seed.throttle)
+			var neutral := _surface_angles(seed)
+			var reference := _control_trace(pilot, seed, 0, 0, false, neutral)
+			for axis in 3:
+				for ticks in [6, 12, 30, 60, -30]:
+					var reverse: bool = ticks < 0
+					var duration := absi(ticks)
+					var rates := _control_trace(pilot, seed, axis, duration, reverse, neutral)
+					var release := duration * (2 if reverse else 1)
+					var trial := "%s,%s,%s" % [label, ["pitch", "roll", "yaw"][axis], "reverse" if reverse else str(duration)]
+					_measure_control(prefix + "," + trial, rates, reference, axis, release, reverse)
+			plane.core = initial
+			await tree.process_frame
+		pilot.free()
+		plane.free()
+
+
+func _surface_angles(core: IgnVessel) -> PackedFloat64Array:
+	var result := PackedFloat64Array()
+	for name in core.get_part_names():
+		var angles: Variant = core.get_part_state(name).get("deflection")
+		if angles is PackedFloat64Array:
+			result.append_array(angles)
+		elif angles is float:
+			result.append(angles)
+	return result
+
+
+func _control_trace(pilot: Pilot, seed: IgnVessel, axis: int, duration: int, reverse: bool,
+		neutral: PackedFloat64Array) -> Dictionary:
+	var plane := pilot.vessel
+	var core := seed.copy()
+	core.throttle = seed.throttle
+	core.afterburner = false
+	core.hold = seed.hold
+	plane.core = core
+	plane.instruments = core.get_instruments(world)
+	var positive: StringName = CONTROL_KEYS[axis][0]
+	var negative: StringName = CONTROL_KEYS[axis][1]
+	var rates := PackedVector3Array()
+	var travel := PackedFloat64Array()
+	var release := duration * (2 if reverse else 1)
+	if duration > 0:
+		Input.action_press(positive)
+	var alive := true
+	for tick in CONTROL_WINDOW + HZ / 2:
+		if tick == duration:
+			Input.action_release(positive)
+			if reverse:
+				Input.action_press(negative)
+		if reverse and tick == 2 * duration:
+			Input.action_release(negative)
+		if tick % 2 == 0:
+			pilot._process(2.0 / HZ)
+		alive = core.fly(world, 1.0 / HZ, true) and alive
+		plane.instruments = core.get_instruments(world)
+		var local := Basis(plane.instruments.turn).inverse() * core.get_ground_spin(world)
+		rates.append(local * (180.0 / PI))
+		if duration > 0 and tick in [0, release - 1, release]:
+			travel.append(_largest_travel(core, neutral))
+	Input.action_release(positive)
+	Input.action_release(negative)
+	check_near(core.throttle, seed.throttle, 0.00001, "matched throttle")
+	check(alive and plane.instruments.ground_height > 0, "complete response window airborne")
+	check(core.turn == Vector3.ZERO and core.hold == seed.hold, "neutral after release, ATT unchanged")
+	return {"rates": rates, "travel": travel}
+
+
+func _measure_control(label: String, trace: Dictionary, idle: Dictionary, axis: int, release: int, reverse: bool) -> void:
+	var rates: PackedVector3Array = trace.rates
+	var reference: PackedVector3Array = idle.rates
+	var hinge: PackedFloat64Array = trace.travel
+	check(hinge[1] > 0.0, label + ": surface moved")
+	var peak := 0.0
+	var rate_at_release := 0.0
+	var last_outside := -1
+	var crossing := -1
+	var travel := 0.0
+	var overshoot := 0.0
+	var direction := 1.0 if rates[0][axis] >= reference[0][axis] else -1.0
+	for i in release + CONTROL_WINDOW:
+		var rate: float = (rates[i][axis] - reference[i][axis]) * direction
+		if i < release:
+			peak = maxf(peak, absf(rate))
+			rate_at_release = rate
+			if reverse and i >= release / 2 and crossing < 0 and rate < 0:
+				crossing = i + 1 - release / 2
+		else:
+			# Extra rotation in the release direction, not an Euler angle.
+			travel += rate * signf(rate_at_release) / HZ
+			overshoot = maxf(overshoot, travel)
+			if absf(rate) > maxf(1.0, peak * 0.05):
+				last_outside = i - release
+	var settled := last_outside + 1
+	if settled > CONTROL_WINDOW - HZ / 4:
+		settled = -1 # Require at least 250 ms of confirmed settling.
+	check(peak > 0.01 and is_finite(overshoot), label + ": finite response")
+	print(label, ",%.3f,%.3f,%.3f,%d,%d,%.3f,%.3f,%.3f" % [
+		peak, rate_at_release, overshoot, settled, crossing, hinge[0], hinge[1], hinge[2]])
+
+
+## A12.3: exercise the actual keyboard path at low pressure. Two 50 ms
+## pulses separated by one 60 Hz frame should be distinct, not latched.
+func test_surface_keyboard_modulation() -> void:
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 300.0)
+	for title: StringName in [&"Skylark", &"Peregrine", &"Peregrine Mk II", &"Raven", &"Raven Mk II"]:
+		var pilot := await _manual_pilot(title)
+		pilot.holds = false
+		var plane := pilot.vessel
+		var core := plane.core
+		plane.put(Transform3D.IDENTITY)
+		var neutral := _surface_angles(core)
+		var first := 0.0
+		for pulse in 2:
+			Input.action_press(&"roll_right")
+			pilot._process(1.0 / 60)
+			core.get_push(world, 0.05)
+			var peak := _largest_travel(core, neutral)
+			check(peak > 0.0, "short press moves ailerons or elevons")
+			if pulse == 0:
+				first = peak
+			else:
+				check_near(peak, first, 0.001, "equal taps reach equal travel")
+			Input.action_release(&"roll_right")
+			pilot._process(1.0 / 60)
+			core.get_push(world, 1.0 / 60)
+			check_near(_largest_travel(core, neutral), 0.0, 0.001, "centred between taps")
+		Input.action_press(&"roll_right", 0.5)
+		pilot._process(1.0 / 60)
+		core.get_push(world, 0.25)
+		var half := _largest_travel(core, neutral)
+		Input.action_press(&"roll_right", 1.0)
+		pilot._process(1.0 / 60)
+		core.get_push(world, 0.25)
+		var full := _largest_travel(core, neutral)
+		check_near(half, 0.5 * full, 0.001, "half input holds half travel")
+		if title.begins_with("Raven"):
+			Input.action_press(&"pitch_up")
+			pilot._process(1.0 / 60)
+			core.get_push(world, 0.25)
+			var centred := 0
+			var limited := 0
+			for name in core.get_part_names():
+				var wing := plane.get_part(name) as WingPart
+				if wing and wing.settings.get("role", 0) == 4:
+					var angle: Variant = core.get_part_state(name).deflection
+					var values := angle as PackedFloat64Array if angle is PackedFloat64Array else PackedFloat64Array([angle])
+					for value in values:
+						centred += int(is_zero_approx(value))
+						limited += int(is_equal_approx(absf(rad_to_deg(value)), 24.0))
+			check(centred > 0 and centred == limited, "mixed elevons cancel on one wing and saturate on the other")
+			Input.action_release(&"pitch_up")
+		Input.action_release(&"roll_right")
+		pilot._process(1.0 / 60)
+		pilot.free()
+		plane.free()
+
+
+func _largest_travel(core: IgnVessel, neutral: PackedFloat64Array) -> float:
+	var angles := _surface_angles(core)
+	var largest := 0.0
+	for i in angles.size():
+		largest = maxf(largest, absf(rad_to_deg(angles[i] - neutral[i])))
+	return largest
+
+
+## Short ATT check before the full A12.4 stability sweep. Measure the last
+## second after releasing the keys, not just the first brake on rotation.
+func test_surface_hold_release() -> void:
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
+	var elevation := world.get_height_of(Vector3.ZERO)
+	var height := 1500.0
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, height - elevation)
+	var radius := world.get_body_def().radius_km * 1000.0 + height
+	for title: StringName in [&"Skylark", &"Peregrine", &"Peregrine Mk II", &"Raven", &"Raven Mk II"]:
+		var pilot := await _manual_pilot(title)
+		pilot.holds = true
+		var plane := pilot.vessel
+		var seed := plane.core
+		for speed: float in ([36.0] if title == &"Skylark" else [238.0, 340.0]):
+			var core := seed.copy()
+			plane.core = core
+			core.activate_stage()
+			core.throttle = 0.7
+			core.hold = IgnVessel.HOLD_OFF
+			_forces(core, speed, 0.0, 0.0, radius)
+			plane.instruments = core.get_instruments(world)
+			var peak := 0.0
+			var late := 0.0
+			var alive := true
+			Input.action_press(&"pitch_up")
+			Input.action_press(&"roll_right")
+			for tick in 4 * HZ:
+				if tick == HZ / 4:
+					Input.action_release(&"pitch_up")
+					Input.action_release(&"roll_right")
+				if tick % 2 == 0:
+					pilot._process(2.0 / HZ)
+				alive = core.fly(world, 1.0 / HZ, true) and alive
+				plane.instruments = core.get_instruments(world)
+				var rate := rad_to_deg(core.get_ground_spin(world).length())
+				if tick < HZ:
+					peak = maxf(peak, rate)
+				if tick >= 3 * HZ:
+					late = maxf(late, rate)
+			print("A12.3 ATT %s %.0f m/s: peak %.2f, late %.2f deg/s" % [title, speed, peak, late])
+			check(alive and core.hold == IgnVessel.HOLD_ATTITUDE and core.turn == Vector3.ZERO, "ATT resumes on release")
+			check(peak > 1.0 and late < 0.25 * peak, "angular rate subsides after release")
+		plane.core = seed
+		pilot.free()
+		plane.free()
+
+
+## A12.4: establish ATT, command a turn, reverse, release, then make a
+## smaller correction after the controller has had time to settle.
+func test_surface_att_handoff() -> void:
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
+	var elevation := world.get_height_of(Vector3.ZERO)
+	for title: StringName in [&"Skylark", &"Peregrine", &"Peregrine Mk II", &"Raven", &"Raven Mk II"]:
+		var pilot := await _manual_pilot(title)
+		pilot.holds = true
+		var plane := pilot.vessel
+		var initial := plane.core
+		var prop := title == &"Skylark"
+		var cases := [Vector3(30, 300, 1), Vector3(36, 1500, 1)] if prop else [
+			Vector3(60, 300, 1), Vector3(238, 1500, 1), Vector3(340, 1500, 1),
+			Vector3(459, 1500, 0.25), Vector3(340, 5000, 0.25)]
+		for entry: Vector3 in cases:
+			world.place(&"home", Villages.PAD.x, Villages.PAD.y, entry.y - elevation)
+			plane.core = initial.copy()
+			plane.gear_up = not prop and entry.y > 300
+			if entry.z < 1.0:
+				var saved := plane.core.write()
+				for part in saved.parts:
+					part.fuel *= entry.z
+				plane.core.read(saved)
+			plane._update_shape()
+			while not plane.core.is_shape_ready():
+				await tree.process_frame
+			var prepared := plane.core
+			for hz in [60, 120]:
+				plane.core = prepared.copy()
+				_att_handoff(pilot, entry.x, entry.y, hz)
+		plane.core = initial
+		pilot.free()
+		plane.free()
+
+
+func _att_handoff(pilot: Pilot, speed: float, height: float, hz: int) -> void:
+	var plane := pilot.vessel
+	var core := plane.core
+	var label := "%s %.0f m/s %.0f m %d Hz" % [plane.vessel_name, speed, height, hz]
+	core.activate_stage()
+	core.throttle = 0.7
+	core.hold = IgnVessel.HOLD_ATTITUDE
+	var radius := world.get_body_def().radius_km * 1000.0 + height
+	_forces(core, speed, deg_to_rad(5.0 if height == 300 else 0.0), 0.0, radius)
+	plane.instruments = core.get_instruments(world)
+	var right := 0.0
+	var left := 0.0
+	var tap := 0.0
+	var late := Vector3.ZERO
+	var reference := Quaternion.IDENTITY
+	var drift := 0.0
+	var alive := true
+	for tick in 10 * hz:
+		if tick == hz:
+			Input.action_press(&"roll_right")
+			Input.action_press(&"pitch_up", 0.35)
+		if tick == hz + hz / 2:
+			Input.action_release(&"roll_right")
+			Input.action_release(&"pitch_up")
+			Input.action_press(&"roll_left")
+		if tick == 2 * hz:
+			Input.action_release(&"roll_left")
+		if tick == 5 * hz:
+			Input.action_press(&"roll_right", 0.5)
+		if tick == 5 * hz + hz / 4:
+			Input.action_release(&"roll_right")
+		if tick % (hz / 60) == 0:
+			pilot._process(1.0 / 60)
+		alive = core.fly(world, 1.0 / hz, true) and alive
+		plane.instruments = core.get_instruments(world)
+		var rates := Basis(plane.instruments.turn).inverse() * core.get_ground_spin(world) * (180.0 / PI)
+		if tick == hz + hz / 2 - 1:
+			right = rates.y
+		if tick == 2 * hz - 1:
+			left = rates.y
+		if tick == 5 * hz + hz / 4 - 1:
+			tap = rates.y
+		if tick == 8 * hz:
+			reference = plane.instruments.turn
+		if tick >= 8 * hz:
+			late = late.max(rates.abs())
+			drift = maxf(drift, rad_to_deg(reference.angle_to(plane.instruments.turn)))
+	print("A12.4 %s: right %.2f left %.2f tap %.2f late %s drift %.3f" % [label, right, left, tap, late, drift])
+	check(late.length() < 1.5 and drift < 2.0, label + ": settled without sustained rotation")
+	check(alive and plane.instruments.ground_height > 0.0, label + ": airborne")
+	check(right > 0 and left < 0 and tap > 0, label + ": manual commands take priority")
+	check(core.turn == Vector3.ZERO and core.hold == IgnVessel.HOLD_ATTITUDE, label + ": released into ATT")
+
+
+## A12.1: no extra travel from force sampling or end-of-flight instrumentation.
+func test_surface_step_timing() -> void:
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 300.0 - world.get_height_of(Vector3.ZERO))
+	var plane := await _gear_up_plane(&"Peregrine")
+	for airborne in [false, true]:
+		for hz in [60, 120]:
+			var core := plane.core.copy()
+			core.hold = IgnVessel.HOLD_OFF
+			var radius := world.get_body_def().radius_km * 1000.0 + 300.0
+			_forces(core, 60.0, 0.0, 0.0, radius)
+			core.set_jet_turn(Vector3.RIGHT)
+			for i in int(hz / 20):
+				if airborne:
+					check(core.fly(world, 1.0 / hz, true), "in flight")
+				else:
+					core.get_push(world, 1.0 / hz)
+			var angles := _surface_angles(core)
+			var peak := 0.0
+			for angle in angles:
+				peak = maxf(peak, absf(rad_to_deg(angle)))
+			check_near(peak, 5.2, 0.001, "50 ms moves a 26 degree elevator through 20%")
+			core.set_jet_turn(Vector3.LEFT)
+			core.get_push(world, 0.0)
+			check_equal(_surface_angles(core), angles, "zero-time reversal does not move hinges")
+	plane.free()
+
+
+## A12.2: rendering reads the physical hinge angles. It must not interpolate
+## them a second time or wait for a physics tick after a load.
+func test_surface_animation_and_reload() -> void:
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 300.0)
+	for title: StringName in [&"Skylark", &"Peregrine", &"Peregrine Mk II", &"Raven", &"Raven Mk II"]:
+		var design := _design(title)
+		var plane := await _prepare_gear_up(design)
+		plane.put(Transform3D.IDENTITY)
+		var core := plane.core
+		var neutral := _surface_angles(core)
+		core.turn = Vector3(0.75, 0.5, 1.0)
+		world.time_days += 0.075 / 86400.0
+		plane._process(0.0)
+		var partial := _surface_angles(core)
+		check(partial != neutral, title + ": moves at rest")
+		_check_surface_pose(plane)
+		var saved_time := world.time_days
+		var saved: Dictionary = JSON.parse_string(JSON.stringify(plane.write(), "", false, true))
+		core.turn = -core.turn
+		world.time_days += 0.15 / 86400.0
+		plane._process(0.0)
+		check(_surface_angles(core) != partial, title + ": reversal")
+		_check_surface_pose(plane)
+		core.read(saved)
+		check_equal(core.turn, Vector3.ZERO, "in-place load clears the old input")
+		plane.free()
+
+		var fresh := await _prepare_gear_up(design)
+		world.time_days = saved_time # Like FirstFlight._read, restore the simulation clock first.
+		fresh.read(saved)
+		var restored := _surface_angles(fresh.core)
+		check_equal(restored.size(), partial.size(), title + ": all panels restored")
+		for i in partial.size():
+			check_near(restored[i], partial[i], 1e-9, title + ": intermediate angle")
+		_check_surface_pose(fresh)
+		fresh._process(0.0)
+		check_equal(_surface_angles(fresh.core), restored, "render alone does not advance travel")
+		world.time_days += 0.01 / 86400.0
+		fresh._process(0.0)
+		var returning := _surface_angles(fresh.core)
+		check(returning != restored and returning != neutral, "continuous return, no snap")
+		_check_surface_pose(fresh)
+		world.time_days += 0.5 / 86400.0
+		fresh._process(0.0)
+		check_equal(_surface_angles(fresh.core), neutral, title + ": back at trim")
+		_check_surface_pose(fresh)
+		fresh.free()
+
+
+## Equal deflections on a stock cranked wing would hide swapped panel order.
+func test_surface_split_panel_order() -> void:
+	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 300.0)
+	var plane := await _gear_up_plane(&"Raven Mk II")
+	plane.put(Transform3D.IDENTITY)
+	var data := plane.core.write()
+	var split := 0
+	for part: Dictionary in data.parts:
+		if part.get("hinge_angles", []).size() == 2:
+			part.hinge_angles = [0.07, -0.13]
+			split += 1
+	check_equal(split, 2, "two independent panels on each wing")
+	plane.core.read(data)
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(plane.write(), "", false, true))
+	plane.read(saved)
+	for part: Dictionary in data.parts:
+		if part.get("hinge_angles", []).size() == 2:
+			var angles: PackedFloat64Array = plane.core.get_part_state(part.name).deflection
+			check_near(angles[0], 0.07, 1e-9, "inboard angle")
+			check_near(angles[1], -0.13, 1e-9, "outboard angle")
+	_check_surface_pose(plane)
+	plane.free()
+
+
+func _check_surface_pose(plane: Vessel) -> void:
+	var count := 0
+	for name in plane.core.get_part_names():
+		var wing := plane.get_part(name) as WingPart
+		if not wing or wing.hinges.is_empty():
+			continue
+		var angles: Variant = plane.core.get_part_state(name).deflection
+		for i in wing.hinges.size():
+			var hinge := wing.hinges[i]
+			var angle: float = angles[i] if angles is PackedFloat64Array else angles
+			var pose: Transform3D = hinge.mesh.transform
+			check(pose.basis.is_equal_approx(Basis(hinge.axis, angle)), "mesh follows the actual angle")
+			check((pose * hinge.hinge).is_equal_approx(hinge.hinge), "hinge stays fixed")
+			count += 1
+	check(count > 0, "checked movable surfaces")
+
+
 func test_jet_comparative_flights() -> void:
 	world.place(&"home", Villages.PAD.x, Villages.PAD.y, 0.0)
 	var elevation := world.get_height_of(Vector3.ZERO)
@@ -81,6 +575,7 @@ func _forces(core: IgnVessel, speed: float, pitch: float, stick: float, radius: 
 	var pose := Transform3D(basis, -(basis * core.get_center_of_mass()))
 	core.from_body(world, pose, Vector3.BACK * speed, Vector3.RIGHT * speed / radius)
 	core.turn = Vector3(stick, 0, 0)
+	core.set_surface_pose() # Steady trim setup, separate from the zero-time force probe.
 	var push := core.get_push(world, 0.0)
 	return Vector3(push[0].z, push[0].y + core.get_mass() * speed * speed / radius, -push[1].x)
 

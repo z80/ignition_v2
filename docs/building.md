@@ -130,6 +130,24 @@ Keep the integral `jet_fuselage` ID for saved designs. New stock layouts use `je
 
 See [the final comparison](../design.md#a1114--final-regressions-and-guides-complete) and the [player guide](playing.md#jet-intakes).
 
+## Progressive flight control regression checks
+
+From the repository root, run the build and core tests in [Jet intake regression checks](#jet-intake-regression-checks), then run these two headless batches in PowerShell:
+
+```powershell
+$godot = Get-Content .\godot.local -First 1
+& $godot --headless --path game res://tests/run_tests.tscn -- aircraft_control_baseline surface_powered_cruise matched_controls surface_step_timing surface_keyboard_modulation surface_hold_release surface_att_handoff surface_animation_and_reload surface_split_panel_order jet_manual_pitch jet_manual_lateral wing_ stock_airbrake_trim airbrake_visuals
+if ($LASTEXITCODE -ne 0) { throw 'Control regression failed' }
+& $godot --headless --path game res://tests/run_tests.tscn -- skylark_runway_circuit jet_peregrine raven_takeoff raven_mk_ii_takeoff progressive_runway_finals brake_chute_go_around jet_landing surface_flight_reload rain_weather_field rain_climate_and_bodies wet_surfaces_follow_rain_history rain_shelter_columns
+if ($LASTEXITCODE -ne 0) { throw 'Runway regression failed' }
+```
+
+Check the logs for script errors and the final test counts. A12.7 ran 21 control/wing tests and 13 runway, save and weather tests. The controls batch includes 900 response rows and 44 ATT handoffs at 60 and 120 Hz. The runway batch includes the 20-case landing and go-around matrix.
+
+- Keep the [original instantaneous controls](../game/tests/a12_control_baseline.csv) separate from the [progressive comparison](a12-control-comparison.csv). Both original speed cases were flown at idle. The powered cruise entries are separate.
+- Match rows by ATT, fuel percentage, aircraft, condition, speed, axis and input. `A12.0,` means ATT off and full fuel. `A12.5,` adds the ATT flag and fuel percentage before the aircraft name. Compare the eight response columns at their recorded precision. See [metric definitions](../design.md#a120--keyboard-response-baseline-complete) for reversal and settling markers.
+- Verify that samples do not advance hinges, that the visible pose matches the physical angle before the first frame after loading, and that ATT releases only the commanded axes. A passing measurement test alone does not establish unchanged handling.
+
 ## Exporting
 
 *Project, Export, Windows Desktop, Export Project*, without *Export With Debug*. The extension for exported games is

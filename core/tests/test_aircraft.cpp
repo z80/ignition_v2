@@ -300,6 +300,111 @@ TEST_CASE("aircraft: fixed trim, rate damping and free glide after a pitch distu
 	}
 }
 
+TEST_CASE("aircraft: ATT yields commanded axes and never reacquires an old bank") {
+	Vessel v;
+	v.parts.resize(1);
+	v.parts[0].dry_mass = 1000;
+	for (double side : { -1., 1. }) {
+		v.parts[0].fins.push_back({ { 3 * side, -2, 0 }, { 0, 0, 1 }, 0.5, 15 * deg,
+			Fin::Aileron, { 3 * side, -1.8, 0 }, { 1, 0, 0 } });
+	}
+	v.flight.motion.v = direction(0) * speed;
+	const auto mass = v.mass();
+	Controls input = stick();
+	input.hold = Controls::Hold::Attitude;
+	const auto roll = [&]() {
+		v.set_surface_pose(mass.center, {});
+		return v.forces(air, input, mass, 0.01, 0.01).torque.y;
+	};
+	CHECK(std::abs(roll()) < 1e-8);
+	v.q = Quat::from_axis_angle({ 0, 1, 0 }, 12 * deg);
+	CHECK(roll() < 0); // Uncommanded bank is corrected.
+	input.turn.x = 0.5;
+	CHECK(roll() < 0); // Pitch input must not cancel roll correction.
+	input.turn = { 0, 1, 0 };
+	CHECK(roll() > 0); // The pilot now commands more bank.
+	input.turn = {};
+	CHECK(std::abs(roll()) < 1e-8); // Capture that bank, not the initial one.
+	input.hold = Controls::Hold::Off;
+	v.q = Quat::from_axis_angle({ 0, 1, 0 }, -18 * deg);
+	CHECK(std::abs(roll()) < 1e-8);
+	input.hold = Controls::Hold::Attitude;
+	CHECK(std::abs(roll()) < 1e-8);
+	v.q = Quat::from_axis_angle({ 0, 1, 0 }, -24 * deg);
+	CHECK(roll() > 0);
+}
+
+TEST_CASE("aircraft: hinged surfaces use simulation time and reverse through trim") {
+	struct Timing {
+		Fin::Role role;
+		double outward, returning;
+	};
+	for (auto timing : { Timing{ Fin::Aileron, 0.20, 0.045 }, Timing{ Fin::Elevator, 0.25, 0.065 },
+			Timing{ Fin::Rudder, 0.30, 0.070 }, Timing{ Fin::Elevon, 0.22, 0.040 } }) {
+		CAPTURE(timing.role);
+		Fin fin;
+		fin.role = timing.role;
+		fin.steer = 20 * deg;
+		fin.step(fin.steer, timing.outward / 4);
+		CHECK(fin.deflection == doctest::Approx(5 * deg));
+		fin.step(0, 0);
+		CHECK(fin.deflection == doctest::Approx(5 * deg));
+		fin.step(2 * deg, timing.returning);
+		CHECK(fin.deflection == doctest::Approx(2 * deg));
+		fin.step(40 * deg, timing.outward);
+		CHECK(fin.deflection == fin.steer);
+		fin.step(0, timing.returning / 2);
+		CHECK(fin.deflection == doctest::Approx(10 * deg));
+		fin.step(0, timing.returning / 2);
+		CHECK(std::abs(fin.deflection) < 1e-12);
+		fin.deflection = fin.steer;
+		constexpr double reversal = 0.020;
+		const double interval = reversal + 0.3 * timing.outward;
+		for (int count : { 1, 3, 17, 120 }) {
+			Fin copy = fin;
+			for (int tick = 0; tick < count; ++tick) {
+				copy.step(-fin.steer, interval / count);
+			}
+			CHECK(copy.deflection == doctest::Approx(-6 * deg));
+			copy.step(-fin.steer, 0.7 * timing.outward);
+			CHECK(copy.deflection == doctest::Approx(-fin.steer));
+		}
+		fin.trim = -4 * deg;
+		fin.deflection = 6 * deg;
+		fin.step(-fin.steer, reversal / 2 + timing.outward / 4);
+		CHECK(fin.deflection == doctest::Approx(-9 * deg));
+		fin.step(fin.trim, timing.returning);
+		CHECK(fin.deflection == fin.trim);
+	}
+}
+
+TEST_CASE("aircraft: mixed elevon advances once and force probes preserve its actual position") {
+	Vessel v;
+	v.parts.resize(1);
+	v.parts[0].dry_mass = 1000;
+	v.parts[0].fins.push_back({ { 3, -2, 0 }, { 0, 0, 1 }, 0.5, 20 * deg, Fin::Elevon,
+		{ 3, -1.8, 0 }, { 1, 0, 0 } });
+	auto &fin = v.parts[0].fins[0];
+	v.flight.motion.v = direction(0) * speed;
+	const auto mass = v.mass();
+	Controls input = stick(1);
+	input.turn.y = 1;
+	const double dt = 0.055;
+	const auto partial = v.forces(air, input, mass, dt, dt);
+	CHECK(fin.deflection == doctest::Approx(-5 * deg));
+	CHECK(partial.torque.x > 0);
+	CHECK(partial.torque.y > 0);
+	const auto probe = v.forces(air, stick(-1), mass, 0.02);
+	CHECK((probe.torque - partial.torque).length() < 1e-9);
+	CHECK(fin.deflection == doctest::Approx(-5 * deg));
+	const auto full = v.forces(air, input, mass, 0.165, 0.165);
+	CHECK(full.torque.x > partial.torque.x);
+	CHECK(fin.deflection == doctest::Approx(-20 * deg));
+	input.turn.y = -1;
+	v.forces(air, input, mass, 0.020, 0.020);
+	CHECK(fin.deflection == doctest::Approx(-10 * deg));
+}
+
 TEST_CASE("aircraft: hinges mix mirrored controls, limit travel and require air") {
 	Vessel v;
 	v.parts.resize(1);
@@ -312,6 +417,7 @@ TEST_CASE("aircraft: hinges mix mirrored controls, limit travel and require air"
 	const auto control = [&](Vec3 input) {
 		Controls c = stick();
 		c.turn = input;
+		v.set_surface_pose(v.mass().center, input); // Steady authority, independent of servo time.
 		return v.forces(air, c, v.mass(), 0).torque;
 	};
 	CHECK(control({ 1, 0, 1 }).length() < 1e-8);

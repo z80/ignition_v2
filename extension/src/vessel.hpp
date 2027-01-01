@@ -146,6 +146,7 @@ public:
 	godot::Vector3 get_inertia() const;
 	godot::Vector3 get_ground_velocity(IgnWorldView *world) const; // Of the centre of mass.
 	godot::Vector3 get_ground_spin(IgnWorldView *world) const;
+	void set_surface_pose() { vessel.set_surface_pose(vessel.mass().center, controls.turn); }
 	void from_body(IgnWorldView *world, const godot::Transform3D &transform, const godot::Vector3 &velocity, const godot::Vector3 &spin);
 	// Force and torque for a RigidBody3D, with gravity, and burns the fuel for this step.
 	godot::PackedVector3Array get_push(IgnWorldView *world, double delta);

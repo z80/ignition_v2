@@ -79,6 +79,9 @@ func _apply(world: IgnWorldView, villages: Villages, eye: Vector3) -> void:
 			_cover_uniforms(wet)
 	if is_instance_valid(villages):
 		for site: Settlement in villages.near.values() + villages.near_works.values():
+			# During scene teardown a settlement can already be outside the tree.
+			if not is_instance_valid(site) or not site.is_inside_tree():
+				continue
 			var distance := eye.distance_to(site.global_position)
 			site.set_rain_film(response.x * (1.0 - smoothstep(180.0, 650.0, distance)))
 

@@ -1745,6 +1745,9 @@ func read(data: Dictionary) -> void:
 	gear_up = data.get("gear_up", false)
 	legs_out = data.get("legs_out", false)
 	for part in _parts.values():
+		# Apply the saved pose before the first visible frame, even when parked.
+		if part is WingPart and not part.hinges.is_empty():
+			part.set_deflection(core.get_part_state(part.name).deflection)
 		for module in part.get_modules():
 			if module is LegModule:
 				module.put(legs_out)

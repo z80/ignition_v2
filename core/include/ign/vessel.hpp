@@ -28,6 +28,7 @@ struct Fin {
 	double trim = 0.0, deflection = 0.0; // Radians. Positive moves the trailing edge down.
 	Vec3 mix(const Vec3 &center) const;
 	double command(const Vec3 &center, const Vec3 &turn) const;
+	void step(double target, double dt);
 };
 
 // Nozzle for cold gas.
@@ -193,8 +194,11 @@ public:
 		double pressure = 0.0; // Of the oncoming air, Pa.
 		double mach = 0.0;
 	};
-	// Everything except gravity, for the present state and controls. `dt` limits parachutes.
-	Forces forces(const AirState &air, const Controls &controls, const MassProperties &m, double dt);
+	// Initialise a steady pose for the wind tunnel and trim solver, not flight input.
+	void set_surface_pose(const Vec3 &center, const Vec3 &turn);
+	// dt limits parachute impulses. Only integration steps supply surface_dt;
+	// instrument and force samples must leave the hinges where they are.
+	Forces forces(const AirState &air, const Controls &controls, const MassProperties &m, double dt, double surface_dt = 0.0);
 	// Burns fuel, opens parachutes and updates temperatures. Call once per step.
 	void consume(const AirState &air, const Controls &controls, double dt);
 	// Also used on the ground and during long unpowered coasts, without consuming fuel.
@@ -345,7 +349,7 @@ private:
 	void hang_on(int root); // Turns the tree of the parts around.
 	void sleep(int id, bool asleep);
 	Vessel split_at(int part);
-	Vec3 wanted_torque(const Controls &controls, const MassProperties &m, const Vec3 &w, const Vec3 &strength);
+	Vec3 wanted_torque(const Controls &controls, const MassProperties &m, const Vec3 &w, const Vec3 &strength, bool aircraft);
 
 	bool holding = false;
 	Quat held;

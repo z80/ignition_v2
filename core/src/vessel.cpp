@@ -94,7 +94,7 @@ double Vessel::capacity_of_engines() const {
 	return sum;
 }
 
-Vec3 Vessel::wanted_torque(const Controls &controls, const MassProperties &m, const Vec3 &w, const Vec3 &strength) {
+Vec3 Vessel::wanted_torque(const Controls &controls, const MassProperties &m, const Vec3 &w, const Vec3 &strength, bool aircraft) {
 	const Vec3 spin = q.conjugate() * w;
 	const Mat3 &i = m.inertia;
 	const double inertia[3] = { i.row[0].x, i.row[1].y, i.row[2].z };
@@ -102,10 +102,35 @@ Vec3 Vessel::wanted_torque(const Controls &controls, const MassProperties &m, co
 	const double turn[3] = { std::clamp(controls.turn.x, -1.0, 1.0), std::clamp(controls.turn.y, -1.0, 1.0), std::clamp(controls.turn.z, -1.0, 1.0) };
 	const bool steered = controls.turn.length_squared() > 1e-6;
 	if (controls.hold == Controls::Hold::Off) {
+		if (aircraft) {
+			holding = false;
+		}
 		return { turn[0] * strong[0], turn[1] * strong[1], turn[2] * strong[2] };
 	}
 	Vec3 error; // Rotation still to do, axes of the vessel.
-	if (steered) {
+	const bool assist = aircraft && controls.hold == Controls::Hold::Attitude;
+	const auto manual = [&](int axis) {
+		return steered && (!assist || std::abs(turn[axis]) > 1e-3);
+	};
+	if (assist) {
+		// A plane may never slow below the spacecraft capture threshold.
+		// Hold now, yielding just the axes the pilot is steering.
+		if (!holding) {
+			held = q;
+			holding = true;
+		}
+		Quat d = q.conjugate() * held;
+		if (steered) {
+			// Project out only the commanded components. Renormalising the
+			// quaternion avoids bleeding off the other errors on each sample.
+			d.x = manual(0) ? 0.0 : d.x;
+			d.y = manual(1) ? 0.0 : d.y;
+			d.z = manual(2) ? 0.0 : d.z;
+			d = d.w * d.w + d.vector().length_squared() > 1e-12 ? d.normalized() : Quat();
+			held = (q * d).normalized();
+		}
+		error = d.vector() * (d.w < 0.0 ? -2.0 : 2.0);
+	} else if (steered) {
 		holding = false;
 	} else if (controls.hold == Controls::Hold::Direction) {
 		const Vec3 aim = q.conjugate() * controls.direction.normalized();
@@ -131,15 +156,16 @@ Vec3 Vessel::wanted_torque(const Controls &controls, const MassProperties &m, co
 	for (int k = 0; k < 3; ++k) {
 		const double most = strong[k] / std::max(inertia[k], 1e-9); // rad/s^2
 		double rate; // Wanted.
-		if (steered) {
+		if (manual(k)) {
 			rate = turn[k] * (k == 1 ? 1.4 : 0.7);
 		} else {
 			// Fast while far away, and slow enough to stop in time.
 			const double far = std::abs(errors[k]);
-			rate = std::min({ 1.6 * far, std::sqrt(1.0 * most * far), k == 1 ? 1.4 : 0.7 });
+			rate = std::min({ (assist ? 3.0 : 1.6) * far, std::sqrt(1.0 * most * far), k == 1 ? 1.4 : 0.7 });
 			rate = errors[k] < 0.0 ? -rate : rate;
 		}
-		out[k] = std::clamp((rate - spins[k]) * 6.0 * inertia[k], -strong[k], strong[k]);
+		const double gain = assist && !manual(k) ? 12.0 : 6.0;
+		out[k] = std::clamp((rate - spins[k]) * gain * inertia[k], -strong[k], strong[k]);
 	}
 	return { out[0], out[1], out[2] };
 }
@@ -155,6 +181,42 @@ Vec3 Fin::mix(const Vec3 &center) const {
 
 double Fin::command(const Vec3 &center, const Vec3 &turn) const {
 	return std::clamp(steer * mix(center).dot(turn) + trim, -steer, steer);
+}
+
+void Fin::step(double target, double dt) {
+	if (role == Automatic || steer <= 0.0 || dt <= 0.0 || target == deflection) {
+		return;
+	}
+	// Seconds per nominal throw. Trim shifts the neutral point, not the motor speed.
+	struct Travel {
+		double outward, returning;
+	};
+	static constexpr Travel times[] = {
+		{ 0, 0 }, // Automatic rocket fins are not hinged.
+		{ 0.20, 0.045 }, // Aileron
+		{ 0.25, 0.065 }, // Elevator
+		{ 0.30, 0.070 }, // Rudder
+		{ 0.22, 0.040 }, // Elevon
+	};
+	const Travel &time = times[role];
+	target = std::clamp(target, -steer, steer);
+	const double neutral = std::clamp(trim, -steer, steer);
+	if ((target - deflection) * (neutral - deflection) > 0.0) {
+		// Stop at a partial target, or spend only the time needed to reach
+		// neutral before using the outward rate on the opposite side.
+		const double stop = std::clamp(target, std::min(deflection, neutral), std::max(deflection, neutral));
+		// An opposing command should arrest the old input faster than a key release.
+		const double return_time = (target - neutral) * (deflection - neutral) < 0.0 ? 0.020 : time.returning;
+		const double returning = std::abs(stop - deflection) * return_time / steer;
+		if (dt < returning) {
+			deflection += std::copysign(steer * dt / return_time, stop - deflection);
+			return;
+		}
+		deflection = stop;
+		dt -= returning;
+	}
+	const double limit = steer * dt / time.outward;
+	deflection = std::clamp(target, deflection - limit, deflection + limit);
 }
 
 namespace {
@@ -406,7 +468,17 @@ bool Vessel::set_brake_chutes(bool deploy) {
 	return changed;
 }
 
-Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, const MassProperties &m, double dt) {
+void Vessel::set_surface_pose(const Vec3 &center, const Vec3 &turn) {
+	for (auto &part : parts) {
+		for (auto &fin : part.fins) {
+			if (fin.role != Fin::Automatic) {
+				fin.deflection = fin.command(center, turn);
+			}
+		}
+	}
+}
+
+Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, const MassProperties &m, double dt, double surface_dt) {
 	Forces out;
 	const Quat to_vessel = q.conjugate();
 	const Vec3 w = q * spin_of(m, to_vessel * momentum);
@@ -448,6 +520,7 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 			strength += Vec3(1, 0, 1) * (engine.thrust * std::sin(p.gimbal) * arm);
 		}
 	}
+	bool hinged = false;
 	constexpr double lift_slope = 3.2; // Per radian, for the short wings of rockets.
 	for (const VesselPart &p : parts) {
 		for (const Fin &fin : p.fins) {
@@ -456,6 +529,7 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 			if (fin.role == Fin::Automatic) {
 				strength += Vec3(std::abs(lever.x), std::abs(lever.y), std::abs(lever.z)) * push;
 			} else {
+				hinged = true;
 				const Vec3 mix = fin.mix(m.center);
 				const double effective = std::abs(fin.axis.cross(fin.normal).y);
 				strength += Vec3(lever.x * mix.x, lever.y * mix.y, lever.z * mix.z) * (push * effective);
@@ -474,7 +548,7 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 		}
 	}
 	const Vec3 available = strength + by_gas;
-	Vec3 torque = wanted_torque(controls, m, w, available);
+	Vec3 torque = wanted_torque(controls, m, w, available, hinged && out.pressure > 1e-6);
 	constexpr double approach = 4200.0, transition = 8000.0; // Pa
 	if (controls.jet_stick && out.pressure > 0.0 && controls.turn.length_squared() > 0.0) {
 		// Blend into direct surface control independently on each commanded axis.
@@ -514,11 +588,15 @@ Vessel::Forces Vessel::forces(const AirState &air, const Controls &controls, con
 	const auto share = [](double wanted, double strong) { return strong > 0.0 ? std::clamp(wanted / strong, -1.0, 1.0) : 0.0; };
 	const Vec3 part_of(share(torque.x, strength.x), share(torque.y, strength.y), share(torque.z, strength.z));
 
-	// Report the actual servo position to the renderer, including at zero airspeed.
-	for (VesselPart &p : parts) {
-		for (Fin &fin : p.fins) {
-			if (fin.role != Fin::Automatic) {
-				fin.deflection = fin.command(m.center, out.pressure > 1e-6 ? part_of : controls.turn);
+	// Mix and limit the target first. Both lift and the rendered hinge use
+	// the same actual angle, even when a command reverses during travel.
+	if (surface_dt > 0.0) {
+		const Vec3 &input = out.pressure > 1e-6 ? part_of : controls.turn;
+		for (auto &part : parts) {
+			for (auto &fin : part.fins) {
+				if (fin.role != Fin::Automatic) {
+					fin.step(fin.command(m.center, input), surface_dt);
+				}
 			}
 		}
 	}
@@ -803,7 +881,7 @@ void Vessel::advance(const System &system, const Air &air, const Controls &contr
 	for (int i = 0; i < steps; ++i) {
 		const AirState now = air(flight);
 		const MassProperties m = mass();
-		const Forces f = forces(now, controls, m, h);
+		const Forces f = forces(now, controls, m, h, h);
 		// Turning, around the principal axes of the vessel.
 		const Eigen3 axes = eigen_symmetric(m.inertia);
 		const Quat principal = Quat::from_matrix(axes.axes);

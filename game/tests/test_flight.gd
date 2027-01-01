@@ -1280,6 +1280,40 @@ func test_heavy_scoop_loss_and_reload() -> void:
 	check_equal(FlightHud.intake_line(vessel.core.get_instruments(world)).status, "NO SUPPLY", "pilot warning")
 
 
+## A12.2: round-trip the entire flight through the same JSON precision as Saves.
+func test_surface_flight_reload() -> void:
+	_start_intake_flight(ReadyMade.get_design(&"Raven Mk II"))
+	var core := vessel.core
+	core.hold = IgnVessel.HOLD_OFF
+	core.set_jet_turn(Vector3(0.6, 0.9, 0.5))
+	check(core.fly(world, 0.04, true), "mixed controls in flight")
+	var poses := {}
+	for name in core.get_part_names():
+		var part := vessel.get_part(name) as WingPart
+		if part and part.hinges.size() > 1:
+			poses[name] = core.get_part_state(name).deflection
+	check_equal(poses.size(), 2, "both cranked wings")
+	check_equal(scene._why_not_save(), "", "flight can be saved")
+	var stored: Dictionary = JSON.parse_string(JSON.stringify(scene._write(), "", false, true))
+	scene._read(stored)
+	check(vessel.state == Vessel.State.FLYING, "resumed in flight")
+	check_equal(vessel.core.turn, Vector3.ZERO, "no latched input")
+	for name in poses:
+		var wing := vessel.get_part(name) as WingPart
+		var angles: PackedFloat64Array = vessel.core.get_part_state(name).deflection
+		for i in wing.hinges.size():
+			var hinge := wing.hinges[i]
+			check_near(angles[i], poses[name][i], 1e-9, "saved panel angle")
+			check(absf(angles[i]) > 0.001, "partial elevon travel")
+			check(hinge.mesh.basis.is_equal_approx(Basis(hinge.axis, angles[i])), "pose before first frame")
+	vessel.core.hold = IgnVessel.HOLD_OFF
+	check(vessel.core.fly(world, 0.005, true), "resume centring")
+	for name in poses:
+		var angles: PackedFloat64Array = vessel.core.get_part_state(name).deflection
+		for i in angles.size():
+			check(absf(angles[i]) < absf(poses[name][i]) and absf(angles[i]) > 0.0, "continuous return")
+
+
 func _start_intake_flight(design: VesselDesign) -> void:
 	scene._empty_world()
 	scene.design = design
@@ -2011,6 +2045,119 @@ func _restart_after_boarding(title: StringName) -> void:
 			break
 	print("Restart %s: travel %.2f m, peak heading change %.2f deg, lateral %.2f m" % [title, roll, yaw, drift])
 	check(roll >= 50.0 and yaw < 1.0 and drift < 1.0, title + ": straight takeoff roll after reboarding")
+
+
+## A12.6: independent idle finals with the same entry for landing and go-around.
+## The test pilot changes controls, never the flight path after placement.
+func test_progressive_runway_finals() -> void:
+	var rate := Engine.physics_ticks_per_second
+	Engine.physics_ticks_per_second = rate * 4
+	Engine.time_scale = 4.0
+	for title: StringName in [&"Skylark", &"Peregrine", &"Peregrine Mk II", &"Raven", &"Raven Mk II"]:
+		for fuel: float in [1.0, 0.25]:
+			for abort in [false, true]:
+				await _progressive_final(title, fuel, abort)
+	Engine.time_scale = 1.0
+	Engine.physics_ticks_per_second = rate
+
+
+func _progressive_final(title: StringName, fuel: float, abort: bool) -> void:
+	_start_chute_trials(title)
+	var label := "%s %d%% %s" % [title, roundi(100 * fuel), "go" if abort else "land"]
+	var strip: Node3D = scene._strip
+	var prop := title == &"Skylark"
+	var twin := title.begins_with("Raven")
+	var full := vessel.get_fuel()
+	if fuel < 1.0:
+		var saved := vessel.core.write()
+		for part: Dictionary in saved.parts:
+			part.fuel *= fuel
+		vessel.core.read(saved)
+		vessel._update_shape()
+	check_near(vessel.get_fuel(), full * fuel, 0.01, label + ": entry fuel")
+	await _wait_until(vessel.core.is_shape_ready, 600, label + ": wind ready")
+	var target := deg_to_rad(8.0 if twin else 5.0)
+	# The heavy twins need more entry speed than the singles to arrest sink.
+	var speed := 36.0 if prop else 60.0
+	if twin:
+		speed = 63.0 + 9.0 * fuel
+	_start_final(target, 7.0, 0.0, 227.0, speed)
+	vessel.activate_stage()
+	vessel.core.throttle = 0.0
+	var lowest := INF
+	var drift := 0.0
+	var entry_sink := 0.0
+	var response := false
+	var success := false
+	var elapsed := 0.0
+	var sink := 0.0
+	var contact_pitch := 0.0
+	var contact := 0.0
+	var roll := 0.0
+	var touchdown_speed := 0.0
+	var touched := false
+	for tick in 3600:
+		await tree.physics_frame
+		if vessel.state == Vessel.State.DESTROYED:
+			break
+		if vessel._waits:
+			continue
+		var pose := strip.global_transform.affine_inverse() * vessel.global_transform
+		var pos := pose.origin
+		var vy := vessel.ground_velocity.dot(strip.global_basis.y)
+		var pitch := asin(pose.basis.y.y)
+		lowest = minf(lowest, pos.y)
+		drift = maxf(drift, absf(pos.x))
+		if not touched and vessel.wheels_down > 0:
+			touched = true
+			sink = -vy
+			contact = pos.z
+			touchdown_speed = -vessel.ground_velocity.dot(strip.global_basis.z)
+			contact_pitch = rad_to_deg(pitch)
+			if abort:
+				break
+			if not prop:
+				_jet_key(&"brake_chute")
+			vessel.brakes = true
+			vessel.core.turn = Vector3.ZERO
+		if touched:
+			if vessel.is_resting:
+				roll = contact - pos.z
+				success = vessel.wheels_down == 3 and absf(pos.z) < strip.HALF_LENGTH
+				break
+			continue
+		if not response and pos.y <= 5.5:
+			response = true
+			entry_sink = -vy
+			if abort:
+				vessel.core.throttle = 1.0
+				vessel.core.afterburner = not prop
+		if response:
+			elapsed += Engine.time_scale / Engine.physics_ticks_per_second
+			if abort and pos.y > 20.0 and vy > 2.0:
+				success = true
+				break
+		var goal := target
+		if response:
+			goal = deg_to_rad(14.0 if abort else (11.0 if twin else 8.0))
+		var bias := 0.28 if prop else (0.95 if twin else 0.58)
+		if not twin and not prop:
+			# Avoid a long float on a light single-engine jet.
+			bias -= 0.40 * (1.0 - fuel)
+		var stick := bias + 4.0 * (goal - pitch) - 0.5 * vessel.angular_velocity.dot(vessel.global_basis.x)
+		if response and abort and prop:
+			stick = maxf(stick, 0.5 if pitch < deg_to_rad(8.0) else 0.0)
+		if not (response and abort):
+			stick += ((-0.7 if response else -2.5) - vy) * 0.08
+		vessel.core.turn = Vector3(clampf(stick, -1.0, 1.0), 0, 0)
+	print("A12.6 %s: entry %.2f sink %.2f pitch %.2f z %.2f min %.2f drift %.2f dt %.2f touchdown %.2f rollout %.2f ok %s" % [
+		label, entry_sink, sink, contact_pitch, contact, lowest, drift, elapsed, touchdown_speed, roll, success])
+	check(response and success and drift < 10.0, label + ": completed inside lane")
+	if abort:
+		check(not touched and lowest > 1.0, label + ": positive climb without contact")
+	else:
+		check(touched and absf(contact) < 240.0 and sink < 4.0, label + ": controlled touchdown")
+		check(contact_pitch > 0 and roll > 0.0, label + ": nose up, then positive rollout")
 
 
 ## Start on short final, then glide, touch down and brake without moving the craft by hand.

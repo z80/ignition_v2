@@ -2022,6 +2022,170 @@ All five parked on three wheels and repacked. The small rollout differences do n
 
 **Verification.** All 134 simulation core tests passed. The initial headless aircraft run passed 70 of 71 tests, with the field-stone failure above. After isolating the fixture, the 10-test landing and reload run passed all 551 checks, including both new tests and the previously failing case. This covers 73 distinct Godot tests across runs, not a single clean rerun of the whole suite. No exported build was tested. See the [player guide](docs/playing.md#jet-intakes) for installation choices and the [building guide](docs/building.md#jet-intake-regression-checks) for the regression commands.
 
+**A12 — progressive flight controls (complete through A12.7).** Give keyboard pilots fine control over pitch, roll and yaw without new bindings or settings. Start moving the surface as soon as the key is pressed. A short tap gives a small correction; holding the key gives the full available command. Apply this to aircraft including Skylark, not to rocket steering or wheel brakes.
+
+| Phase | Planned work |
+|---|---|
+| A12.0 | **Complete:** recorded 150 keyboard response trials on five aircraft at approach and cruise speeds, including hinge motion, rates, overshoot, settling and reversals. |
+| A12.1 | **Complete:** finite-speed hinges, partial commands, trim crossings and aerodynamic forces from actual positions. Recheck reversal lag in A12.3. |
+| A12.2 | **Complete:** verified synchronised hinge poses at rest and in flight. Reload restores partial travel without held input. During development, saves from earlier builds need not load. |
+| A12.3 | **Complete:** retained short-tap precision, accelerated centring and reversals, checked repeated taps, proportional input and mixed elevons. |
+| A12.4 | **Complete:** independent manual takeover by axis, immediate attitude capture and stronger automatic corrections. Verified approach, high-speed and thin-air handoffs at 60 and 120 Hz. |
+| A12.5 | **Complete:** compared all five aircraft with ATT off and on at full and quarter fuel. Recorded 900 responses and flagged slower settling and reversals for A12.6. |
+| A12.6 | **Complete:** checked stock takeoffs, full- and quarter-fuel approaches, flare, braking, low go-arounds and emergency recovery. Retained flight tuning. |
+| A12.7 | **Complete:** retained the tuned travel and ATT settings, repeated the control and runway regressions, and published pilot guidance and verification commands. |
+
+##### A12.0 — keyboard response baseline (complete)
+
+**Reference.** Run `test_aircraft_control_baseline` using the headless test filter `aircraft_control_baseline`. Preserve [the 150 pre-change measurements](game/tests/a12_control_baseline.csv) for A12.5. Compare the `A12.0,` output by aircraft, condition, axis and input, rather than overwriting the reference when the actuators change. The test reads actual hinge angles and body rates; it does not prescribe future response times.
+
+**Entries.** Full stock fuel, ATT off, afterburner off, no brakes or chute. Approach starts at 300 m, gear down, idle, 5° nose up, 30 m/s for Skylark or 60 m/s for jets. Cruise entry starts at 1,500 m and zero pitch, 36 m/s for Skylark or 238 m/s for jets. Both original cases ran at idle because the vessel copy omitted the throttle setting. The reference CSV is unchanged. A12.1 also tests powered cruise separately at 70% for Skylark and 60% dry for jets. Skylark keeps its wheels down; jets retract them for cruise. These are horizontal entry velocities, not maintained trims or runway approaches. Subtract the body rates of a matching hands-off flight at each tick to remove background drift.
+
+**Inputs.** The pilot samples full keyboard actions at 60 Hz and the simulation advances at 120 Hz. Each trial starts fresh. Press pitch up, roll right or yaw right for 6, 12, 30 or 60 ticks (50, 100, 250 or 500 ms). For `reverse`, switch directly from 30 ticks in the first direction to 30 ticks opposite. Record three seconds after release.
+
+**Half-second press.** Peak absolute pitch / roll / yaw rates during the press, in degrees per second, from separate manoeuvres. Roll overshoot is additional rotation after key release, not the final bank angle.
+
+| Aircraft | Approach rates | Roll overshoot | Cruise rates | Roll overshoot |
+|---|---:|---:|---:|---:|
+| Skylark | 8.22 / 10.53 / 2.89 | 2.36° | 7.94 / 14.94 / 2.87 | 4.54° |
+| Peregrine | 15.03 / 35.18 / 6.76 | 8.79° | 21.51 / 65.81 / 11.93 | 6.73° |
+| Peregrine Mk II | 15.07 / 35.20 / 6.76 | 8.75° | 21.57 / 65.95 / 11.95 | 6.74° |
+| Raven | 32.00 / 78.67 / 5.96 | 21.18° | 34.64 / 113.24 / 10.96 | 14.89° |
+| Raven Mk II | 31.78 / 73.51 / 5.76 | 16.59° | 35.34 / 110.18 / 10.79 | 13.78° |
+
+**Reading the data.** Release rate is signed relative to the first response. Overshoot is the greatest cumulative rotation in the release-rate direction, integrating the selected body-axis rate relative to the hands-off run. Settling starts after the last excursion outside the larger of 1°/s or 5% of peak, with at least 250 ms remaining inside the band. A settling value of −1 means not confirmed in the three-second window (48 of 150 trials), not necessarily unstable flight. Reversal time counts ticks from the key switch to the first opposite rate while the opposite key is held; −1 means no crossing during that input or no reversal requested. Hinge columns give the largest absolute change from neutral across all surfaces on the first pressed tick, last pressed tick and first released tick.
+
+**Implications for A12.1.** All 150 trials showed hinge movement on the first tick and a return to trim on the first released tick. A 50 ms approach roll tap already moved Raven’s elevons 24° on the first tick, versus 12° for Peregrine’s ailerons. Cruise roll reversed in five ticks on each Raven and six on each Peregrine. Compare both short-tap precision and reversal delay after adding finite motion. The two baseline runs agreed on every rate, overshoot and timing at recorded precision. The repeat with hinge sampling and the existing jet pitch and lateral tests passed 1,080 checks across three tests.
+
+##### A12.1 — finite-speed surface physics (complete)
+
+**Motion.** The core mixes the command, applies existing authority limits, then moves each hinged surface towards its target. The rates below use the nominal one-sided travel; trim shifts neutral, not motor speed. The physical stops stay fixed. A partial command stops at its target. If a reversal crosses trim during a step, only the time left after centring moves the surface out on the other side. Automatic rocket fins and airbrakes are unchanged.
+
+Lift and moment use the actual angle and rotated centre of pressure. Ground and free flight advance once per simulation step; parked craft use elapsed time. Instrument and zero-time force probes leave the angle alone. Wind tunnel and trim calculations initialise an explicit steady pose. A 50 ms Peregrine elevator press gave 5.2° on both integration paths at 60 and 120 Hz.
+
+**Matched approach roll trials.** Compare a 50 ms tap with the original keyboard response. The last column is a separate 500 ms hold, measuring continued rotation after release.
+
+| Aircraft | Tap hinge angle, before → now | Peak rate during tap (°/s), before → now | Hold overshoot, before → now |
+|---|---:|---:|---:|
+| Skylark | 14° → 3.50° | 2.01 → 0.45 | 2.36° → 3.13° |
+| Peregrine | 12° → 3.00° | 8.52 → 1.31 | 8.79° → 11.25° |
+| Peregrine Mk II | 12° → 3.00° | 8.51 → 1.31 | 8.75° → 11.22° |
+| Raven | 24° → 5.45° | 13.93 → 2.73 | 21.18° → 29.80° |
+| Raven Mk II | 24° → 5.45° | 13.92 → 2.73 | 16.59° → 25.47° |
+
+**Tuning follow-up.** Taps are gentler, but no aircraft reversed its approach roll rate within the 250 ms opposite input. At cruise entry speed Raven took 14 ticks instead of five. Revisit centring and reversal in A12.3 before treating these rates as final.
+
+**Verification.** 37 aircraft core tests passed. Eight Godot tests passed with 1,730 checks, including the original 150 manoeuvres and 75 separate powered cruise trials. Skylark’s runway circuit and Peregrine’s landing passed another 13 checks. Both scene cleanups logged weather errors reading transforms after nodes left the scene tree.
+
+##### A12.2 — synchronised surface animation and saves (complete)
+
+**Pose and reload.** The renderer uses the actual angle of each movable panel without a second smoothing step. The save records these angles in radians, in hinge order on each named wing, omitting fixed panels. On load, apply the restored pose immediately, before the first rendered frame. Previous pitch, roll and yaw inputs are cleared. With no new command or attitude hold, the surfaces return from their saved positions towards trim at the normal rate.
+
+**Verification.** Eight headless Godot tests passed (682 checks). All five aircraft moved and reversed at rest, retained intermediate angles across a JSON round trip and returned to trim as simulation time advanced. Mesh rotations matched the physical angles and the hinge lines stayed fixed. A separate test restored different inboard and outboard angles on both Raven Mk II wings. A full scene reload in flight also preserved the mixed elevon positions before the first frame. No control rates changed.
+
+##### A12.3 — keyboard modulation, centring and reversal (complete)
+
+**Decision.** Keep the initial outward rates for precision. Return to trim faster on release. When a target lies on the opposite side of trim, use 20 ms per nominal throw to cancel the old deflection, then use the usual outward rate. This is not a delay: a partially deflected surface crosses trim sooner. A target on the same side stops at its commanded angle. The following times are for zero trim and full available travel.
+
+| Surface | Engage | Release | Full reversal |
+|---|---:|---:|---:|
+| Aileron | 200 ms | 45 ms | 220 ms |
+| Elevator | 250 ms | 65 ms | 270 ms |
+| Rudder | 300 ms | 70 ms | 320 ms |
+| Elevon | 220 ms | 40 ms | 240 ms |
+
+**Measured approach response.** Roll overshoot follows a 500 ms press. Reversal time is the aircraft’s roll-rate zero crossing after switching from 250 ms right to 250 ms left, not the hinge travel time. None crossed during that left input in A12.1. All five now do.
+
+| Aircraft | Roll overshoot A12.1 → A12.3 | Roll reversal A12.3 |
+|---|---:|---:|
+| Skylark | 3.13° → 2.49° | 217 ms |
+| Peregrine | 11.25° → 8.93° | 175 ms |
+| Peregrine Mk II | 11.22° → 8.90° | 175 ms |
+| Raven | 29.80° → 22.15° | 183 ms |
+| Raven Mk II | 25.47° → 18.41° | 175 ms |
+
+The 50 ms roll taps retain the A12.1 travel. Two such taps a 60 Hz frame apart reached equal deflections. Half input held half travel at low pressure. On both Ravens, equal pitch and roll cancelled on one wing and saturated the other, including both panels of the cranked wing. Some pitch and yaw responses still took longer than the opposite-input window, notably Peregrine approach pitch and Skylark yaw.
+
+**Attitude hold.** After a 250 ms pitch-and-roll input, the peak angular speed in the fourth second was 0.45–2.24°/s across nine powered cases (Skylark at 36 m/s and the four jets at 238 and 340 m/s). No separate ATT rate was needed in this check. For A12.4, faster automatic corrections are permitted if instability appears. Keep manual tap response independent of any such change and verify manual takeover.
+
+**Verification.** 37 core aircraft tests and 13 headless Godot tests passed, with 2,203 Godot checks. The run included 150 matched idle trials and 75 powered cruise trials. The A12.0 data remains unchanged.
+
+##### A12.4 — attitude hold and manual takeover (complete)
+
+**Finding.** The old controller dropped the entire attitude target on any manual command and waited for all rotation to slow before capturing a new one. Both Ravens descended into terrain in the 60 m/s handoff trial. With quarter fuel at 459 m/s, both Peregrines continued pitching down at about 4°/s well after release.
+
+**Change.** In airflow, ATT on hinged aircraft captures the current orientation without waiting for low spin. It yields the axes being steered and keeps correcting the others. On release it dampens rotation around the new attitude instead of returning to the old target. Turning ATT off clears the remembered attitude. Uncommanded axes use stronger feedback; there is no bypass of hinge travel times. Pressure scheduling, manual rate damping and the A12.3 travel limits remain in place. ATT holds orientation, not altitude or airspeed.
+
+**Checks.** Start with ATT, apply right roll and partial pitch, reverse to left roll, release, then apply a smaller right correction. Repeat at 60 and 120 Hz with 60 Hz pilot updates. Skylark starts at 30 and 36 m/s. The jets start at 60, 238 and 340 m/s with full fuel and at 459 m/s at 1,500 m and 340 m/s at 5,000 m with quarter fuel. All 44 ten-second runs stayed airborne and followed each roll command. The largest orientation change from the start of the final two-second window was 0.831°. A separate core check covers bank capture, pitch input during roll correction and cycling ATT off and on.
+
+**Regression.** All 225 ATT-off response records matched A12.3 at recorded precision. 38 aircraft core tests and 14 headless Godot tests passed (2,379 Godot checks).
+
+##### A12.5 — comparative flights (complete)
+
+**Method.** [900 measured responses](docs/a12-control-comparison.csv), all five stock aircraft. Repeat the A12.0 inputs with ATT off and on at full and quarter fuel. Skylark carries 130 or 32.5 kg, the jets 650 or 162.5 kg. Use the same speed, gear, altitude and throttle for each pair. The approach and idle cruise entries match A12.0; powered cruise uses the same cruise entry with 70% throttle for Skylark and 60% dry for jets. Subtract a hands-off trajectory with the same ATT and fuel settings. These short flights measure control response, not maintained level flight or actual landings.
+
+**Against the original baseline.** In the 150 comparable full-fuel, idle, ATT-off runs, all 30 short 50 ms taps produced lower peak rates during the input than A12.0. The three-second settling criterion was met in 114 cases, compared with 102 originally. With ATT on, 148 of those 150 settled. The original data was not replaced.
+
+**Approach at full fuel.** Extra roll after releasing a 500 ms right input, in degrees. The peak rates in the last column are during that input; ATT can reduce the commanded response as well as the subsequent overshoot.
+
+| Aircraft | A12.0 off | A12.5 off | A12.5 on | Peak rate off → on (°/s) |
+|---|---:|---:|---:|---:|
+| Skylark | 2.36 | 2.49 | 1.26 | 9.6 → 8.8 |
+| Peregrine | 8.79 | 8.93 | 3.59 | 33.3 → 34.1 |
+| Peregrine Mk II | 8.75 | 8.90 | 3.60 | 33.3 → 34.2 |
+| Raven | 21.18 | 22.15 | 4.69 | 75.6 → 39.9 |
+| Raven Mk II | 16.59 | 18.41 | 4.11 | 71.7 → 36.4 |
+
+![Approach roll after release at full and quarter fuel, ATT off and on](docs/images/a12-approach-roll.png)
+
+**Settling and reversal.** Across all three entries and both fuel loads, 334 of 450 ATT-off and 442 of 450 ATT-on cases settled. Five ATT exceptions involved Skylark (four pitch and one roll); the other three were quarter-fuel approach pitch on the Ravens. Failure to confirm settling in three seconds does not by itself establish instability. All 60 roll reversals crossed zero during the 250 ms opposite command. Eight pitch and 16 yaw reversals did not. Check these slower responses during A12.6 flare and alignment tests. Keep the current tuning pending those trials.
+
+**Reproduction.** Run the Godot filters `aircraft_control_baseline surface_powered_cruise matched_controls` (five tests, 4,860 checks). The original output prefix `A12.0` denotes full fuel, ATT off. `A12.5` adds the ATT flag and fuel percentage. In the CSV, `att` is 0 or 1, `throttle` is a fraction, times are ticks at 120 Hz and the A12.0 metric definitions apply. The 225 full-fuel manual responses matched A12.4 at recorded precision.
+
+##### A12.6 — runway and recovery (complete)
+
+**Departure.** Skylark completed its runway circuit and parked. At 12 m above the runway, Peregrine had 235.3 m of strip remaining, Peregrine Mk II 231.7 m, Raven 228.8 m and Raven Mk II 226.3 m. The jet manual pitch recovery tests also passed. A12.0 measured control responses, not complete runway passes, so these are new runway measurements rather than a before-and-after comparison.
+
+**Short final.** The scripted pilot starts aligned with the centreline, gear down, idle, ATT off, 7 m above the strip with a 1.7 m/s descent. Fork into separate landing and go-around trials at 5.5 m. For landing, raise the pitch target, brake at first contact and deploy the jet chutes. For a go-around, apply full power (boost on jets) and climb past 20 m with more than 2 m/s upward speed and no wheel contact. Only controls change after entry. Heights are the vessel origin above the strip, not tyre or chin clearance. These runs test straight-in tracking, not recovery from crosswind or large lateral offsets.
+
+**Repeat results.** Each pair of values is full / quarter fuel. Speeds and control settings are game test inputs, not flight limits. Rollout is measured from first wheel contact to parking. All ten landings parked on three wheels. All ten go-arounds cleared the runway without touching down.
+
+| Aircraft | Entry speed (m/s) | Touchdown sink (m/s) | Rollout (m) | Minimum go-around height (m) |
+|---|---:|---:|---:|---:|
+| Skylark | 36 / 36 | 3.13 / 3.11 | 56.67 / 61.26 | 4.70 / 4.40 |
+| Peregrine | 60 / 60 | 2.35 / 2.16 | 164.05 / 137.62 | 4.29 / 4.81 |
+| Peregrine Mk II | 60 / 60 | 2.27 / 2.21 | 164.12 / 137.35 | 4.29 / 4.82 |
+| Raven | 72 / 65.25 | 2.51 / 2.50 | 172.22 / 145.18 | 5.23 / 5.25 |
+| Raven Mk II | 72 / 65.25 | 3.12 / 2.94 | 179.12 / 152.51 | 5.05 / 5.09 |
+
+**Technique matters.** With the initial 30 m/s entry and 4.5 m decision height, Skylark touched down during both go-arounds. Light Peregrines floated too far with the full-fuel back-stick bias. At 60 m/s, full-fuel Raven Mk II touched down at over 5 m/s sink. Move the decision earlier, carry more entry speed on Skylark and the twins, and ease back-stick pressure on the light Peregrines. No aircraft physics or actuator changes. The revised 20-case matrix passed twice. In separate emergency trials, Peregrine, Raven and Raven Mk II cut away inflated brake chutes and climbed without contact, reaching minimum heights of 17.47, 9.00 and 8.50 m respectively.
+
+**Verification.** Eight headless Godot tests passed with 395 checks across the departure/recovery and final approach batches. Use filters `skylark_runway_circuit jet_peregrine raven_takeoff raven_mk_ii_takeoff jet_manual_pitch progressive_runway_finals brake_chute_go_around`. The existing weather cleanup error still appeared when sites left the scene tree; the flight checks passed before teardown.
+
+##### A12.7 — final balance and verification (complete)
+
+**Decision.** Retain the [A12.3 timings](#a123--keyboard-modulation-centring-and-reversal-complete) and A12.4 attitude hold. The faster return reduced roll after release while retaining short-tap precision. ATT improves settling but can also reduce peak roll response on the Ravens. It is not altitude hold. No additional gain, hinge or airframe changes were needed in this pass.
+
+**Verification.** All 137 core tests passed. The two headless Godot batches passed 34 tests with 6,503 checks, including physical travel, animation, JSON reloads, manual takeover, 44 ATT handoffs, stock departures and all 20 short-final scenarios. All 900 rerun responses matched the [A12.5 comparison](docs/a12-control-comparison.csv) at recorded precision. The eight ATT cases outside the three-second settling window remain noted in A12.5. These were scripted in-game trials, not an exported-build or human handling test.
+
+**Scene cleanup.** Weather cleanup now skips settlements that have left the scene tree. The previous transform errors did not recur in the final runs. See [pilot guidance](docs/playing.md#progressive-flight-controls) and [regression commands](docs/building.md#progressive-flight-control-regression-checks).
+
+##### A12 — initial surface travel times (superseded by A12.3)
+
+These are starting values for testing, not measured performance. Neutral means the trimmed position. Full reversal runs from one limit through trim to the opposite limit, without pausing. The existing airbrakes are shown for comparison only.
+
+| Surface | Neutral to full | Full to neutral | Full reversal |
+|---|---:|---:|---:|
+| Aileron | 0.20 s | 0.15 s | 0.35 s |
+| Elevator | 0.25 s | 0.20 s | 0.45 s |
+| Rudder | 0.30 s | 0.20 s | 0.50 s |
+| Elevon | 0.22 s | 0.17 s | 0.39 s |
+| Airbrake (unchanged) | 1.00 s | 1.50 s | — |
+
+**Example.** Starting at trim with full travel available, a 0.05 s elevator tap should reach 20% deflection, a 0.10 s tap 40% and a 0.25 s hold 100%. Release returns the surface towards trim. A new command starts from the current angle, even halfway through a return. These percentages describe surface travel, not the aircraft’s pitch response.
+
+**Simulation rules.** Apply the travel limit once per physical surface after mixing inputs and applying the existing authority limits. Advance with elapsed simulation time, not render frames. Sampling forces for trim or preview must not move the surface. Verify equivalent travel across time steps, including reversals that cross trim within one step. Reject timing changes that compromise recovery or make attitude hold oscillate.
+
 ### 6.10 Map, manoeuvres and transfers
 
 ![Transfer planner prototype](docs/images/transfer_prototype.png)

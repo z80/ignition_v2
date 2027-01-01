@@ -123,6 +123,18 @@ This is one test at 40 m/s in sea-level air and 5° angle of attack, without eng
 
 **Compare power in the hangar.** Under **Stages**, compare **Dry** (afterburner off) with **Boost** (on). Both start at full throttle at rest in sea-level air. **Thrust / weight** compares engine push with the aircraft's weight; **Fuel flow** is kilograms used each second. Drag **Fuel** in the wind tunnel to preview how lighter tanks raise thrust / weight but shorten endurance. Empty tanks give no thrust. This doesn't change launch fuel or predict range in flight.
 
+### Progressive flight controls
+
+**Tap for a correction, hold for a turn.** The control surfaces start moving immediately. A short press moves them only partway. For example, a 50 ms **S** tap from trim moves Peregrine’s elevator about 5° at approach speed. That is the elevator angle, not how far the nose will rise. At high speed the jet limits travel automatically.
+
+**Release before reaching the bank you want.** The wings keep rolling briefly while the ailerons or elevons return to trim. To arrest a turn, tap the opposite key. It cancels the old deflection faster than simply letting go. On the Ravens, pitch and roll share the elevons. If the aircraft will not roll as quickly during a pull, ease off the elevator a little.
+
+**Press T for attitude hold (ATT).** You can still steer. For example, when you roll, ATT continues to steady pitch and yaw. Release the key and ATT tries to keep the new attitude instead of returning to the old one. It does not hold height, airspeed or course. Watch the descent rate and adjust power on approach. Press **T** again for unassisted flight.
+
+In full-fuel approach tests, Raven rolled another 22° after a half-second input with ATT off, versus about 5° with ATT on. ATT also reduced the peak roll rate. [Compare all five aircraft](../design.md#a125--comparative-flights-complete).
+
+Saving partway through a movement preserves the hinge positions, not the held keys. On reload, the surfaces move from those positions towards trim or the next control command.
+
 ### Jet intakes
 
 **Choose an intake.** Under **Engines**, mount the SI-1, SI-2, SI-3 or SI-4 on a tank wall. The circular intakes fit either a wall or the free front socket of a turbojet. For a nacelle, put the turbojet on the wall first, then snap the intake to its nose. On the new Peregrine, remove the mirrored SI-1 pair before trying a single adjustable intake on top of the fuselage just behind the cockpit. No ductwork is needed.
@@ -227,7 +239,7 @@ The orange sentence at the top always says what comes next.
 | W S, A D, Q E | Nose down and up, left and right, roll |
 | Shift, Ctrl | More and less thrust |
 | Z, X | Full thrust, engines off |
-| T | **ATT**: holds the attitude, or lets the vessel turn freely |
+| T | **ATT**: holds the attitude, or lets the vessel turn freely. [How ATT works on aircraft](#progressive-flight-controls) |
 | 1, 2, 3 | **AIM**: turns the nose along the flight, against it (for braking), or to the orange ring of the guide |
 | G | **AP**: rocket autopilot steers, throttles and drops stages |
 | N | Plans the next step: to the Moon, landing, home |
@@ -260,7 +272,7 @@ says so, wait for the highest point, and burn again until the orbit is round.
 
 **Press C once to deploy. Hold B after touchdown to finish the stop.** The chute slows you most at high speed. It does not replace the wheel brakes, and it does not open automatically.
 
-1. **Line up.** Lower the wheels with **L** if needed and check for **DOWN**. Start with wings level at about 60 m/s on final. Leave room to land and stop. Use **X** to cut power and ease the nose up with **S** to slow your descent. The Ravens need more nose-up input in the flare than Peregrine.
+1. **Line up.** Use **L** to lower the wheels and check for **DOWN**. Level the wings. Try about 60 m/s for either Peregrine. For the Ravens, try 72 m/s with full tanks or about 65 m/s at quarter fuel. Leave room for the flare and rollout. Cut power with **X** and ease the nose up with **S** to slow the descent. A light Peregrine needs less back pressure or it may float down the runway.
 2. **Deploy.** For your first landing, press **C** at touchdown. On a short field you can deploy just before touchdown if the strip is within reach. Opening takes one second. Deploying too early can leave you short of the runway.
 3. **Brake and wait.** Hold **B** until **Parked**. The chute gathers and the hatch closes automatically. Wait one second for **READY**. You can use the same pack again without getting out or visiting the hangar.
 
@@ -268,21 +280,22 @@ says so, wait for the highest point, and burn again until the orbit is round.
 
 **Taking off again?** Check fuel and how much runway is left. Taxi back to the start if you need the full strip. Once the chute reads **READY**, release **B** and press **Space** to take off from parked. Use **J** for afterburner if needed. Fly a circuit and press **C** again on the next landing.
 
-**Going around?** If the chute is **OPENING** or **OPEN**, press **C** again to retract it and use **Z** for full power. **J** arms the afterburner if needed. You may lose height before climbing. A retracted chute is **SPENT** until you stop and it repacks, so plan the next landing for wheel brakes alone. Loading a save does not refill a spent pack.
+**Going around?** Decide early. Release **B**, keep the wings level and ease the nose up as power builds. If the chute is **OPENING** or **OPEN**, press **C** again to retract it and use **Z** for full power. **J** arms the afterburner if needed. You may lose height before climbing. A retracted chute is **SPENT** until you stop and it repacks, so plan the next landing for wheel brakes alone. Loading a save does not refill a spent pack.
 
 **No chute row?** Check the design. Both Peregrine variants have two shoulder pods operated by one key. Both Ravens have a single tail pack. Skylark and older saved jets do not gain chutes automatically. To rebind **C**, go to *Settings → Controls → In flight → Deploy / retract brake chute*.
 
 **Chute won't open?** Check the HUD. **TOO FAST** means slow down first; the limit depends on air density and is about 90 m/s at sea level. **TOO SLOW** means airspeed is below 5 m/s. **THIN AIR** means the air is not dense enough. A blocked attempt doesn't use the pack.
 
-**How much room?** In the current stock jets, starting short final at 60 m/s and holding **B** from touchdown, the following distances were measured **from first wheel contact to a stop**. The early deployment runs used **C** just before touchdown, not high on approach.
+**How much room?** These are game measurements from first wheel contact to parking, with the chute deployed at touchdown and **B** held. They do not include the distance flown during the flare. Leave extra room for a late touchdown or bounce.
 
-| Jet | Deploy at touchdown | Deploy just before touchdown |
+| Aircraft | Full fuel | Quarter fuel |
 |---|---:|---:|
-| Peregrine | 161 m | 122 m |
-| Raven | 151 m | 129 m |
-| Raven Mk II | 150 m | 130 m |
+| Peregrine | 164 m | 138 m |
+| Peregrine Mk II | 164 m | 137 m |
+| Raven | 172 m | 145 m |
+| Raven Mk II | 179 m | 153 m |
 
-Touchdown speeds varied. Leave extra room for the flare and unexpected bounces. Off the runway, look for a flat, clear stretch. A chute cannot protect the gear from large rocks or a hard touchdown. [Test conditions and repeat landings](../design.md#a117--final-regression-and-compatibility-complete).
+The test pilot used the approach speeds above, starting aligned with the strip and with ATT off. [Runway and go-around results](../design.md#a126--runway-and-recovery-complete). Off the runway, look for a flat, clear stretch. A chute cannot protect the gear from large rocks or a hard touchdown.
 
 **Older jets without airbrakes.** For comparison, these A9 measurements started at 50 m/s with all three wheels already on the level runway, including chute opening time:
 
