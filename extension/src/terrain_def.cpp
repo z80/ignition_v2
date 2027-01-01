@@ -11,7 +11,7 @@ namespace {
 constexpr double degree = ign::pi / 180.0;
 // In the order of tools/ground_textures.py.
 const char *materials = "Grass,Meadow,Sand,Ripples,Gravel,Dust,Rock,Layered Rock,Scree,Snow";
-const char *stamp_kinds = "Hill,Mesa,Crater,Flat,Canyon,Cave,Arch,Volcano,Village,Track,Works,Shield Volcano,Basin,Terraced Crater,Infilled Basin";
+const char *stamp_kinds = "Hill,Mesa,Crater,Flat,Canyon,Cave,Arch,Volcano,Village,Track,Works,Shield Volcano,Basin,Terraced Crater,Infilled Basin,Outcrop";
 
 ign::TerrainMask region_mask(double latitude, double longitude, double inner, double outer, double outside, double warp) {
 	ign::TerrainMask mask;
@@ -135,6 +135,12 @@ ign::TerrainStamp IgnTerrainStamp::to_core() const {
 	out.raise = raise;
 	out.keeps_free = keeps_free;
 	out.protected_site = protected_site;
+	out.breadth = breadth;
+	out.fracture = fracture;
+	out.weathering = weathering;
+	out.burial = burial;
+	out.debris_density = debris_density;
+	out.search_radius = search_radius;
 	out.variant = works;
 	out.turn = turn * degree;
 	out.roughness = roughness;
@@ -169,6 +175,13 @@ void IgnTerrainStamp::_bind_methods() {
 	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, turn, PROPERTY_HINT_RANGE, "-180,180,0.1,degrees");
 	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, roughness, PROPERTY_HINT_RANGE, "0,1,0.01");
 	IGN_BIND(IgnTerrainStamp, Variant::INT, seed, PROPERTY_HINT_RANGE, "0,10000,1,or_greater");
+	ADD_GROUP("Outcrop", "");
+	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, breadth, PROPERTY_HINT_RANGE, "0.2,1,0.01");
+	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, fracture, PROPERTY_HINT_RANGE, "0,1,0.01");
+	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, weathering, PROPERTY_HINT_RANGE, "0,1,0.01");
+	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, burial, PROPERTY_HINT_RANGE, "0.2,0.8,0.01");
+	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, debris_density, PROPERTY_HINT_RANGE, "0,1,0.01");
+	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, search_radius, PROPERTY_HINT_RANGE, "0,1000,1,suffix:m");
 	ADD_GROUP("Cave Generation", "");
 	IGN_BIND(IgnTerrainStamp, Variant::OBJECT, cave_settings, PROPERTY_HINT_RESOURCE_TYPE, "IgnCaveSettings");
 }
@@ -348,6 +361,13 @@ ign::Terrain IgnTerrainDef::to_core(double radius, std::vector<ign::Terrain::Set
 		return *inspection;
 	}
 	ign::Terrain out = natural_layers(radius);
+	for (int i = 0; i < rock_reserves.size(); ++i) {
+		const Vector3 zone = rock_reserves[i]; // Latitude, east longitude, clearance in metres.
+		if (zone.is_finite() && zone.z > 0.0) {
+			const double lat = zone.x * degree, lon = zone.y * degree;
+			out.rock_reserves.push_back({ { std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon) }, zone.z });
+		}
+	}
 	for (int i = 0; i < scatters.size(); ++i) {
 		const Ref<IgnTerrainScatter> scatter = scatters[i];
 		if (scatter.is_valid() && scatter->get_enabled() && scatter->get_share() > 0.0) {
@@ -884,6 +904,7 @@ void IgnTerrainDef::_bind_methods() {
 	IGN_BIND(IgnTerrainDef, Variant::FLOAT, shape_distortion_m, PROPERTY_HINT_RANGE, "0,1000,0.1,or_greater,suffix:m");
 	IGN_BIND(IgnTerrainDef, Variant::INT, shape_seed, PROPERTY_HINT_NONE, "");
 	IGN_BIND(IgnTerrainDef, Variant::PACKED_VECTOR4_ARRAY, shape_faces, PROPERTY_HINT_NONE, "");
+	IGN_BIND(IgnTerrainDef, Variant::PACKED_VECTOR3_ARRAY, rock_reserves, PROPERTY_HINT_NONE, "");
 	ADD_GROUP("Look", "");
 	IGN_BIND(IgnTerrainDef, Variant::COLOR, ground_color, PROPERTY_HINT_COLOR_NO_ALPHA, "");
 	IGN_BIND(IgnTerrainDef, Variant::COLOR, dry_color, PROPERTY_HINT_COLOR_NO_ALPHA, "");

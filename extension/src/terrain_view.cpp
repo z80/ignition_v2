@@ -1,5 +1,6 @@
 #include "terrain_view.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/classes/rendering_server.hpp>
@@ -56,6 +57,12 @@ Ref<ArrayMesh> TerrainView::coarse_mesh(const ign::Terrain &terrain) {
 	const double radius = terrain.radius;
 	auto region = terrain.collect({}, radius, radius / 64.0);
 	region.detail = radius / around;
+	std::vector<const ign::Terrain::Region::Placed *> blocks;
+	for (const auto &site : region.placed) {
+		if (site.rock) {
+			blocks.push_back(&site);
+		}
+	}
 	PackedVector3Array vertices, normals;
 	PackedInt32Array indices;
 	vertices.resize(last + 1);
@@ -71,7 +78,12 @@ Ref<ArrayMesh> TerrainView::coarse_mesh(const ign::Terrain &terrain) {
 		for (int col = 0; col < (row == 0 || row == across ? 1 : around); ++col) {
 			const double lon = ign::tau * col / around;
 			const ign::Vec3 d(std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon));
-			const ign::Vec3 p = d * (1.0 - terrain.value(region, d * radius) / radius);
+			// The one-sample radial shortcut only works for a height field, not a solid block.
+			const bool block = std::any_of(blocks.begin(), blocks.end(), [&](const auto *site) {
+				return (site->stamp.direction - d).length() * radius <= site->reach;
+			});
+			const double height = block ? terrain.ground(d) : -terrain.value(region, d * radius);
+			const ign::Vec3 p = d * (1.0 + height / radius);
 			points[index(row, col)] = Vector3(p.x, p.y, p.z);
 		}
 	}
@@ -124,6 +136,10 @@ void TerrainView::make_tree() {
 }
 
 bool TerrainView::find_changes(const ign::Terrain &before, const ign::Terrain &after, std::vector<ign::TerrainTree::Area> &areas) {
+	// Changing a host, reserve or seed can move a searched outcrop beyond the edited stamp.
+	if (!before.same_rocks(after)) {
+		return false;
+	}
 	const auto &a = before.shape, &b = after.shape;
 	if ((a.axes - b.axes).length_squared() != 0.0 || a.longitude != b.longitude || a.distortion != b.distortion ||
 			a.seed != b.seed || a.faces.size() != b.faces.size()) {

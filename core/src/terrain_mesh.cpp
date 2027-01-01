@@ -57,6 +57,7 @@ TerrainMesh build_terrain_mesh(const Terrain &terrain, const Vec3 &center, doubl
 		return false;
 	};
 	const bool caves = near_cave(center, 1.0 * size);
+	const bool rock_material = caves || std::any_of(region.placed.begin(), region.placed.end(), [](const auto &p) { return bool(p.rock); });
 	const auto examine = [&](const auto &self, int x, int y, int z, int step) -> void {
 		if (step == 1) {
 			return;
@@ -263,7 +264,7 @@ TerrainMesh build_terrain_mesh(const Terrain &terrain, const Vec3 &center, doubl
 		out.normals.insert(out.normals.end(), { static_cast<float>(n.x), static_cast<float>(n.y), static_cast<float>(n.z) });
 		const double height = (center + p).length() - terrain.radius;
 		out.heights.push_back(static_cast<float>(height));
-		if (caves) {
+		if (rock_material) {
 			const auto cave = terrain.underground(region, center + p);
 			out.underground.push_back(static_cast<float>(cave.rock));
 			out.underground.push_back(static_cast<float>(cave.darkness));

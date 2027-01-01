@@ -30,7 +30,7 @@ double broken(const Vec3 &p, uint32_t seed) {
 	return 0.55 * noise(p, seed) + 0.3 * noise(p * 2.3, seed + 1u) + 0.2 * noise(p * 5.1, seed + 2u);
 }
 
-bool is_three_dimensional(Kind kind) { return kind == Kind::Cave || kind == Kind::Arch; }
+bool is_three_dimensional(Kind kind) { return kind == Kind::Cave || kind == Kind::Arch || kind == Kind::Outcrop; }
 
 double reach_of(const TerrainStamp &s) {
 	switch (s.kind) {
@@ -42,6 +42,8 @@ double reach_of(const TerrainStamp &s) {
 			return 1.2 * std::clamp(s.size, Cave::min_size, Cave::max_size) + 32.0;
 		case Kind::Arch:
 			return 1.3 * s.size + std::abs(s.height);
+		case Kind::Outcrop:
+			return 2.0 * s.size + std::abs(s.height);
 		default:
 			return s.size;
 	}
@@ -835,6 +837,9 @@ SettlementLayout Terrain::plan_settlement(const TerrainStamp &site, const Settle
 }
 
 Terrain::Region::Placed Terrain::prepare(const TerrainStamp &stamp) const {
+	if (stamp.kind == Kind::Outcrop) {
+		return prepare_rock(stamp);
+	}
 	Region::Placed out;
 	out.stamp = stamp;
 	out.stamp.direction = stamp.direction.normalized();
@@ -1103,6 +1108,11 @@ std::vector<TerrainStamp> Terrain::listed() const {
 	for (size_t i = 0; i < listed_count; ++i) {
 		out.push_back(prepared[i].stamp);
 	}
+	for (const auto &p : prepared) {
+		if (p.rock) {
+			out.push_back(p.stamp);
+		}
+	}
 	return out;
 }
 
@@ -1253,6 +1263,12 @@ void Terrain::finish(std::vector<SettlementAttempt> *trace, std::vector<TerrainS
 	for (const Region::Placed &placed : prepared) {
 		const TerrainStamp &s = placed.stamp;
 		const double base = placed.base;
+		if (s.kind == Kind::Outcrop) {
+			if (placed.rock) {
+				up = std::max(up, base + reach_of(s) - high);
+			}
+			continue;
+		}
 		if (s.kind == Kind::TerracedCrater && s.height >= 0.0) {
 			// The bed is relative to the centre, not excavated below the lowest point on the body.
 			up = std::max(up, std::max(base - high, 0.0) + max_crater_lip * s.height);
@@ -1498,7 +1514,7 @@ Terrain::Region Terrain::collect(const Vec3 &center, double reach, double detail
 		if (p.stamp.soot > 0.0 && p.stamp.size < 1.5 * detail) {
 			continue; // A small crater of the game, seen from far away.
 		}
-		if (reach >= radius || (p.stamp.direction * radius - on_ground).length() <= wide + p.reach) {
+		if (p.reach > 0.0 && (reach >= radius || (p.stamp.direction * radius - on_ground).length() <= wide + p.reach)) {
 			region.placed.push_back(p);
 		}
 	}
@@ -1661,6 +1677,9 @@ double Terrain::value(const Region &region, const Vec3 &p) const {
 					f = mix(f, -smooth_min(-f, d, 0.6), smooth(5.0, 2.0, d));
 				}
 			} break;
+			case Kind::Outcrop: {
+				f = smooth_min(f, placed.rock_distance(p, radius), placed.rock_blend());
+			} break;
 			case Kind::Arch: {
 				const Vec3 local = p - s.direction * (radius + placed.base);
 				const double foot = std::clamp(1.0 - local.dot(s.direction) / std::max(s.height, 1.0), 0.0, 1.2);
@@ -1682,6 +1701,10 @@ double Terrain::value(const Region &region, const Vec3 &p) const {
 Terrain::Underground Terrain::underground(const Region &region, const Vec3 &point) const {
 	Underground out;
 	for (const Region::Placed &p : region.placed) {
+		if (p.rock) {
+			const double rock = smooth(p.rock_blend(), 0.05 * p.rock_blend(), p.rock_distance(point, radius));
+			out.rock = std::max(out.rock, rock);
+		}
 		if (!p.cave) {
 			continue;
 		}
@@ -1699,7 +1722,7 @@ Terrain::Underground Terrain::underground(const Region &region, const Vec3 &poin
 
 bool Terrain::has_overhangs(const Vec3 &center, double reach) const {
 	for (const Region::Placed &p : prepared) {
-		if (is_three_dimensional(p.stamp.kind) && (p.stamp.direction * (radius + p.base) - center).length() < reach + p.reach &&
+		if (p.reach > 0.0 && is_three_dimensional(p.stamp.kind) && (p.stamp.direction * (radius + p.base) - center).length() < reach + p.reach &&
 				(!p.cave || p.cave->intersects(p.local(center, radius), reach + 1.0))) {
 			return true;
 		}
@@ -1783,11 +1806,18 @@ double Terrain::ground(const Vec3 &direction) const {
 		// Along the vertical the value changes by exactly one metre per metre.
 		return h - value(region, d * (radius + h));
 	}
-	const double way = ray(d * (radius + highest() + 1.0), -d, highest() - lowest() + 2.0);
+	// All points on this radial ray share the same projected neighbourhood. Reuse it
+	// for the many ground samples needed by small stones near an overhang.
+	const double way = trace_ray(d * (radius + highest() + 1.0), -d, highest() - lowest() + 2.0, &region);
 	return way < 0.0 ? h : highest() + 1.0 - way;
 }
 
 double Terrain::ray(const Vec3 &from, const Vec3 &direction, double longest) const {
+	return trace_ray(from, direction, longest, nullptr);
+}
+
+double Terrain::trace_ray(const Vec3 &from, const Vec3 &direction, double longest, const Region *column) const {
+	const auto field = [&](Vec3 p) { return column ? value(*column, p) : value(p); };
 	// Enter the shell in which the ground can be.
 	const double top = radius + highest() + 1.0;
 	const double b = from.dot(direction), c = from.length_squared() - top * top;
@@ -1805,12 +1835,12 @@ double Terrain::ray(const Vec3 &from, const Vec3 &direction, double longest) con
 		if (p.length() > top + 1.0) {
 			return -1.0;
 		}
-		const double f = value(p);
+		const double f = field(p);
 		if (f <= 0.0) {
 			double low_t = before, high_t = t;
 			for (int k = 0; k < 40 && high_t - low_t > 1e-4; ++k) {
 				const double middle = 0.5 * (low_t + high_t);
-				(value(from + direction * middle) <= 0.0 ? high_t : low_t) = middle;
+				(field(from + direction * middle) <= 0.0 ? high_t : low_t) = middle;
 			}
 			return high_t;
 		}

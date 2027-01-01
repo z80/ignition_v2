@@ -50,8 +50,10 @@ struct TerrainLayer {
 	TerrainMask mask;
 };
 
+struct RockFormation;
+
 struct TerrainStamp {
-	enum class Kind { Hill, Mesa, Crater, Flat, Canyon, Cave, Arch, Volcano, Village, Track, Works, ShieldVolcano, Basin, TerracedCrater, InfilledBasin };
+	enum class Kind { Hill, Mesa, Crater, Flat, Canyon, Cave, Arch, Volcano, Village, Track, Works, ShieldVolcano, Basin, TerracedCrater, InfilledBasin, Outcrop };
 	Kind kind = Kind::Hill;
 	Vec3 direction = Vec3(0, 1, 0); // Place, seen from the centre of the planet.
 	double size = 100.0; // Radius, m.
@@ -65,6 +67,9 @@ struct TerrainStamp {
 	std::shared_ptr<const CaveSettings> cave_settings;
 	double soot = 0.0; // How black the ground is in the middle, 0 to 1.
 	bool protected_site = false; // Keep generated impacts and other local scatter outside the footprint.
+	// Outcrop: size is the long half-axis and height the entire block, including the buried part.
+	double breadth = 0.74, fracture = 0.65, weathering = 0.3, burial = 0.32, debris_density = 0.6;
+	double search_radius = 0.0; // Metres. Zero keeps the exact authored position.
 	std::optional<SettlementRequest> settlement; // Requested layout, not the existing plan's dimensions.
 	int settlement_rule = -1; // Source scatter for placement limits and enabled fallback classes.
 };
@@ -234,6 +239,11 @@ public:
 	std::vector<TerrainScatter> scatters;
 	std::vector<TerrainPath> paths;
 	std::vector<TerrainStamp> stamps; // In this order.
+	struct Reserve {
+		Vec3 direction;
+		double radius;
+	};
+	std::vector<Reserve> rock_reserves; // Clear space around routes, not a change of relief.
 	std::vector<TerrainStamp> dug; // After them: craters that came into being during the game.
 
 	// Call once after filling in the lists. From then on, all functions may be used by many
@@ -276,6 +286,9 @@ public:
 			double reach;
 			Vec3 east, north; // Turned.
 			std::shared_ptr<const Cave> cave;
+			std::shared_ptr<const RockFormation> rock;
+			double rock_distance(const Vec3 &point, double radius) const;
+			double rock_blend() const;
 			Vec3 local(const Vec3 &point, double radius) const {
 				const Vec3 offset = point - stamp.direction * (radius + base);
 				return { offset.dot(east), offset.dot(stamp.direction), offset.dot(north) };
@@ -314,6 +327,9 @@ public:
 
 	// Nothing grows or lies here. `is_small`: grass and pebbles, which may be between the houses of a village.
 	bool is_kept_free(const Vec3 &direction, bool is_small = false) const;
+	double debris_at(const Vec3 &direction) const;
+	bool near_debris(const Vec3 &on_sphere, double reach) const;
+	bool same_rocks(const Terrain &other) const;
 	// Landmarks that a rule has placed.
 	std::vector<TerrainStamp> listed() const;
 	// All villages, also those placed by hand.
@@ -341,6 +357,7 @@ public:
 			const std::vector<SettlementLayout> &reserved) const;
 
 private:
+	double trace_ray(const Vec3 &from, const Vec3 &direction, double longest, const Region *column) const;
 	std::shared_ptr<const SettlementSurface> settlements;
 	void collect_settlements(Region &region, Vec3 position, double reach) const;
 	double settlement_height(const Region &region, Vec3 direction, double ground) const;
@@ -359,6 +376,7 @@ private:
 	bool near_path(const Vec3 &surface, double extra) const;
 	double path_cut(const Region &region, const Vec3 &surface) const;
 	Region::Placed prepare(const TerrainStamp &stamp) const;
+	Region::Placed prepare_rock(const TerrainStamp &stamp) const;
 	bool fit_cave(TerrainStamp &stamp, Region::Placed &placed) const;
 	void add_dug();
 	void list(const TerrainScatter &rule, uint32_t number, std::vector<SettlementAttempt> *trace, std::vector<TerrainStamp> *cluster_candidates);

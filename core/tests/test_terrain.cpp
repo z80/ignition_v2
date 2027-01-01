@@ -522,6 +522,110 @@ TEST_CASE("caves and arches have a roof") {
 	CHECK(t.ground(Vec3(1, 0, 0)) > 20.0);
 }
 
+TEST_CASE("outcrop seed, burial, contact and mesh detail share the same terrain") {
+	Terrain t;
+	t.radius = 2500.0;
+	TerrainStamp host;
+	host.kind = TerrainStamp::Kind::InfilledBasin;
+	host.height = 37.0;
+	host.size = 400.0;
+	TerrainStamp rock;
+	rock.kind = TerrainStamp::Kind::Outcrop;
+	rock.size = 21.0;
+	rock.height = 29.0;
+	rock.seed = 427;
+	rock.roughness = 0.48;
+	rock.burial = 0.26;
+	rock.weathering = 0.13;
+	rock.fracture = 0.9;
+	t.stamps = { host, rock };
+	t.finish();
+	const Vec3 up = rock.direction;
+	const double top = t.ground(up);
+	CHECK(top > -host.height + 14.0);
+	CHECK(top < -host.height + rock.height);
+	CHECK(t.value(up * (t.radius + top)) == doctest::Approx(0.0).epsilon(0.00015));
+	CHECK(t.ray(up * (t.radius + top + 5.0), -up, 10.0) == doctest::Approx(5.0).epsilon(0.0001));
+	for (double h = -host.height; h < top - 0.1; h += 0.25) {
+		CHECK(t.value(up * (t.radius + h)) < 0.0);
+	}
+	const Vec3 centre = up * (t.radius + top);
+	for (double size : { 16.0, 32.0, 64.0 }) {
+		const auto mesh = build_terrain_mesh(t, centre, size);
+		REQUIRE(mesh.surface_indices > 0);
+		REQUIRE(mesh.underground.size() == 2 * mesh.heights.size());
+		CHECK(*std::max_element(mesh.underground.begin(), mesh.underground.end()) > 0.9f);
+		// Intersect the actual surface triangles at the survey point, excluding skirts.
+		double highest = -1e10;
+		const auto point = [&](int i) { return Vec3(mesh.positions[3 * i], mesh.positions[3 * i + 1], mesh.positions[3 * i + 2]); };
+		for (size_t i = 0; i < mesh.surface_indices; i += 3) {
+			const Vec3 a = point(mesh.indices[i]), b = point(mesh.indices[i + 1]), c = point(mesh.indices[i + 2]);
+			const double x = b.cross(c).y, y = c.cross(a).y, z = a.cross(b).y;
+			const double sum = x + y + z;
+			if (std::abs(sum) > 1e-10 && x / sum >= 0.0 && y / sum >= 0.0 && z / sum >= 0.0) {
+				highest = std::max(highest, (x * a.y + y * b.y + z * c.y) / sum);
+			}
+		}
+		CHECK(std::abs(highest) < size / TerrainMesh::cells);
+	}
+	t.finish();
+	CHECK(t.ground(up) == top);
+	t.stamps.back().seed++;
+	t.finish();
+	CHECK(std::abs(t.ground(up) - top) > 0.01);
+	t.stamps.back() = rock;
+	t.stamps.back().weathering = 0.88;
+	t.stamps.back().burial = 0.67;
+	t.finish();
+	CHECK(t.ground(up) < top - 6.0);
+	CHECK(t.ground(up) > -host.height + 3.0);
+	CHECK(t.same_rocks(*t.with_dug({})));
+}
+
+TEST_CASE("outcrops stay clear of reserves and scatter only near a placed block") {
+	Terrain t;
+	t.radius = 4500.0;
+	TerrainStamp rock;
+	rock.kind = TerrainStamp::Kind::Outcrop;
+	rock.size = 15.0;
+	rock.height = 18.0;
+	rock.debris_density = 1.0;
+	t.stamps = { rock };
+	t.rock_reserves = { { rock.direction, 35.0 } };
+	t.finish();
+	CHECK(t.listed().empty());
+	CHECK(t.ground(rock.direction) == 0.0);
+	CHECK_FALSE(t.near_debris(rock.direction * t.radius, 100.0));
+	t.stamps[0].search_radius = 180.0;
+	t.finish();
+	REQUIRE(t.listed().size() == 1);
+	const Vec3 centre = t.listed()[0].direction;
+	CHECK((centre - rock.direction).length() * t.radius > 35.0 + 3.0 * rock.size);
+	t.finish();
+	CHECK((t.listed()[0].direction - centre).length() < 1e-10);
+	SurfaceRule rule;
+	rule.formation_debris = true;
+	rule.density = 0.08;
+	int count = 0;
+	for (const auto &cell : cells_near(t, rule, centre * t.radius, 0.0, 65.0)) {
+		const auto stones = fill_cell(t, rule, cell.cell);
+		const auto repeated = fill_cell(t, rule, cell.cell);
+		REQUIRE(stones.size() == repeated.size());
+		for (size_t i = 0; i < stones.size(); ++i) {
+			const Vec3 pos = stones[i].place;
+			CHECK((pos - repeated[i].place).length() == 0.0);
+			CHECK((pos.normalized() - centre).length() * t.radius <= 3.0 * rock.size);
+			CHECK(std::abs(t.value(pos)) < 0.001);
+			++count;
+		}
+	}
+	CHECK(count > 10);
+	t.stamps[0].debris_density = 0.0;
+	t.finish();
+	CHECK_FALSE(t.near_debris(centre * t.radius, 100.0));
+	CHECK(t.ground(centre) > 5.0);
+}
+
 TEST_CASE("the scattered craters cover the wanted share") {
 	Terrain t;
 	TerrainScatter s;

@@ -54,6 +54,9 @@ std::vector<SurfaceObject> fill_cell(const Terrain &terrain, const SurfaceRule &
 	const uint32_t count = static_cast<uint32_t>(std::ceil(expected));
 	const double detail = rule.cell > 64.0 ? 1.0 : 0.25;
 	const Vec3 on_sphere = center.normalized() * terrain.radius;
+	if (rule.formation_debris && !terrain.near_debris(on_sphere, 1.5 * rule.cell)) {
+		return out;
+	}
 	const Terrain::Region region = terrain.collect(on_sphere, 0.9 * rule.cell, detail);
 	const bool overhangs = terrain.has_overhangs(on_sphere * ((terrain.radius + terrain.ground(on_sphere)) / terrain.radius), rule.cell);
 	for (uint32_t i = 0; i < count; ++i) {
@@ -65,6 +68,9 @@ std::vector<SurfaceObject> fill_cell(const Terrain &terrain, const SurfaceRule &
 		const Vec3 up = p.normalized();
 		const double chance = random.next();
 		double patch = patch_at(rule, up * terrain.radius);
+		if (rule.formation_debris) {
+			patch *= terrain.debris_at(up);
+		}
 		if (rule.farthest < 90.0) {
 			patch *= smooth(rule.farthest, rule.farthest - 8.0, std::asin(std::min(std::abs(up.y), 1.0)) * 180.0 / pi);
 		}

@@ -3,6 +3,7 @@
 
 #include <godot_cpp/classes/resource.hpp>
 #include <godot_cpp/variant/packed_vector4_array.hpp>
+#include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/typed_array.hpp>
 
 #include "ign/terrain.hpp"
@@ -76,6 +77,12 @@ class IgnTerrainStamp : public godot::Resource {
 	IGN_PROPERTY(bool, keeps_free, false)
 	IGN_PROPERTY(bool, protected_site, false)
 	IGN_PROPERTY(int, dust_finish, 0)
+	IGN_PROPERTY(double, breadth, 0.74)
+	IGN_PROPERTY(double, fracture, 0.65)
+	IGN_PROPERTY(double, weathering, 0.3)
+	IGN_PROPERTY(double, burial, 0.32)
+	IGN_PROPERTY(double, debris_density, 0.6)
+	IGN_PROPERTY(double, search_radius, 0.0)
 	IGN_PROPERTY(int, works, 0)
 	IGN_PROPERTY(int, settlement_category, ign::SettlementWeights::StandardVillage)
 	IGN_PROPERTY(double, turn, 0.0)
@@ -164,6 +171,7 @@ class IgnTerrainDef : public godot::Resource {
 	IGN_PROPERTY(double, shape_distortion_m, 0.0)
 	IGN_PROPERTY(int, shape_seed, 1)
 	IGN_PROPERTY(godot::PackedVector4Array, shape_faces, godot::PackedVector4Array())
+	IGN_PROPERTY(godot::PackedVector3Array, rock_reserves, godot::PackedVector3Array())
 	IGN_PROPERTY(bool, sea, false)
 	// Colours, and the materials that they give a colour to.
 	IGN_PROPERTY(godot::Color, ground_color, godot::Color(0.45f, 0.45f, 0.43f))

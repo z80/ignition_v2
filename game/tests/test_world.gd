@@ -541,10 +541,12 @@ func test_mars_moons_ground_map_and_collision() -> void:
 			# Stickney bed, inner crater, west rim, north ramp, Rubble Sea and middle groove.
 			sites.append_array([Vector2(-6, -52), Vector2(-8, -58), Vector2(-6, -78),
 				Vector2(9, -52), Vector2(25, -52), Vector2(-9, 18)])
+			sites.append_array([Vector2(8, 72), Vector2(8.12, 72.02), Vector2(8.28491, 72.504395)])
 		else:
 			# Plains, Swift bed and buried side, Voltaire bed and lip, overlook.
 			sites.append_array([Vector2(30, 106), Vector2(9, 114), Vector2(21, 114),
 				Vector2(-23, 82), Vector2(-23, 96), Vector2(27, 137)])
+			sites.append_array([Vector2(5, 130), Vector2(5.2, 130.06), Vector2(5.578506, 131.018616)])
 		for site: Vector2 in sites:
 			world.place(id, site.x, site.y, 4.0)
 			var label := "%s %s" % [id, site]
@@ -565,6 +567,30 @@ func test_mars_moons_ground_map_and_collision() -> void:
 				check_near(hit.position.y, -4.0, 0.25, label + " collision surface")
 	world.keep_solid_near(marker, 0.0)
 	map.free()
+
+
+func test_outcrop_placement_and_reserves() -> void:
+	for body in HOME.bodies:
+		if body.id not in [&"phobos", &"deimos"]:
+			continue
+		var terrain := body.terrain.duplicate(true) as IgnTerrainDef
+		var rock := terrain.stamps.filter(func(stamp): return stamp.kind == 15)[0] as IgnTerrainStamp
+		var placements := func() -> Array:
+			return terrain.get_placed(body.radius_km).filter(func(item): return item.kind == 15)
+		var before: Array = placements.call()
+		check_equal(before.size(), 1, "one reference outcrop")
+		rock.search_radius = 110.0
+		var searched: Array = placements.call()
+		check_equal(searched.size(), 1, "search found an eligible site")
+		check_equal(placements.call(), searched, "repeatable site search")
+		rock.search_radius = 0.0
+		check_equal(placements.call(), before, "return to the hand-picked site")
+		var sites := [Vector2(25, -52), Vector2(9, -52), Vector2(-6, -52)] if body.id == &"phobos" else [
+			Vector2(30, 106), Vector2(41, 127), Vector2(41, 138), Vector2(27, 137)]
+		for site: Vector2 in sites:
+			rock.latitude = site.x
+			rock.longitude = site.y
+			check(placements.call().is_empty(), "kept clear: %s %s" % [body.id, site])
 
 
 func test_phobos_landmarks() -> void:

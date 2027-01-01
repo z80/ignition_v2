@@ -1,6 +1,7 @@
 [gd_resource type="IgnSystemDef" format=4 uid="uid://cqahp4y4p416e"]
 
 [ext_resource type="IgnCaveSettings" path="res://bodies/caves/volcanic_lava_tube.tres" id="lava_tube"]
+[ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/outcrop_fragments.tres" id="rock_fragments"]
 [ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/bare_boulders.tres" id="thing_bare_boulders"]
 [ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/bare_pebbles.tres" id="thing_bare_pebbles"]
 [ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/bare_stones.tres" id="thing_bare_stones"]
@@ -1009,16 +1010,33 @@ roughness = 0.78
 seed = 320
 points = PackedVector4Array(-10, -24, 90, 0, -13, -10, 140, 87, -16, 0, 125, 75, -20.5, 13, 115, 50, -21, 18, 132, 84, -27, 36, 110, 62, -31, 52, 85, 0)
 
+[sub_resource type="IgnTerrainStamp" id="phobos_outcrop"]
+resource_name = "Outcrop • Phobos"
+kind = 15
+latitude = 8.0
+longitude = 72.0
+size = 21.0
+height = 29.0
+turn = 71.0
+roughness = 0.48
+seed = 427
+breadth = 0.72
+fracture = 0.9
+weathering = 0.13
+burial = 0.26
+debris_density = 0.92
+
 [sub_resource type="IgnTerrainDef" id="phobos_terrain"]
+rock_reserves = PackedVector3Array(-5, -52, 395, 2, -52, 395, 9, -52, 395, 16, -52, 395, 23, -52, 395)
 shape_axes_m = Vector3(5820, 3830, 4560)
 shape_distortion_m = 620.0
 shape_seed = 137
 shape_faces = PackedVector4Array(14, 12, 4730, 330, -34, -26, 4150, 260, 48, 148, 3960, 420, -20, 107, 3700, 380, 9, -128, 4030, 290, 74, -40, 3500, 300)
 layers = Array[IgnTerrainLayer]([SubResource("phobos_highlands"), SubResource("phobos_rubble")])
-stamps = Array[IgnTerrainStamp]([SubResource("stickney"), SubResource("stickney_inner"), SubResource("rubble_sea"), SubResource("claw_impact"), SubResource("claw_satellite")])
+stamps = Array[IgnTerrainStamp]([SubResource("stickney"), SubResource("stickney_inner"), SubResource("rubble_sea"), SubResource("claw_impact"), SubResource("claw_satellite"), SubResource("phobos_outcrop")])
 paths = Array[IgnTerrainPath]([SubResource("claw_north"), SubResource("claw_upper"), SubResource("claw_middle"), SubResource("claw_lower"), SubResource("claw_south")])
 scatters = Array[IgnTerrainScatter]([SubResource("phobos_craters")])
-things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_boulders"), ExtResource("thing_bare_pebbles")])
+things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_boulders"), ExtResource("thing_bare_pebbles"), ExtResource("rock_fragments")])
 ground_color = Color(0.23, 0.215, 0.215, 1)
 dry_color = Color(0.305, 0.235, 0.205, 1)
 rock_color = Color(0.325, 0.305, 0.30, 1)
@@ -1115,16 +1133,33 @@ roughness = 0.04
 seed = 327
 protected_site = true
 
+[sub_resource type="IgnTerrainStamp" id="deimos_outcrop"]
+resource_name = "Outcrop • Deimos"
+kind = 15
+latitude = 5.0
+longitude = 130.0
+size = 21.0
+height = 29.0
+turn = 71.0
+roughness = 0.48
+seed = 427
+breadth = 0.72
+fracture = 0.28
+weathering = 0.88
+burial = 0.67
+debris_density = 0.21
+
 [sub_resource type="IgnTerrainDef" id="deimos_terrain"]
+rock_reserves = PackedVector3Array(30, 106, 265, 34, 113, 235, 38, 120, 235, 41, 127, 235, 41, 133, 235, 41, 138, 235, 34, 138, 235, 27, 137, 235)
 shape_axes_m = Vector3(3120, 2190, 2600)
 shape_longitude = 60.0
 shape_distortion_m = 245.0
 shape_seed = 231
 shape_faces = PackedVector4Array(23, 106, 2210, 710, -14, 10, 2150, 650, 0, -119, 2520, 660, -64, 160, 2000, 530)
 layers = Array[IgnTerrainLayer]([SubResource("deimos_hills"), SubResource("deimos_dust")])
-stamps = Array[IgnTerrainStamp]([SubResource("ivory_plains"), SubResource("ivory_landing"), SubResource("swift"), SubResource("voltaire"), SubResource("ivory_overlook")])
+stamps = Array[IgnTerrainStamp]([SubResource("ivory_plains"), SubResource("ivory_landing"), SubResource("swift"), SubResource("voltaire"), SubResource("ivory_overlook"), SubResource("deimos_outcrop")])
 scatters = Array[IgnTerrainScatter]([SubResource("deimos_craters")])
-things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_pebbles")])
+things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_pebbles"), ExtResource("rock_fragments")])
 ground_color = Color(0.49, 0.439, 0.389, 1)
 dry_color = Color(0.56, 0.483, 0.401, 1)
 rock_color = Color(0.355, 0.317, 0.316, 1)

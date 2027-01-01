@@ -75,6 +75,14 @@ const DEIMOS_VIEWS: Array[Dictionary] = [
 		"height": 180.0, "seconds": 800.0, "look": "", "heading": 190.0, "pitch": -12.0, "fov": 86.0},
 ]
 
+## The same seed at eye height. Shift + 0 for Phobos, Ctrl + 0 for Deimos.
+const OUTCROP_VIEWS: Array[Dictionary] = [
+	{"name": "Exposed block", "body": "phobos", "latitude": 8.28491, "longitude": 72.504395,
+		"height": 1.7, "seconds": 730.0, "look": "", "heading": -150.33, "pitch": 16.0, "fov": 64.0},
+	{"name": "Buried block", "body": "deimos", "latitude": 5.578506, "longitude": 131.018616,
+		"height": 1.7, "seconds": 220.0, "look": "", "heading": -150.35, "pitch": 5.5, "fov": 64.0},
+]
+
 var _last_up := Vector3.UP
 var _has_mars_views := false
 var _normal_fov: float
@@ -153,6 +161,9 @@ func _keep_level() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var number: int = 9 if event.physical_keycode == KEY_0 else event.physical_keycode - KEY_1
+		if event.physical_keycode == KEY_0 and _has_mars_views and (event.shift_pressed or event.ctrl_pressed):
+			go_to(OUTCROP_VIEWS[0 if event.shift_pressed else 1])
+			return
 		if event.shift_pressed and _has_mars_views and number >= 0 and number < MARS_VIEWS.size():
 			go_to(MARS_VIEWS[number])
 			return
@@ -249,6 +260,7 @@ func _describe() -> String:
 	if not walks and _has_mars_views:
 		keys += "\nShift + 1 Mars sky   2–3 Phobos   4–5 Deimos   6–9 Stickney & Claw Marks"
 		keys += "\nCtrl + 1 Deimos   2 Ivory Plains   3 Swift   4 Voltaire   5–6 Overlook"
+		keys += "\nShift + 0 exposed rock   Ctrl + 0 buried rock"
 	return "%s   height %s   sun %.1f°   time x%s\n%s   , . time" % [
 		String(world.get_reference()).capitalize(), _length(height), world.get_sun_elevation(), String.num(world.time_warp, 0), keys]
 

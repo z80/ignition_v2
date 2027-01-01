@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 72**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 73**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -927,7 +927,7 @@ Before shipping changed terrain, check saved landed craft and engine craters at 
 
 #### Phobos and Deimos
 
-**P1–P4 implemented · P5–P7 proposed. Next: P5.1 — shared geological formation system.** Work on the small Solar System first. Leave the real-size system unchanged and keep testing it. Build both moons together, then develop Phobos first. The aim is to recognise each moon by its outline from orbit and to find a reason to explore it after landing. Exaggerate what makes it distinctive, not every detail.
+**P1–P4 and P5.1 implemented · P5.2–P7 proposed. Next: P5.2 — Phobos: exposed rock and collapse.** Work on the small Solar System first. Leave the real-size system unchanged and keep testing it. Build both moons together, then develop Phobos first. The aim is to recognise each moon by its outline from orbit and to find a reason to explore it after landing. Exaggerate what makes it distinctive, not every detail.
 
 **P1 values and P2 shape targets.** Keep the approximate relative sizes and orbital distances, but enlarge both moons to make room for landscapes and give them enough gravity for encounters. The dimensions are full extents, not semi-axes. Periods, escape speeds and spheres of influence are estimates from the current game model, not flight tests. Recalculate them if the inputs change.
 
@@ -1036,11 +1036,28 @@ At 6° S, 78° W the west rim is now 696 m above the floor instead of 1,098 m. A
 
 ###### P5.1 — Shared geological formation system
 
-- [ ] Generate irregular rock masses from a repeatable seed. Share the generator between moons, with controls for scale, fracture, weathering, burial and debris density. Compare the same rock exposed on Phobos and partly buried on Deimos.
-- [ ] Use solid terrain for large formations and seeded scatter for loose fragments. Blend the bases into the ground. Let slope and local relief guide placement: expose bedrock on steep faces, collect fragments below them and settle dust in hollows. Avoid repeated outlines, even spacing and symmetry.
-- [ ] Allow a few hand-picked locations and seeds for exceptional formations, using the same rules as the surrounding terrain. Protect the Rubble Sea landing area and north descent into Stickney, and the Ivory Plains landing area and northern climb to the overlook.
+- [x] Generate irregular rock masses from a repeatable seed. Share the generator between moons, with controls for scale, fracture, weathering, burial and debris density. Compare the same rock exposed on Phobos and partly buried on Deimos.
+- [x] Use solid terrain for large formations and seeded scatter for loose fragments. Blend the bases into the ground. Let slope and local relief guide placement: expose bedrock on steep faces, collect fragments below them and settle dust in hollows. Avoid repeated outlines, even spacing and symmetry.
+- [x] Allow a few hand-picked locations and seeds for exceptional formations, using the same rules as the surrounding terrain. Protect the Rubble Sea landing area and north descent into Stickney, and the Ivory Plains landing area and northern climb to the overlook.
 
-**Review:** inspect the ground contact from above, below and at walking height. Check that the visible surfaces, ground queries and collision agree as terrain detail changes. Reject floating rocks, obvious seams and oversized copies of small stones before placing landmarks.
+**P5.1 review — same seed, different exposure.** Two unnamed examples are in the small system. In Explorer use **Shift + 0** on Phobos and **Ctrl + 0** on Deimos. Plain **0** still goes to the cave. These are reference formations, not the Monolith or Sleeping Giant.
+
+| Reference | Phobos | Deimos |
+|---|---|---|
+| Site | 8° N, 72° E | 5° N, 130° E |
+| Fracture / weathering | 0.90 / 0.13 | 0.28 / 0.88 |
+| Burial / debris density | 0.26 / 0.92 | 0.67 / 0.21 |
+| Rise above the original surface at the centre | 19.22 m | 8.32 m |
+
+Both use seed 427, a 21 m long half-axis, breadth ratio 0.72, full height 29 m and turn 71°. The generator cuts inclined faces into a solid mass and tapers the breaks. The weathered version rounds the edges and blends the foot into the surrounding dust. Compare from above, at 1.7 m and looking up from the downhill side. The left column is Phobos, the right Deimos.
+
+![Same seed on Phobos and Deimos: aerial view, walking height and downhill contact](docs/images/outcrops-p51.jpg)
+
+**Authoring.** Append an `Outcrop` stamp after the terrain it should sit on. `size` is the long horizontal half-axis; `height` includes the embedded part. `search_radius` of zero uses the authored coordinates. A positive radius scores up to 20 repeatable candidates including the centre: fresher blocks favour slopes, more weathered ones favour gentler ground and hollows. Cover increases in depressions. Seeded fragments favour the downhill side and use the existing solid stone meshes. The moon’s `rock_reserves` entries are latitude, east longitude and clearance in metres. They exclude outcrops and their debris aprons along the established routes, in addition to the existing landing clearances. A blocked fixed site or an exhausted search yields no formation.
+
+**Checks.** All 163 core tests and 16 focused Godot tests passed. The core checks include an embedded base, ray contact, triangle intersections at 0.5, 1 and 2 m cell sizes, deterministic placement and debris, and rejection inside reserves. On both moons the centre, flank and walking viewpoint passed the ground, map and Jolt checks (25 cm collision tolerance). The walker stood at both viewpoints. The two touchdown tests and the earlier route samples still pass. Continuous traverses, clearance around the named landmarks and their final selection belong to P5.4.
+
+**Repeat.** Run `tools/review_outcrops.gd` in Forward+ at 1280 × 720 with a fresh sheet name after `--`, or use `-- survey` headless to compare the terrain with and without the outcrops.
 
 ###### P5.2 — Phobos: exposed rock and collapse
 

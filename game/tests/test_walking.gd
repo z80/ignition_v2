@@ -64,6 +64,14 @@ func test_mars_moons_explorer_shortcuts() -> void:
 		check_near(world.get_height_above_ground(), heights[i], 0.01, "Deimos camera clearance")
 		if i >= 4:
 			check(world.get_direction(&"rust").y > 0.15, "Mars above the overlook")
+	event.physical_keycode = KEY_0
+	for moon in [&"deimos", &"phobos"]:
+		event.ctrl_pressed = moon == &"deimos"
+		event.shift_pressed = moon == &"phobos"
+		explorer._unhandled_input(event)
+		check_equal(world.get_reference(), moon, "outcrop on " + String(moon))
+		check_near(world.get_height_above_ground(), 1.7, 0.01, "outcrop at eye height")
+	event.shift_pressed = false
 	event.ctrl_pressed = false
 	event.physical_keycode = KEY_1
 	explorer._unhandled_input(event)
@@ -82,6 +90,12 @@ func _stand(body: StringName, latitude: float, longitude: float) -> void:
 		if world.is_solid_near(player) and player.is_on_floor():
 			break
 	check(player.is_on_floor(), "stands on " + body)
+
+
+func test_outcrop_footing() -> void:
+	for place in scene.get_node("Explorer").OUTCROP_VIEWS:
+		await _stand(place.body, place.latitude, place.longitude)
+		player.leave()
 
 
 func test_phobos_north_descent() -> void:

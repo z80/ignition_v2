@@ -32,6 +32,7 @@ struct SurfaceRule {
 	double farthest = 90.0; // From the equator, degrees. Becomes rare over the last eight.
 	bool is_small = false; // May be between the houses of a village.
 	bool needs_soil = false; // Plants do not grow on lava.
+	bool formation_debris = false; // Confine to the aprons of nearby rock formations.
 	double sunk = 0.0; // Depth below the ground, relative to the scale.
 	uint32_t seed = 1;
 };
