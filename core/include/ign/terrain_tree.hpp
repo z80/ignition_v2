@@ -45,6 +45,8 @@ public:
 		double smallest_cell = 0.5; // m
 		// Everything below this height is hidden: the bottom of the sea, or -infinity.
 		double sea = -1e30;
+		bool arriving = false;
+		Vec3 arrival;
 	};
 
 	TerrainTree(std::shared_ptr<const Terrain> terrain, std::shared_ptr<Workers> workers);
@@ -81,6 +83,7 @@ private:
 	bool wants_split(TerrainNode &node) const;
 	bool below_horizon(const TerrainNode &node) const;
 	void want(TerrainNode &node);
+	double priority(const TerrainNode *node) const;
 	void remove_children(TerrainNode &node);
 	bool show_children(TerrainNode &node);
 

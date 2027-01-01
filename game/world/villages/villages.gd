@@ -153,6 +153,18 @@ func _process(delta: float) -> void:
 		_choose(planet.affine_inverse() * camera.global_position)
 
 
+## Reposition existing solids before the first physics tick at a new origin.
+## Only the nearest missing settlement is built; distant sites keep streaming.
+func prepare_arrival(eye: Vector3) -> void:
+	if world.get_reference() == BODY:
+		_choose(world.get_planet_transform().affine_inverse() * eye)
+	for place: Settlement in near.values() + near_works.values():
+		place.put_right()
+		if place is Village:
+			for satellite in place.satellites:
+				satellite.put_right()
+
+
 ## At most one is built at a time.
 func _choose(eye: Vector3) -> void:
 	var number := _find_next(eye, near, _middles, FROM, TO, true)

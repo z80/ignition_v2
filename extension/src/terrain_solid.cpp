@@ -68,11 +68,11 @@ void TerrainSolid::for_each_cube(const Point &point, double factor, const F &cal
 	}
 }
 
-bool TerrainSolid::is_ready(const Point &point) const {
+bool TerrainSolid::is_ready(const Point &point, bool allow_stale) const {
 	bool ready = true;
 	for_each_cube(point, 1.0, [&](const Key &key) {
 		const auto found = cubes.find(key);
-		ready = ready && found != cubes.end() && (found->second.done || found->second.stale);
+		ready = ready && found != cubes.end() && (found->second.done || (allow_stale && found->second.stale));
 	});
 	return ready;
 }

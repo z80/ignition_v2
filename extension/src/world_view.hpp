@@ -126,6 +126,7 @@ public:
 	double get_height_of(const godot::Vector3 &point) const; // Above the radius, or the sea.
 	bool has_sea() const; // Of the reference.
 	bool is_terrain_ready() const; // Everything for the present view is built.
+	int prepare_arrival(const godot::Vector3 &point, bool collision);
 	int get_cube_count() const;
 	godot::Vector3 get_up() const;
 	double get_current_latitude() const; // Degrees.
@@ -202,7 +203,7 @@ private:
 	ign::Vec3 fixed_position() const; // Origin relative to the reference body, fixed axes.
 	void use_reference(int index);
 	ign::Vec3 to_planet(const godot::Vector3 &point) const; // Reference body, axes that turn with it.
-	void update_terrain();
+	void update_terrain(const ign::Vec3 *arrival = nullptr);
 	void update_solid();
 	std::vector<ign::Vec3> heavy_places();
 	godot::Camera3D *find_camera() const;

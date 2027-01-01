@@ -93,6 +93,9 @@ var _village := -1 ## Where the player is on foot.
 var _discovery_wait := 0.0
 var _before_launch := {} ## The whole world at that moment, for one flight that shall never have happened.
 var _original_save_folder := ""
+const Arrival := preload("res://world/arrival.gd")
+var _arrival: Arrival
+var _startup_us := 0
 
 
 ## Prepare a private resource before World enters the tree. Never rebuild
@@ -107,6 +110,7 @@ func prepare_clustered_world() -> bool:
 		return false
 	var home := bodies[index].duplicate() as IgnBodyDef
 	var terrain := home.terrain.duplicate() as IgnTerrainDef
+	var start := Time.get_ticks_usec()
 	var plans := terrain.plan_settlements(home.radius_km, 100000, {"cache": "require", "inspection": true, "summary": true})
 	if plans.is_empty():
 		return false
@@ -114,11 +118,15 @@ func prepare_clustered_world() -> bool:
 	bodies[index] = home
 	system.bodies = bodies
 	world.system = system
-	_saves.settlement_key = terrain.settlement_cache_info().key
+	var info := terrain.settlement_cache_info()
+	_saves.settlement_key = info.key
+	print("Catalogue: ", JSON.stringify({"source": info.status, "read_decode_ms": info.read_decode_us * 0.001,
+		"total_ms": (Time.get_ticks_usec() - start) * 0.001}))
 	return true
 
 
 func _enter_tree() -> void:
+	_startup_us = Time.get_ticks_usec()
 	if get_tree().current_scene == self and "--legacy-settlements" not in OS.get_cmdline_user_args():
 		if not prepare_clustered_world():
 			push_error("Clustered world unavailable: verify the baked settlement catalogue.")
@@ -249,6 +257,8 @@ func _ready() -> void:
 	else:
 		Graphics.apply_to_world(world, "clouds")
 	_begin_days = world.time_days
+	if get_tree().current_scene == self:
+		_enable_arrivals()
 	if shows_menu:
 		show_main_menu()
 	elif prebuilt_vessels_enabled:
@@ -256,14 +266,36 @@ func _ready() -> void:
 	else:
 		new_game()
 	if get_tree().current_scene == self:
+		print("Flight scene setup ms (includes catalogue): ", (Time.get_ticks_usec() - _startup_us) * 0.001)
 		get_tree().auto_accept_quit = false
 		if DisplayServer.get_name() == "headless" and OS.get_cmdline_user_args().has("--check-startup"):
 			_check_startup()
 
 
+func _enable_arrivals() -> void:
+	_arrival = Arrival.new()
+	add_child(_arrival)
+
+
+func _arrive(reason: String) -> void:
+	if not _arrival or hangar.is_open():
+		return
+	var walking := player.is_active()
+	var focus: Node3D = player if walking else vessel
+	if not is_instance_valid(focus):
+		return
+	(tower.get_parent() as Placed).put_right()
+	_arrival.begin(reason, world, villages, villagers, focus, walking or vessel.state == Vessel.State.TOUCHING)
+
+
 ## Exercise the real window-close path instead of tearing down a running audio server.
 func _check_startup() -> void:
-	for frame in 600:
+	while _arrival.visible:
+		if _arrival._failed:
+			get_tree().quit(1)
+			return
+		await get_tree().process_frame
+	for frame in 30:
 		await get_tree().process_frame
 	get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST)
 
@@ -355,6 +387,7 @@ func show_main_menu(words := "") -> void:
 	Sound.play_music(&"title")
 	_menu.open_main()
 	_menu.say(words)
+	_arrive("title")
 
 
 ## Everything from the beginning, on foot between the hangar and an empty launch pad.
@@ -440,7 +473,7 @@ func _quit() -> void:
 	if _quitting:
 		return
 	_quitting = true
-	if is_playing:
+	if is_playing and not (_arrival and _arrival.visible):
 		if not _menu.visible:
 			_picture = FlightSaves.take_picture(get_viewport())
 		_save_before_leaving()
@@ -693,6 +726,7 @@ func _go_to_base(who: String) -> void:
 	player.is_hurt = agency.is_hurt(_person)
 	player.glows = agency.is_glowing(_person)
 	player.enter(BASE, -BASE.normalized())
+	_arrive("base")
 
 
 ## Like [method _leave], but nobody is left behind.
@@ -837,6 +871,7 @@ func take_over(other: Vessel, who := "") -> void:
 	other.reset_physics_interpolation()
 	board(other, who)
 	other._see_whether_near()
+	_arrive("vessel")
 
 
 ## The player becomes somebody who was left standing somewhere.
@@ -858,6 +893,7 @@ func _walk_at(place: Dictionary) -> void:
 	player.who = _person
 	player.enter(Vector3.ZERO, Vector3.FORWARD)
 	player.set_heading(place["heading"])
+	_arrive("relocate")
 
 
 func _ask_for_player(other: Vessel, words: String) -> void:
@@ -1098,6 +1134,7 @@ func start_again(in_vessel := true) -> void:
 		player.is_hurt = false
 		player.glows = false
 		player.enter(foot, (Vector3(0.0, 0.0, 0.0) - foot).normalized())
+	_arrive("pad")
 
 
 func _go_to_pad() -> void:
@@ -1202,6 +1239,7 @@ func _stand_at_the_door() -> void:
 	player.is_hurt = agency.is_hurt(_person)
 	player.glows = agency.is_glowing(_person)
 	player.enter(door, -hangar.global_basis.z)
+	_arrive("hangar exit")
 
 
 ## Only while nothing else is going on: the clock jumps.
@@ -1862,6 +1900,8 @@ func _read(data: Dictionary) -> void:
 			_go_to_base(_person)
 		_:
 			enter_hangar()
+	if _arrival and _arrival.visible:
+		_arrival.timings.reason = "restore"
 
 
 ## Before there was more than one vessel.

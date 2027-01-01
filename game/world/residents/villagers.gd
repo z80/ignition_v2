@@ -201,6 +201,21 @@ func population_ready() -> bool:
 func _process(delta: float) -> void:
 	if villages == null:
 		return
+	_stream_population(delta)
+	if not _centres.is_empty() and is_instance_valid(village):
+		_update_detail(delta)
+	super(delta)
+
+
+## Load outfits and place the local cast without advancing behaviour while paused.
+func prepare_arrival(first_frame: bool) -> bool:
+	if first_frame:
+		_guard = -1.0
+	_stream_population(0.0)
+	return not is_instance_valid(village) or population_ready()
+
+
+func _stream_population(delta: float) -> void:
 	if _selection_dirty:
 		_choose_fox_villages()
 	_guard -= delta
@@ -220,9 +235,6 @@ func _process(delta: float) -> void:
 		_collect_models()
 	if _loading and is_instance_valid(village):
 		_stage_population()
-	if not _centres.is_empty() and is_instance_valid(village):
-		_update_detail(delta)
-	super(delta)
 
 
 func _discard_pending() -> void:

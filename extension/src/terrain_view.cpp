@@ -279,6 +279,28 @@ void TerrainView::hide() {
 	}
 }
 
+// Test the actual visible cover, not just completed jobs: a finished child can
+// still be hidden behind a coarse ancestor while its siblings are uploading.
+bool TerrainView::drawn_near(const ign::Vec3 &point) const {
+	bool found = false;
+	for (const auto &entry : cubes) {
+		const Cube &cube = entry.second;
+		if (!cube.visible) {
+			continue;
+		}
+		const auto offset = cube.center - point;
+		if (std::max({ std::abs(offset.x), std::abs(offset.y), std::abs(offset.z) }) > cube.size * 0.5 + 8.0) {
+			continue;
+		}
+		const double cell = cube.size / ign::TerrainMesh::cells;
+		if (cube.stale || cell > std::max(1.0, (last_eye - point).length() * cell_angle * 2.0)) {
+			return false;
+		}
+		found = true;
+	}
+	return found;
+}
+
 void TerrainView::update(const ign::Vec3 &origin, const ign::Quat &to_world, const Eye &eye, double pixels_per_cell, double sea) {
 	const uint64_t start = Time::get_singleton()->get_ticks_usec();
 	// Asks again after each one: an empty cube takes its smaller ones with it, which may be finished too.
@@ -294,6 +316,12 @@ void TerrainView::update(const ign::Vec3 &origin, const ign::Quat &to_world, con
 	view.pixels_per_radian = eye.pixels_per_radian;
 	view.pixels_per_cell = pixels_per_cell;
 	view.sea = sea;
+	if (eye.arrival) {
+		view.arriving = true;
+		view.arrival = *eye.arrival;
+	}
+	last_eye = view.eye;
+	cell_angle = pixels_per_cell / std::max(1.0, eye.pixels_per_radian);
 	const std::vector<ign::TerrainNode *> &drawn = tree->update(view);
 	is_complete = tree->complete();
 	shows_something = !drawn.empty();
@@ -312,6 +340,9 @@ void TerrainView::update(const ign::Vec3 &origin, const ign::Quat &to_world, con
 			continue;
 		}
 		Cube &cube = found->second;
+		cube.center = node->center;
+		cube.size = node->size;
+		cube.stale = node->stale;
 		cube.round = round;
 		const ign::Vec3 center = node->center - origin;
 		if (moved || !cube.moved || !cube.visible) {

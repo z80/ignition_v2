@@ -1,6 +1,7 @@
 #include "terrain_def.hpp"
 #include "settlement_cache.hpp"
 #include <godot_cpp/classes/os.hpp>
+#include <godot_cpp/classes/time.hpp>
 
 #include <algorithm>
 
@@ -735,12 +736,14 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 		cache_info["key"] = key.hex_encode();
 		cache_info["path"] = path;
 		if (!bake && mode != "refresh") {
+			const auto read_start = Time::get_singleton()->get_ticks_usec();
 			if (settlement_cache::read(settlement_cache::bundled, key, sites.size(), reserved)) {
 				cache_info["status"] = "bundled";
 				cache_info["path"] = settlement_cache::bundled;
 			} else if (settlement_cache::read(path, key, sites.size(), reserved)) {
 				cache_info["status"] = "local";
 			}
+			cache_info["read_decode_us"] = Time::get_singleton()->get_ticks_usec() - read_start;
 		}
 		if (reserved.empty() && mode == "require") {
 			cache_info["status"] = "miss";

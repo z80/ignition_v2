@@ -27,6 +27,7 @@ public:
 		godot::Vector3 position; // In the world.
 		double pixels_per_radian = 900.0;
 		double far = 1e5; // Limit of the camera.
+		const ign::Vec3 *arrival = nullptr;
 	};
 	// `origin`: origin of the world relative to the planet, in the axes that turn with the planet.
 	// `to_world`: from these axes to the axes of the world.
@@ -34,10 +35,14 @@ public:
 	void hide();
 	bool complete() const { return is_complete; }
 	bool has_picture() const { return shows_something; }
+	bool drawn_near(const ign::Vec3 &point) const;
 	int get_cube_count() const { return static_cast<int>(cubes.size()); }
 
 private:
 	struct Cube {
+		ign::Vec3 center;
+		double size = 0.0;
+		bool stale = false;
 		godot::RID mesh, instance;
 		bool visible = false, moved = false, far = false;
 		uint64_t round = 0;
@@ -52,6 +57,8 @@ private:
 	std::unordered_map<uint64_t, Cube> cubes;
 	godot::RID scenario, material;
 	ign::Vec3 last_origin;
+	ign::Vec3 last_eye;
+	double cell_angle = 0.0;
 	ign::Quat last_to_world;
 	uint64_t round = 0;
 	bool is_complete = false, shows_something = false;

@@ -986,6 +986,75 @@ func _start_clustered() -> int:
 	return town
 
 
+func _check_arrival(reason: String) -> void:
+	var initial := player.global_position
+	var clock := world.time_days
+	var held: bool = tree.paused and scene._arrival.visible
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		var covered := tree.root.get_texture().get_image()
+		var background := Color("101925")
+		for x in [1, covered.get_width() - 2]:
+			for y in [1, covered.get_height() - 2]:
+				var pixel := covered.get_pixel(x, y)
+				check(absf(pixel.r - background.r) < 0.02 and absf(pixel.b - background.b) < 0.02, "opaque arrival cover")
+	for frame in 3800:
+		if not scene._arrival.visible or scene._arrival._failed:
+			break
+		held = held and tree.paused and player.global_position == initial and world.time_days == clock
+		await tree.process_frame
+	check(held, "covered, no physics or clock advance during " + reason)
+	check(not tree.paused and not scene._arrival.visible, "uncovered after " + reason)
+	var timing: Dictionary = scene._arrival.timings
+	check_equal(timing.reason, reason, "arrival reason")
+	check(timing.has("collision_ms") and timing.has("ground_ms") and world.is_solid_near(player), "local contact and visible ground")
+	check(timing.get("playable_ms", -1) >= timing.get("ground_ms", INF), "no actors before ground")
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		var view := tree.root.get_texture().get_image()
+		view.resize(400, 225)
+		var land := 0
+		for y in range(125, 220, 4):
+			for x in range(0, 400, 4):
+				var pixel := view.get_pixel(x, y)
+				if pixel.g > pixel.b and pixel.r > pixel.b:
+					land += 1
+		# Both test sites are on dry land in daylight. A blue ocean-only frame
+		# or the dark loading screen cannot satisfy this coarse smoke check.
+		check(land > 600, "first uncovered frame shows land at " + reason)
+
+
+func test_arrival_new_game_and_town_restore() -> void:
+	var number := _start_clustered()
+	if number < 0:
+		return
+	scene._enable_arrivals()
+	scene.new_game()
+	await _check_arrival("base")
+	var town: Dictionary = villages.entries[number].clusters.back()
+	player.leave()
+	scene._walk_at({"body": "home", "latitude": town.latitude, "longitude": town.longitude, "heading": 0.0})
+	await _check_arrival("relocate")
+	check(villages.near.has(number), "local buildings ready on arrival")
+	var slot := "s8b_arrival_test"
+	check_equal(scene._saves.save(slot, null), OK, "save at satellite")
+	scene.new_game()
+	await _check_arrival("base")
+	scene.load_game(slot)
+	Saves.delete(slot)
+	await _check_arrival("restore")
+	check(world.get_place(player.global_position).distance_to(Vector2(town.latitude, town.longitude)) < 0.001, "restored at satellite")
+	await _wait(func() -> bool: return people._village_number == number and people.population_ready(), 1800)
+	check(people._village_number == number and people.population_ready(), "residents resume after arrival")
+	scene.new_game()
+	await _check_arrival("base")
+	check_equal(scene._saves.save(slot, null), OK, "save at base")
+	scene.load_game(slot)
+	Saves.delete(slot)
+	await _check_arrival("restore")
+	check(scene._is_at_home_base(), "warm base restore")
+
+
 func test_rollout_discovery_and_restore() -> void:
 	var number := _start_clustered()
 	if number < 0:

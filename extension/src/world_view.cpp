@@ -778,7 +778,7 @@ Camera3D *IgnWorldView::find_camera() const {
 	return get_viewport() ? get_viewport()->get_camera_3d() : nullptr;
 }
 
-void IgnWorldView::update_terrain() {
+void IgnWorldView::update_terrain(const ign::Vec3 *arrival) {
 	const Camera3D *camera = bodies.empty() ? nullptr : find_camera();
 	const uint64_t camera_id = camera ? camera->get_instance_id() : 0;
 	if (camera_id != last_camera) {
@@ -810,6 +810,7 @@ void IgnWorldView::update_terrain() {
 		const ign::Quat to_world = exact ? axes.conjugate() : from_fixed * core.orientation(i, time);
 		const double pixels = core.body(i).radius / std::max(origin.length(), 1.0) * eye.pixels_per_radian;
 		if (pixels > 3.0) {
+			eye.arrival = i == reference ? arrival : nullptr;
 			// From far away a planet needs only a few cubes, so they can be finer: otherwise the
 			// flat triangles are seen in the air above them.
 			const double above = std::max(origin.length() - core.body(i).radius, 0.0) / core.body(i).radius;
@@ -1119,6 +1120,30 @@ Ref<IgnBodyDef> IgnWorldView::get_body_def() const {
 		}
 	}
 	return Ref<IgnBodyDef>();
+}
+
+// Called once per loading frame while simulation is paused. Schedule contact
+// jobs before scenery and never advance the clock or loose-body physics here.
+int IgnWorldView::prepare_arrival(const Vector3 &point, bool collision) {
+	if (bodies.empty() || !find_camera()) {
+		return 0;
+	}
+	update_solid();
+	const Drawn &body = bodies[reference];
+	if (!body.terrain) {
+		update_terrain();
+		return 3;
+	}
+	const auto at = to_planet(point);
+	const auto up = at.normalized();
+	const double radius = star_system->core().body(reference).radius;
+	const auto ground = up * (radius + body.terrain->get_terrain().ground(up));
+	const bool high = (at - ground).length() > 5000.0;
+	update_terrain(high ? nullptr : &ground);
+	const bool visible = high ? (body.node->is_visible() || body.terrain->has_picture()) :
+			(body.terrain->drawn_near(ground) || body.terrain->complete());
+	const bool contact = !collision || (solid && solid->is_ready({ at, 4.0 }, false));
+	return (visible ? 1 : 0) | (contact ? 2 : 0);
 }
 
 bool IgnWorldView::is_terrain_ready() const {
@@ -1677,6 +1702,7 @@ void IgnWorldView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_point", "latitude", "longitude"), &IgnWorldView::get_point);
 	ClassDB::bind_method(D_METHOD("get_body_def"), &IgnWorldView::get_body_def);
 	ClassDB::bind_method(D_METHOD("is_terrain_ready"), &IgnWorldView::is_terrain_ready);
+	ClassDB::bind_method(D_METHOD("prepare_arrival", "point", "collision"), &IgnWorldView::prepare_arrival);
 	ClassDB::bind_method(D_METHOD("get_cube_count"), &IgnWorldView::get_cube_count);
 	ClassDB::bind_method(D_METHOD("get_up"), &IgnWorldView::get_up);
 	ClassDB::bind_method(D_METHOD("get_current_latitude"), &IgnWorldView::get_current_latitude);

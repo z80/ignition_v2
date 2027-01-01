@@ -25,7 +25,7 @@ public:
 	// `origin` and `to_world` as in TerrainView. `owner` is what collisions report.
 	void update(const std::shared_ptr<const ign::Terrain> &terrain, const std::vector<Point> &points, const ign::Vec3 &origin,
 			const ign::Quat &to_world, const godot::RID &space, uint64_t owner);
-	bool is_ready(const Point &point) const;
+	bool is_ready(const Point &point, bool allow_stale = true) const;
 	void clear();
 	int get_cube_count() const { return static_cast<int>(cubes.size()); }
 

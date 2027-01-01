@@ -217,6 +217,18 @@ bool TerrainTree::select(TerrainNode &node) {
 	return show_children(node);
 }
 
+double TerrainTree::priority(const TerrainNode *node) const {
+	// At arrival, cover the destination and the siblings needed to replace
+	// each coarse ancestor. Do not queue a globe's worth of detail before them.
+	if (view.arriving) {
+		const auto delta = node->center - view.arrival;
+		if (std::max({ std::abs(delta.x), std::abs(delta.y), std::abs(delta.z) }) <= 1.5 * node->size + 8.0) {
+			return -1e12 + node->level * 1e9 + node->distance;
+		}
+	}
+	return node->distance - 2.0 * node->size;
+}
+
 const std::vector<TerrainNode *> &TerrainTree::update(const View &view_) {
 	view = view_;
 	++round;
@@ -234,8 +246,8 @@ const std::vector<TerrainNode *> &TerrainTree::update(const View &view_) {
 		}
 	}
 	// Large cubes first: they fill holes. Then what is near.
-	std::sort(missing.begin(), missing.end(), [](const TerrainNode *a, const TerrainNode *b) {
-		return a->distance - 2.0 * a->size < b->distance - 2.0 * b->size;
+	std::sort(missing.begin(), missing.end(), [this](const TerrainNode *a, const TerrainNode *b) {
+		return priority(a) < priority(b);
 	});
 	const size_t most = static_cast<size_t>(workers->count()) * 3;
 	size_t busy = 0;
@@ -269,8 +281,8 @@ std::vector<TerrainNode *> TerrainTree::finished() {
 			out.push_back(node);
 		}
 	}
-	std::sort(out.begin(), out.end(), [](const TerrainNode *a, const TerrainNode *b) {
-		return a->distance - 2.0 * a->size < b->distance - 2.0 * b->size;
+	std::sort(out.begin(), out.end(), [this](const TerrainNode *a, const TerrainNode *b) {
+		return priority(a) < priority(b);
 	});
 	return out;
 }
