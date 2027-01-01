@@ -597,6 +597,317 @@ func test_workbench_mirror_and_refusal() -> void:
 	desk.free()
 
 
+# --- H2: reusable assemblies
+
+func _liquid_booster() -> VesselDesign:
+	var out := VesselDesign.new()
+	out.add(&"side_decoupler", -1, Transform3D.IDENTITY)
+	var tank := out.attach(&"tank_medium", &"Side", 0, &"Side")
+	var top := out.attach(&"tank_small", &"Bottom", tank, &"Top")
+	out.attach(&"nose_cone", &"Bottom", top, &"Top")
+	out.attach(&"engine_small", &"Top", tank, &"Bottom")
+	out.put_around(&"fin", tank, 3, 0, 0.05)
+	out.order_stages()
+	return out
+
+
+func _booster_host() -> VesselDesign:
+	var host := VesselDesign.new()
+	host.title = "Carrier"
+	host.destination = &"moon"
+	host.add(&"tank_wide", -1, Transform3D.IDENTITY)
+	host.attach(&"engine_large", &"Top", 0, &"Bottom")
+	host.order_stages()
+	return host
+
+
+func _check_boosters(vehicle: VesselDesign) -> void:
+	var rings := []
+	var engines := []
+	var fin_groups := {}
+	var names := {}
+	for k in vehicle.parts.size():
+		var part := vehicle.parts[k]
+		check(not names.has(part.name), "unique part name: " + part.name)
+		names[part.name] = true
+		if part.id == &"side_decoupler":
+			rings.append(k)
+			check_equal(vehicle.get_branch(k).size(), 8, "each ring carries the complete assembly")
+		elif part.id == &"fin" and part.parent != 0:
+			check_equal(vehicle.get_twins(k).size(), 3, "three linked fins")
+			for twin in vehicle.get_twins(k):
+				check_equal(vehicle.parts[twin].parent, part.parent, "fin links stay inside one booster")
+			fin_groups[part.twins] = true
+		elif part.id == &"engine_small":
+			engines.append(k)
+	check_equal(fin_groups.size(), 4, "four independent fin groups")
+	check_equal(rings.size(), 4, "four side decouplers")
+	check_equal(engines.size(), 4, "four liquid boosters")
+	for ring: int in rings:
+		check_equal(vehicle.get_twins(ring).size(), 4, "one outer symmetry group")
+		check_equal(vehicle.parts[ring].stage, 0, "release together after ignition")
+	for engine: int in engines:
+		check_equal(vehicle.parts[engine].stage, 1, "ignite together")
+	check(vehicle.find_loose().is_empty(), "all mounts are connected")
+	check_equal(vehicle.find_conflicts(), [], "nothing clips through the carrier or another copy")
+
+
+func test_merge_heavy_liquid_booster() -> void:
+	var hall := Hangar.new()
+	tree.root.add_child(hall)
+	var desk := hall.desk
+	var screen := hall.screen
+	screen.assembly_folder = "user://test/assemblies"
+	var label := "Heavy liquid booster"
+	var path := VesselDesign.path_of(label, screen.assembly_folder)
+	DirAccess.remove_absolute(path)
+	var source := _liquid_booster()
+	hall.open(source.duplicate())
+	screen._buttons[&"assembly"].pressed.emit()
+	screen._section_name.text = label
+	screen._confirm_assembly()
+	check(FileAccess.file_exists(path), "commandless booster saved")
+	var original := FileAccess.get_file_as_string(path)
+	var host := _booster_host()
+	# Put an obstacle under only the fourth copy, then rotate the group clear.
+	host.put_around(&"fin", 0, 1, -PI / 2, 1.5)
+	desk.set_design(host.duplicate())
+	screen._buttons[&"merge"].pressed.emit()
+	var saved := screen._file_list.get_children().filter(func(item: Node) -> bool: return item is HBoxContainer and item.get_child(0).text == label)
+	check_equal(saved.size(), 1, "the assembly has its own library row")
+	if saved.is_empty():
+		hall.free()
+		return
+	saved[0].get_child(0).pressed.emit()
+	check(desk.merging() and desk.held.parts.size() == 8, "whole booster in hand")
+	check("Wall" in desk.mount_label(), "the decoupler mounts on the wall")
+	desk.put_on_wall(0, 0, 1.5, 1.25)
+	check_equal(desk.get_targets().size(), 1, "one preview before choosing symmetry")
+	for step in 3:
+		desk.change_symmetry()
+	desk.put_on_wall(0, 0, 1.5, 1.25)
+	desk._show_ghosts(Vector2.ZERO)
+	check_equal(desk._ghosts.size(), 4, "four ghost assemblies")
+	for ghost in desk._ghosts:
+		check_equal(ghost.find_children("*", "RocketPart", true, false).size(), 8, "all parts are in the preview")
+	check(not desk.get_problem().is_empty() and not desk.place(), "one blocked copy refuses all four")
+	check_equal(desk.design.parts.size(), host.parts.size(), "no partial merge")
+	desk.put_on_wall(0, PI / 4, 1.5, 1.25)
+	check_equal(desk.get_problem(), "", "clear after rotating the group")
+	check(desk.place(), "one click attaches all four")
+	_check_boosters(desk.design)
+	check_equal(desk.design.title, "Carrier", "host name")
+	check_equal(desk.design.destination, &"moon", "host mission")
+	check_equal(FileAccess.get_file_as_string(path), original, "file not modified by placement")
+	desk.undo()
+	check(_is_same(desk.design, host) and _stages_of(host) == _stages_of(desk.design), "one undo removes all four and restores staging")
+	desk.redo()
+	check_equal(desk.design.parts.size(), host.parts.size() + 32, "one redo restores all four")
+	DirAccess.remove_absolute(path)
+	hall.close()
+	hall.free()
+	Actions.activate(Actions.Set.MAP)
+
+
+func test_merge_existing_side_decouplers() -> void:
+	var desk := BuildDesk.new()
+	tree.root.add_child(desk)
+	var host := _booster_host()
+	var rings := host.put_around(&"side_decoupler", 0, 4, 0, 1.5)
+	host.order_stages()
+	desk.set_design(host.duplicate())
+	var bare := _liquid_booster().copy_branch(1)
+	var folder := "user://test/assemblies"
+	var path := VesselDesign.path_of("Bare booster", folder)
+	check_equal(bare.save_assembly("Bare booster", folder), OK, "save without the ring")
+	desk.symmetry = 4
+	check(desk.take_merge(VesselDesign.load_file(path)), "import the bare booster")
+	check_equal(desk._incoming_points()[0].name, &"Side", "use the tank's side socket")
+	var ring := host.parts[rings[0]].get_info()
+	var tank := desk.held.parts[0].get_info()
+	var target := desk._make_target(rings[0], ring.get_point(&"Side"), tank, tank.get_point(&"Side"))
+	desk._targets = [target]
+	desk._complete_point(target)
+	desk._problem = desk._find_problem()
+	check_equal(desk.get_targets().size(), 4, "one per linked decoupler, not sixteen")
+	check(desk.place(), "attach to the existing rings: " + desk.get_problem())
+	_check_boosters(desk.design)
+	desk.undo()
+	check(_is_same(desk.design, host), "undo keeps the four original decouplers")
+	check_equal(desk.design.get_twins(rings[0]).size(), 4, "their links survive")
+	# A partly occupied group must not silently accept three copies.
+	desk.design.attach(&"tank_medium", &"Side", rings[1], &"Side")
+	desk.take_merge(bare)
+	desk._targets = [target]
+	desk._complete_point(target)
+	check(desk.get_targets().is_empty() and not desk.get_problem().is_empty(), "one occupied socket blocks the group")
+	DirAccess.remove_absolute(path)
+	desk.free()
+
+
+func test_merge_mouse_and_independent_copies() -> void:
+	var previous := tree.root.size
+	tree.root.size = Vector2i(1600, 900)
+	var hall := Hangar.new()
+	tree.root.add_child(hall)
+	var desk := hall.desk
+	var host := _booster_host()
+	hall.open(host.duplicate())
+	hall.camera.is_active = false
+	hall.camera.position = Vector3(0, desk._offset + 1.5, 10)
+	hall.camera.rotation = Vector3.ZERO
+	hall.camera.reset_physics_interpolation()
+	await tree.physics_frame
+	await tree.physics_frame
+	await tree.process_frame
+	var centre := Vector2(800, 450)
+	var incoming := _liquid_booster()
+	var original := incoming.to_dictionary()
+	check(desk.take_merge(incoming), "import for actual wall picking")
+	desk.find_targets(centre)
+	check_equal(desk.get_targets().size(), 1, "ray picks the carrier wall")
+	desk._show_ghosts(centre)
+	check(desk.mount_pixel().distance_to(centre) < 8, "incoming wall mount is marked at the cursor")
+	desk._place_or_park(centre)
+	check_equal(desk.design.parts.size(), 10, "click places one booster")
+	check(desk.take_merge(incoming), "same file again")
+	desk.put_on_wall(0, -PI / 2, 1.5, 1.25)
+	check(desk.place(), "second copy at the opposite side")
+	check_equal(desk.design.parts.size(), 18, "two complete assemblies")
+	var fin := desk.design.parts.find_custom(func(p: VesselDesign.Part) -> bool: return p.id == &"fin")
+	desk.remove_part(fin)
+	check_equal(desk.design.parts.filter(func(p: VesselDesign.Part) -> bool: return p.id == &"fin").size(), 3, "editing one copy leaves the other intact")
+	check_equal(incoming.to_dictionary(), original, "the source is still identical")
+	var rings := host.put_around(&"side_decoupler", 0, 4, PI / 2, 1.5)
+	desk.set_design(host)
+	desk.take_merge(incoming.copy_branch(1))
+	var ring := host.parts[rings[0]]
+	var socket := ring.get_info().get_point_at(&"Side")
+	var pixel := hall.camera.unproject_position(desk._shown.global_transform * ring.at * socket.origin)
+	desk.find_targets(pixel)
+	check_equal(desk.get_targets().size(), 4, "selecting one socket targets every linked ring")
+	desk._show_ghosts(pixel)
+	check(desk.mount_pixel().distance_to(pixel) < 1, "selected point is highlighted at the socket")
+	desk._place_or_park(pixel)
+	check_equal(desk.design.parts.size(), 34, "one click fits all four boosters")
+	hall.close()
+	hall.free()
+	tree.root.size = previous
+	Actions.activate(Actions.Set.MAP)
+
+
+func test_merge_mounts_and_staging_review() -> void:
+	var hall := Hangar.new()
+	tree.root.add_child(hall)
+	var desk := hall.desk
+	var screen := hall.screen
+	var host := VesselDesign.new()
+	host.add(&"tank_wide", -1, Transform3D.IDENTITY)
+	host.title = "Manual carrier"
+	host.destination = &"moon"
+	host.horizontal = true
+	host.own_stages = true
+	hall.open(host.duplicate())
+	var incoming := VesselDesign.new()
+	incoming.add(&"tank_medium", -1, Transform3D.IDENTITY)
+	incoming.attach(&"tank_small", &"Top", 0, &"Bottom")
+	var original := incoming.to_dictionary()
+	check(desk.take_merge(incoming), "take a stack with two possible mounts")
+	check_equal(desk._mounts.size(), 2, "only the two free ends")
+	check_equal(desk._incoming_points()[0].name, &"Top", "first end")
+	var cycle := InputEventAction.new()
+	cycle.action = &"cycle_mount"
+	cycle.pressed = true
+	desk._unhandled_input(cycle)
+	check_equal(desk.held.parts[0].id, &"tank_small", "the other part becomes the root")
+	check_equal(desk._incoming_points()[0].name, &"Bottom", "other end only")
+	check(desk.held.find_loose().is_empty(), "reversed stack is still connected")
+	desk.park()
+	desk.take_parked(0)
+	check(desk.merging() and desk._incoming_points()[0].name == &"Bottom", "bench restores the chosen mount")
+	desk.cycle_mount()
+	check(not _fit_below(desk, 0), "manual order waits for review")
+	check(screen._review.visible and desk.design.parts.size() == 1, "original unchanged until confirmed")
+	screen._review.canceled.emit()
+	screen._review.hide()
+	check(desk.bench.size() == 1 and desk.held == null and desk.design.own_stages, "cancel returns the imported section to the bench")
+	check_equal(incoming.to_dictionary(), original, "source untouched")
+	desk.take_parked(0)
+	desk.cycle_mount()
+	var turn := InputEventAction.new()
+	turn.action = &"rotate_part_left"
+	turn.pressed = true
+	desk._unhandled_input(turn)
+	_fit_below(desk, 0)
+	screen._review.confirmed.emit()
+	screen._review.hide()
+	check(not desk.design.own_stages and desk.design.parts.size() == 3, "confirmation runs automatic staging")
+	check(desk.design.horizontal and desk.design.title == host.title and desk.design.destination == host.destination, "host layout, name and goal")
+	check_near(desk.design.parts[1].at.basis.x.angle_to(Vector3.RIGHT), PI / 12, 0.0001, "rotation about chosen socket")
+	desk.undo()
+	check(desk.design.own_stages and desk.bench.size() == 1, "undo restores bench and manual mode")
+	# With real stage actions the review must show the exact proposed names in firing order.
+	var carrier := _booster_host()
+	carrier.own_stages = true
+	desk.set_design(carrier)
+	desk.take_merge(_liquid_booster())
+	desk.put_on_wall(0, 0, 1.5, 1.25)
+	desk.place()
+	check("SideDecoupler" in screen._stage_text.text and "EngineSmall" in screen._stage_text.text, "stage preview lists ignition and release")
+	screen._review.canceled.emit()
+	screen._review.hide()
+	check(desk.design == carrier and carrier.parts.size() == 2, "cancel does not replace the carrier")
+	hall.close()
+	hall.free()
+	Actions.activate(Actions.Set.MAP)
+
+
+func test_merge_save_section_and_crew() -> void:
+	var hall := Hangar.new()
+	tree.root.add_child(hall)
+	var desk := hall.desk
+	var screen := hall.screen
+	screen.assembly_folder = "user://test/assemblies"
+	var label := "Uncrewed section"
+	var path := VesselDesign.path_of(label, screen.assembly_folder)
+	DirAccess.remove_absolute(path)
+	var rocket := _sparrow()
+	hall.open(rocket.duplicate())
+	desk.pick(7)
+	var count := desk.held.parts.size()
+	screen._save_assembly()
+	screen._section_name.text = label
+	screen._confirm_assembly()
+	check_equal(VesselDesign.load_file(path).parts.size(), count, "only the held branch is saved")
+	desk.put_back()
+	check(_is_same(desk.design, rocket), "saving a selection need not change the rocket")
+	desk.take_new(&"tank_small")
+	desk.park()
+	screen._save_assembly(0)
+	screen._section_name.text = label
+	screen._confirm_assembly()
+	check_equal(VesselDesign.load_file(path).parts.size(), count, "no silent overwrite")
+	screen._confirm_assembly()
+	check_equal(VesselDesign.load_file(path).parts.size(), 1, "a parked assembly without an engine or a seat")
+	check_equal(desk.bench.size(), 1, "saving a parked item does not consume it")
+	DirAccess.remove_absolute(path)
+	var crewed := _head()
+	crewed.seat("Lin", 0)
+	crewed.wish = PackedFloat64Array([100, 200])
+	desk.set_design(_booster_host())
+	check(desk.take_merge(crewed), "can merge an ordinary vehicle")
+	check(desk.held.get_people().is_empty() and desk.held.wish.is_empty(), "no crew or flight date copied")
+	check_equal(crewed.get_people(), ["Lin"], "source crew unchanged")
+	desk.put_back()
+	desk.set_design(ReadyMade.get_design(&"Sparrow"))
+	var lander := ReadyMade.get_design(&"Wren")
+	check(desk.take_payload(lander) and not desk.merging(), "dock remains a different tool")
+	check(desk.held.parts[0].get_info().is_port, "dock uses a port")
+	hall.close()
+	hall.free()
+	Actions.activate(Actions.Set.MAP)
+
+
 func test_ready_made_rockets_have_no_mistakes() -> void:
 	for kind: StringName in ReadyMade.get_titles():
 		var design := ReadyMade.get_design(kind)

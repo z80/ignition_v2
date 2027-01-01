@@ -33,6 +33,7 @@ class Part:
 
 const FORMAT := 1
 const FOLDER := "user://rockets"
+const ASSEMBLIES := "user://assemblies"
 const ORBIT := 2350.0 ## m/s that a rocket needs to reach an orbit around Earth, with some reserve.
 const MOON := 4350.0 ## To land on the Moon and come back.
 const MOON_WITH_LANDER := 3300.0 ## The same for a ship that stays in orbit there, with its lander on board.
@@ -148,6 +149,9 @@ func reflected_branch() -> VesselDesign:
 func link_mirror(first: int, other: int, count: int) -> void:
 	var group := new_twins()
 	for k in count:
+		# A nested set (for example three fins) belongs to one copy, not across the mirror.
+		if k > 0 and parts[first + k].twins > 0 and get_twins(first + k).size() > 1:
+			continue
 		for index in [first + k, other + k]:
 			parts[index].twins = group + k
 			parts[index].mirror_pair = true
@@ -363,6 +367,27 @@ func rooted_at(root: int) -> VesselDesign:
 	return out
 
 
+## A reusable, uncrewed branch. Its chosen mount lies in the hand's local frame.
+## The root's former siblings are outside the branch; keep only complete internal links.
+func as_assembly(root := 0) -> VesselDesign:
+	var out := rooted_at(root)
+	out.clear_people()
+	out.wish.clear()
+	out.destination = &""
+	out.horizontal = false
+	out.move(out.parts[0].at.affine_inverse())
+	out.parts[0].twins = 0
+	out.parts[0].mirror_pair = false
+	var counts := {}
+	for part in out.parts:
+		counts[part.twins] = counts.get(part.twins, 0) + 1
+	for part in out.parts:
+		if part.twins > 0 and counts[part.twins] == 1:
+			part.twins = 0
+			part.mirror_pair = false
+	return out
+
+
 ## A vessel that can fly. It still needs a world.
 func build() -> Vessel:
 	var out := Vessel.new()
@@ -374,9 +399,9 @@ func build() -> Vessel:
 
 
 ## The scenes of all parts below `root`, attached to each other. In the order of `parts`.
-func build_parts(root: Node3D) -> Array[RocketPart]:
-	var design := rooted()
-	parts = design.parts
+func build_parts(root: Node3D, crew_first := true) -> Array[RocketPart]:
+	if crew_first:
+		parts = rooted().parts
 	var out: Array[RocketPart] = []
 	for part in parts:
 		var node := PartCatalogue.make(part.id)
@@ -909,13 +934,21 @@ static func from_dictionary(data: Dictionary) -> VesselDesign:
 	return out
 
 
-static func path_of(rocket_title: String) -> String:
-	return FOLDER.path_join(rocket_title.strip_edges().validate_filename() + ".json")
+static func path_of(rocket_title: String, folder := FOLDER) -> String:
+	return folder.path_join(rocket_title.strip_edges().validate_filename() + ".json")
 
 
-func save() -> Error:
-	DirAccess.make_dir_recursive_absolute(FOLDER)
-	var file := FileAccess.open(path_of(title), FileAccess.WRITE)
+func save_assembly(label: String, folder := ASSEMBLIES) -> Error:
+	if is_empty() or label.strip_edges().is_empty():
+		return ERR_INVALID_PARAMETER
+	var assembly := as_assembly()
+	assembly.title = label.strip_edges()
+	return assembly.save(folder)
+
+
+func save(folder := FOLDER) -> Error:
+	DirAccess.make_dir_recursive_absolute(folder)
+	var file := FileAccess.open(path_of(title, folder), FileAccess.WRITE)
 	if file == null:
 		return FileAccess.get_open_error()
 	var plain := duplicate()
@@ -930,9 +963,9 @@ static func load_file(path: String) -> VesselDesign:
 	return from_dictionary(data) if data is Dictionary else null
 
 
-static func get_saved_titles() -> PackedStringArray:
+static func get_saved_titles(folder := FOLDER) -> PackedStringArray:
 	var out := PackedStringArray()
-	for file in DirAccess.get_files_at(FOLDER):
+	for file in DirAccess.get_files_at(folder):
 		if file.ends_with(".json"):
 			out.append(file.get_basename())
 	return out

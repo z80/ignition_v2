@@ -93,6 +93,7 @@ const LIST := {
 	&"delete_part": [Set.HANGAR, "Remove part", "key:Delete", "joy:1"],
 	&"rotate_part_left": [Set.HANGAR, "Rotate part left", "key:Q", "joy:9"],
 	&"rotate_part_right": [Set.HANGAR, "Rotate part right", "key:E", "joy:10"],
+	&"cycle_mount": [Set.HANGAR, "Next assembly mount", "key:R", ""],
 	&"symmetry": [Set.HANGAR, "Radial symmetry", "key:X", "joy:2"],
 	&"build_horizontal": [Set.HANGAR, "Horizontal / upright", "key:H", ""],
 	&"build_mirror": [Set.HANGAR, "Mirror left and right", "key:B", ""],

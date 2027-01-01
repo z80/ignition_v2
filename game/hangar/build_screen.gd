@@ -5,6 +5,8 @@ extends Control
 signal launch
 signal leave
 
+enum FileAction { OPEN, MERGE, DOCK }
+
 const PALE := FlightHud.PALE
 const DIM := FlightHud.DIM
 const ORANGE := FlightHud.ORANGE
@@ -63,7 +65,14 @@ var _shows_balance := true
 var _files: PanelContainer
 var _file_list: VBoxContainer
 var _file_title: Label
-var _for_payload := false
+var _file_action := FileAction.OPEN
+var assembly_folder := VesselDesign.ASSEMBLIES
+var _save_section := ConfirmationDialog.new()
+var _section_name := LineEdit.new()
+var _section: VesselDesign
+var _overwrite := false
+var _review := ConfirmationDialog.new()
+var _stage_text := RichTextLabel.new()
 var _quiet := false
 
 
@@ -78,6 +87,8 @@ func _ready() -> void:
 	_make_rocket_panel()
 	_make_bar()
 	_make_files()
+	_make_assembly_dialogs()
+	desk.review_stages.connect(_review_merge)
 	desk.changed.connect(refresh)
 	desk.design_opened.connect(func() -> void:
 		_fuel.value = 100.0
@@ -153,6 +164,13 @@ func _make_shelf() -> void:
 	_buttons[&"bench"] = toggle
 	_buttons[&"park"] = _button(tabs, "Park", desk.park, "Store the held assembly on the workbench, out of sight of the camera.")
 	_buttons[&"park"].disabled = true
+	_buttons[&"assembly"] = _button(box, "Save assembly…", _save_assembly, "Save the section in hand, or the entire vehicle if your hand is empty. Crew and flight plans stay here.")
+	var mount := _button(box, "", desk.cycle_mount)
+	mount.clip_text = true
+	mount.add_theme_font_size_override("font_size", 14)
+	mount.add_theme_color_override("font_color", ORANGE)
+	mount.hide()
+	_buttons[&"mount"] = mount
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -253,7 +271,8 @@ func _refresh_bench() -> void:
 		_label(details, "%d %s · %s" % [count, "part" if count == 1 else "parts", location], 13, DIM)
 		var actions := HBoxContainer.new()
 		details.add_child(actions)
-		for button: Button in [take, _button(actions, "Take", desk.take_parked.bind(slot)),
+		var save := _button(details, "Save assembly…", _save_assembly.bind(slot))
+		for button: Button in [take, save, _button(actions, "Take", desk.take_parked.bind(slot)),
 				_button(actions, "Copy", desk.take_parked.bind(slot, true)), _button(actions, "Delete", desk.delete_parked.bind(slot))]:
 			button.add_theme_font_size_override("font_size", 13)
 			button.disabled = desk.held != null or desk.person != ""
@@ -960,6 +979,7 @@ func _make_bar() -> void:
 	bottom.add_child(bar)
 	_button(bar, "New", _new, "An empty hall")
 	_button(bar, "Open", _open_files, "Your vehicles and the ready-made ones")
+	_buttons[&"merge"] = _button(bar, "Merge", _open_files.bind(FileAction.MERGE), "Bring a copy of a vehicle or subassembly into your hand. The current vehicle stays on the desk.")
 	_buttons[&"save"] = _button(bar, "Save", _save, "Under the name at the top right")
 	_buttons[&"payload"] = _button(bar, "Dock a ship", _open_payloads, "Another rocket hangs on a free docking port of this one, for example a lander")
 	bar.add_child(VSeparator.new())
@@ -995,6 +1015,20 @@ func _refresh_camera_help() -> void:
 
 
 func _refresh_bar() -> void:
+	_buttons[&"assembly"].disabled = (desk.held == null and desk.design.is_empty()) or desk.person != ""
+	_buttons[&"merge"].disabled = desk.held != null or desk.person != ""
+	var mount := _buttons[&"mount"]
+	if mount.visible and not desk.merging():
+		_said = 0.0
+		_advice.text = _building_advice()
+	mount.visible = desk.merging()
+	if mount.visible:
+		var key := Actions.label(&"cycle_mount")
+		mount.text = desk.mount_label()
+		mount.disabled = desk.mount_count() < 2
+		if not mount.disabled:
+			mount.text = "%s ›  %s" % [key, mount.text]
+		mount.tooltip_text = desk.mount_label() + "\nClick or press %s for the next mount. The orange ring marks the incoming attachment." % key
 	_buttons[&"park"].disabled = desk.held == null
 	if _bench.visible:
 		for button: Button in _bench_rows.find_children("*", "Button", true, false):
@@ -1033,6 +1067,8 @@ func shows_balance() -> bool:
 
 
 func _building_advice() -> String:
+	if desk.merging():
+		return desk.mount_label() + ("   ·   %s: next mount" % Actions.label(&"cycle_mount") if desk.mount_count() > 1 else "")
 	if desk.held and not desk.held.parts[0].get_info().wing.is_empty():
 		if desk.picked_wing >= 0:
 			return "Apply in place to keep the mount, or click a wall to move the wing."
@@ -1051,11 +1087,105 @@ func _process(delta: float) -> void:
 		return
 	if _tunnel.visible and aircraft.is_empty():
 		_run_tunnel()
+	if desk.merging() and _said <= 0.0:
+		_advice.text = _building_advice()
 	if desk.held and desk.get_problem() != "":
 		_advice.text = desk.get_problem()
 		_said = 0.3
 	if desk.hovered >= 0 and not desk.held and not _bench.visible:
 		_describe(desk.design.parts[desk.hovered].get_info())
+
+
+# --- Subassemblies
+
+func _make_assembly_dialogs() -> void:
+	_save_section.title = "Save assembly"
+	_save_section.dialog_hide_on_ok = false
+	_save_section.ok_button_text = "Save"
+	_section_name.placeholder_text = "Assembly name"
+	_section_name.max_length = 48
+	_section_name.custom_minimum_size.x = 360
+	_save_section.add_child(_section_name)
+	add_child(_save_section)
+	_section_name.text_submitted.connect(func(_value: String) -> void: _confirm_assembly())
+	_section_name.text_changed.connect(func(value: String) -> void:
+		_overwrite = false
+		_save_section.ok_button_text = "Save"
+		_save_section.get_ok_button().disabled = value.strip_edges().is_empty())
+	_save_section.confirmed.connect(_confirm_assembly)
+	_save_section.canceled.connect(func() -> void: _section = null)
+	_review.title = "Replace manual staging?"
+	_review.ok_button_text = "Merge with automatic staging"
+	_stage_text.custom_minimum_size = Vector2(500, 300)
+	_review.add_child(_stage_text)
+	add_child(_review)
+	_review.confirmed.connect(desk.finish_review.bind(true))
+	_review.canceled.connect(desk.finish_review.bind(false))
+
+
+func _save_assembly(slot := -1) -> void:
+	var source := desk.held if desk.held else desk.design
+	if slot >= 0:
+		source = VesselDesign.from_dictionary(desk.bench[slot].assembly)
+	if not source or source.is_empty():
+		return
+	_section = source.duplicate()
+	_save_section.title = "Save assembly"
+	_overwrite = false
+	_save_section.ok_button_text = "Save"
+	_section_name.text = source.title if source == desk.design else source.parts[0].get_info().title
+	_save_section.get_ok_button().disabled = _section_name.text.strip_edges().is_empty()
+	_save_section.popup_centered()
+	_section_name.grab_focus()
+	_section_name.select_all()
+
+
+func _confirm_assembly() -> void:
+	var label := _section_name.text.strip_edges()
+	if not _section or label.is_empty():
+		return
+	if not _overwrite and FileAccess.file_exists(VesselDesign.path_of(label, assembly_folder)):
+		_overwrite = true
+		_save_section.ok_button_text = "Replace existing assembly?"
+		return
+	var error := _section.save_assembly(label, assembly_folder)
+	if error != OK:
+		_save_section.title = "Could not save: " + error_string(error)
+		return
+	_section = null
+	_save_section.hide()
+	say("Saved %s. Use Merge to attach a copy." % label)
+
+
+func _stage_summary(vehicle: VesselDesign) -> String:
+	var ships := vehicle.get_ships()
+	var names := vehicle.get_ship_names()
+	var lines := PackedStringArray()
+	for ship in names.size():
+		if names.size() > 1:
+			lines.append(names[ship])
+		var stages := {}
+		for k in vehicle.parts.size():
+			var part := vehicle.parts[k]
+			if ships[k] != ship or part.stage < 0:
+				continue
+			if not stages.has(part.stage):
+				stages[part.stage] = []
+			stages[part.stage].append(part.name)
+		var order := stages.keys()
+		order.sort()
+		order.reverse()
+		if order.is_empty():
+			lines.append("No active stages")
+		for k in order.size():
+			lines.append("%d. %s" % [k + 1, ", ".join(stages[order[k]])])
+	return "\n".join(lines)
+
+
+func _review_merge(proposal: VesselDesign) -> void:
+	_stage_text.text = "Merging will replace your manual order. Cancel to keep the original vehicle.\n\nCurrent vehicle · first to last\n%s\n\nProposed vehicle · first to last\n%s" % [_stage_summary(desk.design), _stage_summary(proposal)]
+	_stage_text.scroll_to_line(0)
+	_review.popup_centered()
 
 
 # --- Files
@@ -1081,54 +1211,72 @@ func _make_files() -> void:
 
 
 func _open_payloads() -> void:
-	if not desk.design.has(&"is_port"):
-		say("First this rocket needs a docking port, on top or at its side.")
+	if desk.design.as_payload() == null:
+		say("First this rocket needs a free docking port, on top or at its side.")
 		return
-	_open_files(true)
+	_open_files(FileAction.DOCK)
 
 
-func _open_files(for_payload := false) -> void:
-	_for_payload = for_payload
-	_file_title.text = "Dock a ship" if for_payload else "Open a vehicle"
+func _open_files(action := FileAction.OPEN) -> void:
+	_file_action = action
+	_file_title.text = ["Open a vehicle", "Merge into the current vehicle", "Dock a ship"][action]
 	for child in _file_list.get_children():
+		_file_list.remove_child(child)
 		child.queue_free()
+	if action != FileAction.DOCK:
+		_list_saved(assembly_folder, "Subassemblies")
+	_list_saved(VesselDesign.FOLDER, "Your vehicles")
 	_label(_file_list, "Ready-made", 14, DIM)
 	for ready_made: StringName in ReadyMade.get_titles():
-		if for_payload and ReadyMade.get_design(ready_made).as_payload() == null:
-			continue # It has no free port.
+		if action == FileAction.DOCK and ReadyMade.get_design(ready_made).as_payload() == null:
+			continue
 		_button(_file_list, ready_made, func() -> void: _open(ReadyMade.get_design(ready_made)))
-	var own := Array(VesselDesign.get_saved_titles())
-	if for_payload:
-		own = own.filter(func(rocket: String) -> bool:
-			var saved := VesselDesign.load_file(VesselDesign.path_of(rocket))
-			return saved != null and saved.as_payload() != null)
-	_label(_file_list, "Yours" if not own.is_empty() else ("Yours: nothing with a free port" if for_payload else "Yours: nothing saved yet"), 14, DIM)
-	for rocket in own:
-		var line := HBoxContainer.new()
-		_file_list.add_child(line)
-		var button := _button(line, rocket, func() -> void: _open(VesselDesign.load_file(VesselDesign.path_of(rocket))))
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var remove := _button(line, "Delete", func() -> void: pass)
-		remove.pressed.connect(func() -> void:
-			# Only the second click deletes.
-			if remove.text != "Really?":
-				remove.text = "Really?"
-				return
-			DirAccess.remove_absolute(VesselDesign.path_of(rocket))
-			line.queue_free())
+	(_file_list.get_parent() as ScrollContainer).scroll_vertical = 0
 	_files.show()
 
 
+func _list_saved(folder: String, heading: String) -> void:
+	var title := _label(_file_list, heading, 14, DIM)
+	var count := 0
+	for label in VesselDesign.get_saved_titles(folder):
+		var path := VesselDesign.path_of(label, folder)
+		if _file_action == FileAction.DOCK:
+			var saved := VesselDesign.load_file(path)
+			if not saved or saved.as_payload() == null:
+				continue
+		count += 1
+		var line := HBoxContainer.new()
+		_file_list.add_child(line)
+		var button := _button(line, label, func() -> void: _open(VesselDesign.load_file(path)))
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.clip_text = true
+		button.tooltip_text = label
+		var remove := _button(line, "Delete", func() -> void: pass)
+		remove.pressed.connect(func() -> void:
+			if remove.text != "Really?":
+				remove.text = "Really?"
+				return
+			if DirAccess.remove_absolute(path) == OK:
+				line.queue_free())
+	if count == 0:
+		title.text += ": no free ports" if _file_action == FileAction.DOCK else ": nothing saved yet"
+
+
 func _open(design: VesselDesign) -> void:
-	if design == null:
-		say("This file cannot be read: it is damaged, or needs parts that you do not have.")
+	if not design or design.is_empty():
+		say("This design is empty, damaged or needs parts that you do not have.")
 		return
 	_files.hide()
-	if _for_payload:
-		if not desk.take_payload(design):
-			say("%s has no free docking port." % design.title)
-		return
-	desk.set_design(design)
+	match _file_action:
+		FileAction.MERGE:
+			if desk.take_merge(design):
+				_said = 0.0
+				_advice.text = _building_advice()
+		FileAction.DOCK:
+			if not desk.take_payload(design):
+				say("%s has no free docking port." % design.title)
+		FileAction.OPEN:
+			desk.set_design(design)
 
 
 func _new() -> void:

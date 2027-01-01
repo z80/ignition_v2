@@ -46,6 +46,10 @@ func _draw() -> void:
 			var spread := fmod(time * 0.8, 1.0)
 			draw_arc(at, wide * (1.0 + 1.7 * spread), 0.0, TAU, 40, Color(GREEN, 0.8 * (1.0 - spread)), 2.5 * s, true)
 		_draw_ball(at, wide, s)
+	var incoming := desk.mount_pixel()
+	if incoming.is_finite():
+		draw_circle(incoming, SIZE * s * 1.5, Color(0.05, 0.08, 0.12), false, 6.0 * s, true)
+		draw_circle(incoming, SIZE * s * 1.5, FlightHud.ORANGE, false, 3.0 * s, true)
 
 
 ## Free places are green while somebody is in the hand, otherwise only a faint ring.

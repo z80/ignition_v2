@@ -7,6 +7,7 @@ extends Node3D
 signal changed ## The design is different now.
 signal hand_changed
 signal bench_changed
+signal review_stages(proposal: VesselDesign)
 signal design_opened
 signal layout_changed
 signal lifted(change: float)
@@ -56,6 +57,9 @@ var bench: Array[Dictionary] = [] ## Immutable snapshots; the root pose is in de
 var _parked := Node3D.new()
 var _loose_basis := Basis.IDENTITY
 var _initial_turn := 0.0
+var _mounts: Array[Dictionary] = [] ## Each free incoming socket is identified by part name and point.
+var _mount := 0
+var _proposal: VesselDesign
 var _moving := false ## Moving an existing item rather than placing a new copy.
 var _middle_part := -1
 var _middle_motion := Vector2.ZERO
@@ -212,7 +216,7 @@ func _get_fitting_points() -> Array[Dictionary]:
 	if held == null or design.is_empty() or held.parts[0].get_info().goes_on_walls:
 		return out
 	var info := held.parts[0].get_info()
-	var free := held.get_free_points(0)
+	var free := _incoming_points()
 	for parent in design.parts.size():
 		var part := design.parts[parent]
 		for theirs in design.get_free_points(parent):
@@ -331,6 +335,117 @@ func take_payload(payload: VesselDesign) -> bool:
 	return true
 
 
+## Merge uses the normal hand. It never changes the source, the host's mission or its crew.
+func take_merge(source: VesselDesign) -> bool:
+	if not source or source.is_empty() or held or person != "":
+		return false
+	for part in source.parts:
+		if not Progress.can_use(part.get_info()):
+			said.emit("This assembly needs a part that is not available: %s." % part.get_info().title)
+			return false
+	_before_pick = _snapshot()
+	_hold(source.as_assembly(), -1, false, true)
+	return true
+
+
+func merging() -> bool:
+	return held != null and not _mounts.is_empty()
+
+
+## Only reverse ordinary socket joints. A fin's wall, a linked sibling or the far
+## side of a dock is not a new root for the ship. Ports facing ports belong to Dock.
+func _choose_mounts(preferred: StringName) -> void:
+	var sockets: Array[Dictionary] = []
+	var walls := false
+	for k in design.parts.size():
+		var host := design.parts[k].get_info()
+		walls = walls or host.has_walls
+		for point in design.get_free_points(k):
+			if point.kind != AttachPoint.Kind.PORT:
+				sockets.append({"info": host, "point": point})
+	var reachable := {-1: true}
+	for k in held.parts.size():
+		var part := held.parts[k]
+		if not reachable.has(part.parent):
+			continue
+		if k > 0 and (part.point == &"" or part.twins > 0 or held.is_docked(k)):
+			continue
+		reachable[k] = true
+		var info := part.get_info()
+		if k == 0 and walls and (info.goes_on_walls or info.dual_mount()):
+			_mounts.append({"part": part.name, "point": &"", "wall": true})
+		if info.goes_on_walls:
+			continue
+		for mine in held.get_free_points(k):
+			for socket in sockets:
+				if _fits(socket.info, socket.point, info, mine):
+					_mounts.append({"part": part.name, "point": mine.name, "wall": false})
+					if k == 0 and preferred == mine.name:
+						_mount = _mounts.size() - 1
+					break
+	if _mounts.is_empty():
+		# It can still go onto the workbench for a different vehicle.
+		_mounts.append({"part": held.parts[0].name, "point": &"", "wall": false})
+	_select_mount()
+
+
+func _select_mount() -> void:
+	var name_ := String(_mounts[_mount].part)
+	var index := held.parts.find_custom(func(part: VesselDesign.Part) -> bool: return part.name == name_)
+	if index > 0:
+		held = held.as_assembly(index)
+	_clear_ghosts()
+	_turn = 0.0
+	_initial_turn = 0.0
+	_loose_basis = Basis.IDENTITY
+
+
+func mount_count() -> int:
+	return _mounts.size() if merging() else 0
+
+
+func cycle_mount() -> void:
+	if not merging() or _mounts.size() < 2:
+		return
+	_mount = (_mount + 1) % _mounts.size()
+	_select_mount()
+	hand_changed.emit()
+
+
+func mount_label() -> String:
+	if not merging():
+		return ""
+	var here := _mounts[_mount]
+	if design.is_empty():
+		return "Place as first assembly"
+	if not here.wall and here.point == &"":
+		return "No matching mount · Park or cancel"
+	var label := "Wall" if here.wall else String(here.point)
+	return "%d/%d  %s · %s" % [_mount + 1, _mounts.size(), here.part, label]
+
+
+func _incoming_points() -> Array[Dictionary]:
+	var free := held.get_free_points(0)
+	if not merging():
+		return free
+	var selected: StringName = _mounts[_mount].point
+	return free.filter(func(p: Dictionary) -> bool: return p.name == selected)
+
+
+## Screen-space ring on the selected point of the incoming ghost.
+func mount_pixel() -> Vector2:
+	if not merging() or _ghosts.is_empty() or design.is_empty():
+		return Vector2.INF
+	var mount := _mounts[_mount]
+	var offset := Vector3.ZERO
+	if not mount.wall:
+		if mount.point == &"":
+			return Vector2.INF
+		var stretch: float = _targets[0].stretch if not _targets.is_empty() else held.parts[0].stretch
+		offset = held.parts[0].get_info().get_point_at(mount.point, stretch).origin
+	return _on_screen(_ghosts[0].global_transform * offset)
+
+
 ## Takes a part off the rocket, with everything that hangs on it and with its twins.
 func pick(index: int) -> void:
 	if index == 0 and design.parts.size() > 1:
@@ -372,7 +487,9 @@ func copy(index: int) -> void:
 	_hold(twin)
 
 
-func _hold(branch: VesselDesign, wing_index := -1, moving := false) -> void:
+func _hold(branch: VesselDesign, wing_index := -1, moving := false, merge := false, preferred := &"") -> void:
+	_mounts.clear()
+	_mount = 0
 	_moving = moving
 	_loose_basis = Basis.IDENTITY
 	_initial_turn = 0.0
@@ -381,6 +498,8 @@ func _hold(branch: VesselDesign, wing_index := -1, moving := false) -> void:
 		_wing_mounts.clear()
 	_hangs = _offset
 	held = branch
+	if merge:
+		_choose_mounts(preferred)
 	_reflected = null
 	did.emit(&"take")
 	_turn = 0.0
@@ -437,42 +556,76 @@ func put_back() -> void:
 		put_person(Vector2(-1000.0, -1000.0))
 	if held == null:
 		return
+	_proposal = null
+	var import_only := merging()
 	held = null
 	_clear_ghosts()
-	_restore(_before_pick)
+	if not import_only:
+		_restore(_before_pick)
+	elif _moving:
+		# A merge never removes host parts. Only restore its bench slot.
+		bench.assign(_before_pick.bench)
+		_show_bench()
 	hand_changed.emit()
 
 
 ## Puts the held part where its ghost is. `keep`: and takes another one of the same kind.
 func place(keep := false) -> bool:
-	if held == null or _targets.is_empty():
+	if held == null or _targets.is_empty() or _proposal != null:
 		return false
 	if _problem != "":
 		said.emit(_problem)
 		did.emit(&"no")
 		return false
-	_remember(_before_pick)
-	var twins := design.new_twins() if _targets.size() > 1 else 0
-	var first := design.parts.size()
+	# Build the complete proposal off the desk so a cancelled review changes nothing.
+	var review := merging() and design.own_stages
+	var result := design.duplicate() if review else design
+	var twins := result.new_twins() if _targets.size() > 1 else 0
+	var first := result.parts.size()
 	for target in _targets:
 		var branch := _branch_for(target)
 		if target != _targets[0]:
 			branch.clear_people() # Nobody sits in two places.
-		var index := design.put_in(branch, target["parent"], target["at"], target["point"], target["parent_point"], twins, target["stretch"])
+		var index := result.put_in(branch, target["parent"], target["at"], target["point"], target["parent_point"], twins, target["stretch"])
 		if target.get("reflected", false):
-			design.link_mirror(first, index, held.parts.size())
+			result.link_mirror(first, index, held.parts.size())
+	if review:
+		result.order_stages()
+		_proposal = result
+		review_stages.emit(result)
+		return false
+	result.update_stages()
+	_commit_placement(keep)
+	return true
+
+
+func finish_review(accept: bool) -> void:
+	if _proposal == null:
+		return
+	var proposal := _proposal
+	_proposal = null
+	if not accept:
+		put_back()
+		return
+	design = proposal
+	_commit_placement(false)
+
+
+func _commit_placement(keep: bool) -> void:
+	_remember(_before_pick)
 	held.clear_people()
-	design.update_stages()
 	did.emit(&"put")
 	var again := held
+	var merge := merging()
+	var mount: StringName = _mounts[_mount].point if merge else &""
 	held = null
 	_clear_ghosts()
 	_show()
 	if keep:
 		_before_pick = _snapshot()
-		_hold(again)
-	hand_changed.emit()
-	return true
+		_hold(again, -1, false, merge, mount)
+	else:
+		hand_changed.emit()
 
 
 # --- Workbench
@@ -533,6 +686,7 @@ func park(mouse := Vector2.INF) -> bool:
 	bench.append({
 		"assembly": assembly.to_dictionary(), "in_hall": mouse != Vector2.INF,
 		"turn": _turn, "symmetry": symmetry, "mirror": mirror,
+		"merge": merging(), "mount": String(_mounts[_mount].point) if merging() else "",
 	})
 	held = null
 	_press = Vector2.INF
@@ -556,7 +710,7 @@ func take_parked(slot: int, as_copy := false) -> void:
 		_show_bench()
 	symmetry = int(entry.symmetry)
 	mirror = entry.mirror
-	_hold(assembly, -1, not as_copy)
+	_hold(assembly, -1, not as_copy, entry.get("merge", false), StringName(entry.get("mount", "")))
 	_loose_basis = _shown.basis.inverse() * pose.basis
 	_turn = entry.turn
 	_initial_turn = _turn
@@ -707,7 +861,12 @@ func find_targets(mouse: Vector2) -> void:
 	if design.is_empty():
 		_targets.append({"parent": -1, "at": Transform3D.IDENTITY, "point": &"", "parent_point": &"", "stretch": 1.0})
 		return
-	if first.get_info().goes_on_walls:
+	if merging():
+		if _mounts[_mount].wall:
+			_find_wall(mouse)
+		else:
+			_find_point(mouse)
+	elif first.get_info().goes_on_walls:
 		_find_wall(mouse)
 	else:
 		_find_point(mouse)
@@ -771,7 +930,7 @@ func put_on_wall(index: int, angle: float, y: float, radius: float, free := fals
 
 func _find_point(mouse: Vector2) -> void:
 	var info := held.parts[0].get_info()
-	var free := held.get_free_points(0)
+	var free := _incoming_points()
 	var reach := REACH * get_viewport().get_visible_rect().size.y / 900.0
 	for parent in design.parts.size():
 		var above := design.parts[parent]
@@ -801,6 +960,10 @@ func _complete_point(best: Dictionary) -> void:
 		var is_free := design.get_free_points(twin).any(func(point: Dictionary) -> bool: return point["name"] == best["parent_point"])
 		if twin == best.parent:
 			continue
+		if merging() and not is_free:
+			_targets.clear()
+			_problem = "A linked attachment is occupied. Free the whole group first."
+			return
 		if paired:
 			if not is_free:
 				_targets.clear()
@@ -860,7 +1023,10 @@ func _find_problem() -> String:
 			var info := part.get_info().on_mount(at) if part == branch.parts[0] else part.get_info()
 			for k in design.parts.size():
 				var other := design.parts[k]
-				if k != target["parent"] and VesselDesign.overlap(info, at, 1.0, other.get_info(), other.at, other.stretch):
+				if k == target.parent and (not merging() or part == branch.parts[0]):
+					continue
+				var stretch: float = target.stretch if part == branch.parts[0] else part.stretch
+				if VesselDesign.overlap(info, at, stretch, other.get_info(), other.at, other.stretch):
 					return "No room: the %s is in the way." % other.get_info().title.to_lower()
 	for a in _targets.size():
 		for b in a:
@@ -872,7 +1038,9 @@ func _find_problem() -> String:
 					var right: Transform3D = _targets[b]["at"] * other.at
 					var one := part.get_info().on_mount(left) if part == first.parts[0] else part.get_info()
 					var two := other.get_info().on_mount(right) if other == second.parts[0] else other.get_info()
-					if VesselDesign.overlap(one, left, 1.0, two, right, 1.0):
+					var left_scale: float = _targets[a].stretch if part == first.parts[0] else part.stretch
+					var right_scale: float = _targets[b].stretch if other == second.parts[0] else other.stretch
+					if VesselDesign.overlap(one, left, left_scale, two, right, right_scale):
 						return "No room for %d of them. Press %s for fewer." % [_targets.size(), Actions.label(&"symmetry")]
 	return ""
 
@@ -903,7 +1071,7 @@ func _process(delta: float) -> void:
 	_shown.position.y = _offset
 	if is_active and _offset != before:
 		lifted.emit(_offset - before)
-	if not is_active or camera == null:
+	if not is_active or camera == null or _proposal != null:
 		return
 	var mouse: Vector2 = get_mouse.call()
 	var over_panel := get_viewport().gui_get_hovered_control() != null
@@ -974,7 +1142,7 @@ func _show_ghosts(mouse: Vector2, editing := false) -> void:
 		var ghost := Node3D.new()
 		ghost.set_meta(&"reflected", reflected)
 		_shown.get_parent().add_child(ghost)
-		_branch_for(target).duplicate().build_parts(ghost)
+		_branch_for(target).duplicate().build_parts(ghost, false)
 		if k < _ghosts.size():
 			_ghosts[k].queue_free()
 			_ghosts[k] = ghost
@@ -1164,7 +1332,7 @@ func _input(event: InputEvent) -> void:
 # --- Mouse and keys
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not is_active:
+	if not is_active or _proposal != null:
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_MIDDLE and event.pressed:
 		_middle_motion = Vector2.ZERO
@@ -1225,6 +1393,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		toggle_layout()
 	elif event.is_action_pressed(&"build_mirror"):
 		toggle_mirror()
+	elif event.is_action_pressed(&"cycle_mount"):
+		cycle_mount()
 	elif event.is_action_pressed(&"symmetry"):
 		change_symmetry()
 	elif event.is_action_pressed(&"ui_undo", true):
