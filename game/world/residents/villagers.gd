@@ -11,7 +11,7 @@ const FIRST := 12.0 ## m between the ship and the first ones who look at it.
 @export_range(0, 14) var count := 14
 ## This part of them stays at home at night.
 @export_range(0.0, 1.0, 0.05) var sleepers := 0.5
-## What they say while they wave, where it is cold. Half of the time; otherwise the shared ones.
+## In cold villages, each nonempty list replaces the regular lines for that occasion.
 @export var cold_phrases: Phrases
 ## Everybody wears winter clothes, wherever he lives. For trying them out.
 @export var winter_everywhere := false:
@@ -251,7 +251,7 @@ func _get_occasion(someone: Spectator, asked := false) -> StringName:
 
 
 func _get_phrases(who: String, occasion: StringName) -> Phrases:
-	if occasion == &"waving" and cold_phrases and is_instance_valid(village) and village.is_cold and randf() < 0.5:
+	if cold_phrases and is_instance_valid(village) and village.is_cold and cold_phrases.has_lines_for(occasion):
 		return cold_phrases
 	return super(who, occasion)
 

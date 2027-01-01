@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://dttucpq02y5o7"
+
+[deps]
+
+files=["res://tests/a12_control_baseline.condition.translation", "res://tests/a12_control_baseline.speed.translation", "res://tests/a12_control_baseline.axis.translation", "res://tests/a12_control_baseline.input.translation", "res://tests/a12_control_baseline.peak.translation", "res://tests/a12_control_baseline.release.translation", "res://tests/a12_control_baseline.overshoot.translation", "res://tests/a12_control_baseline.settle.translation", "res://tests/a12_control_baseline.reverse.translation", "res://tests/a12_control_baseline.hinge.translation", "res://tests/a12_control_baseline.hinge.translation", "res://tests/a12_control_baseline.hinge.translation"]
+
+source_file="res://tests/a12_control_baseline.csv"
+dest_files=["res://tests/a12_control_baseline.condition.translation", "res://tests/a12_control_baseline.speed.translation", "res://tests/a12_control_baseline.axis.translation", "res://tests/a12_control_baseline.input.translation", "res://tests/a12_control_baseline.peak.translation", "res://tests/a12_control_baseline.release.translation", "res://tests/a12_control_baseline.overshoot.translation", "res://tests/a12_control_baseline.settle.translation", "res://tests/a12_control_baseline.reverse.translation", "res://tests/a12_control_baseline.hinge.translation", "res://tests/a12_control_baseline.hinge.translation", "res://tests/a12_control_baseline.hinge.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

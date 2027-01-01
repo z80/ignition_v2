@@ -13,6 +13,12 @@ extends Resource
 @export var landed: Array[String] = [] ## Beside a ship that stands where none belongs, for example in a village.
 
 
+## An override must match the occasion itself, before the waving fallback.
+func has_lines_for(occasion: StringName) -> bool:
+	var lines: Array[String] = get(occasion)
+	return not lines.is_empty()
+
+
 func get_lines(occasion: StringName) -> Array[String]:
 	var out: Array[String] = get(occasion)
 	return out if not out.is_empty() else waving

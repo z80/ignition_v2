@@ -388,6 +388,40 @@ func test_talk_in_a_village() -> void:
 	if not people.balloons.is_empty():
 		check_equal(people.balloons[0]["who"], greta, "the selected villager answers")
 		check(people.balloons[0]["words"] in people.shared_phrases.waving, "uses the village phrases")
+	# Ask the same person again after switching the test village's climate.
+	people.village.is_cold = true
+	people.somebody_waves(greta, true)
+	check_equal(people.balloons.size(), 1, "a direct reply replaces the previous greeting")
+	if not people.balloons.is_empty():
+		check(people.balloons[0].words in people.cold_phrases.waving, "asked greeting uses cold phrases")
+	people.balloons.clear()
+	people.event = Crowd.Event.WAITS
+	people.speech_chance_rocket = 1.0
+	people.speech_chance_player = 1.0
+	people.somebody_waves(greta)
+	check_equal(people.balloons.size(), 1, "spontaneous comment beside a landed ship")
+	if not people.balloons.is_empty():
+		check(people.balloons[0].words in people.cold_phrases.landed, "cold landing list beats cold greeting")
+
+
+func test_cold_phrase_overrides() -> void:
+	var village := await _visit(7.0, 7.0)
+	people.set_process(false)
+	people.winter_everywhere = true
+	check_equal(people._get_phrases("Greta", &"waving"), people.shared_phrases, "coats alone do not change dialogue")
+	village.is_cold = true
+	var cold := Phrases.new()
+	people.cold_phrases = cold
+	cold.waving.append("cold greeting")
+	for occasion: StringName in [&"launch", &"crash", &"glowing", &"blown_away", &"landed", &"waving"]:
+		var lines: Array[String] = cold.get(occasion)
+		lines.clear()
+		check_equal(people._get_phrases("Greta", occasion), people.shared_phrases, "%s: empty cold list" % occasion)
+		check(people.get_next_words("Greta", occasion) in people.shared_phrases.get_lines(occasion), "%s: matching regular list" % occasion)
+		lines.append("cold " + String(occasion))
+		check_equal(people.get_next_words("Greta", occasion), lines[0], "%s: one line is enough" % occasion)
+	people.cold_phrases = null
+	check_equal(people._get_phrases("Greta", &"landed"), people.shared_phrases, "missing resource uses normal selection")
 
 
 func test_fox_village_selection() -> void:
@@ -454,6 +488,10 @@ func test_fox_village_appearance() -> void:
 		cuts[person._coat] = cuts.get(person._coat, 0) + 1
 	for cut: String in Figure.FOX_CUTS:
 		check_equal(cuts.get(cut, 0), 4, "four of each winter coat: " + cut)
+	check_equal(people._get_phrases("Greta", &"waving"), people.shared_phrases, "temperate fox village in winter clothes")
+	village.is_cold = true
+	check_equal(people._get_phrases("Greta", &"landed"), people.cold_phrases, "cold fox village uses cold landing lines")
+	village.is_cold = false
 	people.winter_everywhere = false
 	people.fox_enabled = false
 	await _wait(func() -> bool: return not people._wearing_foxes, 10)
@@ -651,11 +689,14 @@ func test_winter_clothes() -> void:
 	check_equal(trees, 1, "one decorated tree in the square")
 	check(snowmen >= 12, "snowmen throughout the village")
 	check(people.people.all(func(one: Spectator) -> bool: return one._wears_winter), "everybody has put on a coat")
-	var cold := people.cold_phrases.get_lines(&"waving")
-	var heard := 0
-	for k in 40:
-		heard += int(people.get_next_words("Greta", &"waving") in cold)
-	check(heard > 5 and heard < 35, "%d of 40 lines are about the cold" % heard)
+	for occasion: StringName in [&"waving", &"landed"]:
+		var cold: Array[String] = people.cold_phrases.get(occasion)
+		check(not cold.is_empty(), "%s: cold dialogue available" % occasion)
+		for cycle in 2:
+			var remaining := cold.duplicate()
+			for k in cold.size():
+				remaining.erase(people.get_next_words("Greta", occasion))
+			check(remaining.is_empty(), "%s: all cold lines once per cycle" % occasion)
 
 
 func test_nobody_walks_against_a_wall() -> void:
