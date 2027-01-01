@@ -535,6 +535,10 @@ func test_parade_coats() -> void:
 	for style: String in ["twins_high", "twins_low"]:
 		check(paths.has(Figure.FOLDER + "crowd/olga_%s.glb" % style), "parade includes " + style)
 	check(paths.has(Figure.FOLDER + "ada_rear_braids.glb"), "parade includes Ada with twin rear braids")
+	check(paths.has(Figure.FOLDER + "ada_front_braids.glb"), "parade includes Ada with twin front braids")
+	check(paths.has(Figure.FOLDER + "ada_front_braids_long.glb"), "parade includes Ada with long front braids")
+	for cut: String in ["straight", "waves"]:
+		check(paths.has(Figure.FOLDER + "lin_drape_%s.glb" % cut), "Lin over both shoulders: " + cut)
 	for who: String in ["Lotte", "Anouk"]:
 		check(paths.has(Figure.get_villager_path(who, true, "short")), "short coat for " + who)
 		check(paths.has(Figure.get_villager_path(who, true)), "original coat kept for " + who)

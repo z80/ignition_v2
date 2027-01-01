@@ -603,8 +603,36 @@ func test_long_hair() -> void:
 	check(ends.min() > 0.12 and ends.min() < 0.24, "the longest at the lower leg: %.2f m" % ends.min())
 
 
+func test_shoulder_hair() -> void:
+	for style: String in ["drape_straight", "drape_waves"]:
+		var model := Figure.make("Lin", false, false, false, style)
+		tree.root.add_child(model)
+		var rig: Skeleton3D = model.find_child("Skeleton3D")
+		var hair: SpringBoneSimulator3D = rig.find_child("Hair", true, false)
+		check_equal(hair.setting_count, 3, style + ": back and two independent front sections")
+		var player := Figure.get_player(model)
+		for motion in [&"idle", &"walk", &"run", &"look_up", &"wave", &"fall"]:
+			player.play(motion, 0.0)
+			player.seek(player.current_animation_length * 0.25, true)
+			var chest := rig.get_bone_global_pose(rig.find_bone("chest"))
+			for i in hair.setting_count:
+				var tip := rig.get_bone_global_pose(rig.find_bone(hair.get_end_bone_name(i))).origin
+				var local_tip := chest.affine_inverse() * tip
+				check(local_tip.is_finite(), style + ": " + motion)
+				if i > 0:
+					check(local_tip.z > 0.1 and absf(local_tip.x) > 0.05, style + ": shoulder clearance")
+				elif motion == &"look_up":
+					check(local_tip.z < -0.1, style + ": back stays behind waist")
+		model.free()
+		var suited := Figure.make("Lin", true, false, false, style)
+		check(suited.find_child("Hair", true, false) == null, style + ": keep helmet bob")
+		suited.free()
+
+
 func test_twin_ponytails_and_braids() -> void:
 	for style: String in Figure.HAIR_PREVIEWS:
+		if style.begins_with("drape_"):
+			continue
 		var who: String = Figure.HAIR_PREVIEWS[style].who
 		var model := Figure.make(who, false, false, false, style)
 		tree.root.add_child(model)
@@ -612,18 +640,22 @@ func test_twin_ponytails_and_braids() -> void:
 		var hair: SpringBoneSimulator3D = rig.find_child("Hair", true, false)
 		check_equal(hair.setting_count, 2, style + ": independent springs")
 		var player := Figure.get_player(model)
+		var front := style.begins_with("front_braids")
 		for i in 2:
 			var prefix := "hair" if i == 0 else "hairR"
 			var root := rig.find_bone(prefix + "0")
 			check_equal(hair.get_root_bone_name(i), prefix + "0", style + ": separate tie")
-			check_equal(rig.get_bone_parent(root), rig.find_bone("head"), style + ": follows head")
+			check_equal(rig.get_bone_parent(root), rig.find_bone("chest" if front else "head"), style + ": anchor")
 			var last := rig.find_bone(hair.get_end_bone_name(i))
 			for motion in [&"idle", &"walk", &"run", &"look_up", &"wave", &"fall"]:
 				player.play(motion, 0.0)
 				player.seek(player.current_animation_length * 0.25, true)
 				var tip := rig.get_bone_global_pose(last).origin
 				check(tip.is_finite(), style + ": " + motion)
-				if motion == &"look_up":
+				if front:
+					var chest := rig.get_bone_global_pose(rig.find_bone("chest"))
+					check((chest.affine_inverse() * tip).z > 0.12, style + ": stays in front of chest")
+				elif motion == &"look_up":
 					check(tip.z < -0.20, style + ": stays behind waist")
 		model.free()
 		var original := Figure.make(who, false)

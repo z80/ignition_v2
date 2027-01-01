@@ -20,6 +20,10 @@ const HAIR_PREVIEWS := {
 	"twins_high": {"who": "Olga", "title": "High twin ponytails"},
 	"twins_low": {"who": "Olga", "title": "Low twin ponytails"},
 	"rear_braids": {"who": "Ada", "title": "Twin rear braids"},
+	"front_braids": {"who": "Ada", "title": "Twin front braids"},
+	"front_braids_long": {"who": "Ada", "title": "Long twin front braids"},
+	"drape_straight": {"who": "Lin", "title": "Over shoulders · Straight"},
+	"drape_waves": {"who": "Lin", "title": "Over shoulders · Waves"},
 }
 const FOX_ORIGINAL := {
 	"Pippa": "trimmed", "Sakura": "trimmed", "Rin": "trimmed", "Saki": "trimmed",
@@ -121,17 +125,25 @@ static func _let_hair_swing(skeleton: Skeleton3D, is_cold := false) -> void:
 		return
 	var springs := SpringBoneSimulator3D.new()
 	springs.name = "Hair"
-	# Mirrored tails have separate joint chains but share the body colliders.
-	springs.setting_count = 2 if skeleton.find_bone("hairR0") >= 0 else 1
+	# Rear hair and shoulder sections move independently on shared body colliders.
+	var chains: Array[String] = ["hair"]
+	for prefix: String in ["hairR", "lockL", "lockR"]:
+		if skeleton.find_bone(prefix + "0") >= 0:
+			chains.append(prefix)
+	springs.setting_count = chains.size()
 	for i in springs.setting_count:
-		var prefix := "hair" if i == 0 else "hairR"
+		var prefix := chains[i]
+		var front := skeleton.get_bone_parent(skeleton.find_bone(prefix + "0")) == skeleton.find_bone("chest")
+		var end_index := 0
+		while skeleton.find_bone(prefix + str(end_index + 1)) >= 0:
+			end_index += 1
 		springs.set_root_bone_name(i, prefix + "0")
-		springs.set_end_bone_name(i, prefix + str(last))
+		springs.set_end_bone_name(i, prefix + str(end_index))
 		springs.set_extend_end_bone(i, true)
 		springs.set_end_bone_direction(i, SkeletonModifier3D.BONE_DIRECTION_FROM_PARENT)
 		springs.set_end_bone_length(i, 0.12)
-		springs.set_stiffness(i, 3.6)
-		springs.set_drag(i, 0.42)
+		springs.set_stiffness(i, 6.0 if front else 3.6)
+		springs.set_drag(i, 0.60 if front else 0.42)
 		springs.set_radius(i, 0.03)
 		springs.set_gravity(i, 0.0) # Down is not the same direction everywhere.
 		springs.set_enable_all_child_collisions(i, true)
@@ -142,7 +154,7 @@ static func _let_hair_swing(skeleton: Skeleton3D, is_cold := false) -> void:
 	var end := 1.0
 	for k in last + 1:
 		var joint := skeleton.get_bone_global_rest(skeleton.find_bone("hair%d" % k)).origin
-		over_skirt = over_skirt or joint.y < 0.55 and joint.z < -0.23
+		over_skirt = over_skirt or joint.y < 0.55 and absf(joint.z) > 0.23
 		end = minf(end, joint.y)
 	if over_skirt:
 		places.append(["hips", Vector3(0.0, -0.13, 0.0), 0.19, 0.40])
