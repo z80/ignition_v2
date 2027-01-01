@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 71**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 72**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -927,7 +927,7 @@ Before shipping changed terrain, check saved landed craft and engine craters at 
 
 #### Phobos and Deimos
 
-**P1–P4 implemented · P5–P7 proposed. Next: P5.1 — landmark candidates on both moons.** Work on the small Solar System first. Leave the real-size system unchanged and keep testing it. Build both moons together, then develop Phobos first. The aim is to recognise each moon by its outline from orbit and to find a reason to explore it after landing. Exaggerate what makes it distinctive, not every detail.
+**P1–P4 implemented · P5–P7 proposed. Next: P5.1 — shared geological formation system.** Work on the small Solar System first. Leave the real-size system unchanged and keep testing it. Build both moons together, then develop Phobos first. The aim is to recognise each moon by its outline from orbit and to find a reason to explore it after landing. Exaggerate what makes it distinctive, not every detail.
 
 **P1 values and P2 shape targets.** Keep the approximate relative sizes and orbital distances, but enlarge both moons to make room for landscapes and give them enough gravity for encounters. The dimensions are full extents, not semi-axes. Periods, escape speeds and spheres of influence are estimates from the current game model, not flight tests. Recalculate them if the inputs change.
 
@@ -1032,10 +1032,36 @@ At 6° S, 78° W the west rim is now 696 m above the floor instead of 1,098 m. A
 
 ##### P5. Landmarks worth visiting
 
-- [ ] **P5.1** On Phobos, try the Broken Crown of split rim rocks, an isolated Monolith and the Chasm with a natural bridge. On Deimos, try the Cathedral of leaning rocks, the Needle, the half-buried Sleeping Giant and the Window, an arch framing Mars. These are artistic candidates, not a required count or a claim of real geography.
-- [ ] **P5.2** Reuse solid terrain stamps, caves, arches and seeded rock placement where possible. Check each retained formation from above and below, walk under overhangs and test clearance on a jetpack pass. Keep the landing sites accessible.
+**Name the formation after seeing it, not the other way round.** Phobos should look fractured and exposed; on Deimos the same kinds of rock should look half lost in dust. Preserve the P3 and P4 silhouettes and leave stretches of empty ground, especially on Deimos. Most new detail should become apparent on descent or on foot. The eight sites below are candidates, not a quota. Their names, locations and trial sizes are game design choices, not claims about real geography.
 
-**Review:** retain landmarks that help a player navigate by sight. On each moon, find one from orbit, reach it from the landing site and mark it with a personal waypoint.
+###### P5.1 — Shared geological formation system
+
+- [ ] Generate irregular rock masses from a repeatable seed. Share the generator between moons, with controls for scale, fracture, weathering, burial and debris density. Compare the same rock exposed on Phobos and partly buried on Deimos.
+- [ ] Use solid terrain for large formations and seeded scatter for loose fragments. Blend the bases into the ground. Let slope and local relief guide placement: expose bedrock on steep faces, collect fragments below them and settle dust in hollows. Avoid repeated outlines, even spacing and symmetry.
+- [ ] Allow a few hand-picked locations and seeds for exceptional formations, using the same rules as the surrounding terrain. Protect the Rubble Sea landing area and north descent into Stickney, and the Ivory Plains landing area and northern climb to the overlook.
+
+**Review:** inspect the ground contact from above, below and at walking height. Check that the visible surfaces, ground queries and collision agree as terrain detail changes. Reject floating rocks, obvious seams and oversized copies of small stones before placing landmarks.
+
+###### P5.2 — Phobos: exposed rock and collapse
+
+- [ ] **The Monolith (priority).** Try one exceptional, asymmetrical boulder inspired by the Phobos Monolith. Start around 50–80 m tall, with a broad embedded base, inclined fractured faces and a few smaller fragments nearby. It must read as a fallen block, not an upright slab or pillar.
+- [ ] **Stickney Debris Fields.** Cluster fallen blocks from a few metres to tens of metres across beneath selected scarps. Leave gaps between deposits; do not rebuild a continuous ring around the crater.
+- [ ] **The Chasm.** Widen and deepen a short stretch of an existing Claw Mark. Expose bedrock on one bank and let collapsed material partly fill the trench. No bridge across it.
+- [ ] **The Broken Shelf.** Try a fractured ledge with a modest overhang, shelter beneath it and rubble at its foot. Keep it only if the surrounding rock explains how it stands.
+
+###### P5.3 — Deimos: burial and dust accumulation
+
+- [ ] **The Sleeping Giant (priority).** Try an elongated, weathered mass 150–250 m long with only 20–40 m showing above the dust. Soften its contact with the ground. Do not sculpt a recognisable figure.
+- [ ] **The Dark Islands.** Let a few uneven dark outcrops emerge through pale deposits near the edge of the Ivory Plains. Keep the landing area open and the outcrops widely separated.
+- [ ] **Voltaire Falls.** Add sparse trails of fragments beneath the steeper sections of Voltaire’s existing bright slides. Leave most of the slopes bare so the streaks remain visible.
+- [ ] **The Buried Crater.** Try an almost erased depression away from the plains. Only disconnected rim fragments should betray it. Drop it if it reads as a second Swift.
+
+###### P5.4 — Visual and gameplay review
+
+- [ ] Compare each candidate with the original terrain at fixed light and camera settings, from orbit, on approach, in a low pass and on foot. Include an astronaut and a landed spacecraft for scale. Remove anything that looks arranged or architectural: no crown, cathedral, needle, deliberately framed arch or figurative silhouette.
+- [ ] Check collision, climbing, footing and jetpack clearance around each retained formation. Walk under any overhang. Retest touchdown and the existing routes on both moons.
+- [ ] On each moon, identify a region from orbit, land at the established site, find at least one landmark by sight on the surface and mark it with a personal waypoint. Do not enlarge a rock just to make it visible from orbit.
+- [ ] Record which candidates were kept, reworked or dropped and why. For retained sites record coordinates, seed, comparison views and test results. Shortlist useful named navigation destinations for the next phase.
 
 ##### P6. Travel, landing and low-gravity exploration
 
