@@ -158,6 +158,12 @@ static func _let_hair_swing(skeleton: Skeleton3D, is_cold := false) -> void:
 		end = minf(end, joint.y)
 	if over_skirt:
 		places.append(["hips", Vector3(0.0, -0.13, 0.0), 0.19, 0.40])
+	elif skeleton.find_bone("lockL0") >= 0:
+		# Shoulder locks reach past the knees. Centre each capsule down the limb
+		# from its joint, allowing for the thickness on either side of the chain.
+		for side: String in ["L", "R"]:
+			places.append(["thigh" + side, Vector3.DOWN * 0.11, 0.085, 0.36])
+			places.append(["shin" + side, Vector3.DOWN * 0.105, 0.075, 0.35])
 	elif end < 0.5:
 		for side: String in ["L", "R"]:
 			places.append(["thigh" + side, Vector3(0.0, 0.10, 0.0), 0.075, 0.26])

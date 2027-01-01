@@ -2065,7 +2065,7 @@ def walk(phase, style):
     return pose, (0, .012*np.cos(4*np.pi*phase + .4), 0)
 
 
-def run(phase, style):
+def run(phase, style, drape=False):
     """One running cycle: long steps, bent arms, both feet off the ground twice."""
     s = np.sin(2*np.pi*phase)
     knee = lambda p: 16 + 78*np.clip(np.sin(2*np.pi*p + 1.0), 0, 1)**1.3
@@ -2078,6 +2078,19 @@ def run(phase, style):
         "upperarmL": [(X, 46*s), (Z, -24)], "upperarmR": [(X, -46*s), (Z, 24)],
         "forearmL": [(X, -78), (Z, -6)], "forearmR": [(X, -78), (Z, 6)],
     }
+    if drape:
+        # Keep the broad back clear of the returning heels. The springs still
+        # add secondary motion around these running-only target rotations.
+        pose['hair0'] = [(X, 19)]
+        pose['hair2'] = [(X, -5)]
+        for side, sign in [('L', 1), ('R', -1)]:
+            # Lead the rising knee slightly to allow for the springs' lag.
+            rise = .5 + .5*sign*np.sin(2*np.pi*phase + .5)
+            # Keep the upper lock inside the passing forearm. Fan out below it,
+            # with room near the tip for the toe as the shin swings forward.
+            pose[f'lock{side}0'] = [(X, -10 - 6*rise), (Z, -sign*8*(1 - rise))]
+            pose[f'lock{side}1'] = [(X, -5 - 5*rise), (Z, sign*8)]
+            pose[f'lock{side}2'] = [(X, -5)]
     return pose, (0, .045*np.cos(4*np.pi*phase + .4), 0)
 
 
@@ -2496,7 +2509,7 @@ def animation_clips(look, style, vertices):
     clips = {
         "walk": (0.9, [walk(k / 16, style) for k in range(17)]),
         "idle": (3.0, [breathe(k / 12) for k in range(13)]),
-        "run": (0.6, [run(k / 16, style) for k in range(17)]),
+        "run": (0.6, [run(k / 16, style, look.get('drape')) for k in range(17)]),
         "fall": (1.2, [fall(k / 8) for k in range(9)]),
         "wave": (1.6, [wave_(k / 16) for k in range(17)]),
         "cheer": (0.7, [cheer(k / 14) for k in range(15)]),

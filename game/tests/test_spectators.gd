@@ -623,6 +623,23 @@ func test_shoulder_hair() -> void:
 					check(local_tip.z > 0.1 and absf(local_tip.x) > 0.05, style + ": shoulder clearance")
 				elif motion == &"look_up":
 					check(local_tip.z < -0.1, style + ": back stays behind waist")
+		# Check both knee lifts before spring simulation. The lower locks lead
+		# the knee and the back clears the returning heel without shortening.
+		player.play(&"run", 0.0)
+		for phase in [0.25, 0.75]:
+			player.seek(player.current_animation_length * phase, true)
+			var side := "L" if phase < 0.5 else "R"
+			var knee := rig.get_bone_global_pose(rig.find_bone("shin" + side)).origin
+			var lock := rig.get_bone_global_pose(rig.find_bone("lock" + side + "4")).origin
+			var back := rig.get_bone_global_pose(rig.find_bone("hair6")).origin
+			check(lock.z > knee.z + 0.10, style + ": clears raised knee " + side)
+			check(back.z < -0.32, style + ": rear sweep on stride " + side)
+		player.play(&"idle")
+		for frame in 30:
+			player.advance(1.0 / 60.0)
+		for joint in ["lockL0", "lockR0", "hair0"]:
+			var rotation := rig.get_bone_pose_rotation(rig.find_bone(joint))
+			check(rotation.angle_to(Quaternion.IDENTITY) < 0.01, style + ": release " + joint)
 		model.free()
 		var suited := Figure.make("Lin", true, false, false, style)
 		check(suited.find_child("Hair", true, false) == null, style + ": keep helmet bob")
