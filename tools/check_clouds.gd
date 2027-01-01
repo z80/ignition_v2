@@ -2,6 +2,7 @@ extends SceneTree
 ## GPU regression for cloud rendering on both Earths. Run with Forward+, not --headless:
 ## godot --path game --windowed --resolution 960x540 --script ../tools/check_clouds.gd
 ## Append -- 1080p to exercise the six-ray curtain path in a full HD viewport.
+## Append -- grid for matched pans and partial tiles across live viewport resizes.
 ## The positions and times pick a bank and a gap for the current seeds.
 
 const DISTANCES := [5.0, 40.0, 100.0, 200.0, 500.0]
@@ -173,9 +174,10 @@ func _check_volumes() -> void:
 	# must change the nearby silhouette and fall back to Medium from space.
 	world.place(&"home", 7.215, -177.36, 2000.0)
 	world.time_days = 3060.2 / 86400.0
-	for altitude in [2000.0, 60000.0]:
+	# Both decks in range, middle deck only, then no volumes in orbit.
+	for altitude in [2000.0, 7050.0, 60000.0]:
 		world.move(world.get_up() * (altitude - world.get_height()))
-		var tilt := -8.0 if altitude < 3000.0 else -48.0
+		var tilt := -8.0 if altitude < 3000.0 else (-68.0 if altitude == 7050.0 else -48.0)
 		camera.basis = Basis(Vector3.UP, 0.7) * Basis(Vector3.RIGHT, deg_to_rad(tilt))
 		for frame in 60:
 			await RenderingServer.frame_post_draw
@@ -194,7 +196,7 @@ func _check_volumes() -> void:
 				if absf(before - after) < 0.01 and absf(before - during) > 0.035:
 					changed += 1
 		print("High at ", altitude, " m: ", changed, " samples differ from Medium")
-		if (altitude == 2000.0 and changed < 50) or (altitude == 60000.0 and changed > 5):
+		if (altitude < 60000.0 and changed < 50) or (altitude == 60000.0 and changed > 5):
 			push_error("Volume range regression at %s m" % altitude)
 			failed = true
 
@@ -242,6 +244,115 @@ func _check_showers() -> void:
 			failed = true
 
 
+# A repeatable High baseline for later temporal work. Rotate a fixed camera,
+# then compare the same world directions, not the same screen pixels. Bilinear
+# resampling introduces a small residual, so report the score, not a pass mark.
+func _pan_score() -> void:
+	var focal := 540.0 / tan(deg_to_rad(31.0))
+	root.content_scale_size = Vector2i(1920, 1080)
+	camera.fov = 62.0
+	world.time_days = 2700.2 / 86400.0
+	world.move(world.get_up() * (1580.0 - world.get_height()))
+	var start := Basis(Vector3.UP, 0.7) * Basis(Vector3.RIGHT, deg_to_rad(-5.0))
+	camera.basis = start
+	for frame in 120:
+		await RenderingServer.frame_post_draw
+	var first := await _shadow_view(false)
+	var sum := 0.0
+	var crop := Rect2i(912, 452, 256, 96)
+	for shift in range(1, 33):
+		var tangent := shift / focal
+		camera.basis = start * Basis(Vector3.UP, atan(tangent))
+		for frame in 3:
+			await RenderingServer.frame_post_draw
+		var picture := root.get_texture().get_image()
+		var stretch := sqrt(1.0 + tangent * tangent)
+		for y in range(crop.position.y, crop.end.y):
+			for x in range(crop.position.x, crop.end.x):
+				var dx := x - 959.5
+				var z := 1.0 - tangent * dx / focal
+				var u := 959.5 + (dx + shift) / z
+				var v := 539.5 + (y - 539.5) * stretch / z
+				var i := floori(u)
+				var j := floori(v)
+				var a := picture.get_pixel(i, j).lerp(picture.get_pixel(i + 1, j), u - i)
+				var b := picture.get_pixel(i, j + 1).lerp(picture.get_pixel(i + 1, j + 1), u - i)
+				var d := a.lerp(b, v - j) - first.get_pixel(x, y)
+				sum += absf(0.299 * d.r + 0.587 * d.g + 0.114 * d.b)
+	print("1080p frozen-clock pan: mean aligned difference ", snappedf(255.0 * sum / (32 * crop.get_area()), 0.001))
+
+
+# Freeze the clock. Match focal lengths at 720 and 736 pixels, so the same
+# scene rays land eight rows apart. A change in volume pitch between these
+# sizes used to shift whole patches of the middle bank during a pan.
+func _check_shared_grid() -> void:
+	var mode := root.content_scale_mode
+	var size := root.content_scale_size
+	var scale := root.scaling_3d_scale
+	var fov := camera.fov
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
+	root.scaling_3d_scale = 1.0
+	world.cloud_quality = 3
+	world.place(&"home", 7.215, -177.36, 1000.0)
+	world.move(world.get_up() * (3710.0 - world.get_height()))
+	world.time_days = 3060.2 / 86400.0
+	var start := Basis(Vector3.UP, 0.7) * Basis(Vector3.RIGHT, deg_to_rad(-6.0))
+	var focal := 360.0 / tan(deg_to_rad(31.0))
+	var reference: Array[Image] = []
+	var shifts := [0, 4, 8, 12, 16]
+	for h: int in [720, 736]:
+		root.content_scale_size = Vector2i(1280, h)
+		camera.fov = rad_to_deg(2.0 * atan(0.5 * h / focal))
+		camera.basis = start
+		for frame in 80:
+			await RenderingServer.frame_post_draw
+		for j in shifts.size():
+			camera.basis = start * Basis(Vector3.UP, atan(shifts[j] / focal))
+			var picture := await _shadow_view(false)
+			var crop := picture.get_region(Rect2i(592, h / 2 - 88, 256, 96))
+			if h == 720:
+				reference.append(crop)
+				continue
+			var error := 0.0
+			for y in crop.get_height():
+				for x in crop.get_width():
+					error += absf(crop.get_pixel(x, y).get_luminance() - reference[j].get_pixel(x, y).get_luminance())
+			error *= 255.0 / (crop.get_width() * crop.get_height())
+			print("Matched grid, pan ", shifts[j], " px: mean difference ", snappedf(error, 0.001))
+			if error > 0.45:
+				push_error("Changing viewport height changed the volume grid")
+				failed = true
+	# Partial tiles must not read beyond the last node. Add a border of one
+	# full tile and check the same rays at the old right and bottom edges.
+	var odd: Image
+	for pad: int in [0, 16]:
+		root.content_scale_size = Vector2i(1271, 723) + Vector2i.ONE * pad * 2
+		camera.fov = rad_to_deg(2.0 * atan((361.5 + pad) / focal))
+		var picture := await _shadow_view(false)
+		if picture.get_size() != root.content_scale_size:
+			push_error("Did not obtain the requested partial tile viewport")
+			failed = true
+			break
+		if pad == 0:
+			odd = picture
+			continue
+		var mismatches := 0
+		for edge: Rect2i in [Rect2i(1264, 0, 7, 723), Rect2i(0, 720, 1264, 3)]:
+			for y in range(edge.position.y, edge.end.y):
+				for x in range(edge.position.x, edge.end.x):
+					if absf(odd.get_pixel(x, y).get_luminance() - picture.get_pixel(x + pad, y + pad).get_luminance()) > 0.05:
+						mismatches += 1
+		print("Partial right and bottom tiles: ", mismatches, " changed samples")
+		if mismatches > 30:
+			push_error("Partial volume tile differs from the same tile in a larger viewport")
+			failed = true
+	await _pan_score()
+	root.content_scale_size = size
+	root.content_scale_mode = mode
+	root.scaling_3d_scale = scale
+	camera.fov = fov
+
+
 func _run() -> void:
 	if not RenderingServer.get_rendering_device():
 		push_error("Cloud check requires a rendering device.")
@@ -266,6 +377,8 @@ func _run() -> void:
 		await _check_shadows()
 	await _check_layers()
 	await _check_volumes()
+	if "grid" in OS.get_cmdline_user_args():
+		await _check_shared_grid()
 	_markers()
 	await _check_showers()
 	await _check(&"home", 7.215, -177.36, 3060.2, 2970.2)

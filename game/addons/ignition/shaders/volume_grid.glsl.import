@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://cqj3415o5d208"
+path="res://.godot/imported/volume_grid.glsl-736081ada35169ab5c7e22a09f64f9ee.res"
+
+[deps]
+
+source_file="res://addons/ignition/shaders/volume_grid.glsl"
+dest_files=["res://.godot/imported/volume_grid.glsl-736081ada35169ab5c7e22a09f64f9ee.res"]
+
+[params]
+

@@ -1,5 +1,6 @@
 #include "air_effect.hpp"
 
+#include <algorithm>
 #include <godot_cpp/classes/rd_sampler_state.hpp>
 #include <godot_cpp/classes/rd_shader_spirv.hpp>
 #include <godot_cpp/classes/rd_uniform.hpp>
@@ -15,6 +16,9 @@ using namespace godot;
 namespace {
 
 const char *shader_path = "res://addons/ignition/shaders/air_effect.glsl";
+const char *grid_path = "res://addons/ignition/shaders/volume_grid.glsl";
+// Match GRID_PITCH and VOLUME_STEPS in volume_grid.gdshaderinc.
+constexpr uint32_t grid_pitch = 8, grid_steps = 24;
 const char *before_path = "res://addons/ignition/shaders/air_before.glsl";
 const char *context = "ignition";
 
@@ -110,7 +114,7 @@ IgnAirEffect::~IgnAirEffect() {
 	for (const RID &rid : buffers) {
 		device->free_rid(rid);
 	}
-	for (const RID &rid : { smooth_sampler, exact_sampler, shader }) { // The pipeline goes with the shader.
+	for (const RID &rid : { smooth_sampler, exact_sampler, shader, grid_shader, grid_buffer, empty_grid }) { // The pipeline goes with the shader.
 		if (rid.is_valid()) {
 			device->free_rid(rid);
 		}
@@ -136,6 +140,15 @@ void IgnAirEffect::set_planets(std::vector<AirForDrawing> value) {
 	planets = std::move(value);
 	if (shader_file.is_null() && !planets.empty()) {
 		shader_file = ResourceLoader::get_singleton()->load(shader_path);
+	}
+	if (grid_file.is_null() && !grid_failed) {
+		for (const AirForDrawing &p : planets) {
+			if (p.near_volumes && p.layer_count > 0) {
+				grid_file = ResourceLoader::get_singleton()->load(grid_path);
+				grid_failed = grid_file.is_null();
+				break;
+			}
+		}
 	}
 }
 
@@ -164,7 +177,42 @@ bool IgnAirEffect::prepare() {
 	state->set_repeat_u(RenderingDevice::SAMPLER_REPEAT_MODE_CLAMP_TO_EDGE);
 	state->set_repeat_v(RenderingDevice::SAMPLER_REPEAT_MODE_CLAMP_TO_EDGE);
 	smooth_sampler = device->sampler_create(state);
+	// A descriptor is required even on paths that never read any volume data.
+	empty_grid = device->storage_buffer_create(sizeof(uint32_t));
 	return pipeline.is_valid();
+}
+
+// Allocate only when a deck is in range. Grow on demand, not on every
+// render-scale change. A failed volume pass must not take away the atmosphere.
+bool IgnAirEffect::prepare_grid(RenderingDevice *device, uint64_t bytes) {
+	if (grid_failed || grid_file.is_null()) {
+		return false;
+	}
+	if (!grid_pipeline.is_valid()) {
+		const Ref<RDShaderSPIRV> code = grid_file->get_spirv();
+		grid_failed = code.is_null() || !code->get_stage_compile_error(RenderingDevice::SHADER_STAGE_COMPUTE).is_empty();
+		ERR_FAIL_COND_V_MSG(grid_failed, false, "Cannot compile the cloud grid. Using layered clouds.");
+		grid_shader = device->shader_create_from_spirv(code);
+		if (grid_shader.is_valid()) {
+			grid_pipeline = device->compute_pipeline_create(grid_shader);
+		}
+		grid_failed = !grid_pipeline.is_valid();
+		ERR_FAIL_COND_V_MSG(grid_failed, false, "Cannot create the cloud grid pipeline. Using layered clouds.");
+	}
+	if (bytes > grid_capacity) {
+		ERR_FAIL_COND_V(bytes > UINT32_MAX, false);
+		const RID larger = device->storage_buffer_create(static_cast<uint32_t>(bytes));
+		if (!larger.is_valid()) {
+			WARN_PRINT_ONCE("Cannot allocate the volumetric cloud grid. Using layered clouds.");
+			return false;
+		}
+		if (grid_buffer.is_valid()) {
+			device->free_rid(grid_buffer);
+		}
+		grid_buffer = larger;
+		grid_capacity = bytes;
+	}
+	return true;
 }
 
 void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
@@ -172,7 +220,7 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 		return;
 	}
 	const std::lock_guard<std::mutex> lock(mutex);
-	if (planets.empty() || !prepare()) {
+	if (planets.empty() || !prepare() || !empty_grid.is_valid()) {
 		return;
 	}
 	const Ref<RenderSceneBuffers> any_buffers = data->get_render_scene_buffers();
@@ -183,10 +231,18 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 	}
 	RenderingServer *server = RenderingServer::get_singleton();
 	RenderingDevice *device = server->get_rendering_device();
+	// Keep capacity through an ascent, but return it when leaving High.
+	if (grid_buffer.is_valid() && std::none_of(planets.begin(), planets.end(), [](const AirForDrawing &p) { return p.near_volumes; })) {
+		device->free_rid(grid_buffer);
+		grid_buffer = RID();
+		grid_capacity = 0;
+	}
 	const Vector2i size = scene_buffers->get_internal_size();
 	if (size.x == 0 || size.y == 0) {
 		return;
 	}
+	const uint32_t columns = (size.x + grid_pitch - 1) / grid_pitch + 1;
+	const uint32_t rows = (size.y + grid_pitch - 1) / grid_pitch + 1;
 	const Transform3D camera = scene->get_cam_transform();
 	const Basis to_view = camera.basis.orthonormalized().transposed();
 
@@ -245,6 +301,30 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 			// Last 2 km of altitude fade out smoothly; no curtain grid in orbit.
 			const bool nearest = number + 1 == drawn.size();
 			const bool showers = nearest && p.showers && height < 10000.0;
+			// One local relief sample per layer and camera. Determine the active
+			// decks first, so the producer and consumer always agree on packing.
+			constexpr double reach = 4.8;
+			double local[3] = {}, delta[3] = {};
+			bool volume[3] = {};
+			uint32_t decks = 0;
+			for (int i = 0; i < 3; ++i) {
+				const CloudLayer &layer = p.layers[i];
+				if (layer.height_km <= 0.0 || (i >= p.layer_count && !(showers && i < 2))) {
+					continue;
+				}
+				const Vector3 nominal = Vector3(up.x, up.y, up.z) * (p.air.radius * 0.001 + layer.height_km);
+				local[i] = layer.offset_at(nominal);
+				delta[i] = height * 0.001 - layer.height_km - local[i];
+				if (p.near_volumes && i < p.layer_count && i < 2 && layer.half_km > 0.0 && std::abs(delta[i]) < reach + layer.half_km) {
+					volume[i] = true;
+					++decks;
+				}
+			}
+			const uint64_t bytes_needed = uint64_t(columns) * rows * decks * grid_steps * sizeof(uint32_t);
+			if (decks && !prepare_grid(device, bytes_needed)) {
+				decks = 0;
+				volume[0] = volume[1] = false;
+			}
 			double half = 0.0, offset = 0.0;
 			int mist = 0;
 			for (int i = 0; i < 3; ++i) {
@@ -256,18 +336,11 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 				four(pattern[1].x, pattern[1].y, pattern[1].z, layer.size_km);
 				four(pattern[2].x, pattern[2].y, pattern[2].z, layer.seed);
 				// High replaces the local sheet and mist together, never thin cirrus.
-				// Pass the signed offset separately to retain precision on real Earth.
-				// One height sample per layer and camera, shared by fog and near volumes.
-				const Vector3 nominal = Vector3(up.x, up.y, up.z) * (p.air.radius * 0.001 + layer.height_km);
-				const double local = source ? layer.offset_at(nominal) : 0.0;
-				const double delta = height * 0.001 - layer.height_km - local;
-				const double reach = 4.8; // km; strict upper bound on any local cloud ray.
-				const bool volume = active && p.near_volumes && i < 2 && layer.half_km > 0.0 && std::abs(delta) < reach + layer.half_km;
-				four(layer.bias, volume ? layer.half_km : 0.0, delta, volume ? reach : 0.0);
-				four(layer.amplitude_km, layer.wavelength_km, local, 0.0);
-				if (active && !volume && std::abs(delta) < layer.half_km && (half == 0.0 || std::abs(delta) < std::abs(offset))) {
+				four(layer.bias, volume[i] ? layer.half_km : 0.0, delta[i], volume[i] ? reach : 0.0);
+				four(layer.amplitude_km, layer.wavelength_km, local[i], 0.0);
+				if (active && !volume[i] && std::abs(delta[i]) < layer.half_km && (half == 0.0 || std::abs(delta[i]) < std::abs(offset))) {
 					half = layer.half_km;
-					offset = delta;
+					offset = delta[i];
 					mist = i;
 				}
 			}
@@ -297,9 +370,24 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 			set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_UNIFORM_BUFFER, 4, { buffer }));
 			set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_IMAGE, 5, { own_picture(scene_buffers, before_name, RenderingDevice::DATA_FORMAT_R16G16B16A16_SFLOAT, view) }));
 			set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 6, { exact_sampler, own_picture(scene_buffers, before_depth_name, RenderingDevice::DATA_FORMAT_R32_SFLOAT, view) }));
+			set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_STORAGE_BUFFER, 7, { decks ? grid_buffer : empty_grid }));
 			const RID uniform_set = UniformSetCacheRD::get_cache(shader, 0, set);
 
+			RID generation_set;
+			if (decks) {
+				TypedArray<Ref<RDUniform>> inputs;
+				inputs.push_back(uniform(RenderingDevice::UNIFORM_TYPE_UNIFORM_BUFFER, 4, { buffer }));
+				inputs.push_back(uniform(RenderingDevice::UNIFORM_TYPE_STORAGE_BUFFER, 7, { grid_buffer }));
+				generation_set = UniformSetCacheRD::get_cache(grid_shader, 0, inputs);
+			}
 			const int64_t list = device->compute_list_begin();
+			if (decks) {
+				device->compute_list_bind_compute_pipeline(list, grid_pipeline);
+				device->compute_list_bind_uniform_set(list, generation_set, 0);
+				device->compute_list_dispatch(list, (columns + 7) / 8, (rows + 7) / 8, decks);
+				// All nodes (including misses) must be ready before any tile reads them.
+				device->compute_list_add_barrier(list);
+			}
 			device->compute_list_bind_compute_pipeline(list, pipeline);
 			device->compute_list_bind_uniform_set(list, uniform_set, 0);
 			// Match air_effect.glsl. The separate before pass still uses 8x8 groups.

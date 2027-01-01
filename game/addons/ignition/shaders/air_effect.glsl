@@ -4,7 +4,7 @@
 // the red of the setting sun and the blue rim from space are all the same calculation.
 
 // Keep the 16x16 dispatch in IgnAirEffect in sync: 243 lanes cover the three
-// sheet grids; up to 216 lanes sample a volume (see cloud_volume.gdshaderinc).
+// sheet grids; up to 216 lanes gather a volume (see cloud_volume.gdshaderinc).
 layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 
 layout(set = 0, binding = 0, rgba16f) uniform restrict image2D picture;
@@ -12,32 +12,7 @@ layout(set = 0, binding = 1) uniform sampler2D depth_buffer;
 layout(set = 0, binding = 2) uniform sampler2D sunlight;
 layout(set = 0, binding = 3) uniform sampler2D scattered;
 
-struct Cloud {
-	vec4 x; // View to drifting pattern, row 0; height in km (0: off).
-	vec4 y; // Row 1; characteristic size in km.
-	vec4 z; // Row 2; pattern seed.
-	vec4 weather; // Coverage bias, volume half height, signed local eye offset, reach (km).
-	vec4 relief; // Amplitude, broad wavelength, displacement at the eye (km), unused.
-};
-
-layout(set = 0, binding = 4, std140) uniform Values {
-	vec4 up_height; // View axes; km.
-	vec4 to_sun; // View axes.
-	vec4 light; // Strength of the sunlight; number of steps.
-	vec4 projection; // [0][0], [1][1], [2][0], [2][1]
-	vec4 depth_size; // Depth terms A and B; size of the picture.
-	vec4 lengths; // Radius, thickness, gas height, haze height; km.
-	vec4 gas_forward; // Per km.
-	vec4 haze_layer_height;
-	vec4 absorption_layer_width;
-	vec4 layer_glare; // How much a bright sky hides the stars behind it.
-	Cloud layers[3];
-	vec4 mist; // Half-thickness, signed eye offset (km), mist layer index, layer count.
-	vec4 precipitation; // Local rain, snow, enable distant showers, local storm strength.
-	vec4 flash; // Discharge in view space (km) and instantaneous pulse.
-	vec4 impact; // Ground end of the channel, same frame.
-	vec4 moisture[3]; // View to rotating moisture frame; w: source half heights.
-} v;
+#include "volume_grid.gdshaderinc"
 
 // The picture before flames and smoke, if there is an IgnAirBefore. They have no depth, so they
 // would get all the air up to the sky or the ground far behind them.
@@ -91,11 +66,6 @@ float cloud_cover(int index, vec3 hit, float footprint) {
 float mist_density(vec3 normal, float radius) {
 	float field = cloud_cover(int(v.mist.z), normal * radius, 0.04);
 	return smoothstep(-0.045, 0.24, field);
-}
-
-vec3 view_ray(vec2 pixel) {
-	vec2 ndc = pixel / v.depth_size.zw * vec2(2.0, -2.0) + vec2(-1.0, 1.0);
-	return vec3((ndc + v.projection.zw) / v.projection.xy, -1.0);
 }
 
 // Each 16x16 tile samples the same smooth field at the eye and at its four corners
@@ -506,10 +476,10 @@ void main() {
 			prepare_showers();
 		}
 		if (v.layers[0].weather.w > 0.0) {
-			prepare_volume(0);
+			load_volume(0);
 		}
 		if (v.layers[1].weather.w > 0.0) {
-			prepare_volume(1);
+			load_volume(1);
 		}
 	}
 	if (v.mist.x > 0.0) {

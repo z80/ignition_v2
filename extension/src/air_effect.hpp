@@ -4,6 +4,7 @@
 #include <godot_cpp/classes/image_texture.hpp>
 #include <godot_cpp/classes/rd_shader_file.hpp>
 #include <godot_cpp/classes/render_data.hpp>
+#include <godot_cpp/classes/rendering_device.hpp>
 #include <mutex>
 #include <vector>
 
@@ -82,6 +83,7 @@ protected:
 
 private:
 	bool prepare(); // Runs on the render thread.
+	bool prepare_grid(godot::RenderingDevice *device, uint64_t bytes);
 
 	std::mutex mutex;
 	std::vector<AirForDrawing> planets;
@@ -95,4 +97,10 @@ private:
 	godot::RID shader, pipeline, smooth_sampler, exact_sampler;
 	std::vector<godot::RID> buffers;
 	bool failed = false;
+
+	// Frame-local contents, reusable allocation. No per-frame CPU readback.
+	godot::Ref<godot::RDShaderFile> grid_file;
+	godot::RID grid_shader, grid_pipeline, grid_buffer, empty_grid;
+	uint64_t grid_capacity = 0;
+	bool grid_failed = false;
 };
