@@ -44,6 +44,7 @@ const DESTINATIONS: Dictionary[StringName, String] = {&"": "To orbit and back", 
 const FACE_TO_FACE := Transform3D(Basis(Vector3(-1, 0, 0), Vector3(0, -1, 0), Vector3(0, 0, 1)), Vector3.ZERO)
 
 var title := "My rocket"
+var description := "" ## Plain multiline notes, independent of the calculated figures.
 var horizontal := false ## Editor view only. Flight axes never change.
 var destination := &""
 var parts: Array[Part] = []
@@ -56,6 +57,7 @@ var wish := PackedFloat64Array() ## Date of the flight to another planet: depart
 func duplicate() -> VesselDesign:
 	var out := VesselDesign.new()
 	out.title = title
+	out.description = description
 	out.horizontal = horizontal
 	out.destination = destination
 	out.own_stages = own_stages
@@ -893,6 +895,8 @@ func to_dictionary() -> Dictionary:
 		if not part.get_info().wing.is_empty():
 			list[-1]["wing"] = part.get_info().wing.duplicate()
 	var data := {"format": FORMAT, "title": title, "destination": String(destination), "own_stages": own_stages, "wish": Array(wish), "parts": list}
+	if not description.is_empty():
+		data["description"] = description
 	if horizontal:
 		data["horizontal"] = true
 	return data
@@ -904,11 +908,19 @@ static func from_dictionary(data: Dictionary) -> VesselDesign:
 		return null
 	var out := VesselDesign.new()
 	out.title = data.get("title", "Rocket")
+	if data.get("description") is String:
+		out.description = data.description
 	out.horizontal = data.get("horizontal", false)
 	out.destination = StringName(data.get("destination", ""))
 	out.own_stages = data.get("own_stages", false)
 	out.wish = PackedFloat64Array(data.get("wish", []))
-	for about: Dictionary in data["parts"]:
+	for about in data["parts"]:
+		if not about is Dictionary or not about.has_all(["id", "parent", "name", "stage", "twins", "at"]):
+			return null
+		if not about.at is Array or about.at.size() != 12:
+			return null
+		if (out.parts.is_empty() and int(about.parent) != -1) or (not out.parts.is_empty() and int(about.parent) < 0):
+			return null
 		var part := Part.new()
 		part.id = StringName(about["id"])
 		if PartCatalogue.get_info(part.id) == null or int(about["parent"]) >= out.parts.size():
@@ -946,16 +958,34 @@ func save_assembly(label: String, folder := ASSEMBLIES) -> Error:
 	return assembly.save(folder)
 
 
+## Only data that belongs in the library counts towards unsaved changes.
+## A seat assignment or launch window is for this flight, not the design.
+func library_data() -> Dictionary:
+	var data := to_dictionary()
+	data.wish = []
+	for part: Dictionary in data.parts:
+		part.people = []
+	return data
+
+
 func save(folder := FOLDER) -> Error:
-	DirAccess.make_dir_recursive_absolute(folder)
-	var file := FileAccess.open(path_of(title, folder), FileAccess.WRITE)
+	var error := DirAccess.make_dir_recursive_absolute(folder)
+	if error != OK:
+		return error
+	var path := path_of(title, folder)
+	var pending := path + ".new"
+	var file := FileAccess.open(pending, FileAccess.WRITE)
 	if file == null:
 		return FileAccess.get_open_error()
-	var plain := duplicate()
-	plain.clear_people() # Next time they may be on Mars.
-	plain.wish.clear()
-	file.store_string(JSON.stringify(plain.to_dictionary(), "\t", false, true))
-	return file.get_error()
+	file.store_string(JSON.stringify(library_data(), "\t", false, true))
+	file.flush()
+	error = file.get_error()
+	file.close()
+	if error == OK:
+		error = DirAccess.rename_absolute(pending, path)
+	if error != OK:
+		DirAccess.remove_absolute(pending)
+	return error
 
 
 static func load_file(path: String) -> VesselDesign:
@@ -965,6 +995,8 @@ static func load_file(path: String) -> VesselDesign:
 
 static func get_saved_titles(folder := FOLDER) -> PackedStringArray:
 	var out := PackedStringArray()
+	if not DirAccess.dir_exists_absolute(folder):
+		return out
 	for file in DirAccess.get_files_at(folder):
 		if file.ends_with(".json"):
 			out.append(file.get_basename())

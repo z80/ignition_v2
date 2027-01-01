@@ -782,6 +782,25 @@ func test_workbench_game_save_and_launch() -> void:
 	check(desk.bench.is_empty(), "an older save starts with a clean workbench")
 
 
+func test_library_workspace_reload() -> void:
+	_click("New game")
+	scene.enter_hangar()
+	var hall: Hangar = scene.hangar
+	var desk := hall.desk
+	check(not desk.is_modified(), "no changes on first visit")
+	hall.screen._notes.text = "Unfinished mission plan\nLeave room for another stage."
+	hall.screen._apply_notes()
+	hall.screen.leave.emit()
+	scene.enter_hangar()
+	check(desk.is_modified(), "leaving does not clear unsaved changes")
+	_save_and_load()
+	check_equal(desk.design.description, "Unfinished mission plan\nLeave room for another stage.", "game save preserves the memo")
+	check(desk.is_modified(), "a game save is not a library save")
+	desk.mark_saved()
+	_save_and_load()
+	check(not desk.is_modified(), "a clean design stays clean after reload")
+
+
 func test_saves_in_the_hangar() -> void:
 	_click("New game")
 	scene.enter_hangar()

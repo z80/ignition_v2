@@ -54,26 +54,30 @@ func make_all() -> void:
 
 
 ## Photograph the complete assembly, not just the part at the attachment point.
-func photograph(assembly: VesselDesign, picture: TextureRect) -> void:
+func photograph(assembly: VesselDesign, picture: TextureRect, pixels := SIZE) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	var camera := _studio()
+	var camera := _studio(pixels)
 	var port := camera.get_parent() as SubViewport
 	var model := Node3D.new()
+	if assembly.horizontal:
+		model.basis = BuildDesk.LEVEL
 	port.add_child(model)
 	var parts := assembly.build_parts(model)
+	var look := Vector3(-0.48, -0.32, -1.0).normalized()
+	if assembly.horizontal:
+		look = Vector3(-0.72, -1.25, 0.64).normalized()
+	var view := Basis.looking_at(look)
 	var bounds := AABB()
 	for part in parts:
 		for mesh: MeshInstance3D in part.get_own("MeshInstance3D"):
 			if mesh.mesh == null or not mesh.is_visible_in_tree():
 				continue
-			var box := mesh.global_transform * mesh.get_aabb()
+			var box := Transform3D(view.transposed(), Vector3.ZERO) * mesh.global_transform * mesh.get_aabb()
 			bounds = bounds.merge(box) if bounds.has_surface() else box
-	var look := Vector3(-0.48, -0.32, -1.0).normalized()
 	var span := maxf(bounds.size.length(), 0.5)
-	camera.global_transform = Transform3D(Basis.looking_at(look), bounds.get_center() - look * span)
-	var frame := camera.global_transform.affine_inverse() * bounds
-	camera.size = maxf(0.5, maxf(frame.size.x, frame.size.y) * 1.12)
+	camera.global_transform = Transform3D(view, view * bounds.get_center() - look * span)
+	camera.size = maxf(0.5, maxf(bounds.size.x, bounds.size.y) * 1.08)
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
 	if is_instance_valid(picture) and picture.is_inside_tree():
@@ -81,9 +85,9 @@ func photograph(assembly: VesselDesign, picture: TextureRect) -> void:
 	port.queue_free()
 
 
-func _studio() -> Camera3D:
+func _studio(pixels := SIZE) -> Camera3D:
 	var port := SubViewport.new()
-	port.size = Vector2i(SIZE, SIZE)
+	port.size = Vector2i(pixels, pixels)
 	port.own_world_3d = true
 	port.transparent_bg = true
 	port.msaa_3d = Viewport.MSAA_4X

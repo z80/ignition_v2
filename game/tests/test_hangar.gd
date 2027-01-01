@@ -673,12 +673,14 @@ func test_merge_heavy_liquid_booster() -> void:
 	host.put_around(&"fin", 0, 1, -PI / 2, 1.5)
 	desk.set_design(host.duplicate())
 	screen._buttons[&"merge"].pressed.emit()
-	var saved := screen._file_list.get_children().filter(func(item: Node) -> bool: return item is HBoxContainer and item.get_child(0).text == label)
+	var saved := screen._files.rows.get_children().filter(func(item: Node) -> bool: return item is Button and item.text == label)
 	check_equal(saved.size(), 1, "the assembly has its own library row")
 	if saved.is_empty():
 		hall.free()
 		return
-	saved[0].get_child(0).pressed.emit()
+	saved[0].pressed.emit()
+	check(desk.held == null, "selecting an assembly only previews it")
+	screen._files.use.pressed.emit()
 	check(desk.merging() and desk.held.parts.size() == 8, "whole booster in hand")
 	check("Wall" in desk.mount_label(), "the decoupler mounts on the wall")
 	desk.put_on_wall(0, 0, 1.5, 1.25)
@@ -906,6 +908,233 @@ func test_merge_save_section_and_crew() -> void:
 	hall.close()
 	hall.free()
 	Actions.activate(Actions.Set.MAP)
+
+
+# --- H3: preview before changing the desk. Only use the isolated test library.
+
+func _library_hall() -> Hangar:
+	var hall := Hangar.new()
+	tree.root.add_child(hall)
+	hall.screen.vehicle_folder = "user://test/library/vehicles"
+	hall.screen.assembly_folder = "user://test/library/assemblies"
+	_clear_library(hall)
+	hall.open(ReadyMade.get_design(&"Sparrow"))
+	return hall
+
+
+func _clear_library(hall: Hangar) -> void:
+	for folder: String in [hall.screen.vehicle_folder, hall.screen.assembly_folder]:
+		for label in VesselDesign.get_saved_titles(folder):
+			DirAccess.remove_absolute(VesselDesign.path_of(label, folder))
+
+
+func _close_library(hall: Hangar) -> void:
+	_clear_library(hall)
+	hall.close()
+	hall.free()
+	Actions.activate(Actions.Set.MAP)
+
+
+func test_library_notes_and_saves() -> void:
+	var hall := _library_hall()
+	var desk := hall.desk
+	var screen := hall.screen
+	var folder := screen.vehicle_folder
+	var legacy := desk.design.to_dictionary()
+	legacy.erase("description")
+	check_equal(VesselDesign.from_dictionary(legacy).description, "", "an old design has no notes")
+	var notes := "First orbit — training\n\nRetain the shield.\n[Not markup]  Δv · 轨道"
+	check(not desk.is_modified(), "starts clean")
+	screen._edit_notes()
+	screen._notes.text = notes
+	screen._notes_dialog.hide()
+	screen._apply_notes()
+	check_equal(desk.design.duplicate().description, notes, "line breaks and Unicode survive duplication")
+	check(desk.is_modified() and "*" in screen._buttons[&"save"].text, "unsaved indicator")
+	desk.undo()
+	check(not desk.is_modified(), "undo back to saved data")
+	desk.redo()
+	check_equal(desk.design.description, notes, "one redo for the entire edit")
+	screen._save_as()
+	screen._save_name.text = "Training"
+	screen._save_as_dialog.hide()
+	screen._save_as_confirmed()
+	var original := VesselDesign.path_of("Training", folder)
+	check_equal(VesselDesign.load_file(original).description, notes, "notes from disk")
+	check(not desk.is_modified(), "successful Save As clears the marker")
+	desk.design.wish = PackedFloat64Array([100, 200])
+	desk.design.seat("Lin", 0)
+	check(not desk.is_modified(), "crew and departure date are not design edits")
+	screen._notes.text = "Second version"
+	screen._apply_notes()
+	screen._save()
+	check(screen._warning.visible, "ask before overwriting")
+	screen._warning.hide()
+	screen._warning.canceled.emit()
+	check_equal(VesselDesign.load_file(original).description, notes, "cancel leaves the original intact")
+	screen._request_save("Alternate")
+	check_equal(VesselDesign.load_file(original).description, notes, "Save As leaves the original intact")
+	screen._notes.text = "Third version"
+	screen._apply_notes()
+	screen._save()
+	screen._warning.hide()
+	screen._warning.confirmed.emit()
+	check_equal(VesselDesign.load_file(VesselDesign.path_of("Alternate", folder)).description, "Third version", "confirmed overwrite")
+	desk.undo()
+	check(desk.is_modified(), "undo past the save point is dirty")
+	desk.redo()
+	check(not desk.is_modified(), "redo to the save point clears the marker")
+	desk.take_new(&"fin")
+	desk.park()
+	check(not desk.is_modified(), "parking a catalogue part does not edit the vehicle")
+	screen._notes.text = "Unfinished"
+	screen._apply_notes()
+	screen._new()
+	check(screen._warning.visible and not desk.design.is_empty(), "New waits for confirmation")
+	screen._warning.hide()
+	screen._warning.canceled.emit()
+	screen._open_files()
+	screen._files.select("", "Heron")
+	screen._files._accept()
+	check(screen._warning.visible and desk.design.description == "Unfinished", "Open waits for confirmation")
+	screen._warning.hide()
+	screen._warning.confirmed.emit()
+	check(desk.design.title == "Heron" and desk.bench.size() == 1, "opening replaces only the active design")
+	_close_library(hall)
+
+
+func test_library_stock_and_docking() -> void:
+	var hall := _library_hall()
+	var screen := hall.screen
+	var library := screen._files
+	screen._open_files()
+	library.tabs[0].pressed.emit()
+	check_equal(library.rows.get_child_count(), ReadyMade.get_titles().size(), "all stock designs")
+	for item in library.rows.get_children():
+		item.pressed.emit()
+		check_equal(library.selected.title, item.text, "each row selects its own design")
+		check("Mass" in library.figures.text and "Price" in library.figures.text, "calculated data for " + item.text)
+		check_equal(hall.desk.design.title, "Sparrow", "preview never changes the host")
+	library.tabs[2].pressed.emit()
+	check(library.use.disabled and library.selected == null, "an empty tab clears the old preview")
+	library.hide()
+	hall.desk.set_design(ReadyMade.get_design(&"Swift"))
+	screen._open_payloads()
+	check(library.visible and library.use.text == "Dock a ship", "dock mode")
+	for button in library.rows.get_children():
+		check(ReadyMade.get_design(button.text).as_payload() != null, "dock rows have free ports")
+	library.select("", "Wren")
+	library._accept()
+	check(hall.desk.held != null and hall.desk.held.parts[0].get_info().is_port, "the dock action still takes a port")
+	hall.desk.put_back()
+	_close_library(hall)
+
+
+func test_library_manage_copies() -> void:
+	var hall := _library_hall()
+	var screen := hall.screen
+	var library := screen._files
+	var original := ReadyMade.get_design(&"Heron").to_dictionary()
+	screen._open_files()
+	library.select("", "Heron")
+	check(library.rename_button.disabled and library.delete_button.disabled, "stock designs are protected")
+	check(library.heading.text == "Heron" and hall.desk.design.title == "Sparrow", "selection is a preview only")
+	check("Stage" in library.figures.text and "Mass" in library.figures.text, "performance is calculated")
+	library._name_item(false)
+	library.new_name.text = "My Heron"
+	library._write_copy()
+	var first := VesselDesign.path_of("My Heron", screen.vehicle_folder)
+	check(FileAccess.file_exists(first) and not library.rename_button.disabled, "a stock duplicate belongs to the player")
+	check("Modified" in library.modified.text, "the file has a modification date")
+	library._name_item(true)
+	library.new_name.text = "Trainer"
+	library._write_copy()
+	var renamed := VesselDesign.path_of("Trainer", screen.vehicle_folder)
+	check(not FileAccess.file_exists(first) and FileAccess.file_exists(renamed), "rename moves the file")
+	check_equal(VesselDesign.load_file(renamed).title, "Trainer", "internal name follows file name")
+	library._accept()
+	screen._notes.text = "Changed on the desk"
+	screen._apply_notes()
+	screen._save()
+	screen._warning.hide()
+	screen._warning.confirmed.emit()
+	check_equal(ReadyMade.get_design(&"Heron").to_dictionary(), original, "the original ready-made design was not edited")
+	screen._open_files()
+	library.select(screen.vehicle_folder, "Trainer")
+	check_equal(library.notes.text, "Changed on the desk", "preview reads saved notes")
+	library._name_item(false)
+	library.new_name.text = "Spare"
+	library._write_copy()
+	check_equal(library.selected.description, "Changed on the desk", "duplicate retains notes")
+	library._name_item(true)
+	library.new_name.text = "Trainer"
+	library._write_copy()
+	check(library.naming.visible and FileAccess.file_exists(renamed), "rename refuses an occupied name")
+	library.naming.hide()
+	library.select(screen.vehicle_folder, "Trainer")
+	library._ask_delete()
+	check(library.deletion.visible and FileAccess.file_exists(renamed), "delete waits for confirmation")
+	library.deletion.hide()
+	library._delete_item()
+	check(not FileAccess.file_exists(renamed) and hall.desk.is_modified(), "deleted file leaves an unsaved working copy")
+	library.hide()
+	_close_library(hall)
+
+
+func test_library_assembly_and_preview() -> void:
+	var before := tree.root.size
+	tree.root.size = Vector2i(1600, 900)
+	var hall := _library_hall()
+	var desk := hall.desk
+	var screen := hall.screen
+	var library := screen._files
+	desk.set_design(_liquid_booster())
+	screen._save_assembly()
+	screen._section_name.text = "Heavy liquid booster"
+	screen._section_notes.text = "Attach to a tank wall.\nChoose fourfold symmetry before placement."
+	screen._confirm_assembly()
+	desk.set_design(_booster_host())
+	desk.design.description = "Carrier notes"
+	screen._open_files(BuildScreen.FileAction.MERGE)
+	library.select(screen.assembly_folder, "Heavy liquid booster")
+	check_equal(library.notes.text, screen._section_notes.text, "read assembly notes before merging")
+	check("8 parts" in library.figures.text and "0 seats" in library.figures.text, "assembly figures from its own parts")
+	library._accept()
+	desk.put_on_wall(0, 0, 1.5, 1.25)
+	check(desk.place(), "attach the previewed section")
+	check_equal(desk.design.description, "Carrier notes", "merge does not overwrite host notes")
+	desk.undo()
+	check_equal(desk.design.description, "Carrier notes", "undo preserves the host memo")
+	screen._open_files()
+	library.select(screen.assembly_folder, "Heavy liquid booster")
+	library._accept()
+	screen._warning.hide()
+	screen._warning.confirmed.emit()
+	screen._request_save("Spare booster")
+	check(FileAccess.file_exists(VesselDesign.path_of("Spare booster", screen.assembly_folder)), "Save As stays in Subassemblies")
+	check(not FileAccess.file_exists(VesselDesign.path_of("Spare booster", screen.vehicle_folder)), "no duplicate in vehicles")
+	var aircraft := ReadyMade.get_design(&"Peregrine")
+	aircraft.title = "Flight trainer"
+	aircraft.description = "Runway practice\n\nUse this variant to practise a circuit and landing. Compare approach speeds with the airbrakes extended and retracted."
+	aircraft.save(screen.vehicle_folder)
+	screen._open_files()
+	library.tabs[0].pressed.emit()
+	library.select("", "Heron")
+	library.tabs[1].pressed.emit()
+	for button in library.rows.get_children():
+		if button is Button and button.text == aircraft.title:
+			button.button_pressed = true
+			button.pressed.emit()
+	for i in 5:
+		await tree.process_frame
+	check("kN static" in library.figures.text and "Δv   0 m/s" not in library.figures.text, "air-breathing stages report static thrust")
+	check_equal(library.notes.text, aircraft.description, "switching rows changes notes")
+	if DisplayServer.get_name() != "headless":
+		check(library.picture.texture != null and library.picture.texture.get_image().get_used_rect().has_area(), "rendered aircraft preview")
+		check(library.notes.size.y > 100 and library.figures.size.x > 100, "readable preview and notes areas")
+	library.hide()
+	_close_library(hall)
+	tree.root.size = before
 
 
 func test_ready_made_rockets_have_no_mistakes() -> void:

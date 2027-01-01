@@ -1159,7 +1159,8 @@ func enter_hangar() -> void:
 	_leave()
 	is_playing = true
 	_go_to_pad()
-	hangar.open((drawing if drawing else design).duplicate(), agency.get_free(_person), world)
+	var state := hangar.desk.library_state if drawing else {}
+	hangar.open((drawing if drawing else design).duplicate(), agency.get_free(_person), world, state)
 
 
 ## On foot again. What was built stays on the desk, and the rocket on the pad is still the old one.
@@ -1791,6 +1792,8 @@ func _write() -> Dictionary:
 		parked = workspace.bench
 	elif drawing:
 		out["drawing"] = drawing.to_dictionary()
+	if out.has("drawing"):
+		out["library_state"] = hangar.desk.library_state.duplicate()
 	if not parked.is_empty():
 		out["workbench"] = parked.duplicate()
 	if player.is_active():
@@ -1817,6 +1820,7 @@ func _read(data: Dictionary) -> void:
 	world.set_changes(data.get("changes", {}))
 	if data.get("workbench") is Array:
 		hangar.desk.read_bench(data.workbench)
+	hangar.desk.library_state = data.library_state.duplicate() if data.get("library_state") is Dictionary else {}
 	drawing = VesselDesign.from_dictionary(data["drawing"]) if data.has("drawing") else null
 	var saved_design := VesselDesign.from_dictionary(data["design"])
 	if saved_design:

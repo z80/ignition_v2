@@ -116,7 +116,7 @@ func is_near(place: Vector3) -> bool:
 
 
 ## `who`: the player, who gets a place in the rocket by himself.
-func open(design: VesselDesign, who := "", world: IgnWorldView = null) -> void:
+func open(design: VesselDesign, who := "", world: IgnWorldView = null, library_state := {}) -> void:
 	planner.world = world
 	planner.hide()
 	desk.player = who
@@ -128,7 +128,7 @@ func open(design: VesselDesign, who := "", world: IgnWorldView = null) -> void:
 	desk.show()
 	_layer.show()
 	screen.thumbnails.make_all()
-	desk.set_design(design)
+	desk.set_design(design, library_state)
 	desk.is_active = true
 	camera.is_active = true
 	camera.make_current()

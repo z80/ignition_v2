@@ -62,9 +62,15 @@ var _advice: Label
 var _said := 0.0
 var _buttons: Dictionary[StringName, Button] = {}
 var _shows_balance := true
-var _files: PanelContainer
-var _file_list: VBoxContainer
-var _file_title: Label
+var _files := preload("res://hangar/vehicle_library.gd").new()
+var vehicle_folder := VesselDesign.FOLDER
+var _notes_dialog := ConfirmationDialog.new()
+var _notes := TextEdit.new()
+var _save_as_dialog := ConfirmationDialog.new()
+var _save_name := LineEdit.new()
+var _warning := ConfirmationDialog.new()
+var _pending := Callable()
+var _section_notes := TextEdit.new()
 var _file_action := FileAction.OPEN
 var assembly_folder := VesselDesign.ASSEMBLIES
 var _save_section := ConfirmationDialog.new()
@@ -91,6 +97,7 @@ func _ready() -> void:
 	desk.review_stages.connect(_review_merge)
 	desk.changed.connect(refresh)
 	desk.design_opened.connect(func() -> void:
+		_refresh_save_status()
 		_fuel.value = 100.0
 		_preview_mach = 0.0
 		_preview_km = 0.0
@@ -581,11 +588,19 @@ func _make_rocket_panel() -> void:
 		button.add_theme_stylebox_override("pressed", _box(Color(0.24, 0.30, 0.38), 6.0))
 	_name = LineEdit.new()
 	_name.placeholder_text = "Vehicle name"
-	_name.max_length = 40
+	_name.max_length = 48
 	_name.add_theme_font_size_override("font_size", 18)
-	_name.text_changed.connect(func(text: String) -> void: desk.design.title = text)
+	_name.text_changed.connect(func(text: String) -> void:
+		desk.design.title = text
+		_refresh_save_status())
 	_name.text_submitted.connect(func(_text: String) -> void: _name.release_focus())
 	box.add_child(_name)
+	var documents := HBoxContainer.new()
+	box.add_child(documents)
+	_buttons[&"notes"] = _button(documents, "Notes…", _edit_notes, "Read or edit the description of this design")
+	_buttons[&"save_as"] = _button(documents, "Save As…", _save_as, "Save this design under another name, keeping the original")
+	for control: StringName in [&"notes", &"save_as"]:
+		_buttons[control].size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_goal = OptionButton.new()
 	_goal.focus_mode = Control.FOCUS_NONE
 	for goal: String in VesselDesign.DESTINATIONS.values():
@@ -742,7 +757,7 @@ func refresh() -> void:
 
 func _refresh_goals() -> void:
 	_plan.visible = desk.design.destination == &"rust" and not desk.design.is_empty()
-	if not desk.design.wish.is_empty() and planner:
+	if not desk.design.wish.is_empty() and planner and planner.world:
 		_plan.text = "Leaves in %d days ..." % maxi(roundi((desk.design.wish[0] - planner.get_time()) / 86400.0), 0)
 	else:
 		_plan.text = "Plan the flight ..."
@@ -977,8 +992,8 @@ func _make_bar() -> void:
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 6)
 	bottom.add_child(bar)
-	_button(bar, "New", _new, "An empty hall")
-	_button(bar, "Open", _open_files, "Your vehicles and the ready-made ones")
+	_buttons[&"new"] = _button(bar, "New", _new, "An empty hall")
+	_buttons[&"open"] = _button(bar, "Open", _open_files, "Preview the vehicle library")
 	_buttons[&"merge"] = _button(bar, "Merge", _open_files.bind(FileAction.MERGE), "Bring a copy of a vehicle or subassembly into your hand. The current vehicle stays on the desk.")
 	_buttons[&"save"] = _button(bar, "Save", _save, "Under the name at the top right")
 	_buttons[&"payload"] = _button(bar, "Dock a ship", _open_payloads, "Another rocket hangs on a free docking port of this one, for example a lander")
@@ -1053,7 +1068,12 @@ func _refresh_bar() -> void:
 	_buttons[&"usual"].visible = desk.design.own_stages
 	_buttons[&"launch"].text = "  To the runway  " if desk.design.uses_runway() else "  To the launch pad  "
 	_buttons[&"launch"].disabled = desk.design.is_empty() or not desk.design.has(&"is_command") or desk.held != null
+	_refresh_save_status()
 	_buttons[&"save"].disabled = desk.design.is_empty() or desk.held != null
+	_buttons[&"save_as"].disabled = _buttons[&"save"].disabled
+	_buttons[&"notes"].disabled = desk.held != null
+	_buttons[&"new"].disabled = desk.held != null or desk.person != ""
+	_buttons[&"open"].disabled = _buttons[&"new"].disabled
 	_buttons[&"payload"].disabled = desk.design.is_empty() or desk.held != null
 
 
@@ -1105,13 +1125,19 @@ func _make_assembly_dialogs() -> void:
 	_section_name.placeholder_text = "Assembly name"
 	_section_name.max_length = 48
 	_section_name.custom_minimum_size.x = 360
-	_save_section.add_child(_section_name)
+	var fields := VBoxContainer.new()
+	_save_section.add_child(fields)
+	fields.add_child(_section_name)
+	_add_notes_field(fields, _section_notes, Vector2(400, 154))
 	add_child(_save_section)
 	_section_name.text_submitted.connect(func(_value: String) -> void: _confirm_assembly())
 	_section_name.text_changed.connect(func(value: String) -> void:
 		_overwrite = false
 		_save_section.ok_button_text = "Save"
 		_save_section.get_ok_button().disabled = value.strip_edges().is_empty())
+	_section_notes.text_changed.connect(func() -> void:
+		_overwrite = false
+		_save_section.ok_button_text = "Save")
 	_save_section.confirmed.connect(_confirm_assembly)
 	_save_section.canceled.connect(func() -> void: _section = null)
 	_review.title = "Replace manual staging?"
@@ -1130,6 +1156,7 @@ func _save_assembly(slot := -1) -> void:
 	if not source or source.is_empty():
 		return
 	_section = source.duplicate()
+	_section_notes.text = _section.description
 	_save_section.title = "Save assembly"
 	_overwrite = false
 	_save_section.ok_button_text = "Save"
@@ -1148,6 +1175,7 @@ func _confirm_assembly() -> void:
 		_overwrite = true
 		_save_section.ok_button_text = "Replace existing assembly?"
 		return
+	_section.description = _section_notes.text
 	var error := _section.save_assembly(label, assembly_folder)
 	if error != OK:
 		_save_section.title = "Could not save: " + error_string(error)
@@ -1191,23 +1219,77 @@ func _review_merge(proposal: VesselDesign) -> void:
 # --- Files
 
 func _make_files() -> void:
-	_files = PanelContainer.new()
-	_files.add_theme_stylebox_override("panel", _box(Color(0.05, 0.07, 0.10, 0.95), 16.0))
-	_files.custom_minimum_size = Vector2(460, 420)
 	add_child(_files)
-	_files.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
-	var box := VBoxContainer.new()
-	_files.add_child(box)
-	_file_title = _label(box, "Open a vehicle", 20)
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	box.add_child(scroll)
-	_file_list = VBoxContainer.new()
-	_file_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(_file_list)
-	_button(box, "Close", _files.hide)
-	_files.hide()
+	_files.chosen.connect(_open)
+	_files.file_changed.connect(_library_changed)
+	_notes_dialog.title = "Design notes"
+	_notes_dialog.ok_button_text = "Apply"
+	_add_notes_field(_notes_dialog, _notes, Vector2(490, 260))
+	_notes_dialog.confirmed.connect(_apply_notes)
+	add_child(_notes_dialog)
+	_save_as_dialog.title = "Save As"
+	_save_as_dialog.ok_button_text = "Save"
+	_save_name.max_length = 48
+	_save_name.custom_minimum_size.x = 350
+	_save_as_dialog.add_child(_save_name)
+	_save_as_dialog.confirmed.connect(_save_as_confirmed)
+	_save_name.text_submitted.connect(func(_value: String) -> void:
+		_save_as_dialog.hide()
+		_save_as_confirmed())
+	add_child(_save_as_dialog)
+	_warning.confirmed.connect(func() -> void:
+		var operation := _pending
+		_pending = Callable()
+		if operation.is_valid():
+			operation.call())
+	_warning.canceled.connect(func() -> void: _pending = Callable())
+	add_child(_warning)
+
+
+static func _add_notes_field(parent: Node, field: TextEdit, minimum: Vector2) -> void:
+	field.placeholder_text = "Describe the mission, payload, flight instructions or limitations…"
+	field.custom_minimum_size = minimum
+	field.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	field.add_theme_font_size_override("font_size", 17)
+	parent.add_child(field)
+
+
+func _edit_notes() -> void:
+	_notes.text = desk.design.description
+	_notes.clear_undo_history()
+	_notes_dialog.popup_centered()
+	_notes.grab_focus()
+
+
+func _apply_notes() -> void:
+	if _notes.text == desk.design.description:
+		return
+	desk.remember()
+	desk.design.description = _notes.text
+	_refresh_bar()
+
+
+func _refresh_save_status() -> void:
+	var dirty := desk.is_modified()
+	_buttons[&"save"].text = "Save *" if dirty else "Save"
+	var category := "Subassemblies" if desk.library_state.get("assembly", false) else "My vehicles"
+	_buttons[&"save"].tooltip_text = ("Unsaved changes. " if dirty else "") + "Save to " + category
+	_buttons[&"notes"].text = "Notes…" if desk.design.description.is_empty() else "Notes •"
+
+
+func _confirm(title: String, message: String, action: String, operation: Callable) -> void:
+	_pending = operation
+	_warning.title = title
+	_warning.dialog_text = message
+	_warning.ok_button_text = action
+	_warning.popup_centered()
+
+
+func _before_replacing(operation: Callable) -> void:
+	if desk.is_modified():
+		_confirm("Unsaved changes", "Discard unsaved changes to “%s”?" % desk.design.title, "Discard changes", operation)
+	else:
+		operation.call()
 
 
 func _open_payloads() -> void:
@@ -1219,54 +1301,12 @@ func _open_payloads() -> void:
 
 func _open_files(action := FileAction.OPEN) -> void:
 	_file_action = action
-	_file_title.text = ["Open a vehicle", "Merge into the current vehicle", "Dock a ship"][action]
-	for child in _file_list.get_children():
-		_file_list.remove_child(child)
-		child.queue_free()
-	if action != FileAction.DOCK:
-		_list_saved(assembly_folder, "Subassemblies")
-	_list_saved(VesselDesign.FOLDER, "Your vehicles")
-	_label(_file_list, "Ready-made", 14, DIM)
-	for ready_made: StringName in ReadyMade.get_titles():
-		if action == FileAction.DOCK and ReadyMade.get_design(ready_made).as_payload() == null:
-			continue
-		_button(_file_list, ready_made, func() -> void: _open(ReadyMade.get_design(ready_made)))
-	(_file_list.get_parent() as ScrollContainer).scroll_vertical = 0
-	_files.show()
+	_files.vehicles = vehicle_folder
+	_files.assemblies = assembly_folder
+	_files.browse(["Open", "Merge", "Dock a ship"][action], action == FileAction.DOCK)
 
 
-func _list_saved(folder: String, heading: String) -> void:
-	var title := _label(_file_list, heading, 14, DIM)
-	var count := 0
-	for label in VesselDesign.get_saved_titles(folder):
-		var path := VesselDesign.path_of(label, folder)
-		if _file_action == FileAction.DOCK:
-			var saved := VesselDesign.load_file(path)
-			if not saved or saved.as_payload() == null:
-				continue
-		count += 1
-		var line := HBoxContainer.new()
-		_file_list.add_child(line)
-		var button := _button(line, label, func() -> void: _open(VesselDesign.load_file(path)))
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.clip_text = true
-		button.tooltip_text = label
-		var remove := _button(line, "Delete", func() -> void: pass)
-		remove.pressed.connect(func() -> void:
-			if remove.text != "Really?":
-				remove.text = "Really?"
-				return
-			if DirAccess.remove_absolute(path) == OK:
-				line.queue_free())
-	if count == 0:
-		title.text += ": no free ports" if _file_action == FileAction.DOCK else ": nothing saved yet"
-
-
-func _open(design: VesselDesign) -> void:
-	if not design or design.is_empty():
-		say("This design is empty, damaged or needs parts that you do not have.")
-		return
-	_files.hide()
+func _open(design: VesselDesign, folder := "") -> void:
 	match _file_action:
 		FileAction.MERGE:
 			if desk.take_merge(design):
@@ -1276,17 +1316,73 @@ func _open(design: VesselDesign) -> void:
 			if not desk.take_payload(design):
 				say("%s has no free docking port." % design.title)
 		FileAction.OPEN:
-			desk.set_design(design)
+			_before_replacing(_replace_design.bind(design, folder))
+
+
+func _replace_design(design: VesselDesign, folder: String) -> void:
+	desk.set_design(design)
+	desk.mark_saved(folder == assembly_folder, design.title if folder != "" else "")
+	_refresh_save_status()
+
+
+func _library_changed(folder: String, previous: String, replacement: String) -> void:
+	var state := desk.library_state
+	if state.get("source", "") != previous or state.get("assembly", false) != (folder == assembly_folder):
+		return
+	var dirty := desk.is_modified()
+	state.source = replacement
+	if replacement.is_empty():
+		state.baseline = "" # Keep a recoverable unsaved copy on the desk.
+	elif desk.design.title == previous:
+		desk.design.title = replacement
+		_name.text = replacement
+		if not dirty:
+			desk.mark_saved(folder == assembly_folder, replacement)
+	_refresh_save_status()
 
 
 func _new() -> void:
-	desk.remember_all_and_clear()
+	_before_replacing(desk.remember_all_and_clear)
+
+
+func _save_as() -> void:
+	_save_as_dialog.title = "Save assembly as" if desk.library_state.get("assembly", false) else "Save vehicle as"
+	_save_name.text = desk.design.title
+	_save_as_dialog.popup_centered()
+	_save_name.grab_focus()
+	_save_name.select_all()
+
+
+func _save_as_confirmed() -> void:
+	_request_save(_save_name.text.strip_edges())
 
 
 func _save() -> void:
-	if desk.design.title.strip_edges() == "":
-		say("Give the vehicle a name first, at the top right.")
-		_name.grab_focus()
+	_request_save(desk.design.title.strip_edges())
+
+
+func _request_save(label: String) -> void:
+	if label.is_empty() or not label.is_valid_filename():
+		say("Choose a valid name without file separators or reserved characters.")
 		return
-	var error := desk.design.save()
-	say("Saved as %s." % desk.design.title if error == OK else "Could not be saved: %s." % error_string(error))
+	var assembly: bool = desk.library_state.get("assembly", false)
+	var folder := assembly_folder if assembly else vehicle_folder
+	var operation := _write_design.bind(label, folder)
+	if FileAccess.file_exists(VesselDesign.path_of(label, folder)):
+		_confirm("Replace saved design?", "Replace “%s” in %s?" % [label, "Subassemblies" if assembly else "My vehicles"], "Replace", operation)
+	else:
+		operation.call()
+
+
+func _write_design(label: String, folder: String) -> void:
+	var copy := desk.design.duplicate()
+	copy.title = label
+	var error := copy.save_assembly(label, folder) if folder == assembly_folder else copy.save(folder)
+	if error != OK:
+		say("Could not save: " + error_string(error))
+		return
+	desk.design.title = label
+	_name.text = label
+	desk.mark_saved(folder == assembly_folder, label)
+	_refresh_save_status()
+	say("Saved as %s." % label)

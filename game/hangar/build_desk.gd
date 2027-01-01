@@ -23,6 +23,8 @@ const LONGEST_HISTORY := 100
 const FACE := 34.0 ## Size of the faces beside the rocket, in pixels of a screen with 900 lines.
 
 var design := VesselDesign.new()
+## Shared by undo steps for one document. New starts another document; undo can return to this one.
+var library_state := {}
 var held: VesselDesign ## What hangs on the mouse; null: nothing.
 var camera: Camera3D
 var symmetry := 1
@@ -90,9 +92,24 @@ static func _tint(color: Color) -> StandardMaterial3D:
 
 # --- The rocket
 
-func set_design(new_design: VesselDesign) -> void:
+func _signature() -> String:
+	return JSON.stringify(design.library_data(), "", true, true).sha256_text()
+
+
+func mark_saved(assembly := false, source := "") -> void:
+	library_state["baseline"] = _signature()
+	library_state["assembly"] = assembly
+	library_state["source"] = source
+
+
+func is_modified() -> bool:
+	return not library_state.is_empty() and library_state.get("baseline", "") != _signature()
+
+
+func set_design(new_design: VesselDesign, state := {}) -> void:
 	put_back()
 	design = new_design
+	library_state = state.duplicate()
 	mirror = design.horizontal
 	person = ""
 	_player_is_out = false
@@ -101,6 +118,8 @@ func set_design(new_design: VesselDesign) -> void:
 	_offset = _get_offset()
 	_shown.position.y = _offset
 	_show()
+	if library_state.is_empty():
+		mark_saved()
 	design_opened.emit()
 
 
@@ -249,7 +268,7 @@ func get_top() -> float:
 
 ## Entries are never edited in place. Share their data between successive undo steps.
 func _snapshot() -> Dictionary:
-	return {"design": design.to_dictionary(), "bench": bench.duplicate(), "player_out": _player_is_out}
+	return {"design": design.to_dictionary(), "bench": bench.duplicate(), "player_out": _player_is_out, "library": library_state}
 
 
 ## A save in the middle of a pickup should load as if the player had right-clicked.
@@ -261,6 +280,7 @@ func _restore(state: Dictionary) -> void:
 	var view := design.horizontal
 	design = VesselDesign.from_dictionary(state.design)
 	design.horizontal = view
+	library_state = state.library
 	_player_is_out = state.player_out
 	if bench != state.bench:
 		bench.assign(state.bench)
@@ -301,6 +321,8 @@ func remember_all_and_clear() -> void:
 	var view := design.horizontal
 	design = VesselDesign.new()
 	design.horizontal = view
+	library_state = {}
+	mark_saved()
 	_show()
 	design_opened.emit()
 

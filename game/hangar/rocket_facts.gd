@@ -19,12 +19,10 @@ const LANDER := 900.0 ## m/s down to the Moon and up again, with some reserve.
 const LANDER_MARS := 1900.0 ## The same for Mars.
 
 
-func read(new_design: VesselDesign, nodes: Array[RocketPart]) -> void:
+func read(new_design: VesselDesign, nodes: Array[RocketPart], with_wind := true) -> void:
 	design = new_design
 	core = IgnVessel.new()
 	var list := []
-	var faces := PackedVector3Array()
-	var part_ends := {}
 	for k in nodes.size():
 		var part := design.parts[k]
 		var about := nodes[k].describe(part.at)
@@ -36,23 +34,8 @@ func read(new_design: VesselDesign, nodes: Array[RocketPart]) -> void:
 	landers.clear()
 	for one: Dictionary in core.name_ships(1, 2) if not list.is_empty() else []:
 		_read_lander(one, names)
-	var openings := core.get_open_nacelles()
-	var heat := {}
-	for k in nodes.size():
-		var part := design.parts[k]
-		var open := openings.has(nodes[k].name)
-		var extra := nodes[k].thermal_faces(open)
-		if not extra.is_empty():
-			heat[nodes[k].name] = part.at * extra
-		if nodes[k] is WingPart:
-			faces.append_array(part.at * (nodes[k] as WingPart).wind_faces)
-		else:
-			for model: MeshInstance3D in nodes[k].get_own("MeshInstance3D"):
-				var skin := nodes[k].wind_faces_of(model, open)
-				faces.append_array(part.at * nodes[k]._relative(model) * skin)
-		part_ends[nodes[k].name] = faces.size()
-	if not faces.is_empty():
-		core.set_shape(faces, nodes.any(func(node: RocketPart) -> bool: return node is WingPart), part_ends, heat)
+	if with_wind:
+		_read_wind(nodes)
 	mass = core.get_mass() if not list.is_empty() else 0.0
 	price = design.get_price()
 	jet_stages.clear()
@@ -76,6 +59,28 @@ func read(new_design: VesselDesign, nodes: Array[RocketPart]) -> void:
 		speed_change += stage["speed_change"]
 	if not stages.is_empty():
 		lift = stages[0]["thrust_ground"] / (stages[0]["mass"] * 9.81)
+
+
+func _read_wind(nodes: Array[RocketPart]) -> void:
+	var faces := PackedVector3Array()
+	var part_ends := {}
+	var openings := core.get_open_nacelles()
+	var heat := {}
+	for k in nodes.size():
+		var part := design.parts[k]
+		var open := openings.has(nodes[k].name)
+		var extra := nodes[k].thermal_faces(open)
+		if not extra.is_empty():
+			heat[nodes[k].name] = part.at * extra
+		if nodes[k] is WingPart:
+			faces.append_array(part.at * (nodes[k] as WingPart).wind_faces)
+		else:
+			for model: MeshInstance3D in nodes[k].get_own("MeshInstance3D"):
+				var skin := nodes[k].wind_faces_of(model, open)
+				faces.append_array(part.at * nodes[k]._relative(model) * skin)
+		part_ends[nodes[k].name] = faces.size()
+	if not faces.is_empty():
+		core.set_shape(faces, nodes.any(func(node: RocketPart) -> bool: return node is WingPart), part_ends, heat)
 
 
 ## What a docked ship can do when it is alone.
