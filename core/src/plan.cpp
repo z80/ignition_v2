@@ -105,8 +105,9 @@ Prediction predict(const System &system, const Flight &start, const std::vector<
 		// About 100 points per revolution.
 		double dt = 0.07 * std::min(std::sqrt(r * r * r / mu), 2.0 * r / std::max(now.motion.v.length(), 1e-3));
 		for (int i = 0; i < system.size(); ++i) {
-			if (i != now.reference && system.body(i).parent == now.reference && system.body(now.reference).parent < 0) {
-				// Between the planets steps are long. Never past one of them.
+			if (i != now.reference && system.body(i).parent == now.reference &&
+					(system.body(now.reference).parent < 0 || system.sphere_of_influence(i) < 4.0 * system.body(i).radius)) {
+				// Resolve short encounters as well as the long steps between planets.
 				const Motion there = system.relative(i, now.reference, now.time);
 				dt = std::min(dt, 0.2 * (there.r - now.motion.r).length() / std::max((there.v - now.motion.v).length(), 1e-3));
 			}
@@ -134,7 +135,12 @@ Prediction predict(const System &system, const Flight &start, const std::vector<
 			const Elements e = Elements::from_motion(now.motion, mu);
 			const double wait = falls ? e.time_to_periapsis(mu) : e.time_to_apoapsis(mu);
 			if (e.eccentricity > 1e-4 && std::isfinite(wait) && wait >= 0.0 && wait <= 1.5 * dt) {
-				(falls ? leg.lowest : leg.highest).push_back(fly(system, now, now.time + wait));
+				// A parent apsis can fall just inside a satellite encounter. Never
+				// subtract the planet's radius from a moon-relative position.
+				const Flight apsis = fly(system, now, now.time + wait);
+				if (apsis.reference == leg.reference) {
+					(falls ? leg.lowest : leg.highest).push_back(apsis);
+				}
 			}
 		}
 		angle += std::acos(std::clamp(now.motion.r.normalized().dot(same.motion.r.normalized()), -1.0, 1.0));
@@ -268,6 +274,12 @@ bool reach(const System &system, Flight &f, int target, double limit) {
 			// Not from outside into the ground in one step.
 			const Motion there = system.relative(target, f.reference, f.time);
 			step = std::min(step, std::max(0.3 * (there.r - f.motion.r).length() / std::max((there.v - f.motion.v).length(), 1.0), 20.0));
+		} else if (system.body(target).parent == f.reference && system.sphere_of_influence(target) < 4.0 * system.body(target).radius) {
+			// A Mars-scale step can cross the entire encounter. Sample the approach
+			// before even a centre-aimed Lambert seed meets the irregular surface.
+			const Motion there = system.relative(target, f.reference, f.time);
+			const double closing = std::max((there.v - f.motion.v).length(), 1.0);
+			step = std::min(step, std::max(0.15 * (there.r - f.motion.r).length() / closing, 0.25));
 		}
 		int hit = -1;
 		const Flight next = fly(system, f, f.time + step, {}, {}, &hit);
@@ -563,11 +575,12 @@ Plan plan_to_moon(const System &system, const Flight &flight, int moon, double l
 	const Flight before = fly(system, now, time);
 	const Pace rest = later(pace, kick * (pushes - 1));
 	const Vec3 rough = to_burn(before, best.change);
+	const double tolerance = std::min(200.0, 0.005 * system.sphere_of_influence(moon));
 	double least = HUGE_VAL;
 	for (const double side : { 1.0, -1.0 }) {
 		Burn burn{ time, rough };
-		if (refine(system, before, time, burn.change, moon, lowest, side, 200.0, 12.0) && burn.change.length() < least &&
-				stretch(system, now, burn, moon, lowest, side, 200.0, 12.0, rest) && burn.change.length() < least) {
+		if (refine(system, before, time, burn.change, moon, lowest, side, tolerance, 12.0) && burn.change.length() < least &&
+				stretch(system, now, burn, moon, lowest, side, tolerance, 12.0, rest) && burn.change.length() < least) {
 			least = burn.change.length();
 			out.found = true;
 			out.burn = burn;

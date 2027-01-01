@@ -15,7 +15,7 @@ Everything about flying, building and living with the consequences. What the gam
 |---|---|
 | W A S D, mouse | Walk, look around |
 | Shift | Run |
-| Space | Jump. On the Moon it carries much higher |
+| Space | Jump. On the Moon it carries much higher. On Phobos and Deimos, tap for a short hop; use Run + Space for a long leap. |
 | [ and ] | At the base: continue as somebody else. Or stand in front of him and press F |
 | T / Pad Y | Talk to the person in the centre of the view, within 5 m. Press again for another line. |
 | Tab, held | The mouse pointer, for a click on a face |
@@ -417,6 +417,18 @@ The whole trip takes about 250 days, and less than a quarter of an hour with fas
 
 Left: across is the day of departure, upwards the length of the flight. Blue is cheap; the white ring is the best one. Click another
 one to choose it. Right: the same flight seen from above; pull the slider to see where Earth, Mars and the ship are on each day.
+
+### From Mars orbit to Phobos or Deimos
+
+Start in a bound orbit above the atmosphere with a fuelled lander, its legs and an engine ready. The tested starting point was Robin alone in a 52 km circular equatorial Mars orbit. This is a local excursion, not an automatic detour during the Stork mission.
+
+1. Press **M**. Under **Plan for me**, select **To Phobos** or **To Deimos**. Check the incoming path, then close the map. Press **G** if the autopilot is off. It slows time before the encounter.
+2. **Phobos** uses direct powered descent. Be ready to brake as soon as the reference changes. **Deimos** uses a parking orbit first. If the guide is waiting there, **N** starts descent. **Back to Mars** plans an orbital departure instead.
+3. The arrival height on the map is measured above a reference sphere. On descent follow the terrain clearance, not that altitude. The guide searches locally for a landing spot; selecting a surface flag is not a precision landing command.
+4. Once at rest, **F** gets out. **K** marks or selects a place without replacing the ship you are targeting. A normal hop takes about 4–6 seconds. **Shift + Space** gives the old long jump (use Run mode with toggle controls). If equipped with a jetpack, hold Space for thrust and release to brake into a slow descent. Ordinary crews still have no jetpack.
+5. Return to the lander, press **F** to board and **G** to launch. The guide climbs out of the moon’s gravity well and leaves you in Mars orbit. Check the low point before planning another transfer. It does not return to the same orbit or automatically dock with a mothership.
+
+![A planned Phobos encounter from Mars orbit](images/mars-moon-transfer-p6.jpg)
 
 ### Who steers which ship
 

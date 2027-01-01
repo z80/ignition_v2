@@ -1463,6 +1463,15 @@ func _possible_warp(delta: float) -> float:
 	if wanted <= 1.0 or instruments.is_empty():
 		return 1.0
 	var allowed := wanted
+	# A fast flyby can cross a small moon's whole reference frame in one
+	# high-warp frame. Leave room to brake even with the guide switched off.
+	if StringName(instruments.body) in FlightGuide.SMALL_MOONS:
+		var radial_time := (get_body_def().radius_km * 1000.0 + float(instruments.height)) / maxf(instruments.orbit_speed, 1.0)
+		allowed = minf(allowed, maxf(FASTEST_WITH_FORCES, 0.25 * radial_time))
+	elif path.size() > 1 and StringName(path[1].body) in FlightGuide.SMALL_MOONS:
+		# Prediction samples the encounter just inside the boundary, not at first contact.
+		var to_entry := float(path[1].begins) - core.get_time() - FlightGuide.ENTRY_LEAD
+		allowed = minf(allowed, maxf(FASTEST_WITH_FORCES, 0.5 * to_entry))
 	if (core.throttle > 0.0 and core.has_thrust()) or air_density > 0.0:
 		allowed = minf(allowed, FASTEST_WITH_FORCES)
 	else:
@@ -1484,6 +1493,8 @@ func _possible_warp(delta: float) -> float:
 
 func _top_of_air() -> float:
 	var def := get_body_def()
+	if def and def.id in FlightGuide.SMALL_MOONS:
+		return FlightGuide.SMALL_MOONS[def.id].floor
 	return def.air.thickness_km * 1000.0 + 500.0 if def and def.air else 3000.0
 
 

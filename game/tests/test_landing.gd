@@ -266,6 +266,52 @@ func test_robin_at_hellas() -> void:
 	await _mars_landing(-33.16683, -50.03167, "Hellas", 70.0)
 
 
+func test_mars_moons_approach_plans() -> void:
+	await _above_site(&"Robin", &"rust", 0, 0, 52000, 0, 0, true)
+	_separate_robin()
+	var def := world.get_body_def()
+	var radius := def.radius_km * 1000.0 + 52000.0
+	var speed := sqrt(def.surface_gravity / radius) * def.radius_km * 1000.0
+	var relative := speed - TAU * radius / (def.rotation_period_hours * 3600.0)
+	world.place(&"rust", 0, 0, 52000 - world.get_height_of(world.get_point(0, 0)))
+	vessel.core.from_body(world, Transform3D.IDENTITY, Vector3.RIGHT * relative, Vector3.ZERO)
+	vessel._process(0.0)
+	var panel: BurnPanel = scene._map._panel
+	panel._process(0.0)
+	var space := IgnStarSystem.create(world.system)
+	check_equal(panel._satellites.get_child_count(), 2, "both destinations from Mars")
+	for id: StringName in [&"phobos", &"deimos"]:
+		var moon := world.system.bodies[space.get_body_ids().find(id)]
+		var wanted := FlightGuide.get_height_at(vessel, id)
+		check(wanted > FlightGuide.SMALL_MOONS[id].floor, "approach clears the relief")
+		check(moon.radius_km * 1000 + wanted < space.get_sphere_of_influence(id), "inside reference boundary")
+		for button: Button in panel._satellites.get_children():
+			if button.text == "To " + moon.display_name:
+				button.pressed.emit()
+		check_equal(scene.pilot.guide.target, id, "button sets guide destination")
+		var encounters := vessel.path.filter(func(leg): return leg.body == id)
+		check(not encounters.is_empty(), "trajectory enters " + String(id))
+		if not encounters.is_empty():
+			check_near(encounters[0].lowest, wanted, 180.0, "predicted periapsis above datum")
+			check(not encounters[0].hits, "clear flyby before powered braking")
+	var plan := vessel.plan.duplicate()
+	check(not scene.pilot.guide.fly_to_satellite(vessel, &"moon").is_empty(), "Moon is not a child of Mars")
+	check_equal(vessel.plan, plan, "failed request preserves the plan")
+
+
+func test_mars_moons_slow_braking_cues() -> void:
+	for site in [[&"phobos", 0.57, -117.0], [&"deimos", -0.12, -122.0]]:
+		await _above_site(&"Robin", site[0], site[1], site[2], 90.0, 3.0, 0.0, true)
+		_separate_robin()
+		vessel.legs_out = true
+		vessel._process(0.0)
+		var countdown: BurnCountdown = scene._hud._countdown
+		check(BurnCountdown._matters(vessel), "show a cue even below 9 m/s")
+		countdown.look(vessel)
+		check(countdown.burn.get("possible", false) and countdown.wait > 0.0, "time to brake over actual terrain")
+		check(not countdown.describe().is_empty(), "braking readout available")
+
+
 func test_phobos_rubble_sea_touchdown() -> void:
 	await _small_moon_touchdown(&"phobos", 25.0, -52.0, "Rubble Sea")
 

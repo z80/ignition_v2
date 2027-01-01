@@ -301,6 +301,8 @@ func _describe() -> String:
 		height = (at - world.get_ground(at)).dot(world.get_vertical(at))
 	var keys := "Enter fly   WASD walk   Shift run   Space jump%s   V view   mouse look" % (", hold for the jetpack" if walker.has_jetpack else "") if walks \
 		else "Enter walk   1-9 places   0 cave   WASD, Shift, Ctrl move   Alt faster   right mouse button look"
+	if walks and world.get_reference() in [&"phobos", &"deimos"]:
+		keys += "\nSpace hop   Run + Space long leap"
 	if not walks and _has_mars_views:
 		keys += "\nShift + 1 Mars sky   2–3 Phobos   4–5 Deimos   6–9 Stickney & Claw Marks"
 		keys += "\nCtrl + 1 Deimos   2 Ivory Plains   3 Swift   4 Voltaire   5–6 Overlook"

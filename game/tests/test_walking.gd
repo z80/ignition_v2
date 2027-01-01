@@ -151,10 +151,12 @@ func test_mars_moons_climb_and_jetpack() -> void:
 		check(player.is_on_floor(), "%s footing after climb" % site[1])
 		# Equip only the test walker. Hold through ignition, without changing normal jump tuning.
 		player.has_jetpack = true
+		Input.action_press(&"sprint")
 		Input.action_press(&"jump")
 		for i in 180:
 			await tree.physics_frame
 		Input.action_release(&"jump")
+		Input.action_release(&"sprint")
 		var gap := _above_ground()
 		check(player._flies and gap > 9.0 and not player.is_on_ceiling(), "%s jetpack clearance %.2f m" % [site[1], gap])
 		player.has_jetpack = false
@@ -270,6 +272,44 @@ func test_mars_lava_tube_entrances() -> void:
 		check(walked > 19.0, "walks into the tube: %.1f m" % walked)
 		var roof := world.look_for_ground(player.global_position + Vector3.UP * 1.7, Vector3.UP)
 		check(roof > 0.5 and roof < 10.0, "rock overhead, %.1f m clearance" % roof)
+		player.leave()
+
+
+func test_mars_moons_hop_leap_and_pack() -> void:
+	for site in [[&"phobos", 25, -52], [&"deimos", 30, 106]]:
+		await _stand(site[0], site[1], site[2])
+		var gravity := world.get_body_def().surface_gravity
+		var highest := 0.0
+		Input.action_press(&"jump")
+		for tick in 1000:
+			await tree.physics_frame
+			if tick == 1:
+				Input.action_release(&"jump")
+			highest = maxf(highest, _above_ground())
+			if tick > 2 and player.is_on_floor():
+				break
+		check_near(highest, player.hop_height, 0.05, "gentle hop")
+		check(player.is_on_floor(), "back on the ground in under eight seconds")
+		Input.action_press(&"sprint")
+		Input.action_press(&"jump")
+		await tree.physics_frame
+		await tree.physics_frame
+		Input.action_release(&"jump")
+		Input.action_release(&"sprint")
+		check_near(player.velocity.y, sqrt(2.0 * 9.81 * player.jump_height), 0.03, "full running jump")
+		check(2.0 * player.velocity.y / gravity > 35.0, "long ballistic flight still available")
+		player.leave()
+		await _stand(site[0], site[1], site[2])
+		player.has_jetpack = true
+		Input.action_press(&"jump")
+		for tick in 120:
+			await tree.physics_frame
+		check(player._flies and player.velocity.y > 4.0, "pack ignited")
+		Input.action_release(&"jump")
+		for tick in 144:
+			await tree.physics_frame
+		check_near(player.velocity.y, -1.5, 0.05, "controlled descent after release")
+		player.has_jetpack = false
 		player.leave()
 
 

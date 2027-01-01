@@ -420,6 +420,10 @@ func _fly_by_itself(delta: float) -> void:
 		_wait = 1.0
 		vessel.activate_stage()
 	var is_back := vessel.mother_id > 0 and vessel.ships.has(vessel.mother_id)
+	# A local moon excursion must not automatically resume an older Mars/Earth itinerary.
+	if guide.is_idle and guide.target in FlightGuide.SMALL_MOONS and vessel.instruments.body == "rust":
+		_switch_itself_off()
+		return
 	if guide.is_idle and (vessel.destination != &"" or vessel.get_target() or is_back) and vessel.core.throttle == 0.0:
 		_go_on()
 	if guide.may_hurry and not _hurried and active:

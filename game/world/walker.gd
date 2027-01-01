@@ -13,6 +13,7 @@ extends CharacterBody3D
 @export var run_speed := 7.0
 @export var swim_speed := 1.6
 @export var jump_height := 1.1 ## At the gravity of the Earth. Lower gravity carries farther.
+@export var hop_height := 0.6 ## m on the Martian moons. Run + jump keeps the full impulse.
 @export var has_jetpack := false ## Off: he only jumps, on every planet.
 @export var jetpack_thrust := 7.0 ## m/s² more than the gravity. Hold the jump key in the air.
 @export var jetpack_speed := 14.0
@@ -45,6 +46,7 @@ var _jumped := false
 var _swims := false
 var _lamp: SpotLight3D ## Shines by itself in the dark.
 var _flies := false
+var _pack_engaged := false
 var _brace := Vector3.ZERO # Lean against the wind without moving the camera.
 var _tumble: Tumble ## Not null while he is blown away.
 var is_hurt := false ## Limps, see [Injuries]. Has an effect when he enters.
@@ -100,6 +102,9 @@ func enter(point: Vector3, look: Vector3) -> void:
 	velocity = Vector3.ZERO
 	_tumble = null
 	_needs_room = true
+	_pack_engaged = false
+	_jumped = false
+	_in_the_air = 0.0
 	_brace = Vector3.ZERO
 	_forward = look
 	_facing = look
@@ -157,6 +162,16 @@ func _gravity() -> float:
 	return def.surface_gravity if def else 9.81
 
 
+func _running() -> bool:
+	return Input.is_action_pressed(&"sprint") if Settings.get_value("access", "hold_to_run") else _keeps_running
+
+
+func _jump_speed(gravity: float, small_moon: bool) -> float:
+	if small_moon and not _running():
+		return sqrt(2.0 * gravity * hop_height)
+	return sqrt(2.0 * 9.81 * jump_height)
+
+
 func _physics_process(delta: float) -> void:
 	var up := world.get_vertical(global_position)
 	up_direction = up
@@ -180,6 +195,7 @@ func _physics_process(delta: float) -> void:
 	var rising := velocity.dot(up)
 	var level := velocity - up * rising
 	var gravity := _gravity()
+	var small_moon := world.get_reference() in [&"phobos", &"deimos"]
 	var height := world.get_height_of(global_position)
 	_swims = world.has_sea() and height < -0.95
 	_flies = false
@@ -193,21 +209,29 @@ func _physics_process(delta: float) -> void:
 	elif is_on_floor():
 		_in_the_air = 0.0
 		_jumped = false
-		var runs := Input.is_action_pressed(&"sprint") if Settings.get_value("access", "hold_to_run") else _keeps_running
+		_pack_engaged = false
+		var runs := _running()
 		level = way * (walk_speed * 0.55 if is_hurt else (run_speed if runs else walk_speed))
 		rising = 0.0
 		if Input.is_action_just_pressed(&"jump") and not is_hurt:
-			rising = sqrt(2.0 * 9.81 * jump_height)
+			rising = _jump_speed(gravity, small_moon)
 			_jumped = true
 	else:
 		_in_the_air += delta
 		rising -= gravity * delta
 		if Input.is_action_just_pressed(&"jump") and _in_the_air < 0.12 and not _jumped:
-			rising = sqrt(2.0 * 9.81 * jump_height) # Just past an edge.
+			rising = _jump_speed(gravity, small_moon) # Just past an edge.
 			_jumped = true
 		elif has_jetpack and Input.is_action_pressed(&"jump") and _in_the_air > 0.35 and not is_hurt:
 			_flies = true
+			_pack_engaged = true
 			rising = minf(rising + (gravity + jetpack_thrust) * delta, maxf(jetpack_speed, rising))
+		# Releasing a fired pack brakes the ascent instead of coasting for a minute.
+		# A tap without ignition remains ballistic, including a deliberate long leap.
+		if small_moon and has_jetpack and _pack_engaged and not _flies and not is_hurt:
+			rising = move_toward(rising, -1.5, jetpack_thrust * delta)
+			if way == Vector3.ZERO:
+				level = level.move_toward(Vector3.ZERO, jetpack_thrust * delta)
 		var steering := 9.0 if _flies else 4.0
 		var fastest := jetpack_speed if _flies else maxf(run_speed, level.length())
 		level = (level + way * steering * delta).limit_length(fastest)
@@ -218,6 +242,10 @@ func _physics_process(delta: float) -> void:
 	var wanted := velocity
 	floor_snap_length = 0.35 if rising <= 0.0 and not _swims else 0.0
 	move_and_slide()
+	if small_moon and not _jumped and not _pack_engaged and not is_on_floor() and _in_the_air < 0.12:
+		# Use a boot-length step down over a crest, never a snap across a real gap.
+		floor_snap_length = 0.35
+		apply_floor_snap()
 	# Nothing that he runs into can throw him up.
 	velocity -= up * maxf(velocity.dot(up) - maxf(rising, 0.0), 0.0)
 	_push_things(wanted, up, delta)

@@ -11,6 +11,9 @@ var index := -1 ## The chosen burn, -1: none.
 var _title: Label
 var _numbers: Array[SpinBox] = []
 var _burn_box: VBoxContainer
+var _satellites: VBoxContainer
+var _parent: Button
+var _satellite_host := &""
 var _planet: Button
 var _note: Label
 var _quiet := false ## The numbers are being filled in, not by the player.
@@ -54,9 +57,10 @@ func _ready() -> void:
 		_numbers.append(box)
 	_button(_burn_box, "Remove", _remove)
 	_label(all, "Plan for me", 18)
-	_button(all, "To the Moon", func() -> void: _plan("moon"))
+	_satellites = VBoxContainer.new()
+	all.add_child(_satellites)
 	_planet = _button(all, "To Mars ...", func() -> void: wants_planet.emit(&"rust" if not _is_abroad() else &"home"))
-	_button(all, "Home", func() -> void: _plan("home"))
+	_parent = _button(all, "Home", func() -> void: _plan("home"))
 	_button(all, "Round at the highest point", func() -> void: _plan("highest"))
 	_button(all, "Round at the lowest point", func() -> void: _plan("lowest"))
 	_note = _label(all, "", 13)
@@ -92,7 +96,23 @@ func _process(_delta: float) -> void:
 	var vessel := pilot.vessel
 	if vessel == null:
 		return
-	_planet.text = "To Earth ..." if _is_abroad() else "To Mars ..."
+	var here := StringName(vessel.instruments.get("body", ""))
+	if here != _satellite_host:
+		_satellite_host = here
+		for child in _satellites.get_children():
+			child.free()
+		for body in vessel.world.system.bodies:
+			if body.parent_id == here and here != &"sun" and body.terrain:
+				var button := _button(_satellites, "To " + FlightGuide.call_body(vessel, body.id), _plan.bind("moon", body.id))
+				button.tooltip_text = FlightGuide.arrival_hint(body)
+		_planet.visible = FlightGuide.is_planet(vessel, here)
+		_planet.text = "To Earth ..." if _is_abroad() else "To Mars ..."
+		_parent.visible = not _is_abroad()
+		_parent.text = "Back to Mars" if here in FlightGuide.SMALL_MOONS else "Home"
+	if pilot.guide.goal == FlightGuide.Goal.TRAVEL and pilot.guide.target in FlightGuide.SMALL_MOONS:
+		var direct: bool = FlightGuide.SMALL_MOONS[pilot.guide.target].direct
+		_note.text = ("Direct descent · legs needed" if direct else "Capture first · then descend") \
+			+ "\n%s: autopilot" % Actions.label(&"autopilot")
 	if index >= vessel.get_burn_count():
 		index = -1
 	_burn_box.visible = index >= 0
@@ -131,7 +151,7 @@ func _is_abroad() -> bool:
 	return here != &"home" and FlightGuide.is_planet(pilot.vessel, here)
 
 
-func _plan(what: String) -> void:
+func _plan(what: String, satellite: StringName = &"moon") -> void:
 	var vessel := pilot.vessel
 	var core := vessel.core
 	var here: String = vessel.instruments["body"]
@@ -139,11 +159,16 @@ func _plan(what: String) -> void:
 	if what == "home" and FlightGuide.is_planet(vessel, here) and here != "home":
 		wants_planet.emit(&"home")
 		return
+	if what == "moon" or (what == "home" and StringName(here) in FlightGuide.SMALL_MOONS):
+		var error := pilot.guide.fly_to_satellite(vessel, satellite) if what == "moon" else pilot.guide.leave_satellite(vessel)
+		if error.is_empty():
+			choose(0)
+		else:
+			pilot.message = error
+			pilot._message_left = 5.0
+		return
 	if vessel.state == Vessel.State.FLYING:
 		match what:
-			"moon":
-				if here == "home":
-					burn = core.plan_to_moon(vessel.world, &"moon", FlightGuide.MOON_ORBIT, 60.0)
 			"home":
 				if here != "home":
 					burn = core.plan_home(vessel.world, FlightGuide.BRAKE_TO - 500.0)
@@ -158,9 +183,7 @@ func _plan(what: String) -> void:
 		return
 	_note.text = "Drag the arrows at the burn, or type numbers."
 	vessel.set_plan(burn)
-	if what == "moon":
-		pilot.guide.travel_to(&"moon", burn)
-	elif what == "home" and here != "home":
+	if what == "home" and here != "home":
 		pilot.guide.set_goal(FlightGuide.Goal.GO_HOME)
 	elif what == "home":
 		pilot.guide.return_home()

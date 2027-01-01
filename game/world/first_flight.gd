@@ -1639,6 +1639,8 @@ func _update_words() -> void:
 			_hint.text = "%s: get in" % Actions.label(&"use")
 		if _hint.text == "" and people.has_player:
 			_hint.text = people.get_name_near(people.player_place)
+		if _hint.text == "" and world.get_reference() in FlightGuide.SMALL_MOONS:
+			_hint.text = "%s: hop   Run + %s: long leap" % [Actions.label(&"jump"), Actions.label(&"jump")]
 		if can_finish():
 			_hint.text += ("   " if _hint.text != "" else "") + "%s: finish the mission" % Actions.label(&"finish_mission")
 	if _can_talk() and is_instance_valid(_talk_target) and _talk_target.can_talk():

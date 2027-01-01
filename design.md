@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 76**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 77**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -927,7 +927,7 @@ Before shipping changed terrain, check saved landed craft and engine craters at 
 
 #### Phobos and Deimos
 
-**P1–P5 complete · P6–P7 proposed. Next: P6.1 — Satellite selection and capture distances.** Work on the small Solar System first. Leave the real-size system unchanged and keep testing it. Build both moons together, then develop Phobos first. The aim is to recognise each moon by its outline from orbit and to find a reason to explore it after landing. Exaggerate what makes it distinctive, not every detail.
+**P1–P6 complete · P7 proposed. Next: P7.1 — Save compatibility.** Work on the small Solar System first. Leave the real-size system unchanged and keep testing it. Build both moons together, then develop Phobos first. The aim is to recognise each moon by its outline from orbit and to find a reason to explore it after landing. Exaggerate what makes it distinctive, not every detail.
 
 **P1 values and P2 shape targets.** Keep the approximate relative sizes and orbital distances, but enlarge both moons to make room for landscapes and give them enough gravity for encounters. The dimensions are full extents, not semi-axes. Periods, escape speeds and spheres of influence are estimates from the current game model, not flight tests. Recalculate them if the inputs change.
 
@@ -1150,11 +1150,40 @@ These are representative test-agency personal marks, not changes to a player sav
 
 ##### P6. Travel, landing and low-gravity exploration
 
-- [ ] **P6.1** Generalise satellite selection in the burn panel and flight guide. The existing 15 km parking altitude for airless bodies lies outside both moons’ spheres of influence. Choose approach and capture distances per body, above the highest terrain and inside the reference-change boundary. Test actual trajectories over several revolutions; use a direct approach if a safe orbit does not fit.
-- [ ] **P6.2** Check slow approaches, braking cues, touchdown and relaunch on irregular ground. Test the reference change both ways at normal speed and under warp. Verify the rotating surface map, waypoint selection and distance read-outs without changing the vessel target.
-- [ ] **P6.3** Compare gentle hops, deliberate long jumps and jetpack control. At the current launch speed a level-ground jump would take about 39 s on Phobos and 66 s on Deimos under constant gravity. Make ordinary movement controllable without losing the fun of crossing a trench in one leap. Retest Earth and the Moon.
+- [x] **P6.1 — Satellite selection and capture.** The burn panel lists terrain-bearing children of the current planet. Around Earth this remains the Moon; around Mars it offers Phobos and Deimos. The guide checks parentage, uses a six-hour planning window for the two local transfers and preserves an existing plan when a request fails. The planner shortens approach steps for narrow reference spheres, refines the miss distance more tightly and never reports an apsis in another body’s frame.
+- [x] **P6.2 — Descent and return.** The guide brakes relative to the rotating ground, deploys legs and transitions to local terrain following. The manual countdown also checks slow falls from 1.5 m/s with a descent rate of at least 1 m/s. An encounter lead of 100 s leaves time to slow warp before entry. The surface map tests check rotation, selection, bearing, distance and preservation of the existing rendezvous target and burns. After a landing, climb vertically and coast back to a bound Mars orbit rather than trying to circularise outside the moon’s boundary.
+- [x] **P6.3 — Movement.** A normal jump on these two moons targets 0.60 m. Run + jump retains the original impulse. The walker can step down a small crest without snapping across a gap. A fitted pack fires after 0.35 s of held jump in the air; releasing it brakes towards a 1.5 m/s sink. It is still optional and off by default. Earth and the Moon retain their previous jump behaviour.
 
-**Review:** starting in Mars orbit, select each moon, approach, land, explore, take off and return to Mars orbit using only in-game controls and instruments. Record fuel use, clearances and any point where the player needs outside information.
+![Burn panel and Phobos encounter from a 52 km equatorial orbit of Mars](docs/images/mars-moon-transfer-p6.jpg)
+
+**Orbit survey.** Local heights below are measured from the reference sphere unless labelled clearance. The terrain scan sampled a 2° grid and is not an exact bound. The entry radii are 7.847 km and 9.847 km from the respective centres; leaving uses the existing 5% hysteresis. The real-size system is unchanged.
+
+| Small system | Phobos | Deimos |
+|---|---:|---:|
+| Reference radius | 4.50 km | 2.50 km |
+| Highest sampled terrain | 1.530 km | 0.546 km |
+| Entry boundary above datum | 3.347 km | 7.347 km |
+| Guide clearance floor above datum | 1.70 km | 0.85 km |
+| Planned encounter altitude | 2.25 km | 2.20 km |
+| Arrival strategy | Brake on entry, descend directly | Circularise near periapsis, then descend |
+| Vertical departure speed target | 55 m/s | 38 m/s |
+
+At 2.2, 2.5 and 3.0 km the six initially circular equatorial trials per moon used both directions of travel. Every Phobos trial struck terrain or changed reference before one nominal period. This rules out relying on those orbits, not every mathematically possible orbit. All six Deimos trials lasted four nominal periods. A separate **powered Deimos capture** reached about 1.58–2.31 km; over the next four nominal periods (400 samples), minimum sampled terrain clearance was about 912 m and maximum altitude 2.49 km. From there the orbital departure planner predicted a Mars periapsis of about 40 km.
+
+**Flight review.** Robin’s separated lander started with 1,500 kg of fuel in a circular, prograde, equatorial 52 km orbit of Mars. The fixture supplies that starting state; after that it operates the map, flight guide, pilot and walker. Each trip included a powered landing, exit, a short walk, reboarding and launch. Normal and warped refer to both reference crossings, not the entire cruise. Fuel is in-game propellant, not a guaranteed budget for other craft or departure phases.
+
+| Destination | Crossings | Fuel at touchdown | Fuel back at Mars | Used | Mars periapsis on return |
+|---|---:|---:|---:|---:|---:|
+| Phobos | 1× | 1,286 kg | 1,239 kg | 261 kg | 189 km |
+| Phobos | 4× | 1,299 kg | 1,251 kg | 249 kg | 189 km |
+| Deimos | 1× | 1,245 kg | 1,213 kg | 287 kg | 549 km |
+| Deimos | 4× | 1,245 kg | 1,213 kg | 287 kg | 549 km |
+
+**Limits.** The guide found irregular ground near 0.57° N, 117.03° W on Phobos and 0.12° S, 122.01° W on Deimos in the normal runs. A slight change in approach changed the landing spot. The settled centre of mass was about 3.2–3.4 m above local ground, even though the Phobos landing was approximately 337 m below datum. Surface flags provide directions, not automatic landing targeting. The return ends in a bound orbit above the atmosphere, not the original parking orbit or a rendezvous. Flight checks used automated game controls, not a blind manual playthrough. Selecting departure orbit, choosing a lander with enough fuel and arranging any subsequent rendezvous remain player decisions.
+
+**Movement review.** At Rubble Sea and Ivory Plains respectively, taps reached 0.60 m and returned in 4.49 s and 5.88 s. A short running launch carried the walker about 307 m and 495 m before landing after 44.4 s and 74.9 s. Curvature and relief change the flight from the level-ground estimate. With a test pack, holding jump for one second produced peaks of about 3.7 m and 3.5 m and a return in about 4.3 s and 4.2 s. These are samples, not guaranteed trench clearance.
+
+**Repeat.** See [the controls](docs/playing.md#from-mars-orbit-to-phobos-or-deimos). Run `tools/review_satellites.gd` with `-- survey`, `-- phobos`, `-- deimos`, either moon followed by `warp`, `-- deimos coast`, or `-- jumps` headless. Use `-- phobos map fresh-name` with graphics for the panel capture. The core suite passed 163 tests; the focused Godot run passed 30 tests (925 checks), including the Earth–Moon round trip. Save compatibility and broader performance work remain in P7.
 
 ##### P7. Saves, performance and regression checks
 

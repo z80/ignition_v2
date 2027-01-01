@@ -59,7 +59,9 @@ static func _matters(vessel: Vessel) -> bool:
 	if vessel == null or vessel.instruments.is_empty() or not vessel.state in [Vessel.State.FLYING, Vessel.State.TOUCHING]:
 		return false
 	var i := vessel.instruments
-	if i["vertical_speed"] > -3.0 or i["surface_speed"] < 9.0 or not vessel.core.has_thrust() or i["periapsis"] > 9000.0:
+	var small := StringName(i.body) in FlightGuide.SMALL_MOONS
+	var minimum := 1.5 if small else 9.0
+	if i.vertical_speed > (-1.0 if small else -3.0) or i.surface_speed < minimum or not vessel.core.has_thrust() or i.periapsis > 9000.0:
 		return false
 	return vessel.chute_is_closed()
 

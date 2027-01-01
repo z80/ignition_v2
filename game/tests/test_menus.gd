@@ -589,6 +589,46 @@ func test_surface_map_from_destinations() -> void:
 	check_near(nav.bearing, 90, 1.0, "local lunar bearing")
 
 
+func test_mars_moons_surface_guidance() -> void:
+	_click("New game")
+	scene.start_again()
+	var other: Vessel = scene._spawn(ReadyMade.get_design(&"Heron"))
+	scene.fleet.add(other)
+	other.put(world.get_place_transform(7.4, -177.2, 6.0, 0.0))
+	scene.pilot.set_target(other)
+	var nav: SurfaceNavigation = scene._navigation
+	var map: FlightMap = scene._map
+	var destination := vessel.destination
+	var plan := vessel.plan.duplicate()
+	for moon: StringName in [&"phobos", &"deimos"]:
+		var flag := nav.mark("Equator", moon, Vector2(0, 12))
+		scene._show_destination_on_map(flag)
+		await tree.process_frame
+		await tree.process_frame
+		map._process(0.0)
+		var before := map._place_position(flag)
+		world.time_days += 0.01
+		map._process(0.1)
+		check(map._pins.has(flag), "visible pin on " + String(moon))
+		check(before.distance_to(map._place_position(flag)) > 0.00001, "surface pin rotates")
+		map._choice._navigate.pressed.emit()
+		check(vessel.surface_destination == flag, "map selects the moon waypoint")
+		check(vessel.get_target() == other and vessel.destination == destination and vessel.plan == plan,
+			"surface guidance preserves the rendezvous and burns")
+		_key(KEY_M)
+	# Use a local observer rather than moving either vessel to measure the readout.
+	var local := IgnWorldView.new()
+	local.system = world.system
+	tree.root.add_child(local)
+	for flag in nav.places.values():
+		if flag.title == "Equator":
+			local.place(flag.body, 0, 2, 1.7)
+			nav.guide(local, Vector3.ZERO, flag)
+			check_near(nav.metres, deg_to_rad(10) * local.get_body_def().radius_km * 1000.0, 0.01, "surface distance")
+			check_near(nav.bearing, 90, 0.01, "east on the rotating moon")
+	local.free()
+
+
 func test_surface_map_selection_in_flight() -> void:
 	_click("New game")
 	scene.start_again()
