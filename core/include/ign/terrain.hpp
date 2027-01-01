@@ -117,7 +117,16 @@ public:
 
 	// Call once after filling in the lists. From then on, all functions may be used by many
 	// threads at the same time.
-	void finish();
+	struct SettlementAttempt {
+		enum Outcome { Mask, Ground, Slope, Occupied, Placed };
+		SettlementWeights::Category category;
+		double latitude;
+		Outcome outcome = Mask;
+		bool industry = false;
+		int facilities = 0;
+	};
+	// Optional trace for the offline settlement profiler. Not retained by the terrain.
+	void finish(std::vector<SettlementAttempt> *trace = nullptr);
 
 	// The same terrain with other craters. Much quicker than finish().
 	std::shared_ptr<const Terrain> with_dug(std::vector<TerrainStamp> craters) const;
@@ -205,8 +214,8 @@ private:
 	Region::Placed prepare(const TerrainStamp &stamp) const;
 	bool fit_cave(TerrainStamp &stamp, Region::Placed &placed) const;
 	void add_dug();
-	void list(const TerrainScatter &rule, uint32_t number);
-	void add_works(const TerrainStamp &village, double lowest);
+	void list(const TerrainScatter &rule, uint32_t number, std::vector<SettlementAttempt> *trace);
+	int add_works(const TerrainStamp &village, double lowest);
 	bool is_level(const Vec3 &direction, double size, double steepest, double lowest) const;
 
 	std::vector<Region::Placed> prepared; // Those of the rules, then `stamps`, then `dug`.

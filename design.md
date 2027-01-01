@@ -969,7 +969,7 @@ Each cold village has a Christmas tree beside the well, with ornaments, twinklin
 
 #### Village development roadmap — V complete, S planned
 
-**Next: S1f — distribution and performance.** S1a–S1e are complete on the existing settlement layouts. Phase V is complete with V8 intentionally skipped. Keep the V7 defaults and use the V9 baseline below when expanding settlements.
+**Next: S2a — terrain sampling and inclined reference planes.** S1a–S1f are complete on the existing settlement layouts. Phase V is complete with V8 intentionally skipped. Keep the V7 defaults and compare against V9 and S1f when expanding settlements.
 
 ##### Phase V — Village population
 
@@ -1079,7 +1079,52 @@ Cluster counts include the centre. Count homes, not shops, barns, mills or indus
 
 The playable scene enables 9 temperate and 12 winter fox villages with independent fox seed 42. Both counts remain editable. Disabling fox villages restores ordinary residents without changing settlement requests or works. With only hamlets enabled for procedural generation, the same sites were selected for fox residents and industry and the facility list was unchanged. Six targeted core tests and 15 Godot tests passed.
 
-**Terrain suitability.** At settlement level, screen for a viable centre and respect protected sites, but do not require the whole requested span to be flat. A steep hillside between two buildable terraces is acceptable if a traversable route connects them. Check local slopes and drainage at each cluster, foundation support at each building and gradients along each connection. Evaluate industrial sites independently; failure to fit a facility must not downgrade an otherwise viable settlement.
+**S1f baseline (before clusters).** Nine fresh Godot processes, terrain seeds 21, 42 and 83 at each density. Raw measurements: `docs/settlement_profile_s1f.jsonl`. Each cell below is requested / placed across three seeds, excluding fixed sites. All attempted positions are classified, even those later rejected over water. “Placed” means the old single footprint accepted the centre, not that the requested buildings fit.
+
+| Category | 1× temperate | 1× winter | 2× temperate | 2× winter | 3× temperate | 3× winter |
+|---|---:|---:|---:|---:|---:|---:|
+| Hamlet | 441/138 | 164/51 | 925/279 | 341/107 | 1384/430 | 515/160 |
+| Small village | 423/137 | 146/38 | 831/280 | 276/71 | 1242/414 | 420/117 |
+| Standard village | 372/108 | 114/28 | 734/240 | 240/60 | 1093/356 | 387/102 |
+| Large village | 286/105 | 94/23 | 571/192 | 196/50 | 859/277 | 294/75 |
+| Small town | 262/95 | 107/29 | 497/171 | 207/56 | 740/251 | 293/91 |
+
+| Density | Sites per seed (21 / 42 / 83), incl. fixed | Procedural attempts / placed | Industry selected / with works | Procedural facilities |
+|---|---|---:|---:|---:|
+| 1× | 238 / 258 / 262 | 2409 / 752 | 452 / 436 | 979 |
+| 2× | 488 / 503 / 521 | 4818 / 1506 | 911 / 887 | 1999 |
+| 3× | 733 / 759 / 787 | 7227 / 2273 | 1353 / 1317 | 2947 |
+
+At 3× the height/latitude screen rejected 4372, local level/dry checks 565 and overlap/path checks only 17. Each planet additionally has two authored sites and four authored facilities. Most rejection happens before spacing is checked. Keep 3× as the working setting, not a guarantee of future cluster capacity.
+
+**Performance.** Median of three per-seed results. Spacing is nearest centre by great-circle distance, including manual sites. Generation is the sum of the two normal terrain catalogue calls, not full startup. Memory is a single process-private and rendering-server video snapshot, not peak usage. Ground query time includes the script call. Frame percentiles are from the same 360-frame daylight camera path over Little Apogee at 1080p, Forward+, RTX 4070, weather disabled. This is not an aircraft physics benchmark.
+
+| Density | Median spacing km | Generation ms | Private / video MiB | Ground µs | Frame p50 / p95 ms | GPU p95 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| 1× | 13.64 | 402 | 3072 / 1273 | 5.52 | 12.66 / 19.28 | 6.90 |
+| 2× | 9.40 | 699 | 3082 / 1267 | 6.96 | 13.04 / 20.19 | 6.69 |
+| 3× | 7.47 | 1005 | 3082 / 1269 | 8.46 | 13.55 / 20.79 | 6.71 |
+
+Median frame time stayed below 16.67 ms, but p95 exceeded it even at 1×. Do not infer a sustained 60 FPS or attribute all slow frames to density. Recheck terrain query scaling and streaming before expanding active footprints. All nine traces matched live placement and industry totals. All 28 terrain tests passed. Repeat after S3–S5, including cluster fit and fallback outcomes.
+
+**Terrain suitability — Option C (agreed, planned for S2a–S6).** Follow the hillside at cluster scale and level individual plots only where necessary. Tilt the ground, not the buildings. Screen for a viable centre and respect protected sites without requiring the entire settlement to be flat. Clusters can sit at different elevations and orientations. Steep ground between buildable patches is acceptable if a traversable route connects them.
+
+The current generator screens the village footprint against an 11% centre-to-sample grade and retains 20% of the original relief in the inner area. Replace that whole-footprint test with local checks, not just a higher global limit. S1f grouped slope and local dryness failures together; do not assume all 565 rejected candidates at 3× can be recovered.
+
+**Natural terrain grade (initial configurable thresholds).** Use the grade of the fitted local plane before settlement earthworks to choose a treatment. Check deviations from that plane separately so a gentle average cannot hide a cliff, hollow or wet plot. These bands guide the search; they do not override foundation, drainage, clearance or access checks.
+
+| Natural grade | Preferred residential treatment |
+|---|---|
+| Up to 5% | Preserve most natural relief. |
+| Above 5% through 10% | Smooth gently towards the local inclined plane. |
+| Above 10% through 15% | Follow the incline and level individual plots as needed. |
+| Above 15% through 25% | Use individual building terraces and contour-following streets. |
+| Above 25% through 35% | Exceptional hillside sites only, with verified support and access. |
+| Above 35% | Normally reject the residential patch, not the entire settlement. |
+
+**Building and asset placement.** Keep walls and lamp posts upright relative to local gravity. Sample the entrance, centre and corners of each rotated footprint. Set the floor from the entrance, then check downhill foundation exposure, uphill burial, drainage and the door-to-path connection. The common house foundation extends about 1.3 m below nominal ground; use each model's actual support depth and a safety margin, not a universal 1.3 m allowance. Where support and access are already adequate, leave the ground alone. Otherwise try reorientation or a small, nearly level pad with bounded cut and fill. Blend the edges and recheck adjacent plots. Relocate an unsuitable plot rather than leaving a floating foundation or buried door.
+
+Keep the central square and well nearly level. Check shops and barns against their own footprints. Let fences follow the grade in segments and retain natural slopes in gardens and fields. Keep existing industrial foundation rules, including individual turbine support. Evaluate industrial sites and their access independently; failure to fit a facility must not downgrade an otherwise viable residential settlement.
 
 **Connecting road gradients (initial tuning values).** Use the absolute elevation change divided by horizontal distance along each sampled part of the route, not just the average between endpoints. There is no separate fixed limit on the elevation difference between clusters. Check the final road profile again after terrain blending, including junctions and transitions onto each terrace.
 
@@ -1093,13 +1138,13 @@ The playable scene enables 9 temperate and 12 winter fox villages with independe
 
 **Terrain fallback.** Keep retry budgets bounded, configurable and deterministic. Preserve the requested category as long as possible:
 
-1. Try the requested layout at local elevations, then rotate or rearrange the clusters.
+1. Try the requested layout at local elevations. Resolve plot failures with orientation, local pads or relocation before rotating or rearranging whole clusters.
 2. Reroute difficult connections along contours or use switchbacks. A failed straight road does not invalidate the site.
 3. Adjust individual cluster sizes and spacing, then move unsuitable satellites independently. Recheck connections after each change.
 4. For procedural sites, try nearby settlement centres before reducing the building or cluster count within the requested category.
 5. If downgrading is enabled (default), retry one permitted category smaller at a time. Reject only when no permitted layout fits. Keep hand-placed centres and categories fixed; report failures rather than moving or downgrading them.
 
-Record requested and placed categories, cluster counts, reroutes, relocations, downgrades and rejection reasons. Distinguish lack of buildable ground from lack of a traversable connection.
+Record requested and placed categories, cluster counts, terrain treatments, reroutes, relocations, downgrades and rejection reasons. Distinguish wet ground, excessive slope or roughness, inadequate foundation support, conflicting earthworks and lack of a traversable connection.
 
 **Steps and acceptance checks**
 
@@ -1108,12 +1153,15 @@ Record requested and placed categories, cluster counts, reroutes, relocations, d
 - [x] **S1c — Deterministic requests.** Select category, residential building count, cluster count and indicative span. Verify repeatability, range boundaries and independence from fox settings.
 - [x] **S1d — Manual overrides.** Verified Little Apogee and the bay village retain their assigned classes and centres across seed changes.
 - [x] **S1e — Industry and fox defaults.** Verified the shared 60% chance, both climate counts, hard switch and independence from category selection.
-- [ ] **S1f — Distribution and performance.** Compare 1×, 2× and 3× across multiple seeds. Report requested versus placed totals by class and climate, geographical spacing, industry selections versus facilities placed, generation time, memory, terrain queries and low-flight frame times. Repeat after S3–S5 to measure actual cluster fit and fallback rates.
-- [ ] **S2 — Reusable cluster generator.** Give each cluster a centre, local elevation, orientation, residential radius, levelling strength, blend width and local street and pedestrian network. Check that one cluster forms a complete hamlet and that two clusters at different elevations retain their own ground levels without duplicating the central well or square.
-- [ ] **S3 — Place the centre and satellites.** Find locally buildable patches with room for streets and gardens. Respect clearances and apply the fallback order above. Test a sloping site that fails a whole-footprint flatness check but supports several terraces. Verify repeatable placement and report the actual category and cluster count.
-- [ ] **S4 — Grade-aware connections.** Connect local networks with roads and pedestrian paths. Test a direct route, a switchback and a route whose acceptable average hides an impassable segment. Check that every neighbourhood can reach the centre and other clusters, including after rerouting a blocked connection. Never accept a disconnected satellite.
-- [ ] **S5 — Local terrain preparation.** Level and blend each patch separately. Allow gentle residual slopes with limited foundation adjustments. Prepare narrow road corridors and leave terrain between patches intact elsewhere. Use the same plan for buildings, roads, paths, fields, vegetation clearance, collisions and crater protection. Verify road grades, smooth joins, supported buildings, accessible doors and paths clear of obstacles.
-- [ ] **S6 — Layouts and industry.** Compare linear and radial layouts with terraced hillsides, coastal settlements extending uphill, neighbourhoods on opposite valley slopes and mountain plateaus. Test independently sited industry at a different elevation with a viable access road. Compare aerial silhouettes with and without industry, and verify that an unsuitable industrial site leaves the residential layout intact.
+- [x] **S1f — Distribution and performance.** Recorded the nine-run pre-cluster baseline above. Repeat after S3–S5 to measure actual cluster fit and fallback rates.
+- [ ] **S2a — Terrain sampling and inclined reference planes.** Sample unmodified ground in a local tangent frame. Estimate elevation, grade, downhill direction, deviations from the fitted plane and dry clearance. Test flat ground, known inclines in several directions, grade boundaries, a ridge and a wet hollow. Keep the sampling deterministic and independent of settlement edits.
+- [ ] **S2b — Reusable residential cluster generator.** Give each cluster a centre, local reference plane, orientation, residential radius, smoothing strength, blend width and local street and pedestrian network. Verify one cluster forms a complete hamlet and two clusters can retain distinct elevations without duplicating the main square or well.
+- [ ] **S2c — Foundation-aware plots.** Plan upright buildings and the minimum necessary local levelling using the footprint checks above. Test uphill, downhill and side-facing entrances, differing foundation depths and neighbouring pads. Check support and a walkable route from each door to its street.
+- [ ] **S2d — Visual review before rollout.** Compare the same cluster on flat, gently sloping and steep terraced terrain. Inspect from the air and at street level, including uphill and downhill views. Look for buried doors, exposed foundation bottoms, abrupt banks, floating props and blocked paths before expanding to multiple clusters.
+- [ ] **S3 — Multi-elevation placement.** Place the centre and satellites on independently fitted patches with room for streets and gardens. Respect clearances and the fallback order above. Test a hillside that fails the old flatness check but supports multiple terraces. Verify repeatable placement and record actual category and cluster count.
+- [ ] **S4 — Grade-aware streets and connections.** Apply the road limits above to local streets, junctions and inter-cluster links, independently of hillside grade. Prefer contours and use switchbacks where necessary. Test a direct route, a blocked connection and an acceptable average hiding an impassable segment. Require one connected pedestrian network from every neighbourhood to the centre.
+- [ ] **S5 — Terrain blending and terraces.** Combine inclined patches, building pads and narrow road corridors into one continuous surface. Resolve overlapping edits deterministically, use retaining walls where needed and leave intervening ground intact elsewhere. Share the plan across rendering, collisions, paths, fields, vegetation clearance and crater protection. Recheck final grades, drainage, foundation contact and door access after blending.
+- [ ] **S6 — Suitability, fallback and validation.** Exercise bounded retries, rerouting, relocation, category fallback and fixed-site protection. Compare linear and radial layouts, terraced hillsides, uphill coastal settlements, opposite valley slopes and mountain plateaus. Check aerial silhouettes with and without industry and access to separately elevated facilities. Verify that failed industry placement leaves housing intact. Repeat S1f on the same seeds and densities, reporting cluster fit, fallback rates, rejection reasons and performance against the pre-cluster baseline.
 - [ ] **S7 — Population scaling.** Extend V7 population scaling to the combined residential clusters, excluding industrial sites and empty gaps, and assign home neighbourhoods. Try 80% of ordinary activity locally and occasional trips to the centre or another cluster. Check that outlying streets stay populated and use V9 measurements to limit full-detail simulation.
 - [ ] **S8 — Whole-settlement regression.** Verify approach from every cluster, on foot and by air. Revisit centre-based discovery, visibility, landing and gathering distances. Confirm a single discovery and map destination, connected routes, stable new-format saves and acceptable performance at the largest size.
 

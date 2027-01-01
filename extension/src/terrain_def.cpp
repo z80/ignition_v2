@@ -284,7 +284,7 @@ void IgnTerrainDef::set_list(Array &list, const Array &value) {
 	emit_changed();
 }
 
-ign::Terrain IgnTerrainDef::to_core(double radius) const {
+ign::Terrain IgnTerrainDef::to_core(double radius, std::vector<ign::Terrain::SettlementAttempt> *trace) const {
 	ign::Terrain out;
 	out.radius = radius;
 	for (int i = 0; i < layers.size(); ++i) {
@@ -311,8 +311,25 @@ ign::Terrain IgnTerrainDef::to_core(double radius) const {
 			out.paths.push_back(path->to_core());
 		}
 	}
-	out.finish();
+	out.finish(trace);
 	return out;
+}
+
+Array IgnTerrainDef::trace_settlements(double radius_km) const {
+	std::vector<ign::Terrain::SettlementAttempt> trace;
+	to_core(radius_km * 1000.0, &trace);
+	static constexpr const char *outcomes[] = { "mask", "ground", "slope", "occupied", "placed" };
+	Array rows;
+	for (const auto &attempt : trace) {
+		Dictionary row;
+		row["category"] = ign::SettlementWeights::names[attempt.category];
+		row["latitude"] = attempt.latitude;
+		row["outcome"] = outcomes[attempt.outcome];
+		row["industry"] = attempt.industry;
+		row["facilities"] = attempt.facilities;
+		rows.push_back(row);
+	}
+	return rows;
 }
 
 Array IgnTerrainDef::get_placed(double radius_km) const {
@@ -439,6 +456,7 @@ void IgnTerrainDef::_bind_methods() {
 	ADD_PROPERTY(list("paths", "IgnTerrainPath"), "set_paths", "get_paths");
 	ClassDB::bind_method(D_METHOD("get_placed", "radius_km"), &IgnTerrainDef::get_placed);
 	ClassDB::bind_method(D_METHOD("get_villages", "radius_km"), &IgnTerrainDef::get_villages);
+	ClassDB::bind_method(D_METHOD("trace_settlements", "radius_km"), &IgnTerrainDef::trace_settlements);
 	ClassDB::bind_method(D_METHOD("get_works", "radius_km"), &IgnTerrainDef::get_works);
 	ClassDB::bind_static_method("IgnTerrainDef", D_METHOD("get_village_plan", "size", "seed"), &IgnTerrainDef::get_village_plan);
 	ClassDB::bind_method(D_METHOD("set_things", "things"), &IgnTerrainDef::set_things);

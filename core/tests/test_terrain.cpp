@@ -837,7 +837,24 @@ TEST_CASE("works stand on level ground, beside villages and not in them") {
 	}
 	// The same again.
 	Terrain again = t;
-	again.finish();
+	std::vector<Terrain::SettlementAttempt> trace;
+	again.finish(&trace);
+	CHECK(trace.size() == static_cast<size_t>(rule.listed_attempts(t.radius, rule.largest)));
+	size_t accepted = 0, facilities = 0;
+	for (const auto &attempt : trace) {
+		if (attempt.outcome == Terrain::SettlementAttempt::Placed) {
+			REQUIRE(accepted < villages.size());
+			CHECK(attempt.category == villages[accepted].stamp.settlement->category);
+			CHECK(attempt.industry);
+			++accepted;
+		} else {
+			CHECK_FALSE(attempt.industry);
+			CHECK(attempt.facilities == 0);
+		}
+		facilities += attempt.facilities;
+	}
+	CHECK(accepted == villages.size());
+	CHECK(facilities == works.size());
 	CHECK(again.works().size() == works.size());
 	CHECK((again.works().back().stamp.direction - works.back().stamp.direction).length() == 0.0);
 }

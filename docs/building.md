@@ -228,6 +228,29 @@ Beyond 47° north and south the villagers wear winter clothes (`COLD` in `world/
 
 `tools/village/make_village.gd` builds the houses and the industry, and `tools/residents/generate_residents.py` the people (lists `VILLAGERS` and `WINTER`).
 
+### Settlement distribution and low flight (S1f)
+
+From the repository root, run one fresh process per case to avoid sharing the native village plan cache. Rebuild the extension first. Keep the window visible and avoid other heavy workloads. Each `S1f` JSON line contains all class/climate bins and timings. `S1f_memory` gives the process ID immediately before the diagnostic trace, for the optional Windows private-memory sample used in the baseline.
+
+```powershell
+$godot = Get-Content godot.local
+foreach ($pair in @('21 1','21 2','21 3','42 2','42 3','42 1','83 3','83 1','83 2')) {
+    $seed, $density = $pair.Split(' ')
+    & $godot --path game --windowed --resolution 800x450 --disable-vsync --audio-driver Dummy --script ../tools/profile_settlements.gd -- $seed $density | ForEach-Object {
+        if ($_ -match '^S1f_memory (\d+)') {
+            $memory = (Get-Process -Id $Matches[1]).PrivateMemorySize64 / 1MB
+        } elseif ($_ -match '^S1f (.+)') {
+            $row = $Matches[1] | ConvertFrom-Json
+            $row | Add-Member -NotePropertyName private_mib -NotePropertyValue $memory
+            $row | ConvertTo-Json -Depth 8 -Compress
+        }
+    }
+    if ($LASTEXITCODE -ne 0) { throw "Failed case: $pair" }
+}
+```
+
+The profiler changes the in-memory scatter only. It times the first village catalogue call and the subsequent works call, then checks the live map. After warm-up it measures eight batches of 512 ground queries and 360 rendered frames at four metres per frame along a tangent over Little Apogee, 180 m above the centre. The separate trace runs afterwards, so it cannot warm the generation cache or inflate frame timings. Keep the original baseline for comparison.
+
 ### Village performance (V9)
 
 Run from the repository root with the normal graphics driver, not headless. Keep the window visible and avoid other heavy work. The profiler uses a 1080p viewport, independent of the window size. It uses the test save folder. It does not change the playable population defaults.

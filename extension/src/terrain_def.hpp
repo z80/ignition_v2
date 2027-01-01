@@ -188,7 +188,8 @@ public:
 	void set_things(const godot::TypedArray<IgnSurfaceRule> &value) { set_list(things, value); }
 	godot::TypedArray<IgnSurfaceRule> get_things() const { return things; }
 
-	ign::Terrain to_core(double radius) const;
+	ign::Terrain to_core(double radius, std::vector<ign::Terrain::SettlementAttempt> *trace = nullptr) const;
+	godot::Array trace_settlements(double radius_km) const;
 	// Canyons and volcanoes that the rules put onto a planet of this radius: kind, latitude, longitude, size, height.
 	godot::Array get_placed(double radius_km) const;
 	// All villages: latitude, longitude, heading of the main street, size, seed, number of houses.

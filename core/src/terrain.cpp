@@ -308,14 +308,14 @@ int TerrainScatter::listed_attempts(double radius, double size) const {
 	return static_cast<int>(std::min<double>(limit, std::max(0.0, requested + 0.5)));
 }
 
-void Terrain::list(const TerrainScatter &s, uint32_t number) {
+void Terrain::list(const TerrainScatter &s, uint32_t number, std::vector<SettlementAttempt> *trace) {
 	const auto probabilities = s.kind == Kind::Village ? s.settlement_weights.probabilities() : std::nullopt;
 	if (s.kind == Kind::Village && !probabilities) {
 		return; // Reject only this rule. Keep the seed indices of subsequent rules unchanged.
 	}
 	constexpr double away = 2500.0; // m between it and a launch site.
 	int of_size = 0;
-	std::vector<TerrainStamp> villages_with_works;
+	std::vector<std::pair<TerrainStamp, size_t>> villages_with_works;
 	for (double size = s.largest; size > s.smallest * 0.999; size *= 0.5, ++of_size) {
 		Random random(hash3(static_cast<int32_t>(number), of_size, 431, s.seed));
 		const int count = s.listed_attempts(radius, size);
@@ -334,15 +334,29 @@ void Terrain::list(const TerrainScatter &s, uint32_t number) {
 			stamp.turn = random.next() * tau;
 			stamp.roughness = s.roughness;
 			stamp.seed = hash3(i, of_size, static_cast<int32_t>(number), s.seed);
+			SettlementAttempt *attempt = nullptr;
+			if (trace && probabilities) {
+				// Include even masked and underwater candidates. This uses only the site's private stream.
+				stamp.settlement = request_settlement(stamp.seed, *probabilities);
+				trace->push_back({ stamp.settlement->category, std::asin(y) * 180.0 / pi });
+				attempt = &trace->back();
+			}
 			if (s.mask.outside < 1.0 && Random(stamp.seed).next() >= s.mask.weight(stamp.direction)) {
 				continue;
+			}
+			if (attempt) {
+				attempt->outcome = SettlementAttempt::Ground;
 			}
 			const double ground = layers_height(stamp.direction, 0.0);
 			if (ground < s.lowest || ground > s.highest || std::abs(stamp.direction.y) > std::sin(s.farthest * pi / 180.0)) {
 				continue;
 			}
 			if (stamp.kind == Kind::Village) {
-				stamp.settlement = request_settlement(stamp.seed, *probabilities);
+				if (attempt) {
+					attempt->outcome = SettlementAttempt::Slope;
+				} else {
+					stamp.settlement = request_settlement(stamp.seed, *probabilities);
+				}
 				stamp.height = 0.0;
 				if (!is_level(stamp.direction, stamp.size, 0.11, 0.5 * s.lowest)) {
 					continue;
@@ -352,6 +366,9 @@ void Terrain::list(const TerrainScatter &s, uint32_t number) {
 			const bool is_taken = near_path(stamp.direction * radius, reach_of(stamp)) ||
 					std::any_of(prepared.begin(), prepared.end(), [&](const Region::Placed &p) { return distance(p.stamp) < 0.9 * (p.stamp.size + stamp.size); }) ||
 					std::any_of(stamps.begin(), stamps.end(), [&](const TerrainStamp &o) { return distance(o) < o.size + stamp.size + (o.keeps_free ? away : 0.0); });
+			if (attempt) {
+				attempt->outcome = is_taken ? SettlementAttempt::Occupied : SettlementAttempt::Placed;
+			}
 			if (!is_taken) {
 				if (stamp.kind == Kind::Cave) {
 					Region::Placed cave;
@@ -363,15 +380,19 @@ void Terrain::list(const TerrainScatter &s, uint32_t number) {
 				// One common chance for every category. Keep the original placement stream order.
 				if (stamp.settlement && s.industry > 0.0 && random.next() < s.industry) {
 					stamp.settlement->industry_selected = true;
-					villages_with_works.push_back(stamp);
+					villages_with_works.emplace_back(stamp, attempt ? trace->size() - 1 : 0);
 				}
 				prepared.push_back(prepare(stamp));
 			}
 		}
 	}
 	// After all villages have found their places.
-	for (const auto &village : villages_with_works) {
-		add_works(village, s.lowest);
+	for (const auto &[village, index] : villages_with_works) {
+		const int built = add_works(village, s.lowest);
+		if (trace) {
+			(*trace)[index].industry = true;
+			(*trace)[index].facilities = built;
+		}
 	}
 }
 
@@ -390,7 +411,8 @@ bool Terrain::is_level(const Vec3 &direction, double size, double steepest, doub
 }
 
 // Factories and power plants beside a village, each with a road to the end of its main street.
-void Terrain::add_works(const TerrainStamp &village, double lowest) {
+int Terrain::add_works(const TerrainStamp &village, double lowest) {
+	int built = 0;
 	Random random(hash3(5, 91, 17, village.seed));
 	const Region::Placed home = prepare(village);
 	const double sine = std::abs(village.direction.y);
@@ -432,6 +454,7 @@ void Terrain::add_works(const TerrainStamp &village, double lowest) {
 			const Vec3 east = Vec3(0, 1, 0).cross(stamp.direction).normalized(), north = stamp.direction.cross(east);
 			stamp.turn = std::atan2((street - middle).dot(north), (street - middle).dot(east));
 			prepared.push_back(prepare(stamp));
+			++built;
 			if (kind != Works::Wind) {
 				const Vec3 gate = middle + (street - middle).normalized() * (0.94 * stamp.size);
 				TerrainStamp road;
@@ -448,6 +471,7 @@ void Terrain::add_works(const TerrainStamp &village, double lowest) {
 			break;
 		}
 	}
+	return built;
 }
 
 std::vector<Terrain::Region::Placed> Terrain::villages() const {
@@ -544,7 +568,10 @@ double Terrain::path_cut(const Region &region, const Vec3 &surface) const {
 	return cut - deposit;
 }
 
-void Terrain::finish() {
+void Terrain::finish(std::vector<SettlementAttempt> *trace) {
+	if (trace) {
+		trace->clear();
+	}
 	low = 0.0;
 	high = 0.0;
 	for (const TerrainLayer &layer : layers) {
@@ -585,7 +612,7 @@ void Terrain::finish() {
 	prepared.clear();
 	for (size_t i = 0; i < scatters.size(); ++i) {
 		if (scatters[i].is_listed()) {
-			list(scatters[i], static_cast<uint32_t>(i));
+			list(scatters[i], static_cast<uint32_t>(i), trace);
 		}
 	}
 	listed_count = prepared.size();
