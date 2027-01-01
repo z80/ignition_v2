@@ -93,6 +93,26 @@ const PHOBOS_SITES: Array[Dictionary] = [
 		"height": 1.7, "seconds": 4180.0, "look": "", "heading": 0.0, "pitch": 30.0, "fov": 74.0},
 ]
 
+## Alt + 1–8. A wider view and a closer look at each site on Deimos.
+const DEIMOS_SITES: Array[Dictionary] = [
+	{"name": "The Sleeping Giant", "body": "deimos", "latitude": 28.727402, "longitude": 85.68837,
+		"height": 143.0, "seconds": 5260.0, "look": "", "heading": 14.37, "pitch": -54.87, "fov": 42.0},
+	{"name": "Below the Giant", "body": "deimos", "latitude": 30.401518, "longitude": 95.264122,
+		"height": 1.7, "seconds": 1610.0, "look": "", "heading": -163.0, "pitch": 23.0, "fov": 68.0},
+	{"name": "The Dark Islands", "body": "deimos", "latitude": 25.381735, "longitude": 110.249474,
+		"height": 153.0, "seconds": 5880.0, "look": "", "heading": -10.67, "pitch": -30.64, "fov": 58.0},
+	{"name": "Dust line", "body": "deimos", "latitude": 23.00174, "longitude": 114.837318,
+		"height": 1.7, "seconds": 4880.0, "look": "", "heading": 31.16, "pitch": 8.76, "fov": 58.0},
+	{"name": "Voltaire Falls", "body": "deimos", "latitude": -22.765879, "longitude": 82.234261,
+		"height": 233.0, "seconds": 2400.0, "look": "", "heading": 136.94, "pitch": -14.43, "fov": 58.0},
+	{"name": "Along the slide", "body": "deimos", "latitude": -18.518404, "longitude": 78.717918,
+		"height": 42.0, "seconds": 3200.0, "look": "", "heading": 122.56, "pitch": -0.82, "fov": 58.0},
+	{"name": "The Buried Crater", "body": "deimos", "latitude": -13.177669, "longitude": 7.30712,
+		"height": 288.0, "seconds": 4690.0, "look": "", "heading": -107.64, "pitch": -50.58, "fov": 58.0},
+	{"name": "Mars over the broken lip", "body": "deimos", "latitude": -18.371429, "longitude": 7.410517,
+		"height": 1.7, "seconds": 12940.0, "look": "", "heading": 19.88, "pitch": 22.44, "fov": 58.0},
+]
+
 ## The same seed at eye height. Shift + 0 for Phobos, Ctrl + 0 for Deimos.
 const OUTCROP_VIEWS: Array[Dictionary] = [
 	{"name": "Exposed block", "body": "phobos", "latitude": 8.28491, "longitude": 72.504395,
@@ -191,6 +211,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.ctrl_pressed and _has_mars_views and number >= 0 and number < DEIMOS_VIEWS.size():
 			go_to(DEIMOS_VIEWS[number])
 			return
+		if event.alt_pressed and _has_mars_views and number >= 0 and number < DEIMOS_SITES.size():
+			go_to(DEIMOS_SITES[number])
+			return
 		if number >= 0 and number < PLACES.size() and event.physical_keycode <= KEY_9:
 			go_to(PLACES[number])
 			return
@@ -283,6 +306,7 @@ func _describe() -> String:
 		keys += "\nCtrl + 1 Deimos   2 Ivory Plains   3 Swift   4 Voltaire   5–6 Overlook"
 		keys += "\nShift + 0 exposed rock   Ctrl + 0 buried rock"
 		keys += "\nCtrl + Shift + 1 Monolith   2–3 rockfalls   4–5 Chasm   6–7 Broken Shelf"
+		keys += "\nAlt + 1–2 Giant   3–4 Dark Islands   5–6 Voltaire Falls   7–8 Buried Crater"
 	return "%s   height %s   sun %.1f°   time x%s\n%s   , . time" % [
 		String(world.get_reference()).capitalize(), _length(height), world.get_sun_elevation(), String.num(world.time_warp, 0), keys]
 

@@ -82,6 +82,15 @@ func test_mars_moons_explorer_shortcuts() -> void:
 		check_near(world.get_height_above_ground(), site.height, 0.01, site.name)
 	event.shift_pressed = false
 	event.ctrl_pressed = false
+	event.alt_pressed = true
+	for i in explorer.DEIMOS_SITES.size():
+		event.physical_keycode = (KEY_1 + i) as Key
+		explorer._unhandled_input(event)
+		var site: Dictionary = explorer.DEIMOS_SITES[i]
+		check_equal(world.get_reference(), &"deimos", site.name)
+		check_near(world.get_current_longitude(), site.longitude, 0.00001, site.name)
+		check_near(world.get_height_above_ground(), site.height, 0.01, site.name)
+	event.alt_pressed = false
 	event.physical_keycode = KEY_1
 	explorer._unhandled_input(event)
 	check_equal(world.get_reference(), &"home", "plain 1 still goes to the beach")
@@ -103,7 +112,7 @@ func _stand(body: StringName, latitude: float, longitude: float) -> void:
 
 func test_outcrop_footing() -> void:
 	var explorer = scene.get_node("Explorer")
-	for place in explorer.OUTCROP_VIEWS + explorer.PHOBOS_SITES:
+	for place in explorer.OUTCROP_VIEWS + explorer.PHOBOS_SITES + explorer.DEIMOS_SITES:
 		if place.height != 1.7:
 			continue
 		await _stand(place.body, place.latitude, place.longitude)

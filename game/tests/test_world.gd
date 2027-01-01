@@ -550,6 +550,9 @@ func test_mars_moons_ground_map_and_collision() -> void:
 			sites.append_array([Vector2(30, 106), Vector2(9, 114), Vector2(21, 114),
 				Vector2(-23, 82), Vector2(-23, 96), Vector2(27, 137)])
 			sites.append_array([Vector2(5, 130), Vector2(5.2, 130.06), Vector2(5.578506, 131.018616)])
+			# Sleeping Giant, largest island, Voltaire trail, buried floor and broken lip.
+			sites.append_array([Vector2(29.6, 89.9), Vector2(24.1, 116.85), Vector2(-17.667, 78.1479),
+				Vector2(-20, 5), Vector2(-17.9224, 8.7126)])
 		for site: Vector2 in sites:
 			world.place(id, site.x, site.y, 4.0)
 			var label := "%s %s" % [id, site]
@@ -665,6 +668,55 @@ func test_phobos_landmarks() -> void:
 	for i in latitudes.size():
 		var depth := world.get_height_of(world.get_point(latitudes[i], 0)) - cuts[i]
 		check(depth > 50.0 and depth < 130.0, "claw %d depth %.1f m" % [i, depth])
+
+
+func test_deimos_burial() -> void:
+	world.place(&"deimos", 29.6, 89.9, 0)
+	var sites := [Vector2(29.6, 89.9), Vector2(24.1, 116.85), Vector2(-17.667, 78.1479),
+		Vector2(-20, 5), Vector2(30, 106), Vector2(9, 114), Vector2(-23, 82)]
+	# Check actual exposure, not the size of the mass including buried rock.
+	var first_profile := sites.size()
+	var axis := Vector3.RIGHT.rotated(Vector3.UP, deg_to_rad(78))
+	for metres in range(-140, 141, 5):
+		sites.append(world.get_place(axis * metres))
+	var first_rim := sites.size()
+	for i in 36:
+		var angle := TAU * i / 36.0
+		var span := rad_to_deg(178.0 / 2500.0)
+		sites.append(Vector2(-20 + span * sin(angle), 5 + span * cos(angle) / cos(deg_to_rad(20))))
+	var measure := func() -> PackedFloat64Array:
+		var heights := PackedFloat64Array()
+		for site: Vector2 in sites:
+			heights.append(world.get_height_of(world.get_point(site.x, site.y)))
+		return heights
+	var relief: PackedFloat64Array = measure.call()
+	var bare := HOME.duplicate(true) as IgnSystemDef
+	for body in bare.bodies:
+		if body.id == &"deimos":
+			for stamp in body.terrain.stamps:
+				if stamp.kind == 15 or stamp.resource_name == "The Buried Crater":
+					stamp.enabled = false
+	world.system = bare
+	world.place(&"deimos", 29.6, 89.9, 0)
+	var host: PackedFloat64Array = measure.call()
+	for i in sites.size():
+		relief[i] -= host[i]
+	var length := 0
+	for i in range(first_profile, first_rim):
+		if relief[i] > 1.0:
+			length += 5
+	check(length >= 150 and length <= 250, "elongated exposed ridge %d m" % length)
+	check(relief[0] > 20 and relief[0] < 40, "only the Giant's crown emerges")
+	check(relief[1] > 10 and relief[1] < 25, "island above dust")
+	check(relief[2] > 2 and relief[2] < 9, "small fragment on Voltaire")
+	check(relief[3] < -5 and relief[3] > -15, "shallow buried floor")
+	for i in [4, 5, 6]:
+		check_near(relief[i], 0.0, 0.002, "landing and both old crater centres unchanged")
+	var exposed := 0
+	for i in range(first_rim, sites.size()):
+		if relief[i] > 1.5:
+			exposed += 1
+	check(exposed >= 2 and exposed < 12, "only scattered pieces of lip: %d/36" % exposed)
 
 
 func test_deimos_landmarks() -> void:

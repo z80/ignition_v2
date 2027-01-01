@@ -2,7 +2,7 @@
 // xyz: unit direction. w: chord radius in body radii (+ deposit, - impact).
 uniform vec4 dust_marks[8];
 
-vec3 dust_surface(vec3 base, vec3 p, float steep, float grain) {
+vec3 dust_surface(vec3 base, vec3 p, float steep, float grain, float exposed) {
 	if (dust_marks[0].w == 0.0) {
 		return base;
 	}
@@ -22,6 +22,11 @@ vec3 dust_surface(vec3 base, vec3 p, float steep, float grain) {
 		if (mark.w > 0.0) {
 			// An irregular edge of drifted fines, not a painted circular boundary.
 			float cover = 1.0 - smoothstep(0.37, 1.18, u + 0.45 * (patch - 0.5) + 0.09 * grain);
+			// Fines collect at the foot and on level shoulders. Broken faces show through.
+			float face = smoothstep(0.02, 0.21, steep + 0.13 * grain + 0.13 * (patch - 0.5));
+			float bare = exposed * (0.55 + 0.45 * face);
+			cover *= 1.0 - bare;
+			result *= 1.0 - 0.64 * bare * (1.0 - smoothstep(1.15, 1.6, u));
 			result = mix(result, vec3(0.57, 0.48, 0.365) * (0.91 + 0.18 * patch + 0.15 * grain), 0.68 * cover);
 		} else {
 			// Correlate the slides along the fall line from rim to bed. Vary their

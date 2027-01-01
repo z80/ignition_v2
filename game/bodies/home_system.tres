@@ -1515,6 +1515,289 @@ weathering = 0.88
 burial = 0.67
 debris_density = 0.21
 
+[sub_resource type="IgnTerrainStamp" id="deimos_buried"]
+resource_name = "The Buried Crater"
+kind = 14
+latitude = -20.0
+longitude = 5.0
+size = 210.0
+height = 10.0
+roughness = 0.84
+seed = 872
+protected_site = true
+
+[sub_resource type="IgnTerrainStamp" id="deimos_giant"]
+resource_name = "The Sleeping Giant"
+kind = 15
+latitude = 29.6
+longitude = 89.9
+size = 112.0
+height = 104.0
+turn = 78.0
+seed = 832
+breadth = 0.36
+burial = 0.68
+weathering = 0.76
+fracture = 0.42
+debris_density = 0.055
+roughness = 0.75
+
+[sub_resource type="IgnTerrainStamp" id="deimos_islet"]
+resource_name = "Dark Islands • main"
+kind = 15
+latitude = 24.1
+longitude = 116.85
+size = 44.0
+height = 48.0
+turn = -51.0
+seed = 843
+breadth = 0.57
+burial = 0.58
+weathering = 0.67
+fracture = 0.46
+debris_density = 0.09
+roughness = 0.63
+
+[sub_resource type="IgnTerrainStamp" id="deimos_shoal"]
+resource_name = "Dark Islands • shoal"
+kind = 15
+latitude = 27.22
+longitude = 119.0
+size = 32.0
+height = 27.0
+turn = 71.0
+seed = 848
+breadth = 0.36
+burial = 0.62
+weathering = 0.85
+fracture = 0.23
+debris_density = 0.06
+roughness = 0.45
+
+[sub_resource type="IgnTerrainStamp" id="deimos_cape"]
+resource_name = "Dark Islands • cape"
+kind = 15
+latitude = 22.42
+longitude = 113.47
+size = 18.0
+height = 19.0
+turn = -9.0
+seed = 852
+breadth = 0.79
+burial = 0.68
+weathering = 0.68
+fracture = 0.36
+debris_density = 0.12
+roughness = 0.58
+
+[sub_resource type="IgnTerrainStamp" id="deimos_reef"]
+resource_name = "Dark Islands • reef"
+kind = 15
+latitude = 19.5
+longitude = 116.1
+size = 28.0
+height = 24.0
+turn = 32.0
+seed = 855
+breadth = 0.47
+burial = 0.73
+weathering = 0.79
+fracture = 0.25
+debris_density = 0.05
+roughness = 0.63
+
+[sub_resource type="IgnTerrainStamp" id="deimos_fall_1"]
+resource_name = "Voltaire Falls • fragment 1"
+kind = 15
+latitude = -16.7414
+longitude = 77.3103
+size = 13.0
+height = 15.0
+turn = -22.0
+seed = 861
+breadth = 0.57
+burial = 0.48
+weathering = 0.47
+fracture = 0.61
+debris_density = 0.87
+roughness = 0.61
+
+[sub_resource type="IgnTerrainStamp" id="deimos_fall_2"]
+resource_name = "Voltaire Falls • fragment 2"
+kind = 15
+latitude = -17.667
+longitude = 78.1479
+size = 8.0
+height = 10.0
+turn = 53.0
+seed = 862
+breadth = 0.68
+burial = 0.54
+weathering = 0.47
+fracture = 0.61
+debris_density = 0.87
+roughness = 0.61
+
+[sub_resource type="IgnTerrainStamp" id="deimos_fall_3"]
+resource_name = "Voltaire Falls • fragment 3"
+kind = 15
+latitude = -18.9759
+longitude = 78.7861
+size = 10.0
+height = 13.0
+turn = 87.0
+seed = 863
+breadth = 0.79
+burial = 0.6
+weathering = 0.47
+fracture = 0.61
+debris_density = 0.87
+roughness = 0.61
+
+[sub_resource type="IgnTerrainStamp" id="deimos_fall_4"]
+resource_name = "Voltaire Falls • fragment 4"
+kind = 15
+latitude = -19.459
+longitude = 79.2805
+size = 4.0
+height = 5.0
+turn = 18.0
+seed = 864
+breadth = 0.57
+burial = 0.48
+weathering = 0.47
+fracture = 0.61
+debris_density = 0.87
+roughness = 0.61
+
+[sub_resource type="IgnTerrainStamp" id="deimos_fall_5"]
+resource_name = "Voltaire Falls • fragment 5"
+kind = 15
+latitude = -18.683
+longitude = 74.7048
+size = 8.0
+height = 9.0
+turn = -41.0
+seed = 865
+breadth = 0.68
+burial = 0.54
+weathering = 0.47
+fracture = 0.61
+debris_density = 0.87
+roughness = 0.61
+
+[sub_resource type="IgnTerrainStamp" id="deimos_fall_6"]
+resource_name = "Voltaire Falls • fragment 6"
+kind = 15
+latitude = -19.453
+longitude = 75.565
+size = 11.0
+height = 13.0
+turn = 16.0
+seed = 866
+breadth = 0.79
+burial = 0.6
+weathering = 0.47
+fracture = 0.61
+debris_density = 0.87
+roughness = 0.61
+
+[sub_resource type="IgnTerrainStamp" id="deimos_fall_7"]
+resource_name = "Voltaire Falls • fragment 7"
+kind = 15
+latitude = -19.62
+longitude = 76.5823
+size = 6.0
+height = 8.0
+turn = 120.0
+seed = 867
+breadth = 0.57
+burial = 0.48
+weathering = 0.47
+fracture = 0.61
+debris_density = 0.87
+roughness = 0.61
+
+[sub_resource type="IgnTerrainStamp" id="deimos_fall_8"]
+resource_name = "Voltaire Falls • fragment 8"
+kind = 15
+latitude = -17.8213
+longitude = 78.7557
+size = 3.0
+height = 3.0
+turn = 11.0
+seed = 868
+breadth = 0.76
+burial = 0.45
+weathering = 0.54
+fracture = 0.53
+debris_density = 0.72
+roughness = 0.47
+
+[sub_resource type="IgnTerrainStamp" id="deimos_fall_9"]
+resource_name = "Voltaire Falls • fragment 9"
+kind = 15
+latitude = -19.9104
+longitude = 76.0398
+size = 4.0
+height = 5.0
+turn = -65.0
+seed = 869
+breadth = 0.61
+burial = 0.52
+weathering = 0.42
+fracture = 0.47
+debris_density = 0.95
+roughness = 0.63
+
+[sub_resource type="IgnTerrainStamp" id="deimos_relic_1"]
+resource_name = "Buried Crater • remnant 1"
+kind = 15
+latitude = -17.9224
+longitude = 8.7126
+size = 57.0
+height = 22.0
+turn = 119.0
+seed = 873
+breadth = 0.29
+burial = 0.73
+weathering = 0.91
+fracture = 0.22
+debris_density = 0.04
+roughness = 0.56
+
+[sub_resource type="IgnTerrainStamp" id="deimos_relic_2"]
+resource_name = "Buried Crater • remnant 2"
+kind = 15
+latitude = -16.1344
+longitude = 5.9278
+size = 23.0
+height = 14.0
+turn = -6.0
+seed = 874
+breadth = 0.34
+burial = 0.73
+weathering = 0.91
+fracture = 0.22
+debris_density = 0.04
+roughness = 0.56
+
+[sub_resource type="IgnTerrainStamp" id="deimos_relic_3"]
+resource_name = "Buried Crater • remnant 3"
+kind = 15
+latitude = -21.8927
+longitude = 1.0748
+size = 41.0
+height = 20.0
+turn = 125.0
+seed = 875
+breadth = 0.39
+burial = 0.73
+weathering = 0.91
+fracture = 0.22
+debris_density = 0.04
+roughness = 0.56
+
 [sub_resource type="IgnTerrainDef" id="deimos_terrain"]
 rock_reserves = PackedVector3Array(30, 106, 265, 34, 113, 235, 38, 120, 235, 41, 127, 235, 41, 133, 235, 41, 138, 235, 34, 138, 235, 27, 137, 235)
 shape_axes_m = Vector3(3120, 2190, 2600)
@@ -1523,7 +1806,7 @@ shape_distortion_m = 245.0
 shape_seed = 231
 shape_faces = PackedVector4Array(23, 106, 2210, 710, -14, 10, 2150, 650, 0, -119, 2520, 660, -64, 160, 2000, 530)
 layers = Array[IgnTerrainLayer]([SubResource("deimos_hills"), SubResource("deimos_dust")])
-stamps = Array[IgnTerrainStamp]([SubResource("ivory_plains"), SubResource("ivory_landing"), SubResource("swift"), SubResource("voltaire"), SubResource("ivory_overlook"), SubResource("deimos_outcrop")])
+stamps = Array[IgnTerrainStamp]([SubResource("ivory_plains"), SubResource("ivory_landing"), SubResource("swift"), SubResource("voltaire"), SubResource("ivory_overlook"), SubResource("deimos_outcrop"), SubResource("deimos_buried"), SubResource("deimos_giant"), SubResource("deimos_islet"), SubResource("deimos_shoal"), SubResource("deimos_cape"), SubResource("deimos_reef"), SubResource("deimos_fall_1"), SubResource("deimos_fall_2"), SubResource("deimos_fall_3"), SubResource("deimos_fall_4"), SubResource("deimos_fall_5"), SubResource("deimos_fall_6"), SubResource("deimos_fall_7"), SubResource("deimos_fall_8"), SubResource("deimos_fall_9"), SubResource("deimos_relic_1"), SubResource("deimos_relic_2"), SubResource("deimos_relic_3")])
 scatters = Array[IgnTerrainScatter]([SubResource("deimos_craters")])
 things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_pebbles"), ExtResource("rock_fragments")])
 ground_color = Color(0.49, 0.439, 0.389, 1)

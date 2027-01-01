@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 74**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 75**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -927,7 +927,7 @@ Before shipping changed terrain, check saved landed craft and engine craters at 
 
 #### Phobos and Deimos
 
-**P1–P4 and P5.1–P5.2 implemented · P5.3–P7 proposed. Next: P5.3 — Deimos: burial and dust accumulation.** Work on the small Solar System first. Leave the real-size system unchanged and keep testing it. Build both moons together, then develop Phobos first. The aim is to recognise each moon by its outline from orbit and to find a reason to explore it after landing. Exaggerate what makes it distinctive, not every detail.
+**P1–P4 and P5.1–P5.3 implemented · P5.4–P7 proposed. Next: P5.4 — Visual and gameplay review.** Work on the small Solar System first. Leave the real-size system unchanged and keep testing it. Build both moons together, then develop Phobos first. The aim is to recognise each moon by its outline from orbit and to find a reason to explore it after landing. Exaggerate what makes it distinctive, not every detail.
 
 **P1 values and P2 shape targets.** Keep the approximate relative sizes and orbital distances, but enlarge both moons to make room for landscapes and give them enough gravity for encounters. The dimensions are full extents, not semi-axes. Periods, escape speeds and spheres of influence are estimates from the current game model, not flight tests. Recalculate them if the inputs change.
 
@@ -1087,10 +1087,25 @@ At **Ctrl + Shift + 7**, release the modifiers, press **Enter** and walk straigh
 
 ###### P5.3 — Deimos: burial and dust accumulation
 
-- [ ] **The Sleeping Giant (priority).** Try an elongated, weathered mass 150–250 m long with only 20–40 m showing above the dust. Soften its contact with the ground. Do not sculpt a recognisable figure.
-- [ ] **The Dark Islands.** Let a few uneven dark outcrops emerge through pale deposits near the edge of the Ivory Plains. Keep the landing area open and the outcrops widely separated.
-- [ ] **Voltaire Falls.** Add sparse trails of fragments beneath the steeper sections of Voltaire’s existing bright slides. Leave most of the slopes bare so the streaks remain visible.
-- [ ] **The Buried Crater.** Try an almost erased depression away from the plains. Only disconnected rim fragments should betray it. Drop it if it reads as a second Swift.
+- [x] **The Sleeping Giant.** A weathered ridge on the western approach to the Ivory Plains. Its 224 m full length includes two buried ends. The exposed ridge is about 185 m long at the 1 m contour, with 29.5 m showing at the centre and a peak of 31.4 m along the sampled axis. The low end fades into the slope.
+- [x] **The Dark Islands.** Four outcrops on the eastern and southeastern margins of the plains. Their centres rise 4.4–18.5 m above the dust. The first pass buried their colour as well as their bases. The surface shader now lets exposed rock show through a pale deposit, with more dust on level shoulders than on steep faces. The landing area stays open.
+- [x] **Voltaire Falls.** Two sparse trails of nine solid fragments in total beneath the bright slides on the northwest wall. The trails follow the existing streaks, roughly 126° and 150° counterclockwise from local east. Rock rises 1.6–7.7 m at the fragment centres. The rays and the crater profile outside the fragments are unchanged.
+- [x] **The Buried Crater.** An infilled depression 420 m across away from the plains. The bed is only 10 m below the original centre. Three disconnected pieces of the lip emerge; low-angle light reveals the depression without a second dark crescent like Swift’s.
+
+**P5.3 review — small system only.** Swift and Voltaire still dominate the orbital view. All four new sites go forward to P5.4. Explorer shortcuts are paired: a wider view followed by a closer one. The coordinates below are formation anchors, not camera positions or new navigation markers.
+
+| Explorer | Formation | Site or anchor (latitude, longitude) | Seeds |
+|---|---|---|---|
+| Alt + 1, 2 | Sleeping Giant | 29.6° N, 89.9° E | 832 |
+| Alt + 3, 4 | Dark Islands | 24.1° N, 116.85° E (largest) | 843, 848, 852, 855 |
+| Alt + 5, 6 | Voltaire Falls | 17.67° S, 78.15° E; 19.45° S, 75.57° E | 861–869 |
+| Alt + 7, 8 | Buried Crater | 20° S, 5° E | basin 872, lip 873–875 |
+
+![Deimos: the Sleeping Giant, Dark Islands, Voltaire Falls and Buried Crater, each from two distances](docs/images/deimos-p53.jpg)
+
+**Checks.** All 18 focused Godot tests passed (520 checks). The placement system accepted all 17 new outcrops. Map heights, ground rays and Jolt collision agreed at samples on all four sites. The walker stood at the three new eye-height views. Both moon touchdown tests and the northern climb samples passed. Continuous traverses and jetpack clearance remain for P5.4.
+
+**Repeat.** Run `tools/review_deimos.gd` in Forward+ at 1280 × 720 with a fresh sheet name followed by `sites` after `--`. Omit `sites` for the original P4 views.
 
 ###### P5.4 — Visual and gameplay review
 

@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --path game --windowed --resolution 1280x720 --audio-driver Dummy --script ../tools/review_deimos.gd -- deimos-p4
-## Append `palettes`, `lookouts` or `pair` after a fresh sheet name, or use `-- survey` headless.
+## Append `sites`, `palettes`, `lookouts` or `pair` after a fresh sheet name, or use `-- survey` headless.
 
 const TILE := Vector2i(960, 540)
 var sheet: Image
@@ -138,7 +138,8 @@ func _run() -> void:
 		quit(1)
 		return
 	var mode := args[1] if args.size() > 1 else "views"
-	sheet = Image.create_empty(TILE.x * 2, TILE.y * 3, false, Image.FORMAT_RGB8)
+	var rows := 4 if mode == "sites" else 3
+	sheet = Image.create_empty(TILE.x * 2, TILE.y * rows, false, Image.FORMAT_RGB8)
 	if mode == "palettes":
 		for row in 3:
 			var scene := _scene(row)
@@ -150,7 +151,7 @@ func _run() -> void:
 	else:
 		var scene := _scene(1)
 		var explorer = scene.get_node("Explorer")
-		var views: Array = explorer.DEIMOS_VIEWS
+		var views: Array = explorer.DEIMOS_SITES if mode == "sites" else explorer.DEIMOS_VIEWS
 		if mode == "pair":
 			var first: Dictionary = explorer.MARS_VIEWS[5]
 			var second: Dictionary = views[0].duplicate()

@@ -183,7 +183,7 @@ void fragment() {
 		m.slope = mix(m.slope, other_one.slope, t);
 	}
 	surface *= (0.85 + 0.3 * close) * (1.0 + 0.4 * grain);
-	surface = dust_surface(surface, p, steep, grain);
+	surface = dust_surface(surface, p, steep, grain, cave.x);
 	if (tilled > 0.0) {
 		// Furrows and rows. They repeat together with the pattern.
 		float rows = sin(TAU * dot(pattern, vec3(1229.0, 614.0, 1638.0) / 4096.0)) * smoothstep(0.9, 0.2, pixel);
