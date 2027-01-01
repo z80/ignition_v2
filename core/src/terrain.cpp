@@ -328,6 +328,44 @@ std::optional<SettlementPlane> Terrain::survey_settlement(const Vec3 &direction,
 	return SettlementPlane::fit(heights, patch_radius, water_level);
 }
 
+double ResidentialCluster::reference_height(const Village::Point &local) const {
+	const double c = std::cos(turn), s = std::sin(turn);
+	return plane.height(c * local.x - s * local.y, s * local.x + c * local.y);
+}
+
+double ResidentialCluster::smoothing_at(const Village::Point &local) const {
+	const double distance = std::hypot(local.x, local.y);
+	return smoothing * smooth(plan.built + blend_width, plan.built, distance);
+}
+
+std::optional<ResidentialCluster> Terrain::plan_cluster(const Vec3 &direction, double residential_radius, int homes,
+		bool central, uint32_t seed, std::optional<double> turn) const {
+	if (turn && !std::isfinite(*turn)) {
+		return std::nullopt;
+	}
+	const auto plane = survey_settlement(direction, residential_radius);
+	if (!plane) {
+		return std::nullopt;
+	}
+	auto plan = plan_neighbourhood(homes, residential_radius, central, seed);
+	if (!plan) {
+		return std::nullopt;
+	}
+	ResidentialCluster cluster;
+	cluster.centre = direction.normalized();
+	cluster.central = central;
+	cluster.plane = *plane;
+	// Prefer the contour. On flat terrain there is no preferred direction.
+	const double contour = plane->grade() > 1e-12 ? std::atan2(-plane->east_grade, plane->north_grade) : 0.0;
+	cluster.turn = turn.value_or(contour);
+	cluster.blend_width = std::clamp(0.15 * residential_radius, 6.0, 20.0);
+	// Provisional patch smoothing only. Keep terraces local on steep ground.
+	static constexpr double strengths[] = { 0.10, 0.35, 0.45, 0.25, 0.15, 0.0 };
+	cluster.smoothing = strengths[plane->treatment()];
+	cluster.plan = std::move(*plan);
+	return cluster;
+}
+
 Terrain::Region::Placed Terrain::prepare(const TerrainStamp &stamp) const {
 	Region::Placed out;
 	out.stamp = stamp;

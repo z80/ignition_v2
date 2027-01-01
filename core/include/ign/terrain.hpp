@@ -128,6 +128,18 @@ struct SettlementPlane {
 	Treatment treatment(const Limits &limits = default_limits) const;
 };
 
+// A local layout proposal. Terrain fitting and connections to other clusters come later.
+struct ResidentialCluster {
+	Vec3 centre; // Unit direction on the planet.
+	SettlementPlane plane;
+	double turn = 0.0; // Radians from east towards north along the main street.
+	double smoothing = 0.0, blend_width = 0.0; // Strength [0,1], then outer transition in metres.
+	bool central = false;
+	Village plan; // plan.built is the residential radius in metres.
+	double reference_height(const Village::Point &local) const;
+	double smoothing_at(const Village::Point &local) const;
+};
+
 class Terrain {
 public:
 	double radius = 200000.0;
@@ -221,6 +233,8 @@ public:
 	double layers_height(const Vec3 &direction, double detail) const;
 	// Uses the natural layers only, even after finish(). No dependence on stamp order or LOD.
 	std::optional<SettlementPlane> survey_settlement(const Vec3 &direction, double patch_radius, double water_level = 0.0) const;
+	std::optional<ResidentialCluster> plan_cluster(const Vec3 &direction, double residential_radius, int homes,
+			bool central, uint32_t seed, std::optional<double> turn = std::nullopt) const;
 
 private:
 	struct Segment {

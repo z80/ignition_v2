@@ -426,6 +426,97 @@ Village plan_village(double size, uint32_t seed) {
 	return out;
 }
 
+std::optional<Village> plan_neighbourhood(int homes, double residential_radius, bool central, uint32_t seed) {
+	if (homes < 1 || homes > 150 || !std::isfinite(residential_radius) || residential_radius < 20.0) {
+		return std::nullopt;
+	}
+	Village plan;
+	plan.size = plan.built = residential_radius;
+	plan.square = central ? 7.5 : 0.0;
+	Random random(hash3(2, 2, 17, seed));
+	const auto put = [&](int kind, Point at, double angle) {
+		plan.things.push_back({ at, angle, kind, hash3(static_cast<int>(plan.things.size()), kind, 41, seed) });
+	};
+	if (central) {
+		put(Thing::Well, {}, 0.0);
+		put(Thing::Bench, { 4.8, 4.8 }, pi * 0.25);
+		put(Thing::Bench, { -4.8, -4.8 }, -pi * 0.75);
+	}
+	// Two rows per contour lane. Leave a central cross street and space between back gardens.
+	constexpr double pitch = 15.0, separation = 36.0;
+	const int wanted = homes + (central ? 1 : 0);
+	std::vector<Village::Way> doors;
+	std::vector<Point> junctions;
+	for (int row = 0; static_cast<int>(doors.size()) < wanted; ++row) {
+		const double y = ((row + 1) / 2) * separation * (row % 2 ? 1 : -1);
+		if (std::abs(y) + 2.0 >= residential_radius) {
+			return std::nullopt;
+		}
+		Village::Way lane;
+		lane.half_width = row == 0 ? 1.9 : 1.4;
+		const double reach = std::sqrt(residential_radius * residential_radius - y * y);
+		lane.points = { { -reach, y }, { reach, y } };
+		if (central && row == 0) {
+			lane.points.insert(lane.points.end(), { { -6, 0 }, { 0, 5 }, { 6, 0 } });
+		} else {
+			lane.points.push_back({ 0, y });
+		}
+		const size_t before = doors.size();
+		for (double distance = 15.0; distance < reach && static_cast<int>(doors.size()) < wanted; distance += pitch) {
+			const int phase = static_cast<int>(4 * random.next());
+			for (int k = 0; k < 4 && static_cast<int>(doors.size()) < wanted; ++k) {
+				const int slot = (k + phase) % 4;
+				const double x = (slot & 1 ? -1.0 : 1.0) * distance;
+				const double side = (slot == 0 || slot == 3) ? 1.0 : -1.0;
+				House h;
+				h.kind = central && doors.empty() ? House::Shop : static_cast<int>(4 * random.next());
+				h.half_x = sizes[h.kind].half_x;
+				h.half_y = sizes[h.kind].half_y;
+				const double setback = mix(5.2, 6.8, random.next());
+				h.at = { x, y + side * (setback + h.half_y) };
+				h.turn = side > 0.0 ? 0.0 : pi;
+				if (std::hypot(distance + h.half_x, std::abs(h.at.y) + h.half_y) > residential_radius) {
+					continue;
+				}
+				h.seed = hash3(row, static_cast<int>(distance), slot, seed);
+				plan.houses.push_back(h);
+				doors.push_back({ { { x, y + side * setback }, { x, y } }, 0.6 });
+				lane.points.push_back({ x, y });
+				put(Thing::Bush, { x + 2.5, y + side * (setback - 1.0) }, h.turn);
+				if (side > 0.0) {
+					put(Thing::Lamp, { x - 2.7, y + 2.8 }, 0.0);
+				}
+			}
+		}
+		if (before == doors.size()) {
+			return std::nullopt;
+		}
+		// Every junction, including the foot of a door path, is an explicit shared vertex.
+		std::sort(lane.points.begin(), lane.points.end(), [](Point a, Point b) { return a.x < b.x; });
+		lane.points.erase(std::unique(lane.points.begin(), lane.points.end(), [](Point a, Point b) { return a.x == b.x; }), lane.points.end());
+		plan.ways.push_back(std::move(lane));
+		if (central && row == 0) {
+			plan.ways.push_back({ { { -6, 0 }, { 0, -5 }, { 6, 0 } }, 1.4 });
+		} else {
+			junctions.push_back({ 0, y });
+		}
+	}
+	for (double side : { -1.0, 1.0 }) {
+		Village::Way link;
+		link.points.push_back({ 0, central ? side * 5.0 : 0.0 });
+		for (const Point &point : junctions) {
+			if (point.y * side > 0.0) {
+				link.points.push_back(point);
+			}
+		}
+		if (link.points.size() > 1) {
+			plan.ways.push_back(std::move(link));
+		}
+	}
+	plan.ways.insert(plan.ways.end(), doors.begin(), doors.end());
+	return plan;
+}
+
 double Works::size_of(int kind) {
 	constexpr double sizes_of_works[] = { 120.0, 190.0, 210.0, 450.0 };
 	return sizes_of_works[std::clamp(kind, 0, 3)];

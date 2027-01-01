@@ -432,8 +432,7 @@ Array IgnTerrainDef::get_works(double radius_km) const {
 	return out;
 }
 
-Dictionary IgnTerrainDef::get_village_plan(double size, int64_t seed) {
-	const ign::Village plan = ign::plan_village(size, static_cast<uint32_t>(seed));
+static Dictionary village_dictionary(const ign::Village &plan) {
 	// The street is x, up is y, therefore left of the street is -z.
 	const auto place = [](const ign::Village::Point &p) { return Vector2(static_cast<real_t>(p.x), static_cast<real_t>(-p.y)); };
 	Dictionary out;
@@ -470,6 +469,49 @@ Dictionary IgnTerrainDef::get_village_plan(double size, int64_t seed) {
 	return out;
 }
 
+Dictionary IgnTerrainDef::get_village_plan(double size, int64_t seed) {
+	return village_dictionary(ign::plan_village(size, static_cast<uint32_t>(seed)));
+}
+
+Dictionary IgnTerrainDef::plan_cluster(double radius_km, double latitude, double longitude, double residential_radius_m,
+		int homes, bool central, int64_t seed, const Variant &turn_degrees) const {
+	if (!std::isfinite(latitude) || std::abs(latitude) > 90.0 || !std::isfinite(longitude)) {
+		return {};
+	}
+	std::optional<double> turn;
+	if (turn_degrees.get_type() != Variant::NIL) {
+		if (turn_degrees.get_type() != Variant::FLOAT && turn_degrees.get_type() != Variant::INT) {
+			return {};
+		}
+		turn = static_cast<double>(turn_degrees) * degree;
+	}
+	const double lat = latitude * degree, lon = longitude * degree;
+	const ign::Vec3 up(std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon));
+	const auto cluster = natural_layers(radius_km * 1000.0).plan_cluster(up, residential_radius_m, homes, central, static_cast<uint32_t>(seed), turn);
+	if (!cluster) {
+		return {};
+	}
+	Dictionary out = village_dictionary(cluster->plan);
+	out["latitude"] = latitude;
+	out["longitude"] = longitude;
+	out["central"] = central;
+	out["homes"] = homes;
+	out["turn_degrees"] = cluster->turn / degree;
+	out["elevation_m"] = cluster->plane.elevation;
+	out["east_grade"] = cluster->plane.east_grade;
+	out["north_grade"] = cluster->plane.north_grade;
+	out["dry_clearance_m"] = cluster->plane.dry_clearance;
+	out["smoothing"] = cluster->smoothing;
+	out["blend_width_m"] = cluster->blend_width;
+	out["street_count"] = static_cast<int>(cluster->plan.ways.size() - cluster->plan.houses.size());
+	PackedFloat64Array widths;
+	for (const auto &way : cluster->plan.ways) {
+		widths.push_back(way.half_width);
+	}
+	out["way_half_widths"] = widths;
+	return out;
+}
+
 void IgnTerrainDef::_bind_methods() {
 	const auto list = [](const char *name, const char *type) {
 		return PropertyInfo(Variant::ARRAY, name, PROPERTY_HINT_ARRAY_TYPE, vformat("%d/%d:%s", Variant::OBJECT, PROPERTY_HINT_RESOURCE_TYPE, type));
@@ -493,6 +535,8 @@ void IgnTerrainDef::_bind_methods() {
 			&IgnTerrainDef::survey_settlement, DEFVAL(0.0));
 	ClassDB::bind_method(D_METHOD("get_works", "radius_km"), &IgnTerrainDef::get_works);
 	ClassDB::bind_static_method("IgnTerrainDef", D_METHOD("get_village_plan", "size", "seed"), &IgnTerrainDef::get_village_plan);
+	ClassDB::bind_method(D_METHOD("plan_cluster", "radius_km", "latitude", "longitude", "residential_radius_m", "homes", "central", "seed", "turn_degrees"),
+			&IgnTerrainDef::plan_cluster, DEFVAL(Variant()));
 	ClassDB::bind_method(D_METHOD("set_things", "things"), &IgnTerrainDef::set_things);
 	ClassDB::bind_method(D_METHOD("get_things"), &IgnTerrainDef::get_things);
 	ADD_PROPERTY(list("things", "IgnSurfaceRule"), "set_things", "get_things");

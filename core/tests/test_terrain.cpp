@@ -800,6 +800,78 @@ TEST_CASE("settlement sampling uses radial layer heights and ignores village ear
 	CHECK(after.dry_clearance == before.dry_clearance);
 }
 
+TEST_CASE("residential clusters keep one centre and independent local planes") {
+	Terrain terrain;
+	TerrainLayer hill;
+	hill.shape = TerrainLayer::Shape::Level;
+	hill.height = 120.0;
+	hill.mask.axis = { 0, 0, -1 };
+	hill.mask.outside = 0.0;
+	hill.mask.inner_cos = 0.004;
+	hill.mask.outer_cos = -0.004;
+	terrain.layers.push_back(hill);
+	const auto main = terrain.plan_cluster({ 1, 0, 0 }, 60, 8, true, 21).value();
+	const auto next = terrain.plan_cluster({ 1, 0, -0.002 }, 60, 8, false, 22, 0.0).value();
+	CHECK(main.central);
+	CHECK_FALSE(next.central);
+	CHECK(main.plan.square > 0.0);
+	CHECK(next.plan.square == 0.0);
+	CHECK(next.reference_height({}) > main.reference_height({}) + 30);
+	CHECK(main.reference_height({ 30, 0 }) == doctest::Approx(main.plane.elevation));
+	CHECK(next.reference_height({ 30, 0 }) > next.plane.elevation);
+	CHECK(main.smoothing_at({}) > 0.0);
+	CHECK(main.smoothing_at({ 60 + main.blend_width / 2, 0 }) == doctest::Approx(main.smoothing / 2));
+	CHECK(main.smoothing_at({ 60 + main.blend_width, 0 }) == 0.0);
+	CHECK_FALSE(terrain.plan_cluster({ 1, 0, 0 }, 25, 30, true, 21).has_value());
+	CHECK_FALSE(terrain.plan_cluster({ 1, 0, 0 }, 60, 0, true, 21).has_value());
+}
+
+TEST_CASE("residential cluster streets reach every door and lots fit their radius") {
+	using Node = std::pair<double, double>;
+	for (uint32_t seed = 0; seed < 12; ++seed) {
+		for (bool central : { false, true }) {
+			for (int homes : { 5, 8, 10, 17, 28, 44 }) {
+				const double radius = homes <= 8 ? 40 : homes <= 10 ? 55 : homes <= 28 ? 80 : 110;
+				const auto made = plan_neighbourhood(homes, radius, central, seed);
+				REQUIRE(made.has_value());
+				const Village &plan = *made;
+				CHECK(std::count_if(plan.things.begin(), plan.things.end(), [](const auto &t) { return t.kind == Village::Thing::Well; }) == int(central));
+				CHECK(std::count_if(plan.houses.begin(), plan.houses.end(), [](const auto &h) { return h.kind <= Village::House::Corner; }) == homes);
+				std::map<Node, std::vector<Node>> links;
+				for (const auto &way : plan.ways) {
+					for (size_t i = 1; i < way.points.size(); ++i) {
+						const auto a = way.points[i - 1], b = way.points[i];
+						links[{ a.x, a.y }].push_back({ b.x, b.y });
+						links[{ b.x, b.y }].push_back({ a.x, a.y });
+					}
+				}
+				std::set<Node> seen;
+				std::vector<Node> pending{ links.begin()->first };
+				while (!pending.empty()) {
+					const auto at = pending.back();
+					pending.pop_back();
+					if (seen.insert(at).second) {
+						pending.insert(pending.end(), links.at(at).begin(), links.at(at).end());
+					}
+				}
+				CHECK(seen.size() == links.size());
+				for (size_t i = 0; i < plan.houses.size(); ++i) {
+					const auto &h = plan.houses[i];
+					const auto &door = plan.ways[plan.ways.size() - plan.houses.size() + i].points.front();
+					CHECK(door.x == h.at.x);
+					CHECK(door.y == doctest::Approx(h.at.y - h.half_y * std::cos(h.turn)));
+					CHECK(std::hypot(std::abs(h.at.x) + h.half_x, std::abs(h.at.y) + h.half_y) <= radius);
+					for (size_t j = 0; j < i; ++j) {
+						const auto &other = plan.houses[j];
+						CHECK((std::abs(h.at.x - other.at.x) >= h.half_x + other.half_x + 3.0 ||
+								std::abs(h.at.y - other.at.y) >= h.half_y + other.half_y + 3.0));
+					}
+				}
+			}
+		}
+	}
+}
+
 TEST_CASE("village placement scales requests before rounding and caps each size separately") {
 	TerrainScatter rule;
 	rule.kind = TerrainStamp::Kind::Village;

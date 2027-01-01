@@ -149,6 +149,37 @@ func test_settlement_survey() -> void:
 	check(terrain.survey_settlement(home.radius_km, 0.0, 0.0, 0.0).is_empty(), "invalid radius")
 
 
+func test_residential_clusters() -> void:
+	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
+	var terrain := home.terrain
+	var km := home.radius_km
+	var main := terrain.plan_cluster(km, MIDDLE.x, MIDDLE.y, 80.0, 28, true, 114)
+	var satellite := terrain.plan_cluster(km, MIDDLE.x + 0.06, MIDDLE.y, 60.0, 12, false, 115, 35.0)
+	var hamlet := terrain.plan_cluster(km, 6.45583, -176.5659, 40.0, 8, true, 16)
+	check(not main.is_empty() and not satellite.is_empty() and not hamlet.is_empty(), "all requested plans fit")
+	if main.is_empty() or satellite.is_empty() or hamlet.is_empty():
+		return
+	for cluster: Dictionary in [main, satellite, hamlet]:
+		var survey := terrain.survey_settlement(km, cluster.latitude, cluster.longitude, cluster.built)
+		check_equal(cluster.elevation_m, survey.elevation_m, "cluster uses its own local plane")
+		var wells: Array = cluster.things.filter(func(item: Dictionary) -> bool: return item.kind == 2)
+		check_equal(wells.size(), 1 if cluster.central else 0, "only central clusters have wells")
+		check_equal(cluster.square > 0.0, cluster.central, "only central clusters have squares")
+		var homes: Array = cluster.houses.filter(func(item: Dictionary) -> bool: return item.kind < 4)
+		check_equal(homes.size(), cluster.homes, "shop excluded from housing target")
+		check_equal(cluster.way_half_widths.size(), cluster.ways.size(), "one width per route")
+		check_equal(cluster.ways.size() - cluster.street_count, cluster.houses.size(), "one path per door")
+		for i in cluster.houses.size():
+			var house: Dictionary = cluster.houses[i]
+			var door: Vector2 = house.at + Vector2(0, house.half.y).rotated(-house.turn)
+			var path: PackedVector2Array = cluster.ways[cluster.street_count + i]
+			check(door.is_equal_approx(path[0]), "Godot door matches path start")
+	check_equal(main, terrain.plan_cluster(km, MIDDLE.x, MIDDLE.y, 80.0, 28, true, 114), "repeatable proposal")
+	check_near(satellite.turn_degrees, 35.0, 0.00001, "explicit orientation")
+	check(not is_equal_approx(main.elevation_m, satellite.elevation_m), "independent elevations")
+	check(terrain.plan_cluster(km, MIDDLE.x, MIDDLE.y, 25.0, 28, true, 114).is_empty(), "no partial result for an undersized patch")
+
+
 func test_settlement_density() -> void:
 	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
 	var terrain := home.terrain.duplicate() as IgnTerrainDef

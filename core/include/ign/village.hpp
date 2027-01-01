@@ -77,6 +77,10 @@ struct Village {
 
 Village plan_village(double size, uint32_t seed);
 
+// One local neighbourhood in street coordinates. Streets precede the individual door paths.
+// The returned plan includes any shop in addition to the exact requested home count.
+std::optional<Village> plan_neighbourhood(int homes, double residential_radius, bool central, uint32_t seed);
+
 // Industry beside a village. As above: x points to the entrance, where the road arrives.
 struct Works {
 	enum Kind { Factory, Solar, Nuclear, Wind };
