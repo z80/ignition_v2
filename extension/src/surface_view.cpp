@@ -74,7 +74,7 @@ void SurfaceView::hide() {
 	clear();
 }
 
-void SurfaceView::set_rules(const TypedArray<IgnSurfaceRule> &defs, std::shared_ptr<const ign::Terrain> terrain_, double far) {
+void SurfaceView::set_rules(const TypedArray<IgnSurfaceRule> &defs, std::shared_ptr<const ign::Terrain> terrain_, double far, HullCache &hulls) {
 	const Dictionary kept = get_changes();
 	std::vector<Rule> made;
 	for (int i = 0; i < defs.size(); ++i) {
@@ -102,8 +102,18 @@ void SurfaceView::set_rules(const TypedArray<IgnSurfaceRule> &defs, std::shared_
 		if (rule.solid == 1) {
 			for (int k = 0; k < rule.meshes.size(); ++k) {
 				const Ref<Mesh> mesh = rule.meshes[k];
-				const Ref<ConvexPolygonShape3D> hull = mesh.is_valid() ? mesh->create_convex_shape(true, true) : Ref<ConvexPolygonShape3D>();
-				rule.hulls.push_back(hull.is_valid() ? hull->get_points() : PackedVector3Array());
+				if (mesh.is_null()) {
+					rule.hulls.emplace_back();
+					continue;
+				}
+				auto [entry, inserted] = hulls.try_emplace(mesh->get_instance_id());
+				if (inserted) {
+					const Ref<ConvexPolygonShape3D> hull = mesh->create_convex_shape(true, true);
+					if (hull.is_valid()) {
+						entry->second = hull->get_points();
+					}
+				}
+				rule.hulls.push_back(entry->second);
 			}
 		}
 		made.push_back(rule);

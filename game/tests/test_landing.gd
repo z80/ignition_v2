@@ -299,6 +299,24 @@ func test_mars_moons_approach_plans() -> void:
 	check_equal(vessel.plan, plan, "failed request preserves the plan")
 
 
+func test_mars_moons_resume_correction() -> void:
+	# The deadline is an absolute flight time. Losing it after load can spend
+	# another correction on the same encounter instead of waiting for the next one.
+	var guide := FlightGuide.new()
+	guide.travel_to(&"deimos")
+	guide._corrections = 2
+	guide._next_correction = 4124.5
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(guide.write(), "", false, true))
+	var resumed := FlightGuide.new()
+	resumed.read(saved)
+	check_equal(resumed.goal, FlightGuide.Goal.TRAVEL, "still travelling")
+	check_equal(resumed.target, &"deimos", "same encounter")
+	check_equal(resumed._corrections, 2, "same correction budget")
+	check_equal(resumed._next_correction, 4124.5, "same correction deadline")
+	resumed.travel_to(&"phobos")
+	check_equal(resumed._next_correction, 0.0, "no stale deadline for a different flight")
+
+
 func test_mars_moons_slow_braking_cues() -> void:
 	for site in [[&"phobos", 0.57, -117.0], [&"deimos", -0.12, -122.0]]:
 		await _above_site(&"Robin", site[0], site[1], site[2], 90.0, 3.0, 0.0, true)

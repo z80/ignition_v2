@@ -71,7 +71,9 @@ var _pushes := PackedFloat64Array() ## Several burns that belong together, as th
 
 
 func write() -> Dictionary:
-	return {"goal": goal, "climb": _climb, "landing": _landing, "visited": visited, "target": String(target), "brakes": _brakes, "corrections": _corrections, "pushes": _pushes, "departs": departs, "arrives": arrives}
+	return {"goal": goal, "climb": _climb, "landing": _landing, "visited": visited,
+		"target": String(target), "brakes": _brakes, "corrections": _corrections,
+		"next_correction": _next_correction, "pushes": _pushes, "departs": departs, "arrives": arrives}
 
 
 func read(data: Dictionary) -> void:
@@ -82,6 +84,7 @@ func read(data: Dictionary) -> void:
 	target = StringName(data.get("target", ""))
 	_brakes = data.get("brakes", false)
 	_corrections = data.get("corrections", 0)
+	_next_correction = data.get("next_correction", 0.0)
 	_pushes = PackedFloat64Array(data.get("pushes", []))
 	departs = data.get("departs", 0.0)
 	arrives = data.get("arrives", 0.0)

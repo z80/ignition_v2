@@ -321,6 +321,7 @@ void IgnWorldView::rebuild() {
 		mesh.instantiate();
 		mesh->set_radius(1.0);
 		mesh->set_height(2.0);
+		SurfaceView::HullCache hulls;
 		const TypedArray<IgnBodyDef> defs = definition->get_bodies();
 		for (int i = 0; i < core.size(); ++i) {
 			const ign::Body &b = core.body(i);
@@ -450,7 +451,7 @@ void IgnWorldView::rebuild() {
 					if (!d.surface) {
 						d.surface = std::make_unique<SurfaceView>(get_world_3d()->get_scenario(), d.terrain->share_workers());
 					}
-					d.surface->set_rules(terrain->get_things(), shape, things_reach);
+					d.surface->set_rules(terrain->get_things(), shape, things_reach, hulls);
 					const ShaderMaterial &from = **d.ground_material;
 					for (const char *name : { "radius", "seed", "ground_color", "dry_color", "rock_color", "shore_color", "snow_color", "pictures", "more_pictures",
 								 "ground_colors", "ground_surfaces", "rock_height", "snow_height" }) {

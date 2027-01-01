@@ -838,13 +838,26 @@ func test_horizontal_build_launches_on_upright_pad() -> void:
 	check(vessel.has_control_surfaces and wing.settings.role == 1, "flight save restores aileron")
 	await _launch()
 	check(vessel.has_part(name), "mirrored wing still attached after liftoff")
+	# Let the launch autopilot's last correction return to neutral first.
+	scene.pilot.autopilot = false
 	scene.pilot.holds = false
+	scene.pilot._process(0.05)
+	vessel._process(0.05)
 	Input.action_press(&"roll_right")
 	scene.pilot._process(0.05)
-	Input.action_release(&"roll_right")
 	check_near(vessel.core.turn.y, 1.0, 0.0001, "right roll in aircraft axes")
+	# The A12 aileron takes 200 ms for a full throw. Check both the tap and
+	# the held command, rather than expecting an instantaneous jump to 13°.
+	check_near(vessel.core.get_part_state(name).deflection, 0.0, 0.0001, "neutral before the tap")
 	vessel._process(0.05)
 	var state := vessel.core.get_part_state(name)
+	check_near(absf(state.deflection), deg_to_rad(13) * 0.25, 0.0001, "50 ms of travel")
+	check(wing.flap.basis.is_equal_approx(Basis(wing.axis, state.deflection)), "partial deflection visible")
+	for i in 4:
+		scene.pilot._process(0.05)
+		vessel._process(0.05)
+	Input.action_release(&"roll_right")
+	state = vessel.core.get_part_state(name)
 	check_near(absf(state.deflection), deg_to_rad(13), 0.0001, "pilot drives aileron in flight")
 	check(wing.flap.basis.is_equal_approx(Basis(wing.axis, state.deflection)), "rendered angle follows actual hinge")
 

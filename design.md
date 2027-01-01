@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 77**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 78**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -927,7 +927,7 @@ Before shipping changed terrain, check saved landed craft and engine craters at 
 
 #### Phobos and Deimos
 
-**P1–P6 complete · P7 proposed. Next: P7.1 — Save compatibility.** Work on the small Solar System first. Leave the real-size system unchanged and keep testing it. Build both moons together, then develop Phobos first. The aim is to recognise each moon by its outline from orbit and to find a reason to explore it after landing. Exaggerate what makes it distinctive, not every detail.
+**P1–P6 complete · P7 in review. Current-build saves only.** Work on the small Solar System first. Leave the real-size system unchanged and keep testing it. Build both moons together, then develop Phobos first. The aim is to recognise each moon by its outline from orbit and to find a reason to explore it after landing. Exaggerate what makes it distinctive, not every detail.
 
 **P1 values and P2 shape targets.** Keep the approximate relative sizes and orbital distances, but enlarge both moons to make room for landscapes and give them enough gravity for encounters. The dimensions are full extents, not semi-axes. Periods, escape speeds and spheres of influence are estimates from the current game model, not flight tests. Recalculate them if the inputs change.
 
@@ -954,7 +954,7 @@ Before shipping changed terrain, check saved landed craft and engine craters at 
 **P1 review — Godot 4.8, small system.** At P1 both moons were still round, with seeded terrain: dark, rough and cratered on Phobos, lighter and smoother on Deimos. Mars is overhead at the equator at **0° longitude on Phobos and 60° E on Deimos**. Use these as the near-side centres when placing landmarks. To frame Mars near the horizon instead, start around 70° E on Phobos and 17° W on Deimos. The rotation periods are stored in hours, not rounded to the minutes in the table. If the mass or orbit changes, update the spin period too.
 
 - **Tested:** both systems load. The equatorial orbits and near-side directions hold at sampled times out to 100,000 revolutions. Over one minute at the dusk viewpoint Phobos descends and Deimos climbs. Mars spans about 42° and 17° respectively from the two low viewpoints. The flight map shows both labels and orbit lines.
-- **Existing Mars trip:** after redocking, Stork’s low point fell from 38 km to the top of the air (28 km) during the long wait for Earth. Time warp correctly slowed to 4×. For a return from Mars more than two days away, the guide now plans a circularising burn at the high point if the low point is below 50 km and the apsides differ by more than 10 km. It keeps the departure date and leaves the warp limits alone. The parking check, the Mars round trip through parachute descent and the Stork trip to the Moon and back passed. This is not a guarantee for every parking orbit or departure date. The full P7 checks remain open.
+- **Existing Mars trip:** after redocking, Stork’s low point fell from 38 km to the top of the air (28 km) during the long wait for Earth. Time warp correctly slowed to 4×. For a return from Mars more than two days away, the guide now plans a circularising burn at the high point if the low point is below 50 km and the apsides differ by more than 10 km. It keeps the departure date and leaves the warp limits alone. The parking check, the Mars round trip through parachute descent and the Stork trip to the Moon and back passed. This is not a guarantee for every parking orbit or departure date. The broader checks are recorded in P7.
 - **Explorer:** run `game/world/first_planet.tscn`. Hold **Shift** and press **1** for both moons at dusk, **2** to approach Phobos, **3** to look back at Mars, **4** to approach Deimos or **5** to look back at Mars. Each resets the clock to a fixed instant and pauses it; use `.` to advance time and `,` to slow it. The dusk view uses a 40° lens; the other views restore the scene’s normal 62°. Plain number keys are unchanged.
 - **Visual check:** at first local sunset switched off the light on distant terrain too. Distant spheres and terrain now use their own computed sunlight independently of local shadows. `tools/review_mars_moons.gd` checks both disks against the surrounding sky and captures the five views and flight map in Forward+. Give each comparison a new name. The first row shows the Martian sky and the map; the next two show Phobos and Deimos, approach on the left and looking back on the right.
 
@@ -1185,13 +1185,50 @@ At 2.2, 2.5 and 3.0 km the six initially circular equatorial trials per moon use
 
 **Repeat.** See [the controls](docs/playing.md#from-mars-orbit-to-phobos-or-deimos). Run `tools/review_satellites.gd` with `-- survey`, `-- phobos`, `-- deimos`, either moon followed by `warp`, `-- deimos coast`, or `-- jumps` headless. Use `-- phobos map fresh-name` with graphics for the panel capture. The core suite passed 163 tests; the focused Godot run passed 30 tests (925 checks), including the Earth–Moon round trip. Save compatibility and broader performance work remain in P7.
 
-##### P7. Saves, performance and regression checks
+##### P7. Current saves, performance and regression checks
 
-- [ ] **P7.1** Load a pre-expansion save. Check existing Mars flights and landed craft, including the effect of the new moons on predicted encounters. Save and reload in flight and on both surfaces; verify positions, crews, waypoints and engine craters.
-- [ ] **P7.2** Run the core and Godot checks for both systems. Repeat the existing Earth–Moon and Earth–Mars trips. Compare startup, map opening, frame times and terrain streaming with the pre-P1 build on the same hardware, including fast low passes and both moons visible from Mars.
-- [ ] **P7.3** Record the final body values, retained landmarks, fixed viewpoints, test results and remaining issues here. Keep any expansion of the real-size system a separate decision.
+- [x] **P7.1 — Current build only.** In development we do not require pre-expansion saves to load. Check the current trips through real save files, including crew, plans, navigation and surface changes. Compare Mars trajectories with and without its satellites, starting from the same state.
+- [ ] **P7.2 — Regression and performance.** Run the core and Godot checks, including the small and real-size systems, the Earth–Moon and Earth–Mars returns, and a matched pre-P1 performance comparison.
+- [x] **P7.3 — Record the retained configuration.** The two moons belong to the small system only. Adding them to the real-size system would be a separate decision.
 
-**Done when:** both moons are distinct from orbit and on foot, the P6 trips survive save/load, and existing journeys still work. Record any performance regressions and resolve or explicitly accept them before rollout.
+**Save and flight review.** From Robin’s 52 km Mars orbit, each flight saved and reloaded after planning, on the outbound coast, after touchdown, outside the lander and again on ascent. All ten checkpoints passed and both ships returned to bound Mars orbits. The checks use the flight save service in isolated test slots, not an old player save. They compare the permanent vessel ID, reference body, position and velocity components (within 1 cm and 1 cm/s), fuel, crew, guide, leg state, ship and walking waypoints, and the engine craters including location, radius, depth and soot. The planned encounter must still clear the terrain and its predicted low point must agree within 1 cm. In the sampled runs Phobos’s exhaust crater grew from 2.26 to 3.61 m radius and Deimos’s from 1.61 to 3.42 m. The active guide now saves the next correction deadline as well as the number of corrections. Loading still deliberately starts at 1×; the test requests cruise warp again.
+
+**Effect on existing Mars flights.** Four nominal periods at 52 km with the same starting conditions and 400 samples stayed within 0.1 m of that altitude in the four-body control. With both satellites present the range was 51.940–52.075 km, still clear of the atmosphere. Applying identical transfer burns gave a single Mars leg in the control, and Mars → intended moon → Mars flybys in the expanded system before capture. This does not make arbitrary eccentric orbits safe over a long wait; keep the return-window parking check in P1.
+
+**Performance review.** Pre-P1 is revision `032896a` with its own native extension. Godot 4.8 Forward+, Windows, RTX 4070, 1280 × 720, 100% viewport scale, VSync off. Use medians of three separate launches per version with imported assets. Baseline and candidate runs were interleaved. Headless regression tests also ran on the machine, so treat small timing changes as noise, not a claim of speedup. Startup is Godot elapsed time through the first rendered menu frame, not installation or asset import. Map time is toggle through the next rendered frame; repeated time uses three more openings per launch.
+
+| Timing | Pre-P1 | P7 |
+|---|---:|---:|
+| Startup to menu | 7.15 s | 5.18 s |
+| First map open | 22.40 ms | 16.69 ms |
+| Repeat map open | 19.24 ms | 20.86 ms |
+| Mars dusk, median / 95th percentile | 2.53 / 3.28 ms | 2.58 / 3.10 ms |
+| Mars low pass, median / 95th percentile | 11.19 / 16.14 ms | 10.18 / 15.07 ms |
+| Phobos low pass, median / 95th percentile | — | 12.44 / 16.50 ms |
+| Deimos low pass, median / 95th percentile | — | 3.86 / 5.45 ms |
+
+**Startup fix.** Before optimisation the expanded build took 9.17 s to reach the menu. Twelve terrain rules rebuilt convex hulls for the same six stone meshes. Each world rebuild now prepares six hulls instead of 72. Only the unscaled points are shared. Instances retain their own scale, body and collision shape; the cache goes away at the end of the rebuild so edits cannot retain stale geometry.
+
+**Reproducible views and streaming.** After the terrain reports ready, warm up for 30 frames and sample 150 rendered frames. Use the P1 dusk time (178,680 s, 10° N 140° E, 18 m, 40° lens) and the same direction on the four-body build. Both moon centres were brighter than adjacent sky in every expanded run. For low passes start at 65 m clearance, look east and down, and advance 4 m per frame for 600 m (240 m/s at 60 Hz, not a fixed wall-clock speed). Start on Mars at 10° N 20° E, on Phobos at 29.2° N 73° W and on Deimos at 24.1° N 108° E. All three streamed continuously. After stopping, the time to three consecutive fully ready frames was 2.34 s on pre-P1 Mars, 2.32 s on current Mars, 0.48 s on Phobos and 0.87 s on Deimos. This is full detail, not time to first visible terrain.
+
+**Development trade-offs.** Accept the small repeat-map and dusk differences for this build. Phobos is the heaviest low pass: the median of the three worst frames was 21.48 ms, and the corresponding Mars value was 25.02 ms. Streaming can still hitch; these runs are not a guarantee of a locked 60 fps. Retest on lower-end hardware before release. Navigation still guides to a viewpoint, not a precision touchdown, and the two small rock crests noted in P5.4 remain poor places to stop.
+
+**Final small-system values.** Semi-axes are the foundation before planes, relief and stamps, in engine X/Y/Z order. Both orbits are circular, equatorial and synchronous, with 25° tilt and a 90° ascending node.
+
+| Parameter | Phobos | Deimos |
+|---|---:|---:|
+| Reference radius / orbital radius | 4.5 / 295 km | 2.5 / 735 km |
+| Surface gravity | 0.24 m/s² | 0.14 m/s² |
+| Spin period | 1.3625606328 h | 5.3588841225 h |
+| Initial mean anomaly | 90° | 150° |
+| Semi-axes | 5820 / 3830 / 4560 m | 3120 / 2190 / 2600 m |
+| Shape seed / distortion | 137 / 620 m | 231 / 245 m |
+| Long-axis longitude | 0° | 60° E |
+| Explorer fixed views | Ctrl + Shift + 1–7 | Alt + 1–8 |
+
+**Keep all eight.** [Phobos](docs/images/phobos-p54.jpg): Monolith, Stickney Debris Fields, Chasm and Broken Shelf. [Deimos](docs/images/deimos-p54.jpg): Sleeping Giant, Dark Islands, Voltaire Falls and Buried Crater. P5.2–P5.4 give the coordinates, seeds, paired cameras and navigation shortlist. No change to the real-size system.
+
+**Repeat.** Use `tools/review_satellites.gd` headless with `-- mars`, `-- phobos reload` and `-- deimos reload`. Run `tools/profile_moons.gd` with graphics (`--windowed --resolution 1280x720 --audio-driver Dummy`), passing the same absolute script path to both builds. The profiler prints one JSON record per view and checks both disks when present. Use the core tests and `res://tests/run_tests.tscn` for the regression suites.
 
 #### Villages (implemented)
 

@@ -21,8 +21,10 @@ public:
 	SurfaceView(const godot::RID &scenario, std::shared_ptr<ign::Workers> workers);
 	~SurfaceView();
 
-	// `far`: factor for the distances up to which things are drawn.
-	void set_rules(const godot::TypedArray<IgnSurfaceRule> &rules, std::shared_ptr<const ign::Terrain> terrain, double far = 1.0);
+	// One world rebuild only. Different rules and bodies can use the same source
+	// mesh. Sharing unscaled points keeps per-object scaling and physics independent.
+	using HullCache = std::map<uint64_t, godot::PackedVector3Array>;
+	void set_rules(const godot::TypedArray<IgnSurfaceRule> &rules, std::shared_ptr<const ign::Terrain> terrain, double far, HullCache &hulls);
 	// The ground has changed in these areas. What grows there is chosen anew, what lies there sinks along.
 	void set_terrain(std::shared_ptr<const ign::Terrain> terrain, const std::vector<ign::TerrainTree::Area> &areas);
 	// For all materials of this planet that have such a value.

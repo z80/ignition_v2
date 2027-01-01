@@ -1,6 +1,7 @@
 extends SceneTree
-## Run headless, --script ../tools/review_satellites.gd -- survey|jumps|phobos|deimos
+## Run headless, --script ../tools/review_satellites.gd -- survey|jumps|mars|phobos|deimos
 ## Append warp for manual 4x crossings, or coast after deimos for four capture periods.
+## Append reload for current-build checkpoints in flight, parked, on foot and on ascent.
 ## With graphics, append map and a fresh screenshot name instead to inspect the panel.
 var test
 var scene
@@ -106,6 +107,50 @@ func _jumps() -> bool:
 	return passed and walking.failures.is_empty()
 
 
+## Identical starting state and burns in the current physics, with and without
+## the Martian satellites. Neither system is loaded from a player save.
+func _mars_control() -> bool:
+	_orbit(&"rust", 52000)
+	var bare := IgnWorldView.new()
+	var system := world.system.duplicate(true) as IgnSystemDef
+	system.bodies = system.bodies.filter(func(body): return body.parent_id != &"rust")
+	bare.system = system
+	root.add_child(bare)
+	bare.place(&"rust", 0, 0, 52000)
+	var passed := true
+	var period: float = ship.instruments.period
+	for view: IgnWorldView in [bare, world]:
+		var probe: IgnVessel = ship.core.copy()
+		var floor_m := INF
+		var ceiling_m := -INF
+		for step in 400:
+			if not probe.coast(view, period / 100.0):
+				passed = false
+				break
+			var info := probe.get_instruments(view)
+			passed = passed and info.body == "rust" and info.height > 28500.0
+			floor_m = minf(floor_m, info.height)
+			ceiling_m = maxf(ceiling_m, info.height)
+		print("Mars coast, ", view.system.bodies.size(), " bodies, altitude ", floor_m, " to ", ceiling_m)
+	for moon: StringName in [&"phobos", &"deimos"]:
+		var height: float = pilot.guide.get_height_at(ship, moon)
+		var burns: PackedFloat64Array = ship.core.plan_to_moon(world, moon, height, 6.0)
+		passed = passed and not burns.is_empty()
+		for view: IgnWorldView in [bare, world]:
+			var probe: IgnVessel = ship.core.copy()
+			probe.predict(view, burns)
+			var legs := probe.get_legs(view)
+			var encounters := legs.filter(func(leg): return leg.body == moon)
+			print(moon, " path, ", view.system.bodies.size(), " bodies: ", legs.map(func(leg): return leg.body))
+			passed = passed and not legs.is_empty() and legs[0].body == "rust" and not legs[0].hits
+			if view == bare:
+				passed = passed and encounters.is_empty()
+			else:
+				passed = passed and not encounters.is_empty() and not encounters[0].hits and absf(encounters[0].lowest - height) < 180.0
+	bare.free()
+	return passed
+
+
 func _run() -> void:
 	root.get_node("Saves").folder = "user://test/saves"
 	root.get_node("Settings").path = "user://test/settings.cfg"
@@ -127,8 +172,13 @@ func _run() -> void:
 	ship.set_process(false)
 	pilot.set_process(false)
 	var passed := true
+	if options.has("reload"):
+		root.get_node("Saves").folder = "user://test/moon_checks/" + options[0]
+		scene._saves.set_process(false)
 	if options.is_empty() or options[0] == "survey":
 		_survey()
+	elif options[0] == "mars":
+		passed = _mars_control()
 	else:
 		passed = await _trip(options[0], options.has("warp"))
 	test.after()
@@ -142,6 +192,84 @@ func _status(label: String) -> void:
 	print("%s t %.1f %s h %.0f agl %.1f v %.1f sink %.1f low %.1f high %.1f fuel %.1f warp %.1f goal %d state %d %s" % [
 		label, i.time, i.body, i.height, i.ground_height, i.surface_speed, -i.vertical_speed, i.periapsis, i.apoapsis,
 		ship.get_fuel(), ship.warp, pilot.guide.goal, ship.state, pilot.guide.text])
+
+
+## Round-trip the current game through the flight save service, not a dictionary copy.
+## Reacquire the vessel by permanent ID: loading destroys the previous scene objects.
+func _checkpoint(moon: StringName, stage: String) -> bool:
+	var slot := "p7_" + String(moon) + "_" + stage
+	var store = root.get_node("Saves")
+	var flying: bool = ship.state == ship.State.FLYING
+	var walking: bool = scene.player.is_active()
+	var previous: Dictionary = ship.write().duplicate(true)
+	var prior_passes: Array = ship.path.filter(func(leg): return leg.body == moon)
+	var before: Dictionary = ship.core.get_place(world)
+	var fuel: float = ship.get_fuel()
+	var captain: String = scene._person
+	var mark = scene._navigation.places.get(ship.surface_destination.id)
+	var foot: Vector2 = world.get_place(scene.player.global_position) if walking else Vector2.ZERO
+	var guide: Dictionary = pilot.guide.write()
+	var damage := world.get_craters(moon).duplicate(true)
+	if scene._why_not_save() != "" or scene._saves.save(slot, null) != OK:
+		push_error("Could not save " + slot)
+		return false
+	var problem: String = scene._saves.load_save(slot)
+	store.delete(slot)
+	if problem != "":
+		push_error(problem)
+		return false
+	ship = scene.fleet.find(previous.id)
+	if not is_instance_valid(ship):
+		push_error("Lost the ship at " + stage)
+		return false
+	if flying:
+		ship.set_process(false)
+		pilot.set_process(false)
+		ship._process(0.0)
+	var after: Dictionary = ship.core.get_place(world)
+	var current: Dictionary = ship.write()
+	var passed := true
+	for field in ["crew", "state", "reference", "legs_out", "surface_destination"]:
+		if current.get(field) != previous.get(field):
+			print(stage, " changed ", field, ": ", previous.get(field), " to ", current.get(field))
+			passed = false
+	for field in ["place", "velocity"]:
+		for axis in 3:
+			if absf(current[field][axis] - previous[field][axis]) > 0.01:
+				print(stage, " changed ", field, ": ", previous[field], " to ", current[field])
+				passed = false
+	var restored = scene._navigation.places.get(mark.id)
+	if stage == "planned":
+		# JSON numbers round-trip to finite precision. Check each burn component
+		# and the resulting encounter independently, not binary array equality.
+		var passes: Array = ship.path.filter(func(leg): return leg.body == moon)
+		var intact: bool = previous.plan.size() == ship.plan.size() and not ship.plan.is_empty()
+		for k in mini(previous.plan.size(), ship.plan.size()):
+			intact = intact and absf(previous.plan[k] - ship.plan[k]) < 1.0e-8
+		if not intact or prior_passes.is_empty() or passes.is_empty() or passes[0].hits \
+				or absf(prior_passes[0].lowest - passes[0].lowest) > 0.01:
+			push_error("Burn or predicted encounter lost on reload")
+			passed = false
+	if not restored or restored.title != mark.title or restored.body != moon or restored.place != mark.place or ship.surface_destination != restored:
+		push_error("Waypoint not restored: " + stage)
+		passed = false
+	if walking:
+		var now := world.get_place(scene.player.global_position)
+		passed = passed and scene.player.is_active() and scene._foot_destination == restored and foot.distance_to(now) < 0.001
+	elif pilot.guide.goal != guide.goal or String(pilot.guide.target) != guide.target or scene.vessel != ship \
+			or absf(pilot.guide.write().next_correction - guide.next_correction) > 1.0e-8:
+		push_error("Lost guide state at " + stage)
+		passed = false
+	var craters := world.get_craters(moon)
+	if damage.size() != craters.size() or (stage in ["landed", "foot", "ascent"] and damage.is_empty()):
+		passed = false
+	for k in mini(craters.size(), damage.size()):
+		for i in 5:
+			passed = passed and absf(damage[k][i] - craters[k][i]) < 0.00001
+	var error := absf(before.height - after.height)
+	passed = passed and before.body == after.body and error < 0.01 and absf(fuel - ship.get_fuel()) < 0.01 and scene._person == captain
+	print(slot, " pass=", passed, " height error=", error, " crew=", ship.crew, " pilot=", captain, " craters=", craters)
+	return passed
 
 
 func _trip(id: StringName, warp: bool) -> bool:
@@ -173,6 +301,14 @@ func _trip(id: StringName, warp: bool) -> bool:
 		return root.get_texture().get_image().save_jpg(path, 0.95) == OK
 	scene._toggle_map()
 	pilot.toggle_autopilot()
+	var reload_run := args.has("reload")
+	var checked_flight := false
+	if reload_run:
+		var poi := Vector2(29.2, -68.6) if id == &"phobos" else Vector2(24.1, 116.85)
+		ship.surface_destination = scene._navigation.mark("Lookout", id, poi)
+		if not _checkpoint(id, "planned"):
+			return false
+		ship.change_warp(ship.WARPS.size() - 1)
 	var phase := "outbound"
 	var last := ""
 	var start: float = ship.core.get_time()
@@ -196,6 +332,12 @@ func _trip(id: StringName, warp: bool) -> bool:
 			await process_frame
 		if ship.state == ship.State.DESTROYED or ship.get_fuel() < 1.0 or i.time - start > 30000:
 			return false
+		if reload_run and not checked_flight and ship.plan.is_empty() and i.body == "rust" and i.height > 90000:
+			if not _checkpoint(id, "transfer"):
+				return false
+			# Boarding after load intentionally starts at 1x. Request cruise warp again.
+			ship.change_warp(ship.WARPS.size() - 1)
+			checked_flight = true
 		if phase == "outbound" and i.body == id:
 			inbound = ship.warp > 1.0 if warp else ship.warp == 1.0
 			if manual_coast:
@@ -250,6 +392,11 @@ func _trip(id: StringName, warp: bool) -> bool:
 	print("Place ", ship.core.get_place(world))
 	for i in 12:
 		await physics_frame
+	if reload_run:
+		if not checked_flight or not _checkpoint(id, "landed"):
+			return false
+		for i in 10:
+			await physics_frame
 	scene.get_out()
 	for i in 3000:
 		await physics_frame
@@ -258,6 +405,14 @@ func _trip(id: StringName, warp: bool) -> bool:
 	if not scene.player.is_on_floor():
 		print("No footing")
 		return false
+	if reload_run:
+		scene._select_destination(ship.surface_destination)
+		if not _checkpoint(id, "foot"):
+			return false
+		for i in 3000:
+			await physics_frame
+			if scene.player.is_on_floor():
+				break
 	Input.action_press(&"walk_right")
 	for i in 120:
 		await physics_frame
@@ -280,6 +435,8 @@ func _trip(id: StringName, warp: bool) -> bool:
 		return false
 	ship.set_process(false)
 	pilot.set_process(false)
+	if reload_run and not _checkpoint(id, "ascent"):
+		return false
 	for tick in 12000:
 		pilot._process(0.05)
 		if warp and ship.instruments.vertical_speed > 30 and ship.core.throttle == 0:
