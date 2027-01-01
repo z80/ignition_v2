@@ -179,6 +179,8 @@ struct ResidentialCluster {
 };
 
 struct SettlementSearch {
+	bool linear = false;
+	int industry_attempts = 14;
 	int centre_retries = 4, satellite_attempts = 12, orientations = 3;
 	bool allow_downgrade = true;
 	double gap = 6.0, max_rms = 2.5;
@@ -189,6 +191,12 @@ struct SettlementSearch {
 };
 
 struct SettlementLayout {
+	struct Facility {
+		TerrainStamp site;
+		SettlementRoad access;
+		double elevation;
+	};
+	std::vector<Facility> facilities;
 	SettlementWeights::Category category = SettlementWeights::Count; // Count means no complete fit.
 	int homes = 0, moved_satellites = 0;
 	double centre_shift = 0.0, span = 0.0;
@@ -198,6 +206,7 @@ struct SettlementLayout {
 		int patches = 0, clearance = 0, wet = 0, slope = 0, rough = 0, footprint = 0, foundation = 0;
 		int street_failures = 0, link_failures = 0, route_trials = 0;
 		int surface_failures = 0;
+		int industry_requested = 0, industry_space = 0, industry_ground = 0, industry_route = 0;
 	} attempts;
 };
 
@@ -312,6 +321,8 @@ public:
 	// Plan against this finished terrain and all earlier reservations in the batch.
 	SettlementLayout plan_settlement(const TerrainStamp &site, const SettlementSearch &settings = {},
 			const std::vector<SettlementLayout> &reserved = {}) const;
+	void plan_industry(const TerrainStamp &site, SettlementLayout &layout, const SettlementSearch &settings,
+			const std::vector<SettlementLayout> &reserved) const;
 
 private:
 	std::shared_ptr<const SettlementSurface> settlements;

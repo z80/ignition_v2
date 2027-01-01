@@ -54,6 +54,12 @@ double door_distance(const ResidentialCluster &cluster, Point p) {
 } // namespace
 
 struct Terrain::SettlementSurface {
+	struct Zone {
+		Vec3 centre;
+		double reach;
+		size_t first_cluster, end_cluster, first_road, end_road;
+	};
+	std::vector<Zone> zones;
 	std::vector<ResidentialCluster> clusters;
 	std::vector<Corridor> roads;
 	void add(const SettlementRoad &road, double radius) {
@@ -73,7 +79,9 @@ struct Terrain::SettlementSurface {
 std::shared_ptr<const Terrain> Terrain::with_settlements(const std::vector<SettlementLayout> &layouts) const {
 	auto terrain = std::make_shared<Terrain>(*this);
 	auto surface = std::make_shared<SettlementSurface>();
+	terrain->prepared.resize(fixed_count());
 	for (const auto &layout : layouts) {
+		const auto first_cluster = surface->clusters.size(), first_road = surface->roads.size();
 		for (const auto &cluster : layout.clusters) {
 			surface->clusters.push_back(cluster);
 			for (const auto &road : cluster.streets) {
@@ -83,6 +91,24 @@ std::shared_ptr<const Terrain> Terrain::with_settlements(const std::vector<Settl
 		for (const auto &road : layout.links) {
 			surface->add(road, radius);
 		}
+		for (const auto &facility : layout.facilities) {
+			surface->add(facility.access, radius);
+			terrain->stamps.push_back(facility.site);
+			terrain->prepared.push_back(prepare(facility.site));
+		}
+		if (first_cluster == surface->clusters.size() && first_road == surface->roads.size()) {
+			continue;
+		}
+		const Vec3 centre = layout.clusters.empty() ? surface->roads[first_road].centre : layout.clusters.front().centre;
+		double reach = 0.0;
+		for (const auto &c : layout.clusters) {
+			reach = std::max(reach, (centre - c.centre).length() * radius + c.plan.built + c.blend_width);
+		}
+		for (size_t i = first_road; i < surface->roads.size(); ++i) {
+			const auto &road = surface->roads[i];
+			reach = std::max(reach, (centre - road.centre).length() * radius + road.reach);
+		}
+		surface->zones.push_back({ centre, reach, first_cluster, surface->clusters.size(), first_road, surface->roads.size() });
 	}
 	terrain->settlements = surface;
 	for (const auto &c : surface->clusters) {
@@ -105,16 +131,21 @@ std::shared_ptr<const Terrain> Terrain::with_settlements(const std::vector<Settl
 }
 
 void Terrain::collect_settlements(Region &region, Vec3 position, double reach) const {
-	for (size_t i = 0; i < settlements->clusters.size(); ++i) {
-		const auto &c = settlements->clusters[i];
-		if ((c.centre * radius - position).length() <= reach + c.plan.built + c.blend_width) {
-			region.neighbourhoods.push_back(i);
+	for (const auto &zone : settlements->zones) {
+		if ((zone.centre * radius - position).length_squared() > (zone.reach + reach) * (zone.reach + reach)) {
+			continue;
 		}
-	}
-	for (size_t i = 0; i < settlements->roads.size(); ++i) {
-		const auto &road = settlements->roads[i];
-		if ((road.centre * radius - position).length() <= reach + road.reach) {
-			region.corridors.push_back(i);
+		for (size_t i = zone.first_cluster; i < zone.end_cluster; ++i) {
+			const auto &c = settlements->clusters[i];
+			if ((c.centre * radius - position).length() <= reach + c.plan.built + c.blend_width) {
+				region.neighbourhoods.push_back(i);
+			}
+		}
+		for (size_t i = zone.first_road; i < zone.end_road; ++i) {
+			const auto &road = settlements->roads[i];
+			if ((road.centre * radius - position).length() <= reach + road.reach) {
+				region.corridors.push_back(i);
+			}
 		}
 	}
 }
@@ -187,7 +218,10 @@ void Terrain::settlement_use(const Region &region, Vec3 up, Used &use) const {
 }
 
 bool Terrain::settlement_overlap(Vec3 up, double reach, bool small) const {
-	for (const auto &c : settlements->clusters) {
+	Region nearby;
+	collect_settlements(nearby, up * radius, reach);
+	for (size_t i : nearby.neighbourhoods) {
+		const auto &c = settlements->clusters[i];
 		if ((c.centre - up).length() * radius > c.plan.built + c.blend_width + reach) {
 			continue;
 		}
@@ -200,7 +234,8 @@ bool Terrain::settlement_overlap(Vec3 up, double reach, bool small) const {
 			return true;
 		}
 	}
-	for (const auto &road : settlements->roads) {
+	for (size_t i : nearby.corridors) {
+		const auto &road = settlements->roads[i];
 		if ((road.centre - up).length() * radius <= road.reach + reach &&
 				nearest(road, up, radius).distance <= road.width + verge + reach) {
 			return true;
@@ -329,6 +364,11 @@ bool Terrain::check_surface(const SettlementLayout &layout, const SettlementSear
 					!supported(0, 0, h.half_x + 0.08, h.half_y + 0.08)) {
 				return false;
 			}
+		}
+	}
+	for (const auto &facility : layout.facilities) {
+		if (!valid_road(facility.access)) {
+			return false;
 		}
 	}
 	return std::all_of(layout.links.begin(), layout.links.end(), valid_road);

@@ -969,7 +969,7 @@ Each cold village has a Christmas tree beside the well, with ornaments, twinklin
 
 #### Village development roadmap — V complete, S planned
 
-**Next: S6 — suitability, fallback and validation.** S1a–S5 are complete in the settlement planner. Existing layouts remain active. Phase V is complete with V8 intentionally skipped. Keep the V7 defaults and compare against V9 and S1f when expanding settlements.
+**Next: S7 — population scaling.** S1a–S6 are complete in the settlement planner. Keep existing layouts active in normal games. Resolve the S6 startup cost before rollout. Phase V is complete with V8 intentionally skipped. Keep the V7 defaults and compare against V9 and S1f when expanding settlements.
 
 ##### Phase V — Village population
 
@@ -1107,7 +1107,7 @@ At 3× the height/latitude screen rejected 4372, local level/dry checks 565 and 
 
 Median frame time stayed below 16.67 ms, but p95 exceeded it even at 1×. Do not infer a sustained 60 FPS or attribute all slow frames to density. Recheck terrain query scaling and streaming before expanding active footprints. All nine traces matched live placement and industry totals. All 28 terrain tests passed. Repeat after S3–S5, including cluster fit and fallback outcomes.
 
-**Terrain suitability — Option C (S2a–S5 implemented, S6 planned).** Follow the hillside at cluster scale and level individual plots only where necessary. Tilt the ground, not the buildings. Screen for a viable centre and respect protected sites without requiring the entire settlement to be flat. Clusters can sit at different elevations and orientations. Steep ground between buildable patches is acceptable if a traversable route connects them.
+**Terrain suitability — Option C (S2a–S6 implemented in the planner).** Follow the hillside at cluster scale and level individual plots only where necessary. Tilt the ground, not the buildings. Screen for a viable centre and respect protected sites without requiring the entire settlement to be flat. Clusters can sit at different elevations and orientations. Steep ground between buildable patches is acceptable if a traversable route connects them.
 
 **S2a survey.** `Terrain::survey_settlement` samples full-detail natural layers only, before stamps, paths, scatter and settlement edits. The 49 samples are the centre and three rings of 8, 16 and 24 points at one-third, two-thirds and the full patch radius. A least-squares plane fits radial elevation against east and north offsets in metres. It reports measured centre height separately from fitted elevation, both gradient components, grade as a ratio, unit downhill direction (zero if flat), RMS and maximum deviations above and below the plane, and the lowest sample's clearance above the specified water level. Treatment uses grade alone; sample clearance and residuals do not certify individual plots. S2c samples individual footprints and entrances separately.
 
@@ -1178,6 +1178,28 @@ Every local network must connect its streets and door paths through shared verti
 
 **S5 checks.** Failed checks trigger placement retries and increment `surface_failures`. Sample the blended street and link profiles including midpoints, door approaches, foundation footprints, minimum dry height and outward fall near the well. This checks local drainage, not a watershed simulation. All eight seed-21 sample layouts passed without a surface retry. The repeated 0%, 7% and 18% inspections used 0, 4 and 9 pads and 0, 0 and 51 retaining wall sections respectively. No sampled prop gaps or exposed foundation bottoms were found. The 18% inspection explicitly allows mountain roads. All 42 terrain tests and 15 targeted Godot tests passed. Full-world performance, collision and navigation checks remain part of S6–S8.
 
+**S6 — Suitability and validation.** The planner reserves residential clusters and roads before attempting industry. Radial placement is the default. `linear = true` tries alternate sides of an axis before falling back to other satellite positions. Both use the same terrain and access constraints. `industry_attempts` defaults to 14 per requested facility (0–32). No industrial attempt can downgrade a residential cluster. Procedural works use their own ground levels and a graded access route from a street endpoint to the facility entrance or wind farm perimeter. The route is checked again on the blended terrain. The four hand-placed works remain separate. [Aerial comparison](docs/images/settlement_s6.png): same temperate town, 88 homes in seven clusters, with industry forced off and on for inspection. The placement and resident behaviour of the normal game have not been switched over.
+
+**Validation.** The coast test placed satellites uphill of a wet boundary, the valley case used both slopes, and the plateau test compared linear and radial placement at 1,080 m. Other cases covered steep terraces, blocked routes, site relocation, bounded retries, disabled downgrade classes, fixed centres, failed industrial searches and independently elevated works. With industry set to zero and one, the 12-site integration test returned identical housing and residential links. All 44 terrain and 16 targeted Godot tests passed. These tests do not cover S7 satellite population or S8 save/restore.
+
+**S6 versus S1f.** [Nine raw runs](docs/settlement_profile_s6.jsonl), one fresh process per seed/density, identical seeds (21, 42, 83), camera pass, 1080p Forward+ and RTX 4070. The clustered inspection builds the residential and industrial plans, stores the blended terrain in memory and streams the new buildings. It is not a full new-game loading time. The original site sequence changes after the initial terrain screens, so compare totals, not site indices. One initial 42/3× process produced no result; its rerun completed. Cause undetermined.
+
+| Density | Sites per seed (21 / 42 / 83) | Candidates / accepted | Clusters requested / fitted | Centre moves | Reduced within class | Downgraded | Rejected | Industrial selections / served / procedural works |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 1× | 279 / 301 / 281 | 938 / 861 | 1975 / 1778 | 105 | 10 | 17 | 77 | 522 / 482 / 880 |
+| 2× | 562 / 605 / 573 | 1885 / 1740 | 3968 / 3579 | 188 | 16 | 37 | 145 | 1067 / 1004 / 1814 |
+| 3× | 853 / 877 / 867 | 2805 / 2597 | 5825 / 5280 | 282 | 20 | 50 | 208 | 1564 / 1477 / 2661 |
+
+Counts are summed across three seeds except the first column of site totals. S6 candidates include the two fixed sites per world and exclude mask, latitude and ground-height failures. Category/climate bins in the raw data distinguish requested and fitted classes. At 3×, 92.6% of candidates fitted and 90.6% of requested clusters were retained. Of 41,133 patch trials, 12,579 failed on slope, 8,853 on roughness, 7,417 on foundations, 1,930 on clearance, 1,335 on footprint and 237 on wet ground. There were 3,596 street failures, 202 link failures and 265 failed surface checks. These are retry diagnostics, not mutually exclusive reasons for the 208 rejected sites. Accepted layouts included 124 satellite relocations and 462 bent links.
+
+| Density | Generation S1f → S6 (s) | Frame p95 S1f → S6 (ms) | S6 frame p50 / GPU p95 (ms) | Ground query (µs) | Private / video (MiB) | Nearest centre (km) |
+|---|---:|---:|---:|---:|---:|---:|
+| 1× | 0.40 → 20.09 | 19.28 → 19.02 | 10.69 / 5.59 | 6.25 | 3151 / 1236 | 14.24 |
+| 2× | 0.70 → 47.58 | 20.19 → 19.94 | 10.67 / 5.74 | 8.19 | 3237 / 1227 | 9.20 |
+| 3× | 1.01 → 66.07 | 20.79 → 18.69 | 11.09 / 3.81 | 5.13 | 3096 / 1190 | 7.37 |
+
+Medians of the three runs. Do not infer a performance improvement from the flyover: nearby loads differ and p95 still exceeds 16.67 ms. The large synchronous generation cost is a rollout blocker. Profile terrain sampling, surface validation and placement retries, then evaluate pre-generation or a versioned cache and repeat the same benchmark. Keep this work separate from changes to density or industry probability.
+
 **Terrain fallback.** Keep retry budgets bounded, configurable and deterministic. Preserve the requested category as long as possible:
 
 1. Try the requested layout at local elevations. Resolve plot failures with orientation, local pads or relocation before rotating or rearranging whole clusters.
@@ -1203,7 +1225,7 @@ Record requested and placed categories, cluster counts, terrain treatments, rero
 - [x] **S3 — Multi-elevation placement.** Verified deterministic centre and satellite proposals, independent elevations, clearances and bounded placement fallback. Route acceptance follows in S4.
 - [x] **S4 — Grade-aware streets and connections.** Verified local grades, junction continuity, switchback and obstruction cases, connected door paths and a rooted network of satellite links. S5 rechecks the blended profiles.
 - [x] **S5 — Terrain blending and terraces.** Combined cluster, plot, road and square edits. Verified support, approach and road grades, drainage near the well, contact queries, field masks, vegetation and impact protection.
-- [ ] **S6 — Suitability, fallback and validation.** Exercise bounded retries, rerouting, relocation, category fallback and fixed-site protection. Compare linear and radial layouts, terraced hillsides, uphill coastal settlements, opposite valley slopes and mountain plateaus. Check aerial silhouettes with and without industry and access to separately elevated facilities. Verify that failed industry placement leaves housing intact. Repeat S1f on the same seeds and densities, reporting cluster fit, fallback rates, rejection reasons and performance against the pre-cluster baseline.
+- [x] **S6 — Suitability, fallback and validation.** Tested terrain scenarios, layout alternatives, independent industrial access and failure isolation. Repeated S1f and recorded the synchronous generation cost as a rollout blocker.
 - [ ] **S7 — Population scaling.** Extend V7 population scaling to the combined residential clusters, excluding industrial sites and empty gaps, and assign home neighbourhoods. Try 80% of ordinary activity locally and occasional trips to the centre or another cluster. Check that outlying streets stay populated and use V9 measurements to limit full-detail simulation.
 - [ ] **S8 — Whole-settlement regression.** Verify approach from every cluster, on foot and by air. Revisit centre-based discovery, visibility, landing and gathering distances. Confirm a single discovery and map destination, connected routes, stable new-format saves and acceptable performance at the largest size.
 

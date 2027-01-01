@@ -268,6 +268,35 @@ func test_settlement_cluster_placement() -> void:
 		check(not site.placed and site.clusters.is_empty(), "infeasible fixed sites fail without moving")
 
 
+func test_settlement_industry_access() -> void:
+	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
+	var terrain := home.terrain.duplicate() as IgnTerrainDef
+	var rules := terrain.scatters.duplicate()
+	var index := rules.find_custom(func(rule: IgnTerrainScatter) -> bool: return rule.kind == 8)
+	var rule := rules[index].duplicate() as IgnTerrainScatter
+	rules[index] = rule
+	terrain.scatters = rules
+	rule.industry = 1.0
+	var industrial := terrain.plan_settlements(home.radius_km, 12)
+	rule.industry = 0.0
+	var ordinary := terrain.plan_settlements(home.radius_km, 12)
+	var served := 0
+	for i in industrial.size():
+		var site: Dictionary = industrial[i]
+		check(site.clusters == ordinary[i].clusters and site.links == ordinary[i].links, "same housing regardless of industry")
+		check(ordinary[i].industry.is_empty(), "industry can be disabled")
+		print("S6 site ", i, " seed ", site.seed, " lat ", site.requested_latitude, " homes ", site.homes, " clusters ", site.cluster_count, " facilities ", site.industry.size())
+		for facility: Dictionary in site.industry:
+			served += 1
+			var access: Dictionary = facility.access
+			_check_road_profile(access, home.radius_km * 1000.0)
+			var points: PackedFloat64Array = access.lat_lon_height
+			check(_joins_street(site.clusters[access.from_cluster], points.slice(0, 3)), "road connects to residential street")
+			if facility.kind != Works.Kind.WIND:
+				check_near(points[-1], facility.elevation_m, 0.001, "access joins the industrial slab")
+	check(served > 0, "sample includes accessible industry")
+
+
 func test_settlement_density() -> void:
 	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
 	var terrain := home.terrain.duplicate() as IgnTerrainDef

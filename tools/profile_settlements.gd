@@ -103,9 +103,87 @@ func _queries(world: IgnWorldView) -> Dictionary:
 	return _summary(times)
 
 
+func _cluster_stats(plans: Array, entries: Array, works: Array, km: float) -> Dictionary:
+	var totals := {"attempts_total": plans[0].scatter_attempts, "candidates": plans.size(), "sites": entries.size(), "works": works.size(), "requested_clusters": 0,
+		"clusters": 0, "relocated": 0, "reduced": 0, "downgraded": 0, "rejected": 0, "selected": 0,
+		"served": 0, "facilities": 0, "reroutes": 0, "satellite_moves": 0, "bins": {}, "attempts": {}}
+	for site: Dictionary in plans:
+		var key := _key(site.requested_category, site.requested_latitude)
+		var bin: Dictionary = totals.bins.get_or_add(key, {"requested": 0, "placed": 0})
+		bin.requested += 1
+		totals.requested_clusters += site.requested_clusters
+		for metric in site.attempts:
+			totals.attempts[metric] = totals.attempts.get(metric, 0) + site.attempts[metric]
+		if site.settlement_fixed:
+			_check(site.placed and site.category == site.requested_category and site.centre_shift_m < 0.001, "Manual override lost")
+		if not site.placed:
+			totals.rejected += 1
+			continue
+		var placed: Dictionary = totals.bins.get_or_add(_key(site.category, site.latitude), {"requested": 0, "placed": 0})
+		placed.placed += 1
+		totals.clusters += site.cluster_count
+		totals.relocated += int(site.centre_shift_m > 0.001)
+		totals.reduced += int(site.category == site.requested_category and (site.homes < site.requested_homes or site.cluster_count < site.requested_clusters))
+		totals.downgraded += int(site.category != site.requested_category)
+		totals.reroutes += site.rerouted_links
+		totals.satellite_moves += site.moved_satellites
+		totals.selected += int(site.industry_selected)
+		totals.served += int(site.facilities > 0)
+		totals.facilities += site.facilities
+	_check(totals.facilities + 4 == works.size(), "Facility mismatch")
+	_check(totals.sites + totals.rejected == totals.candidates, "Settlement mismatch")
+	totals.nearest_km = _spacing(entries, km)
+	return totals
+
+
+## Four fresh processes write four tiles to the same review sheet, in order 0..3.
+func _aerial(game: Node, camera: Camera3D, world: IgnWorldView, villages: Villages, tile: int) -> void:
+	var number := villages.entries.find_custom(func(site: Dictionary) -> bool: return site.seed == 416514628)
+	if number < 0 or not tile in range(4):
+		push_error("Missing S6 town or invalid tile")
+		quit(1)
+		return
+	var town: Dictionary = villages.entries[number]
+	world.place(&"home", town.latitude, town.longitude, 1100.0)
+	game._wait_for_sun(Vector2(28, 72))
+	world.time_warp = 0.0
+	camera.position = Vector3(0, 0, 260)
+	camera.look_at(Vector3(0, -1100, 0))
+	camera.fov = 63.0
+	var banner := ColorRect.new()
+	banner.size = Vector2(1920, 76)
+	banner.color = Color("142a3d")
+	root.add_child(banner)
+	var caption := Label.new()
+	caption.position = Vector2(32, 10)
+	caption.add_theme_font_size_override("font_size", 38)
+	caption.text = "%s    /    %d homes    /    %d clusters    /    %d facilities" % [
+		"Linear" if tile >= 2 else "Radial", town.homes, town.cluster_count, town.facilities]
+	banner.add_child(caption)
+	for frame in 1000:
+		await RenderingServer.frame_post_draw
+		if frame > 240 and villages.near.has(number) and villages.near[number]._steps.is_empty() and villages.near_works.size() >= town.facilities:
+			break
+	for frame in 45:
+		await RenderingServer.frame_post_draw
+	_check(villages.near.has(number) and villages.near_works.size() >= town.facilities, "Incomplete aerial scene")
+	var capture := root.get_texture().get_image()
+	capture.convert(Image.FORMAT_RGB8)
+	capture.resize(960, 540, Image.INTERPOLATE_LANCZOS)
+	var output := ProjectSettings.globalize_path("res://../docs/images/settlement_s6.png")
+	var sheet := Image.create(1920, 1080, false, Image.FORMAT_RGB8) if tile == 0 else Image.load_from_file(output)
+	sheet.blit_rect(capture, Rect2i(0, 0, 960, 540), Vector2i(tile % 2 * 960, tile / 2 * 540))
+	_check(sheet.save_png(output) == OK, "Cannot write aerial sheet")
+	print("S6 aerial ", tile, " homes ", town.homes, " clusters ", town.cluster_count, " facilities ", town.facilities)
+	game.free()
+	await create_timer(.3).timeout
+	quit(1 if failed else 0)
+
+
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
-	if args.size() != 2 or not RenderingServer.get_rendering_device():
+	var clustered := "s6" in args
+	if args.size() < 2 or not RenderingServer.get_rendering_device():
 		push_error("Expected Forward+ with a window and -- <seed> <density>")
 		quit(1)
 		return
@@ -123,6 +201,14 @@ func _run() -> void:
 	var row := {"seed": rule.seed, "density": rule.village_density_multiplier, "gpu": RenderingServer.get_video_adapter_name()}
 	# Measure the ordinary, untraced resource calls, including dictionary conversion.
 	var start := Time.get_ticks_usec()
+	var plans := []
+	var aerial := "aerial" in args
+	if aerial:
+		var tile := args[-1].to_int()
+		rule.industry = float(tile % 2)
+		plans = home.terrain.plan_settlements(home.radius_km, 12, {"inspection": true, "linear": tile >= 2})
+	elif clustered:
+		plans = home.terrain.plan_settlements(home.radius_km, 10000, {"inspection": true, "summary": true})
 	var entries := home.terrain.get_villages(home.radius_km)
 	var middle := Time.get_ticks_usec()
 	var works := home.terrain.get_works(home.radius_km)
@@ -143,6 +229,9 @@ func _run() -> void:
 	Engine.max_fps = 0
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	root.scaling_3d_scale = 1.0
+	if aerial:
+		await _aerial(game, camera, world, villages, args[-1].to_int())
+		return
 	var gpu := root.get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(gpu, true)
 	world.place(&"home", 7.10822, -177.27267, 180.0)
@@ -175,10 +264,11 @@ func _run() -> void:
 	row.near_works = villages.near_works.size()
 	_check(root.get_camera_3d() == camera and row.gpu_ms.p50 > 0, "Missing benchmark camera or GPU timestamps")
 	RenderingServer.viewport_set_measure_render_time(gpu, false)
-	print("S1f_memory ", OS.get_process_id()) # Sample process memory before the diagnostic trace.
-	row.merge(_distribution(home, entries, works))
+	var tag := "S6" if clustered else "S1f"
+	print(tag, "_memory ", OS.get_process_id())
+	row.merge(_cluster_stats(plans, entries, works, home.radius_km) if clustered else _distribution(home, entries, works))
 	if not failed:
-		print("S1f ", JSON.stringify(row))
+		print(tag, " ", JSON.stringify(row))
 	await process_frame
 	game.free()
 	await create_timer(.3).timeout

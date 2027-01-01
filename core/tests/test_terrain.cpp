@@ -1058,6 +1058,118 @@ TEST_CASE("multi-elevation settlement fits terraces on a hillside rejected by th
 	}
 }
 
+TEST_CASE("settlement suitability on coast, opposite valley slopes and a high plateau") {
+	TerrainStamp site;
+	site.kind = TerrainStamp::Kind::Village;
+	site.direction = { 1, 0, 0 };
+	site.seed = 16;
+	site.size = 180.0;
+	site.settlement = SettlementRequest{ SettlementWeights::LargeVillage, 51, 4, 520, true };
+	for (int terrain_kind = 0; terrain_kind < 3; ++terrain_kind) {
+		Terrain t;
+		TerrainLayer base;
+		base.shape = TerrainLayer::Shape::Level;
+		base.height = terrain_kind == 0 ? -73.0 : terrain_kind == 1 ? 35.0 : 1080.0;
+		t.layers.push_back(base);
+		TerrainLayer slope;
+		slope.shape = TerrainLayer::Shape::Level;
+		slope.mask.axis = { 0, 1, 0 };
+		slope.mask.outside = 0.0;
+		if (terrain_kind == 0) {
+			slope.height = 160.0;
+			slope.mask.inner_cos = 0.006;
+			slope.mask.outer_cos = -0.006;
+			t.layers.push_back(slope);
+		} else if (terrain_kind == 1) {
+			slope.height = 36.0;
+			slope.mask.inner_cos = 0.002;
+			slope.mask.outer_cos = 0.0;
+			t.layers.push_back(slope);
+			slope.mask.axis = { 0, -1, 0 };
+			t.layers.push_back(slope);
+		}
+		t.finish();
+		SettlementSearch settings;
+		const auto radial = t.plan_settlement(site, settings);
+		REQUIRE(radial.clusters.size() == 4);
+		CHECK(radial.homes == 51);
+		CHECK(radial.links.size() == 3);
+		CHECK(t.with_settlements({ radial })->check_surface(radial, settings));
+		double north = 0, south = 0;
+		for (const auto &cluster : radial.clusters) {
+			north = std::max(north, cluster.centre.y * t.radius);
+			south = std::min(south, cluster.centre.y * t.radius);
+			CHECK(cluster.plane.dry_clearance >= settings.plots.dry_margin);
+		}
+		if (terrain_kind == 0) {
+			CHECK(t.ground(Vec3(t.radius, -100, 0).normalized()) < 0.0);
+			CHECK(north > 70.0);
+			CHECK(radial.moved_satellites > 0);
+		} else if (terrain_kind == 1) {
+			CHECK(north > 60.0);
+			CHECK(south < -60.0);
+		} else {
+			settings.linear = true;
+			const auto linear = t.plan_settlement(site, settings);
+			REQUIRE(linear.clusters.size() == 4);
+			CHECK(linear.clusters.front().plane.elevation == 1080.0);
+			CHECK(linear.homes == radial.homes);
+			CHECK((linear.clusters.back().centre - radial.clusters.back().centre).length() * t.radius > 20.0);
+		}
+	}
+}
+
+TEST_CASE("settlement industry can fail independently or reach a separately elevated facility") {
+	Terrain t;
+	TerrainLayer hill;
+	hill.shape = TerrainLayer::Shape::Level;
+	hill.height = 42.0;
+	hill.mask.axis = { 0, 1, 0 };
+	hill.mask.outside = 0.0;
+	hill.mask.inner_cos = 0.004;
+	hill.mask.outer_cos = -0.004;
+	t.layers.push_back(hill);
+	t.finish();
+	TerrainStamp site;
+	site.kind = TerrainStamp::Kind::Village;
+	site.direction = { 1, 0, 0 };
+	site.seed = 21;
+	site.settlement = SettlementRequest{ SettlementWeights::SmallVillage, 15, 1, 170, false, true };
+	SettlementSearch settings;
+	auto housing = t.plan_settlement(site, settings);
+	REQUIRE(housing.clusters.size() == 1);
+	auto blocked = housing;
+	TerrainStamp keep;
+	keep.kind = TerrainStamp::Kind::Flat;
+	keep.direction = site.direction;
+	keep.size = 10;
+	keep.keeps_free = true;
+	auto unavailable = t;
+	unavailable.stamps.push_back(keep);
+	unavailable.finish();
+	settings.industry_attempts = 2;
+	unavailable.plan_industry(site, blocked, settings, {});
+	REQUIRE(blocked.attempts.industry_requested > 0);
+	CHECK(blocked.attempts.industry_space == 2 * blocked.attempts.industry_requested);
+	CHECK(blocked.facilities.empty());
+	CHECK(blocked.homes == housing.homes);
+	CHECK(blocked.clusters[0].plots.size() == housing.clusters[0].plots.size());
+	settings.industry_attempts = 14;
+	t.plan_industry(site, housing, settings, {});
+	REQUIRE_FALSE(housing.facilities.empty());
+	const auto surface = t.with_settlements({ housing });
+	CHECK(surface->check_surface(housing, settings));
+	CHECK(surface->works().size() == housing.facilities.size());
+	double rise = 0.0;
+	for (const auto &plant : housing.facilities) {
+		CHECK(plant.access.peak_grade <= 0.150001);
+		CHECK(plant.access.from == 0);
+		CHECK(plant.access.length > 0.0);
+		rise = std::max(rise, std::abs(plant.elevation - housing.clusters[0].plane.elevation));
+	}
+	CHECK(rise > 1.0);
+}
+
 TEST_CASE("settlement clearance respects fixed sites, retry budgets and enabled downgrade categories") {
 	Terrain t;
 	TerrainLayer level;

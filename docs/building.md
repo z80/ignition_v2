@@ -261,6 +261,22 @@ foreach ($pair in @('21 1','21 2','21 3','42 2','42 3','42 1','83 3','83 1','83 
 
 The profiler changes the in-memory scatter only. It times the first village catalogue call and the subsequent works call, then checks the live map. After warm-up it measures eight batches of 512 ground queries and 360 rendered frames at four metres per frame along a tangent over Little Apogee, 180 m above the centre. The separate trace runs afterwards, so it cannot warm the generation cache or inflate frame timings. Keep the original baseline for comparison.
 
+### Cluster validation (S6)
+
+Use the S1f loop above with `s6` appended after `$density` and change both output patterns from `S1f` to `S6`. Keep the window visible. Save the nine JSON rows separately from the original baseline. This is an explicit in-memory inspection run, not a change to the normal game. The `inspection` option holds the planned terrain and village list on that resource for the benchmark process. Use a fresh process for every case. The `summary` option omits detailed profiles from the diagnostic rows. `attempts_total` counts procedural scatter attempts before screening; `candidates` includes manual sites after initial screening. The `attempts` dictionary counts retries, not distinct settlements.
+
+For the four matching aerial views, run these cases in order to rebuild `docs/images/settlement_s6.png`:
+
+```powershell
+$godot = Get-Content godot.local
+foreach ($tile in 0..3) {
+    & $godot --path game --windowed --resolution 800x450 --disable-vsync --audio-driver Dummy --script ../tools/profile_settlements.gd -- 21 3 aerial $tile
+    if ($LASTEXITCODE -ne 0) { throw "Failed tile: $tile" }
+}
+```
+
+The aerial inspection uses the first twelve candidate sites and forces industry off/on. The benchmark instead uses all candidates and the playable 60% industry setting.
+
 ### Village performance (V9)
 
 Run from the repository root with the normal graphics driver, not headless. Keep the window visible and avoid other heavy work. The profiler uses a 1080p viewport, independent of the window size. It uses the test save folder. It does not change the playable population defaults.

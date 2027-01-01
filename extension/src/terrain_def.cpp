@@ -324,6 +324,9 @@ Dictionary IgnTerrainDef::survey_settlement(double radius_km, double latitude, d
 }
 
 ign::Terrain IgnTerrainDef::to_core(double radius, std::vector<ign::Terrain::SettlementAttempt> *trace, std::vector<ign::TerrainStamp> *cluster_candidates) const {
+	if (!trace && !cluster_candidates && inspection && inspection->radius == radius) {
+		return *inspection;
+	}
 	ign::Terrain out = natural_layers(radius);
 	for (int i = 0; i < scatters.size(); ++i) {
 		const Ref<IgnTerrainScatter> scatter = scatters[i];
@@ -379,6 +382,9 @@ Array IgnTerrainDef::get_placed(double radius_km) const {
 }
 
 Array IgnTerrainDef::get_villages(double radius_km) const {
+	if (inspection && inspection->radius == radius_km * 1000.0) {
+		return inspection_sites;
+	}
 	Array out;
 	for (const ign::Terrain::Region::Placed &p : to_core(radius_km * 1000.0).villages()) {
 		const ign::TerrainStamp &s = p.stamp;
@@ -616,12 +622,16 @@ Dictionary IgnTerrainDef::plan_cluster(double radius_km, double latitude, double
 	return out;
 }
 
-Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dictionary &options) const {
+Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dictionary &options) {
 	Array out;
 	if (!(radius_km > 0.0) || !std::isfinite(radius_km) || max_sites <= 0) {
 		return out;
 	}
 	ign::SettlementSearch settings;
+	settings.linear = options.get("linear", false);
+	settings.industry_attempts = options.get("industry_attempts", settings.industry_attempts);
+	const bool preview = options.get("inspection", false);
+	const bool summary = options.get("summary", false);
 	settings.centre_retries = options.get("centre_retries", settings.centre_retries);
 	settings.satellite_attempts = options.get("satellite_attempts", settings.satellite_attempts);
 	settings.orientations = options.get("orientations", settings.orientations);
@@ -633,15 +643,23 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 	settings.road_earthwork = options.get("road_earthwork_m", settings.road_earthwork);
 	settings.plots.water_level = options.get("water_level_m", settings.plots.water_level);
 	std::vector<ign::TerrainStamp> sites;
-	const auto terrain = to_core(radius_km * 1000.0, nullptr, &sites);
+	std::vector<ign::Terrain::SettlementAttempt> trace;
+	const auto terrain = to_core(radius_km * 1000.0, summary ? &trace : nullptr, &sites);
 	std::vector<ign::SettlementLayout> reserved;
+	sites.resize(std::min(sites.size(), static_cast<size_t>(max_sites)));
 	for (const auto &site : sites) {
-		if (out.size() >= max_sites) {
-			break;
-		}
+		reserved.push_back(terrain.plan_settlement(site, settings, reserved));
+	}
+	Array catalogue;
+	for (size_t i = 0; i < sites.size(); ++i) {
+		const auto &site = sites[i];
 		const auto &request = *site.settlement;
-		auto layout = terrain.plan_settlement(site, settings, reserved);
+		auto &layout = reserved[i];
+		terrain.plan_industry(site, layout, settings, reserved);
 		Dictionary entry;
+		if (summary && i == 0) {
+			entry["scatter_attempts"] = static_cast<int>(trace.size());
+		}
 		entry["seed"] = static_cast<int64_t>(site.seed);
 		entry["settlement_fixed"] = request.fixed;
 		entry["requested_category"] = ign::SettlementWeights::names[request.category];
@@ -669,18 +687,65 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 		stats["link_failures"] = layout.attempts.link_failures;
 		stats["route_trials"] = layout.attempts.route_trials;
 		stats["surface_failures"] = layout.attempts.surface_failures;
-		entry["links"] = road_profiles(layout.links);
+		stats["industry_requested"] = layout.attempts.industry_requested;
+		stats["industry_space"] = layout.attempts.industry_space;
+		stats["industry_ground"] = layout.attempts.industry_ground;
+		stats["industry_route"] = layout.attempts.industry_route;
 		entry["attempts"] = stats;
+		entry["cluster_count"] = static_cast<int>(layout.clusters.size());
+		entry["facilities"] = static_cast<int>(layout.facilities.size());
+		int bends = 0;
+		for (const auto &link : layout.links) {
+			bends += link.bends > 0;
+		}
+		entry["rerouted_links"] = bends;
+		if (!summary) {
+			entry["links"] = road_profiles(layout.links);
+			Array industry;
+			for (const auto &facility : layout.facilities) {
+				Dictionary works;
+				works["kind"] = facility.site.variant;
+				works["latitude"] = std::asin(facility.site.direction.y) / degree;
+				works["longitude"] = std::atan2(-facility.site.direction.z, facility.site.direction.x) / degree;
+				works["size"] = facility.site.size;
+				works["elevation_m"] = facility.elevation;
+				works["access"] = road_profiles({ facility.access })[0];
+				industry.push_back(works);
+			}
+			entry["industry"] = industry;
+		}
 		Array clusters;
-		for (const auto &cluster : layout.clusters) {
-			clusters.push_back(cluster_dictionary(cluster));
+		if (preview || !summary) {
+			for (const auto &cluster : layout.clusters) {
+				Dictionary plan = cluster_dictionary(cluster);
+				if (summary) {
+					plan.erase("street_profiles");
+				}
+				clusters.push_back(plan);
+			}
 		}
-		entry["clusters"] = clusters;
-		entry["cluster_count"] = clusters.size();
-		out.push_back(entry);
+		if (!summary) {
+			entry["clusters"] = clusters;
+		}
 		if (!layout.clusters.empty()) {
-			reserved.push_back(std::move(layout));
+			const auto &centre = layout.clusters.front();
+			entry["latitude"] = std::asin(centre.centre.y) / degree;
+			entry["longitude"] = std::atan2(-centre.centre.z, centre.centre.x) / degree;
+			if (preview) {
+				Dictionary live = entry.duplicate();
+				live["clusters"] = clusters;
+				live["heading"] = -centre.turn / degree;
+				live["size"] = site.size;
+				live["height"] = centre.plane.elevation;
+				live["houses"] = layout.homes + 1;
+				catalogue.push_back(live);
+			}
 		}
+		out.push_back(entry);
+	}
+	if (preview) {
+		inspection = terrain.with_settlements(reserved);
+		inspection_sites = catalogue;
 	}
 	return out;
 }

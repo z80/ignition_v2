@@ -1,5 +1,6 @@
 // Settlement centreline proposals. S5 applies the profiles to the shared terrain.
 #include "ign/terrain.hpp"
+#include "ign/noise.hpp"
 
 #include <algorithm>
 #include <map>
@@ -233,6 +234,12 @@ bool Terrain::connect_cluster(SettlementLayout &layout, ResidentialCluster candi
 	}
 	std::stable_sort(pairs.begin(), pairs.end(), [](const Pair &a, const Pair &b) { return a.distance < b.distance; });
 	constexpr double width = 1.65;
+	std::vector<const SettlementLayout *> neighbours;
+	for (const auto &r : reserved) {
+		if (!r.clusters.empty() && (r.clusters.front().centre - candidate.centre).length() * radius < r.span + 4500.0) {
+			neighbours.push_back(&r);
+		}
+	}
 	for (const Pair &pair : pairs) {
 		const auto &parent = layout.clusters[pair.parent];
 		const Frame left(parent, radius), right(candidate, radius);
@@ -276,8 +283,8 @@ bool Terrain::connect_cluster(SettlementLayout &layout, ResidentialCluster candi
 					std::any_of(layout.links.begin(), layout.links.end(), crossing)) {
 				return {};
 			}
-			for (const auto &r : reserved) {
-				if (std::any_of(r.clusters.begin(), r.clusters.end(), occupied) || std::any_of(r.links.begin(), r.links.end(), crossing)) {
+			for (const auto *r : neighbours) {
+				if (std::any_of(r->clusters.begin(), r->clusters.end(), occupied) || std::any_of(r->links.begin(), r->links.end(), crossing)) {
 					return {};
 				}
 			}
@@ -300,6 +307,160 @@ bool Terrain::connect_cluster(SettlementLayout &layout, ResidentialCluster candi
 	}
 	++stats.link_failures;
 	return false;
+}
+
+// Reserve housing first. A failed industrial search never reopens residential placement.
+void Terrain::plan_industry(const TerrainStamp &site, SettlementLayout &layout, const SettlementSearch &settings,
+		const std::vector<SettlementLayout> &reserved) const {
+	if (!site.settlement || site.settlement->fixed || !site.settlement->industry_selected || layout.clusters.empty()) {
+		return;
+	}
+	Random random(hash3(5, 91, 17, site.seed));
+	std::vector<int> wanted;
+	if (random.next() < 0.75) {
+		wanted.push_back(Works::Factory);
+	}
+	const double power = random.next();
+	if (power < 0.42 && std::abs(layout.clusters[0].centre.y) < 0.70) {
+		wanted.push_back(Works::Solar);
+	} else if (power < 0.70) {
+		wanted.push_back(Works::Nuclear);
+	}
+	if (random.next() < 0.75) {
+		wanted.push_back(Works::Wind);
+	}
+	auto &stats = layout.attempts;
+	stats.industry_requested = static_cast<int>(wanted.size());
+	const double dry = settings.plots.water_level + settings.plots.dry_margin;
+	const auto distance = [&](Vec3 a, Vec3 b) { return (a - b).length() * radius; };
+	// All attempted facilities lie within this conservative neighbourhood.
+	std::vector<const SettlementLayout *> neighbours{ &layout };
+	for (const auto &other : reserved) {
+		if (&other != &layout && !other.clusters.empty() && distance(other.clusters[0].centre, layout.clusters[0].centre) <
+				layout.span + other.span + 4000.0) {
+			neighbours.push_back(&other);
+		}
+	}
+	const auto blocked = [&](Vec3 up, double reach, const ResidentialCluster *source) {
+		if (near_path(up * radius, reach)) {
+			return true;
+		}
+		for (const auto &p : prepared) {
+			if (p.stamp.kind == TerrainStamp::Kind::Track && !p.stamp.protected_site) {
+				continue;
+			}
+			if (distance(up, p.stamp.direction) < reach + p.reach + (p.stamp.keeps_free ? 2500.0 : 0.0)) {
+				return true;
+			}
+		}
+		const auto crosses = [&](const Road &r) {
+			const double gap = reach + r.half_width + 2.0;
+			if (distance(up, r.samples.front().direction) > r.length + gap) {
+				return false;
+			}
+			return std::any_of(r.samples.begin(), r.samples.end(), [&](const auto &p) { return distance(p.direction, up) < gap; });
+		};
+		for (const auto *other : neighbours) {
+			for (const auto &c : other->clusters) {
+				if (&c != source && distance(c.centre, up) < reach + c.plan.built + c.blend_width) {
+					return true;
+				}
+			}
+			if (std::any_of(other->links.begin(), other->links.end(), crosses)) {
+				return true;
+			}
+			for (const auto &plant : other->facilities) {
+				if (distance(plant.site.direction, up) < reach + plant.site.size || crosses(plant.access)) {
+					return true;
+				}
+			}
+		}
+		return false;
+	};
+	for (int kind : wanted) {
+		TerrainStamp plant;
+		plant.kind = TerrainStamp::Kind::Works;
+		plant.variant = kind;
+		plant.seed = hash3(kind, 3, 8, site.seed);
+		plant.size = Works::size_of(kind);
+		plant.height = 0;
+		plant.protected_site = true;
+		for (int k = 0; k < std::clamp(settings.industry_attempts, 0, 32); ++k) {
+			const int index = static_cast<int>(random.next() * layout.clusters.size());
+			const auto &c = layout.clusters[index];
+			const auto &main = c.streets.front().samples;
+			const Vec3 port = (random.next() < 0.5 ? main.front() : main.back()).direction;
+			const Vec3 forward = (port - c.centre * c.centre.dot(port)).normalized();
+			const double angle = (random.next() - 0.5) * 2.4;
+			const Vec3 along = forward * std::cos(angle) + port.cross(forward) * std::sin(angle);
+			plant.direction = (port * radius + along * (plant.size + 50.0 + 180.0 * random.next())).normalized();
+			if (blocked(plant.direction, plant.size + 10.0, nullptr)) {
+				++stats.industry_space;
+				continue;
+			}
+			const double base = layers_height(plant.direction, 0.0);
+			if (base < dry || !is_level(plant.direction, plant.size, kind == Works::Wind ? 0.35 : 0.085, dry)) {
+				++stats.industry_ground;
+				continue;
+			}
+			const Vec3 east = Vec3(0, 1, 0).cross(plant.direction).normalized();
+			plant.turn = std::atan2(port.dot(plant.direction.cross(east)), port.dot(east));
+			const auto model = plan_works(kind, plant.size, plant.seed);
+			const double gate_offset = model.is_levelled() ? model.slabs.back().at.x + model.slabs.back().half_x - 1.0 : plant.size;
+			const Vec3 toward = (port - plant.direction * port.dot(plant.direction)).normalized();
+			const Vec3 gate = (plant.direction * radius + toward * gate_offset).normalized();
+			const auto surface = [&](Vec3 up) -> std::optional<double> {
+				const double d = distance(c.centre, up) - c.plan.built;
+				if (d < -0.10 || distance(up, plant.direction) < gate_offset - 0.2 || blocked(up, 4.5, &c)) {
+					return {};
+				}
+				if (d <= c.blend_width) {
+					return cluster_height(c, c.local(up, radius));
+				}
+				const double ground = layers_height(up, 0.0);
+				if (ground < dry) {
+					return {};
+				}
+				const double blend = std::clamp((plant.size + 15.0 - distance(up, plant.direction)) / 15.0, 0.0, 1.0);
+				return model.is_levelled() ? ground + (base - ground) * blend : ground;
+			};
+			auto access = route(port, gate, radius, 2.5, settings, stats, surface, 100.0);
+			if (access.samples.empty()) {
+				++stats.industry_route;
+				continue;
+			}
+			access.from = index;
+			layout.facilities.push_back({ plant, std::move(access), base });
+			// Recheck the actual blended entrance against the graded road. A failed
+			// connection discards only this facility, never the residential plan.
+			const auto fitted = with_settlements({ layout });
+			const auto &samples = layout.facilities.back().access.samples;
+			bool valid = true;
+			for (size_t j = 0; j < samples.size(); ++j) {
+				const auto &sample = samples[j];
+				const double height = fitted->ground(sample.direction);
+				if (!std::isfinite(height) || height < dry || std::abs(height - sample.elevation) > 0.002) {
+					valid = false;
+					break;
+				}
+				if (j > 0) {
+					const auto &prev = samples[j - 1];
+					const double mid = fitted->ground((prev.direction + sample.direction).normalized());
+					const double allowed = distance(prev.direction, sample.direction) * (settings.mountain_roads ? 0.10 : 0.075);
+					if (!std::isfinite(mid) || mid < dry || std::max(std::abs(height - mid), std::abs(mid - prev.elevation)) > allowed + 1e-6) {
+						valid = false;
+						break;
+					}
+				}
+			}
+			if (!valid) {
+				layout.facilities.pop_back();
+				++stats.industry_route;
+				continue;
+			}
+			break;
+		}
+	}
 }
 
 } // namespace ign

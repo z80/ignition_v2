@@ -40,7 +40,20 @@ func setup(new_world: IgnWorldView, new_body: StringName, entry: Dictionary, new
 	_begin(new_world, new_body, entry)
 	visible_to = 14000.0
 	title = new_title
-	plan = IgnTerrainDef.get_village_plan(entry["size"], entry["seed"])
+	if entry.has("clusters"):
+		plan = entry.clusters[0].duplicate(true)
+		for i in range(1, entry.clusters.size()):
+			var part: Dictionary = entry.clusters[i]
+			var satellite := Village.new()
+			satellite._begin(new_world, new_body, {"latitude": part.latitude, "longitude": part.longitude, "heading": -part.turn_degrees})
+			satellite.plan = part.duplicate(true)
+			satellite.built = part.built
+			satellite.is_cold = absf(latitude) > COLD
+			satellite.visible_to = visible_to
+			satellite.top_level = true
+			add_child(satellite)
+	else:
+		plan = IgnTerrainDef.get_village_plan(entry["size"], entry["seed"])
 	built = plan["built"]
 	is_cold = absf(latitude) > COLD
 
@@ -50,7 +63,7 @@ func _ready() -> void:
 	_build_houses()
 	_build_retaining_walls()
 	_steps = [_build_things, _build_lights]
-	if is_cold:
+	if is_cold and plan.square > 0.0:
 		_steps.append(_build_winter)
 
 
@@ -73,7 +86,8 @@ func _build_houses() -> void:
 		var at: Vector2 = house["at"]
 		var turn := Basis(Vector3.UP, house["turn"])
 		var door := turn * Vector3(0.0, 0.0, house["half"].y)
-		var place := Transform3D(turn, Vector3(at.x, get_ground(at.x + door.x, at.y + door.z), at.y))
+		var level: float = house.base_m - plan.elevation_m if house.has("base_m") else get_ground(at.x + door.x, at.y + door.z)
+		var place := Transform3D(turn, Vector3(at.x, level, at.y))
 		house["place"] = place
 		var chance := RandomNumberGenerator.new()
 		chance.seed = house["seed"]

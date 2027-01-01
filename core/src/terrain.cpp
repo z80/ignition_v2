@@ -663,6 +663,9 @@ SettlementLayout Terrain::plan_settlement(const TerrainStamp &site, const Settle
 		};
 		const auto crosses = [&](const SettlementLayout &other_layout) {
 			for (const auto &road : other_layout.links) {
+				if (distance(at, road.samples.front().direction) > reach + road.length + road.half_width + 1.0) {
+					continue;
+				}
 				for (const auto &point : road.samples) {
 					if (distance(at, point.direction) < reach + road.half_width + 0.5) {
 						return true;
@@ -748,7 +751,12 @@ SettlementLayout Terrain::plan_settlement(const TerrainStamp &site, const Settle
 					if (i > 0) {
 						const double ring = std::max(2.4 * nominal + settings.gap, (span - 2.0 * nominal) / (count == 2 ? 1.0 : 2.0));
 						const double angle = phase + tau * (i - 1) / (count - 1) + k * 2.39996323;
-						at = offset(middle, angle, ring * (1.0 + 0.08 * (k % 4)));
+						if (settings.linear && k < 4) {
+							const double stride = std::max(2.4 * nominal + settings.gap, (span - 2.0 * nominal) / (count - 1));
+							at = offset(middle, phase + (i % 2 ? 0.0 : pi) + 0.12 * k, stride * ((i + 1) / 2));
+						} else {
+							at = offset(middle, angle, ring * (1.0 + 0.08 * (k % 4)));
+						}
 					}
 					if (fit(at, size, share, i)) {
 						moved += i > 0 && k > 0;
@@ -935,7 +943,7 @@ void Terrain::list(const TerrainScatter &s, uint32_t number, std::vector<Settlem
 				stamp.height = 0.0;
 				if (cluster_candidates) {
 					// Defer clearance and slope to local patches. Untried candidates reserve no land.
-					stamp.settlement->industry_selected = s.industry > 0.0 && random.next() < s.industry;
+					stamp.settlement->industry_selected = random.next() < s.industry;
 					cluster_candidates->push_back(stamp);
 					continue;
 				}

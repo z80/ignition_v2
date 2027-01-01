@@ -189,7 +189,7 @@ public:
 	godot::TypedArray<IgnSurfaceRule> get_things() const { return things; }
 
 	ign::Terrain to_core(double radius, std::vector<ign::Terrain::SettlementAttempt> *trace = nullptr, std::vector<ign::TerrainStamp> *cluster_candidates = nullptr) const;
-	godot::Array plan_settlements(double radius_km, int max_sites, const godot::Dictionary &options) const;
+	godot::Array plan_settlements(double radius_km, int max_sites, const godot::Dictionary &options);
 	godot::Array trace_settlements(double radius_km) const;
 	godot::Dictionary survey_settlement(double radius_km, double latitude, double longitude, double patch_radius_m, double water_level_m) const;
 	godot::Dictionary plan_cluster(double radius_km, double latitude, double longitude, double residential_radius_m,
@@ -209,6 +209,9 @@ protected:
 	static void _bind_methods();
 
 private:
+	// Only for explicit offline inspection, never saved with the terrain resource.
+	std::shared_ptr<const ign::Terrain> inspection;
+	godot::Array inspection_sites;
 	ign::Terrain natural_layers(double radius) const;
 	void set_list(godot::Array &list, const godot::Array &value);
 	void part_changed() { emit_changed(); }
