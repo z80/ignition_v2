@@ -18,7 +18,8 @@ namespace {
 const char *shader_path = "res://addons/ignition/shaders/air_effect.glsl";
 const char *grid_path = "res://addons/ignition/shaders/volume_grid.glsl";
 // Match GRID_PITCH and VOLUME_STEPS in volume_grid.gdshaderinc.
-constexpr uint32_t grid_pitch = 8, grid_steps = 24;
+constexpr uint32_t grid_pitch = 4, grid_steps = 24;
+constexpr double volume_reach_km = 4.8;
 const char *before_path = "res://addons/ignition/shaders/air_before.glsl";
 const char *context = "ignition";
 
@@ -114,11 +115,114 @@ IgnAirEffect::~IgnAirEffect() {
 	for (const RID &rid : buffers) {
 		device->free_rid(rid);
 	}
-	for (const RID &rid : { smooth_sampler, exact_sampler, shader, grid_shader, grid_buffer, empty_grid }) { // The pipeline goes with the shader.
+	release_grids(device);
+	for (const RID &rid : { smooth_sampler, exact_sampler, shader, grid_shader, empty_grid }) { // The pipeline goes with the shader.
 		if (rid.is_valid()) {
 			device->free_rid(rid);
 		}
 	}
+}
+
+void IgnAirEffect::reset_cloud_history() {
+	const std::lock_guard<std::mutex> lock(mutex);
+	++generation;
+}
+
+// Diagnostic counters for the last volume dispatch. No GPU readback.
+Dictionary IgnAirEffect::get_cloud_grid_stats() {
+	const std::lock_guard<std::mutex> lock(mutex);
+	Dictionary stats;
+	stats["phase"] = last_phase; // -1: full refresh or no active decks.
+	stats["rays_per_deck"] = int64_t(rays_per_deck);
+	stats["active_decks"] = int64_t(active_decks);
+	stats["rebuilds"] = int64_t(rebuilds);
+	int64_t bytes = 0;
+	for (const Grid &grid : grids) {
+		bytes += grid.capacity;
+	}
+	stats["allocated_bytes"] = bytes;
+	return stats;
+}
+
+void IgnAirEffect::release_grids(RenderingDevice *device) {
+	for (const Grid &grid : grids) {
+		if (grid.buffer.is_valid()) {
+			device->free_rid(grid.buffer);
+		}
+	}
+	grids.clear();
+}
+
+// Pack current view -> original sampling view transforms for each deck and
+// parity. The same layer-space point moves with the rotating planet and wind.
+int IgnAirEffect::update_history(Grid &grid, const AirForDrawing &planet, const Pose (&current)[2], int mask,
+		const Vector2i &size, RID target, PackedFloat32Array &values) {
+	bool reset = !mask || grid.frame + 1 != frame || grid.generation != generation || grid.planet != planet.planet_index ||
+			grid.target != target || grid.size != size || grid.mask != mask || planet.time < grid.time || planet.time - grid.time > 1.0;
+	if (!reset) {
+		// A teleport beyond the entire local ray range has no useful continuity.
+		// Ordinary motion never changes the update cadence.
+		const int previous = (grid.next + 3) % 4;
+		for (int i = 0; i < 2; ++i) {
+			if ((mask & (1 << i)) && (current[i].eye_km - grid.poses[i][previous].eye_km).length_squared() > volume_reach_km * volume_reach_km) {
+				reset = true;
+			}
+		}
+	}
+	const int phase = reset ? -1 : grid.next;
+	if (mask) {
+		grid.frame = frame;
+		grid.generation = generation;
+		grid.target = target;
+		grid.size = size;
+		grid.planet = planet.planet_index;
+		grid.mask = mask;
+		grid.time = planet.time;
+		grid.next = (phase + 1) % 4;
+		if (reset) {
+			++rebuilds;
+		}
+	}
+	// Keep one uniform layout on all paths. The inactive entries are never read.
+	constexpr int pose_floats = 6 * 4; // Six std140 vec4s per PhasePose.
+	constexpr int history_floats = 4 + 2 * 4 * pose_floats;
+	const int start = values.size();
+	values.resize(start + history_floats);
+	float *out = values.ptrw() + start;
+	std::fill_n(out, history_floats, 0.0f);
+	out[0] = static_cast<float>(phase);
+	for (int i = 0; i < 2; ++i) {
+		if (!(mask & (1 << i))) {
+			continue;
+		}
+		const Pose &now = current[i];
+		for (int j = 0; j < 4; ++j) {
+			Pose &old = grid.poses[i][j];
+			if (reset || j == phase) {
+				old = now;
+				continue;
+			}
+			const ign::Vec3 diff = now.eye_km - old.eye_km;
+			const Basis inverse = old.to_pattern.transposed();
+			const Vector3 shift = inverse.xform(Vector3(diff.x, diff.y, diff.z));
+			const Basis rotation = inverse * now.to_pattern;
+			float *p = out + 4 + (4 * i + j) * pose_floats;
+			for (int row = 0; row < 3; ++row) {
+				for (int col = 0; col < 3; ++col) {
+					p[4 * row + col] = rotation[row][col];
+				}
+				p[4 * row + 3] = shift[row];
+			}
+			for (int k = 0; k < 4; ++k) {
+				p[12 + k] = old.up_height[k];
+				p[16 + k] = old.projection[k];
+			}
+			p[20] = static_cast<float>(old.delta);
+			const bool unchanged = now.to_pattern == old.to_pattern && now.projection == old.projection && diff.length_squared() == 0.0;
+			p[21] = unchanged ? 1.0f : 0.0f;
+		}
+	}
+	return phase;
 }
 
 void IgnAirEffect::set_precipitation(double liquid, double frozen) {
@@ -184,7 +288,7 @@ bool IgnAirEffect::prepare() {
 
 // Allocate only when a deck is in range. Grow on demand, not on every
 // render-scale change. A failed volume pass must not take away the atmosphere.
-bool IgnAirEffect::prepare_grid(RenderingDevice *device, uint64_t bytes) {
+bool IgnAirEffect::prepare_grid(RenderingDevice *device, Grid &grid, uint64_t bytes) {
 	if (grid_failed || grid_file.is_null()) {
 		return false;
 	}
@@ -199,18 +303,19 @@ bool IgnAirEffect::prepare_grid(RenderingDevice *device, uint64_t bytes) {
 		grid_failed = !grid_pipeline.is_valid();
 		ERR_FAIL_COND_V_MSG(grid_failed, false, "Cannot create the cloud grid pipeline. Using layered clouds.");
 	}
-	if (bytes > grid_capacity) {
+	if (bytes > grid.capacity) {
 		ERR_FAIL_COND_V(bytes > UINT32_MAX, false);
 		const RID larger = device->storage_buffer_create(static_cast<uint32_t>(bytes));
 		if (!larger.is_valid()) {
 			WARN_PRINT_ONCE("Cannot allocate the volumetric cloud grid. Using layered clouds.");
 			return false;
 		}
-		if (grid_buffer.is_valid()) {
-			device->free_rid(grid_buffer);
+		if (grid.buffer.is_valid()) {
+			device->free_rid(grid.buffer);
 		}
-		grid_buffer = larger;
-		grid_capacity = bytes;
+		grid.buffer = larger;
+		grid.mask = 0;
+		grid.capacity = bytes;
 	}
 	return true;
 }
@@ -220,6 +325,9 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 		return;
 	}
 	const std::lock_guard<std::mutex> lock(mutex);
+	++frame;
+	last_phase = -1;
+	rays_per_deck = active_decks = 0;
 	if (planets.empty() || !prepare() || !empty_grid.is_valid()) {
 		return;
 	}
@@ -231,11 +339,15 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 	}
 	RenderingServer *server = RenderingServer::get_singleton();
 	RenderingDevice *device = server->get_rendering_device();
-	// Keep capacity through an ascent, but return it when leaving High.
-	if (grid_buffer.is_valid() && std::none_of(planets.begin(), planets.end(), [](const AirForDrawing &p) { return p.near_volumes; })) {
-		device->free_rid(grid_buffer);
-		grid_buffer = RID();
-		grid_capacity = 0;
+	const uint32_t views = scene_buffers->get_view_count();
+	const bool high = std::any_of(planets.begin(), planets.end(), [](const AirForDrawing &p) { return p.near_volumes; });
+	if (!views) {
+		return;
+	}
+	const bool release = !high && std::any_of(grids.begin(), grids.end(), [](const Grid &grid) { return grid.buffer.is_valid(); });
+	if (grids.size() != views || release) {
+		release_grids(device);
+		grids.resize(views);
 	}
 	const Vector2i size = scene_buffers->get_internal_size();
 	if (size.x == 0 || size.y == 0) {
@@ -249,7 +361,8 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 	const bool has_before = scene_buffers->has_texture(context, "before");
 	const char *before_name = has_before ? "before" : "nothing", *before_depth_name = has_before ? "before_depth" : "nothing_depth";
 	size_t used = 0;
-	for (uint32_t view = 0; view < scene_buffers->get_view_count(); ++view) {
+	for (uint32_t view = 0; view < views; ++view) {
+		Grid &grid = grids[view];
 		const Projection projection = scene->get_view_projection(view);
 		if (projection.columns[3][3] > 0.5) {
 			continue; // Orthographic view of the editor.
@@ -303,7 +416,6 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 			const bool showers = nearest && p.showers && height < 10000.0;
 			// One local relief sample per layer and camera. Determine the active
 			// decks first, so the producer and consumer always agree on packing.
-			constexpr double reach = 4.8;
 			double local[3] = {}, delta[3] = {};
 			bool volume[3] = {};
 			uint32_t decks = 0;
@@ -315,13 +427,13 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 				const Vector3 nominal = Vector3(up.x, up.y, up.z) * (p.air.radius * 0.001 + layer.height_km);
 				local[i] = layer.offset_at(nominal);
 				delta[i] = height * 0.001 - layer.height_km - local[i];
-				if (p.near_volumes && i < p.layer_count && i < 2 && layer.half_km > 0.0 && std::abs(delta[i]) < reach + layer.half_km) {
+				if (p.near_volumes && i < p.layer_count && i < 2 && layer.half_km > 0.0 && std::abs(delta[i]) < volume_reach_km + layer.half_km) {
 					volume[i] = true;
 					++decks;
 				}
 			}
 			const uint64_t bytes_needed = uint64_t(columns) * rows * decks * grid_steps * sizeof(uint32_t);
-			if (decks && !prepare_grid(device, bytes_needed)) {
+			if (decks && !prepare_grid(device, grid, bytes_needed)) {
 				decks = 0;
 				volume[0] = volume[1] = false;
 			}
@@ -336,7 +448,7 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 				four(pattern[1].x, pattern[1].y, pattern[1].z, layer.size_km);
 				four(pattern[2].x, pattern[2].y, pattern[2].z, layer.seed);
 				// High replaces the local sheet and mist together, never thin cirrus.
-				four(layer.bias, volume[i] ? layer.half_km : 0.0, delta[i], volume[i] ? reach : 0.0);
+				four(layer.bias, volume[i] ? layer.half_km : 0.0, delta[i], volume[i] ? volume_reach_km : 0.0);
 				four(layer.amplitude_km, layer.wavelength_km, local[i], 0.0);
 				if (active && !volume[i] && std::abs(delta[i]) < layer.half_km && (half == 0.0 || std::abs(delta[i]) < std::abs(offset))) {
 					half = layer.half_km;
@@ -355,6 +467,24 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 			for (int row = 0; row < 3; ++row) {
 				four(moisture[row].x, moisture[row].y, moisture[row].z, row < 2 ? p.layers[row].half_km : 0.0);
 			}
+			Pose pose[2];
+			int mask = 0;
+			for (int i = 0; i < 2; ++i) {
+				if (!volume[i]) {
+					continue;
+				}
+				mask |= 1 << i;
+				const CloudLayer &layer = p.layers[i];
+				pose[i].to_pattern = layer.to_cloud * to_view.transposed();
+				// Subtract local relief as well, so a change of the local flat
+				// approximation follows the deck rather than dragging the old fog.
+				pose[i].eye_km = layer.drift * (p.to_body * up) * ((p.air.radius + height) * 0.001 - local[i]);
+				pose[i].up_height = Vector4(up_view.x, up_view.y, up_view.z, height * 0.001);
+				pose[i].projection = Vector4(projection.columns[0][0], projection.columns[1][1] * upright, projection.columns[2][0], projection.columns[2][1] * upright);
+				pose[i].delta = delta[i];
+			}
+			const RID target = scene_buffers->get_color_layer(view);
+			const int phase = update_history(grid, p, pose, mask, size, target, values);
 			const PackedByteArray bytes = values.to_byte_array();
 			if (used == buffers.size()) {
 				buffers.push_back(device->uniform_buffer_create(bytes.size()));
@@ -363,29 +493,35 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 			device->buffer_update(buffer, 0, bytes.size(), bytes);
 
 			TypedArray<Ref<RDUniform>> set;
-			set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_IMAGE, 0, { scene_buffers->get_color_layer(view) }));
+			set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_IMAGE, 0, { target }));
 			set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 1, { exact_sampler, scene_buffers->get_depth_layer(view) }));
 			set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 2, { smooth_sampler, sunlight }));
 			set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 3, { smooth_sampler, scattered }));
 			set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_UNIFORM_BUFFER, 4, { buffer }));
 			set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_IMAGE, 5, { own_picture(scene_buffers, before_name, RenderingDevice::DATA_FORMAT_R16G16B16A16_SFLOAT, view) }));
 			set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 6, { exact_sampler, own_picture(scene_buffers, before_depth_name, RenderingDevice::DATA_FORMAT_R32_SFLOAT, view) }));
-			set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_STORAGE_BUFFER, 7, { decks ? grid_buffer : empty_grid }));
+			set.push_back(uniform(RenderingDevice::UNIFORM_TYPE_STORAGE_BUFFER, 7, { decks ? grid.buffer : empty_grid }));
 			const RID uniform_set = UniformSetCacheRD::get_cache(shader, 0, set);
 
 			RID generation_set;
 			if (decks) {
 				TypedArray<Ref<RDUniform>> inputs;
 				inputs.push_back(uniform(RenderingDevice::UNIFORM_TYPE_UNIFORM_BUFFER, 4, { buffer }));
-				inputs.push_back(uniform(RenderingDevice::UNIFORM_TYPE_STORAGE_BUFFER, 7, { grid_buffer }));
+				inputs.push_back(uniform(RenderingDevice::UNIFORM_TYPE_STORAGE_BUFFER, 7, { grid.buffer }));
 				generation_set = UniformSetCacheRD::get_cache(grid_shader, 0, inputs);
 			}
 			const int64_t list = device->compute_list_begin();
 			if (decks) {
 				device->compute_list_bind_compute_pipeline(list, grid_pipeline);
 				device->compute_list_bind_uniform_set(list, generation_set, 0);
-				device->compute_list_dispatch(list, (columns + 7) / 8, (rows + 7) / 8, decks);
-				// All nodes (including misses) must be ready before any tile reads them.
+				// Odd grid extents have one more node in the even parity.
+				const uint32_t nx = phase < 0 ? columns : (columns + 1 - (phase & 1)) / 2;
+				const uint32_t ny = phase < 0 ? rows : (rows + 1 - (phase >> 1)) / 2;
+				last_phase = phase;
+				rays_per_deck = nx * ny;
+				active_decks = decks;
+				device->compute_list_dispatch(list, (nx + 7) / 8, (ny + 7) / 8, decks);
+				// Publish the fresh phase before the compositor gathers all four.
 				device->compute_list_add_barrier(list);
 			}
 			device->compute_list_bind_compute_pipeline(list, pipeline);
@@ -398,6 +534,8 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 }
 
 void IgnAirEffect::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("reset_cloud_history"), &IgnAirEffect::reset_cloud_history);
+	ClassDB::bind_method(D_METHOD("get_cloud_grid_stats"), &IgnAirEffect::get_cloud_grid_stats);
 	ClassDB::bind_method(D_METHOD("set_storm", "strength", "source", "impact", "pulse"), &IgnAirEffect::set_storm);
 	ClassDB::bind_method(D_METHOD("set_precipitation", "liquid", "frozen"), &IgnAirEffect::set_precipitation);
 	ClassDB::bind_method(D_METHOD("set_rain", "intensity"), &IgnAirEffect::set_rain);

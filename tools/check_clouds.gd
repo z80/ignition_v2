@@ -263,8 +263,8 @@ func _pan_score() -> void:
 	for shift in range(1, 33):
 		var tangent := shift / focal
 		camera.basis = start * Basis(Vector3.UP, atan(tangent))
-		for frame in 3:
-			await RenderingServer.frame_post_draw
+		# One pan step per frame: waiting here would test a stationary refresh.
+		await RenderingServer.frame_post_draw
 		var picture := root.get_texture().get_image()
 		var stretch := sqrt(1.0 + tangent * tangent)
 		for y in range(crop.position.y, crop.end.y):
@@ -280,6 +280,67 @@ func _pan_score() -> void:
 				var d := a.lerp(b, v - j) - first.get_pixel(x, y)
 				sum += absf(0.299 * d.r + 0.587 * d.g + 0.114 * d.b)
 	print("1080p frozen-clock pan: mean aligned difference ", snappedf(255.0 * sum / (32 * crop.get_area()), 0.001))
+
+
+# Called after the 1080p pan. Check dispatch sizes as well as the images:
+# a renderer silently refreshing all phases would also pass a still-image test.
+func _expect_grid(phase: int, rays: int, decks: int, label: String) -> void:
+	await RenderingServer.frame_post_draw
+	var status := world.air_effect.get_cloud_grid_stats()
+	if status.phase != phase or status.rays_per_deck != rays or status.active_decks != decks:
+		push_error("Cloud history %s: %s" % [label, status])
+		failed = true
+
+
+func _check_interleaving() -> void:
+	var effect := world.air_effect
+	effect.reset_cloud_history()
+	await _expect_grid(-1, 130351, 2, "full refresh")
+	var before: int = effect.get_cloud_grid_stats().rebuilds
+	var counts := [32776, 32640, 32535, 32400]
+	for step in 8:
+		camera.position += camera.basis.x * 4.0
+		world.time_days += 1.0 / (60.0 * 86400.0)
+		await _expect_grid(step % 4, counts[step % 4], 2, "moving phase %d" % step)
+	# Change only the coordinate origin. The same physical eye needs no reset.
+	world.move_origin(camera.position)
+	camera.position = Vector3.ZERO
+	await _expect_grid(0, counts[0], 2, "origin shift")
+	if effect.get_cloud_grid_stats().rebuilds != before:
+		push_error("Continuous flight unexpectedly reset the cloud grid")
+		failed = true
+	world.time_days += 300.0 / 86400.0
+	await _expect_grid(-1, 130351, 2, "clock jump")
+	world.time_days -= 300.0 / 86400.0
+	await _expect_grid(-1, 130351, 2, "rewind")
+	world.place(&"home", 7.215, -177.36, 1500.0)
+	await _expect_grid(-1, 130351, 2, "place")
+	var other := Camera3D.new()
+	root.add_child(other)
+	other.make_current()
+	await _expect_grid(-1, 130351, 2, "new camera")
+	camera.make_current()
+	other.free()
+	await _expect_grid(-1, 130351, 2, "camera return")
+	world.move(world.get_up() * (7050.0 - world.get_height()))
+	await _expect_grid(-1, 130351, 1, "middle deck only")
+	await _expect_grid(0, counts[0], 1, "middle deck phase")
+	world.move(world.get_up() * (60000.0 - world.get_height()))
+	await _expect_grid(-1, 0, 0, "orbit")
+	world.place(&"home", 7.215, -177.36, 1500.0)
+	await _expect_grid(-1, 130351, 2, "orbit return")
+	print("4 px grid: ", effect.get_cloud_grid_stats(), " phases: ", counts)
+	world.cloud_quality = 2
+	await _expect_grid(-1, 0, 0, "Medium")
+	if effect.get_cloud_grid_stats().allocated_bytes != 0:
+		push_error("Volume history was not released on leaving High")
+		failed = true
+	world.cloud_quality = 3
+	await _expect_grid(-1, 130351, 2, "High restored")
+	root.content_scale_size = Vector2i(1271, 723)
+	await _expect_grid(-1, 319 * 182, 2, "resize")
+	await _expect_grid(0, 160 * 91, 2, "partial first phase")
+	await _expect_grid(1, 159 * 91, 2, "partial second phase")
 
 
 # Freeze the clock. Match focal lengths at 720 and 736 pixels, so the same
@@ -347,6 +408,7 @@ func _check_shared_grid() -> void:
 			push_error("Partial volume tile differs from the same tile in a larger viewport")
 			failed = true
 	await _pan_score()
+	await _check_interleaving()
 	root.content_scale_size = size
 	root.content_scale_mode = mode
 	root.scaling_3d_scale = scale

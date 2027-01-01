@@ -122,7 +122,11 @@ void set_cloud_layers(AirForDrawing &air, const IgnAirDef &def, const Basis &to_
 		}
 		CloudLayer &layer = air.layers[index];
 		const double angle = time * speed / (air.air.radius + altitude * 1000.0);
-		layer.to_cloud = Basis(pole.normalized(), -std::fmod(angle, 2.0 * ign::pi)) * to_body;
+		const double rotation = -std::fmod(angle, 2.0 * ign::pi);
+		layer.to_cloud = Basis(pole.normalized(), rotation) * to_body;
+		if (air.near_volumes && index < 2) {
+			layer.drift = ign::Quat::from_axis_angle(to_core(pole), rotation);
+		}
 		layer.height_km = altitude;
 		layer.half_km = std::clamp(half, 0.0, ceiling - altitude);
 		layer.size_km = size * scale;
@@ -240,6 +244,9 @@ void IgnWorldView::set_cloud_quality(int value) {
 
 void IgnWorldView::set_air_effect(const Ref<IgnAirEffect> &value) {
 	air_effect = value;
+	if (air_effect.is_valid()) {
+		air_effect->reset_cloud_history();
+	}
 	refresh();
 	update_configuration_warnings();
 }
@@ -272,6 +279,9 @@ int IgnWorldView::index_of(const StringName &id) const {
 }
 
 void IgnWorldView::rebuild() {
+	if (air_effect.is_valid()) {
+		air_effect->reset_cloud_history();
+	}
 	if (!sun) {
 		// After a hot reload the drawing nodes of the previous build are still there.
 		const TypedArray<Node> visible_children = get_children(false);
@@ -750,6 +760,13 @@ Camera3D *IgnWorldView::find_camera() const {
 
 void IgnWorldView::update_terrain() {
 	const Camera3D *camera = bodies.empty() ? nullptr : find_camera();
+	const uint64_t camera_id = camera ? camera->get_instance_id() : 0;
+	if (camera_id != last_camera) {
+		last_camera = camera_id;
+		if (air_effect.is_valid()) {
+			air_effect->reset_cloud_history();
+		}
+	}
 	if (!camera) {
 		return;
 	}
@@ -1133,6 +1150,10 @@ void IgnWorldView::place_again() {
 void IgnWorldView::place(const StringName &body_id, double latitude_deg, double longitude_deg, double altitude_m) {
 	const int index = index_of(body_id);
 	ERR_FAIL_COND_MSG(index < 0, vformat("Unknown body '%s'.", String(body_id)));
+	if (air_effect.is_valid()) {
+		air_effect->reset_cloud_history();
+	}
+	last_followed = 0;
 	reference = index;
 	turning = true;
 	// Longitude 0 is +X of the body, east is counted positively.
@@ -1259,6 +1280,12 @@ double IgnWorldView::top_of_air(int index) const {
 void IgnWorldView::follow(const Ref<IgnVessel> &vessel) {
 	ERR_FAIL_COND(vessel.is_null() || bodies.empty());
 	const ign::System &core = star_system->core();
+	if (last_followed != vessel->get_instance_id()) {
+		last_followed = vessel->get_instance_id();
+		if (air_effect.is_valid()) {
+			air_effect->reset_cloud_history();
+		}
+	}
 	const ign::Flight &flight = vessel->core().flight;
 	// First the time, with the axes that belong to it.
 	clock.set(flight.time);
@@ -1332,7 +1359,10 @@ void IgnWorldView::refresh() {
 		if (d.sea) {
 			d.sea->set_transform(sphere);
 		}
-		const Basis to_body = to_basis((from_fixed * core.orientation(i, time)).conjugate());
+		d.air.to_body = (from_fixed * core.orientation(i, time)).conjugate();
+		const Basis to_body = to_basis(d.air.to_body);
+		d.air.time = time;
+		d.air.planet_index = i;
 		d.air.layer_count = 0;
 		d.air.near_volumes = cloud_quality == 3;
 		if (d.has_air) {

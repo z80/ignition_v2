@@ -4,7 +4,9 @@
 const int SHOWER_STEPS = 28;
 const float SHOWER_START = 0.35;
 const float SHOWER_END = 16.0;
-shared vec2 shower_grid[9 * SHOWER_STEPS]; // optical depth per km, frozen part
+// Pack the two rates so the enlarged cloud grid and curtain still fit in
+// 16 KiB of shared storage together with the sheet and mist samples.
+shared uint shower_grid[9 * SHOWER_STEPS];
 shared uint shower_mask;
 shared uint shower_end;
 
@@ -90,7 +92,7 @@ void prepare_showers() {
 	vec2 corner = vec2(lane % 3, (lane / 3) % rows) / vec2(2.0, rows - 1);
 	vec3 ray = normalize(view_ray((vec2(gl_WorkGroupID.xy) + corner) * vec2(gl_WorkGroupSize.xy)));
 	vec2 sample_depth = shower_density(ray, shower_scale(ray) * shower_distance(float(slice) + 0.5));
-	shower_grid[lane] = sample_depth;
+	shower_grid[lane] = packHalf2x16(sample_depth);
 	if (sample_depth.x > 0.0) {
 		atomicOr(shower_mask, 1u << slice);
 	}
@@ -129,8 +131,8 @@ Shower trace_showers(Air air, vec3 direction, float end) {
 		}
 		float stop = min(end, scale * shower_distance(float(n + 1)));
 		int i = base + n * (3 * rows);
-		vec2 sample_depth = mix(mix(shower_grid[i], shower_grid[i + 1], uv.x),
-				mix(shower_grid[i + 3], shower_grid[i + 4], uv.x), uv.y) * (stop - start);
+		vec2 sample_depth = mix(mix(unpackHalf2x16(shower_grid[i]), unpackHalf2x16(shower_grid[i + 1]), uv.x),
+				mix(unpackHalf2x16(shower_grid[i + 3]), unpackHalf2x16(shower_grid[i + 4]), uv.x), uv.y) * (stop - start);
 		// Clamp the final contribution too: no sudden tint jump when the
 		// next slice would pass the opaque cutoff.
 		sample_depth *= min(1.0, (6.0 - weight) / max(sample_depth.x, 1e-6));

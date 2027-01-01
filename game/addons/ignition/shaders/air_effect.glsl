@@ -4,7 +4,7 @@
 // the red of the setting sun and the blue rim from space are all the same calculation.
 
 // Keep the 16x16 dispatch in IgnAirEffect in sync: 243 lanes cover the three
-// sheet grids; up to 216 lanes gather a volume (see cloud_volume.gdshaderinc).
+// sheet grids; all lanes gather the 25 rays per deck (cloud_volume.gdshaderinc).
 layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 
 layout(set = 0, binding = 0, rgba16f) uniform restrict image2D picture;
@@ -328,7 +328,8 @@ float sheet_hit(int index, vec3 ray, float eye, float b, float tangent2, bool ou
 // The same 9x9 grid for each deck. Store the refined distances as well as
 // premultiplied light; every pixel still clips to its own solid scene depth.
 const int SHEET_SIDE = 3 * 81;
-shared vec4 sheet_grid[2 * SHEET_SIDE];
+// FP16 lighting keeps the full shared allocation within 16 KiB. Depth stays FP32.
+shared uvec2 sheet_grid[2 * SHEET_SIDE];
 shared float sheet_depth[2 * SHEET_SIDE];
 
 void prepare_sheets(Air air) {
@@ -353,7 +354,7 @@ void prepare_sheets(Air air) {
 			sample_light = sheet_light(air, index, ray, t) * blend * silhouette * smoothstep(0.0, 0.09, t);
 		}
 		int i = side * SHEET_SIDE + lane;
-		sheet_grid[i] = sample_light;
+		sheet_grid[i] = uvec2(packHalf2x16(sample_light.rg), packHalf2x16(sample_light.ba));
 		sheet_depth[i] = t;
 	}
 }
@@ -361,7 +362,8 @@ void prepare_sheets(Air air) {
 vec4 visible_sheet(int i, float end, float replace_sheet) {
 	float t = sheet_depth[i];
 	float fade = 1.0 - replace_sheet * (1.0 - smoothstep(0.25, MIST_REACH, t));
-	return sheet_grid[i] * (fade * smoothstep(0.0, 0.025, end - t));
+	uvec2 packed = sheet_grid[i];
+	return vec4(unpackHalf2x16(packed.x), unpackHalf2x16(packed.y)) * (fade * smoothstep(0.0, 0.025, end - t));
 }
 
 vec4 filtered_sheet(int index, bool outward, float end, float replace_sheet) {

@@ -1,36 +1,120 @@
-// High only. Cache a tile's 3x3 neighbourhood in workgroup memory. Every
-// boundary value comes from the same node in the viewport-wide grid.
+// Each 16px tile gathers 5x5 nodes from the viewport-wide 4px grid. The
+// stored samples belong to four independent 8px lattices, not a colour buffer.
 layout(set = 0, binding = 7, std430) readonly restrict buffer Grid {
 	uint samples[];
 } grid;
 
-const int TILE_RAYS = 9;
+const int TILE_SIDE = 5;
+const int TILE_RAYS = TILE_SIDE * TILE_SIDE;
+const int HALO = TILE_SIDE + 2;
+const int BANK_SIZE = VOLUME_STEPS * HALO * HALO;
 const float SHEET_FADE_START = 0.54;
-shared vec2 volume_grid[2 * VOLUME_STEPS * TILE_RAYS];
+shared uint volume_grid[2 * BANK_SIZE];
 shared uint occupied[2];
 
 float sheet_weight(float distance, float reach) {
 	return smoothstep(SHEET_FADE_START * reach, reach, distance);
 }
 
-void load_volume(int index) {
-	int lane = int(gl_LocalInvocationIndex);
-	int slice = lane / TILE_RAYS;
-	if (slice >= VOLUME_STEPS) {
-		return;
+// A single parity is always internally coherent, including after motion. Never
+// interpolate between old cameras. Clamp to the last node of THIS parity.
+vec2 phase_sample(int phase, vec2 coord, int plane) {
+	ivec2 first = parity(phase);
+	ivec2 limit = (grid_size() - 1 - first) / 2;
+	vec2 p = clamp((coord - vec2(first)) * 0.5, vec2(0.0), vec2(limit));
+	ivec2 cell = ivec2(p);
+	ivec2 a = 2 * cell + first;
+	ivec2 b = 2 * min(cell + 1, limit) + first;
+	vec2 f = fract(p);
+	vec2 tl = unpackHalf2x16(grid.samples[grid_address(a, plane)]);
+	vec2 tr = unpackHalf2x16(grid.samples[grid_address(ivec2(b.x, a.y), plane)]);
+	vec2 bl = unpackHalf2x16(grid.samples[grid_address(ivec2(a.x, b.y), plane)]);
+	vec2 br = unpackHalf2x16(grid.samples[grid_address(b, plane)]);
+	return mix(mix(tl, tr, f.x), mix(bl, br, f.x), f.y);
+}
+
+uint gather_sample(int index, ivec2 node, int slice) {
+	int fresh = int(v.schedule.x);
+	int phase = (node.x & 1) + 2 * (node.y & 1);
+	int base = (index - first_deck()) * VOLUME_STEPS;
+	if (fresh < 0 || phase == fresh) {
+		return grid.samples[grid_address(node, base + slice)];
 	}
-	ivec2 corner = ivec2(lane % 3, (lane / 3) % 3);
-	ivec2 node = 2 * ivec2(gl_WorkGroupID.xy) + corner;
-	vec2 sample_light = vec2(0.0);
-	// A partial tile may have a whole unused cell beyond the last pixel.
-	if (all(lessThan(node, grid_size()))) {
-		int plane = (index - first_deck()) * VOLUME_STEPS + slice;
-		sample_light = unpackHalf2x16(grid.samples[grid_address(node, plane)]);
-		if (sample_light.x > 0.0) {
-			atomicOr(occupied[index], 1u << slice);
+	PhasePose old = v.history[index * 4 + phase];
+	if (old.info.y > 0.0) {
+		return grid.samples[grid_address(node, base + slice)];
+	}
+	vec3 ray = normalize(view_ray(vec2(node * GRID_PITCH)));
+	vec2 span = volume_interval(index, ray);
+	if (span.y <= span.x) {
+		return 0u;
+	}
+	vec4 point = vec4(ray * slice_distance(span, float(slice) + 0.5), 1.0);
+	vec3 prior = vec3(dot(old.x, point), dot(old.y, point), dot(old.z, point));
+	if (prior.z < -0.0001) {
+		vec2 ndc = prior.xy * old.projection.xy / -prior.z - old.projection.zw;
+		vec2 coord = (ndc * vec2(0.5, -0.5) + 0.5) * v.depth_size.zw / float(GRID_PITCH);
+		if (all(greaterThanEqual(coord, vec2(0.0))) && all(lessThanEqual(coord, vec2(grid_size() - 1)))) {
+			float distance = length(prior);
+			vec4 weather = v.layers[index].weather;
+			weather.z = old.info.x;
+			vec2 previous = volume_interval_at(weather, old.up_height, prior / distance);
+			if (distance >= previous.x && distance <= previous.y && previous.y > previous.x) {
+				// Invert the quadratic spacing in slice_distance, then interpolate
+				// between actual sample centres, not slice boundaries.
+				float q = (distance - previous.x) / (previous.y - previous.x);
+				float f = 2.0 * q / (0.55 + sqrt(0.55 * 0.55 + 1.8 * q));
+				float z = clamp(f * float(VOLUME_STEPS) - 0.5, 0.0, float(VOLUME_STEPS - 1));
+				int lo = int(z);
+				vec2 a = phase_sample(phase, coord, base + lo);
+				vec2 b = phase_sample(phase, coord, base + min(lo + 1, VOLUME_STEPS - 1));
+				return packHalf2x16(mix(a, b, fract(z)));
+			}
 		}
 	}
-	volume_grid[index * VOLUME_STEPS * TILE_RAYS + lane] = sample_light;
+	// New view edge or depth outside the old bank. Use nearby current rays,
+	// without adding noise evaluations or feeding approximations into history.
+	return packHalf2x16(phase_sample(fresh, vec2(node), base + slice));
+}
+
+// A three-tap tent on each axis removes the alternating phase bias. Its
+// radius is one node. Gather a halo so tile boundaries use the very same
+// filter. This never touches scene colour or depth, or the saved samples.
+vec2 filter_row(int i) {
+	return unpackHalf2x16(volume_grid[i - 1]) + 2.0 * unpackHalf2x16(volume_grid[i])
+			+ unpackHalf2x16(volume_grid[i + 1]);
+}
+
+void load_volume(int index) {
+	int first = index * BANK_SIZE;
+	int id = int(gl_LocalInvocationIndex);
+	for (int lane = id; lane < BANK_SIZE; lane += 256) {
+		int slice = lane / (HALO * HALO);
+		ivec2 corner = ivec2(lane % HALO, (lane / HALO) % HALO) - 1;
+		ivec2 node = (TILE_SIDE - 1) * ivec2(gl_WorkGroupID.xy) + corner;
+		volume_grid[first + lane] = gather_sample(index, clamp(node, ivec2(0), grid_size() - 1), slice);
+	}
+	barrier();
+	uint filtered[3]; // 600 values distributed over the 256 lanes.
+	uint mask = 0u;
+	for (int lane = id; lane < VOLUME_STEPS * TILE_RAYS; lane += 256) {
+		int slice = lane / TILE_RAYS;
+		int i = first + slice * HALO * HALO + ((lane / TILE_SIDE) % TILE_SIDE + 1) * HALO + lane % TILE_SIDE + 1;
+		vec2 value = (filter_row(i - HALO) + 2.0 * filter_row(i) + filter_row(i + HALO)) / 16.0;
+		uint packed = packHalf2x16(value);
+		filtered[lane / 256] = packed;
+		if (packed != 0u) {
+			mask |= 1u << slice;
+		}
+	}
+	// Compact in place only after all readers have finished with the halo.
+	barrier();
+	for (int lane = id; lane < VOLUME_STEPS * TILE_RAYS; lane += 256) {
+		volume_grid[first + lane] = filtered[lane / 256];
+	}
+	if (mask != 0u) {
+		atomicOr(occupied[index], mask);
+	}
 }
 
 // Integrate front to back. Interpolate weather, never scene depth: the final step
@@ -48,7 +132,7 @@ void volume_crossing(Air air, int index, vec3 ray, float end, inout vec3 light, 
 	}
 	vec2 p = (vec2(gl_LocalInvocationID.xy) + 0.5) / float(GRID_PITCH);
 	vec2 uv = fract(p);
-	int base = index * VOLUME_STEPS * TILE_RAYS + int(p.y) * 3 + int(p.x);
+	int base = index * BANK_SIZE + int(p.y) * TILE_SIDE + int(p.x);
 	float visibility = 1.0;
 	float lit = 0.0;
 	float distance_sum = 0.0;
@@ -62,8 +146,8 @@ void volume_crossing(Air air, int index, vec3 ray, float end, inout vec3 light, 
 		}
 		float next = min(stop, slice_distance(span, float(n + 1)));
 		int i = base + TILE_RAYS * n;
-		vec2 sample_light = mix(mix(volume_grid[i], volume_grid[i + 1], uv.x),
-				mix(volume_grid[i + 3], volume_grid[i + 4], uv.x), uv.y);
+		vec2 sample_light = mix(mix(unpackHalf2x16(volume_grid[i]), unpackHalf2x16(volume_grid[i + 1]), uv.x),
+				mix(unpackHalf2x16(volume_grid[i + TILE_SIDE]), unpackHalf2x16(volume_grid[i + TILE_SIDE + 1]), uv.x), uv.y);
 		float opacity = 1.0 - exp(-20.0 * sample_light.x * max(next - previous, 0.0));
 		float weight = visibility * opacity;
 		lit += weight * sample_light.y / max(sample_light.x, 0.0001);

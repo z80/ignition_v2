@@ -216,6 +216,7 @@ private:
 	bool cloud_shadows = false;
 	bool showers = false;
 	godot::Ref<IgnAirEffect> air_effect;
+	uint64_t last_camera = 0, last_followed = 0;
 	godot::Ref<godot::ShaderMaterial> sky;
 	godot::Ref<godot::Environment> environment;
 	double exposure = 3.0, exposure_here = 1.0;

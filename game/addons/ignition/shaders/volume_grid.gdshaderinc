@@ -1,4 +1,13 @@
 // Same camera, drifting layer transforms and sample positions in the two passes.
+// Map a current view-space sample into the view that last evaluated its parity.
+struct PhasePose {
+	vec4 x;
+	vec4 y;
+	vec4 z;
+	vec4 up_height;
+	vec4 projection;
+	vec4 info; // Local eye offset, identical pose flag, reserved, reserved.
+};
 struct Cloud {
 	vec4 x; // View to drifting pattern, row 0; height in km (0: off).
 	vec4 y; // Row 1; characteristic size in km.
@@ -24,6 +33,8 @@ layout(set = 0, binding = 4, std140) uniform Values {
 	vec4 flash; // Discharge in view space (km) and instantaneous pulse.
 	vec4 impact; // Ground end of the channel, same frame.
 	vec4 moisture[3]; // View to rotating moisture frame; w: source half heights.
+	vec4 schedule; // x: fresh phase 0..3, or -1 on a full rebuild.
+	PhasePose history[8]; // Four original capture poses per deck.
 } v;
 
 vec3 view_ray(vec2 pixel) {
@@ -33,8 +44,12 @@ vec3 view_ray(vec2 pixel) {
 
 // Match IgnAirEffect's allocation and dispatch. One extra row and column
 // cover the far corners, including the last partial interpolation cell.
-const int GRID_PITCH = 8;
+const int GRID_PITCH = 4;
 const int VOLUME_STEPS = 24;
+
+ivec2 parity(int phase) {
+	return ivec2(phase & 1, phase >> 1);
+}
 
 ivec2 grid_size() {
 	return (ivec2(v.depth_size.zw) + (GRID_PITCH - 1)) / GRID_PITCH + 1;
@@ -58,10 +73,9 @@ float slice_distance(vec2 span, float step_index) {
 
 // Bound the curved band by a chord and its maximum sag. At 4.8 km the sag is
 // under 15 m on home Earth. Actual density uses the spherical altitude below.
-vec2 volume_interval(int index, vec3 ray) {
-	vec4 w = v.layers[index].weather;
-	float slope = dot(v.up_height.xyz, ray);
-	float r = v.lengths.x + v.up_height.w;
+vec2 volume_interval_at(vec4 w, vec4 up_height, vec3 ray) {
+	float slope = dot(up_height.xyz, ray);
+	float r = v.lengths.x + up_height.w;
 	float bend = (1.0 - slope * slope) * w.w / (2.0 * r);
 	float gradient = slope + bend;
 	float low = -w.y - w.z;
@@ -78,4 +92,8 @@ vec2 volume_interval(int index, vec3 ray) {
 	vec2 hits = vec2(low, high) / gradient;
 	vec2 clipped = clamp(vec2(min(hits.x, hits.y), max(hits.x, hits.y)), 0.0, w.w);
 	return mix(full, clipped, smoothstep(0.11, 0.35, abs(gradient)));
+}
+
+vec2 volume_interval(int index, vec3 ray) {
+	return volume_interval_at(v.layers[index].weather, v.up_height, ray);
 }

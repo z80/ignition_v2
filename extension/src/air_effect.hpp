@@ -13,6 +13,7 @@
 // Ordered from the ground up. A disabled slot has zero height.
 struct CloudLayer {
 	godot::Basis to_cloud;
+	ign::Quat drift; // Body to pattern; keep the camera translation in double precision.
 	double height_km = 0.0, size_km = 1.0, half_km = 0.0, bias = 0.0;
 	int seed = 0;
 	// The pattern is sampled at the nominal radius even when the surface moves.
@@ -33,6 +34,9 @@ struct AirForDrawing {
 	CloudLayer layers[3]; // Low clouds, banks, cirrus.
 	int layer_count = 0;
 	bool near_volumes = false;
+	int planet_index = -1;
+	double time = 0.0;
+	ign::Quat to_body;
 	bool showers = false;
 	godot::Basis to_moisture; // Same frame as the CPU weather sample.
 };
@@ -66,6 +70,8 @@ public:
 
 	// Farthest planet first.
 	void set_planets(std::vector<AirForDrawing> value);
+	void reset_cloud_history();
+	godot::Dictionary get_cloud_grid_stats();
 	void set_precipitation(double liquid, double frozen);
 	void set_storm(double strength, const godot::Vector3 &source, const godot::Vector3 &impact, double pulse);
 	void set_rain(double intensity) { set_precipitation(intensity, 0.0); }
@@ -83,7 +89,26 @@ protected:
 
 private:
 	bool prepare(); // Runs on the render thread.
-	bool prepare_grid(godot::RenderingDevice *device, uint64_t bytes);
+	// A phase is always reprojected from its last real samples. No copied
+	// or interpolated data ever becomes input to the next frame.
+	struct Pose {
+		godot::Basis to_pattern;
+		ign::Vec3 eye_km;
+		godot::Vector4 up_height, projection;
+		double delta = 0.0;
+	};
+	struct Grid {
+		godot::RID buffer, target;
+		uint64_t capacity = 0, frame = 0, generation = 0;
+		godot::Vector2i size;
+		int planet = -1, mask = 0, next = 0;
+		double time = 0.0;
+		Pose poses[2][4];
+	};
+	bool prepare_grid(godot::RenderingDevice *device, Grid &grid, uint64_t bytes);
+	void release_grids(godot::RenderingDevice *device);
+	int update_history(Grid &grid, const AirForDrawing &planet, const Pose (&current)[2], int mask,
+			const godot::Vector2i &size, godot::RID target, godot::PackedFloat32Array &values);
 
 	std::mutex mutex;
 	std::vector<AirForDrawing> planets;
@@ -98,9 +123,12 @@ private:
 	std::vector<godot::RID> buffers;
 	bool failed = false;
 
-	// Frame-local contents, reusable allocation. No per-frame CPU readback.
+	// The two eyes of a stereo view must never reuse each other's rays.
 	godot::Ref<godot::RDShaderFile> grid_file;
-	godot::RID grid_shader, grid_pipeline, grid_buffer, empty_grid;
-	uint64_t grid_capacity = 0;
+	godot::RID grid_shader, grid_pipeline, empty_grid;
+	std::vector<Grid> grids;
+	uint64_t frame = 0, generation = 0, rebuilds = 0;
+	int last_phase = -1;
+	uint32_t rays_per_deck = 0, active_decks = 0;
 	bool grid_failed = false;
 };

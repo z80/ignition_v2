@@ -1,7 +1,7 @@
 #[compute]
 #version 450
-// High clouds only. One invocation owns all depth samples on one ray per deck. No
-// dependencies between workgroups and no history from previous frames.
+// One invocation owns an entire ray. Update only the selected parity; the
+// other three retain their original samples until their scheduled turn.
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
 #include "volume_grid.gdshaderinc"
@@ -43,6 +43,10 @@ float volume_density(int index, vec3 offset, float blur) {
 
 void main() {
 	ivec2 node = ivec2(gl_GlobalInvocationID.xy);
+	int phase = int(v.schedule.x);
+	if (phase >= 0) {
+		node = node * 2 + parity(phase);
+	}
 	if (any(greaterThanEqual(node, grid_size()))) {
 		return;
 	}
@@ -63,8 +67,7 @@ void main() {
 				sample_light = vec2(density, density * exp(-3.6 * shade));
 			}
 		}
-		// Write misses too: a newly uncovered node can never read an old
-		// frame, eye or a different deck from the reused allocation.
+		// Overwrite misses too. A full rebuild initializes every depth slice.
 		int plane = slot * VOLUME_STEPS + slice;
 		grid.samples[grid_address(node, plane)] = packHalf2x16(sample_light);
 	}

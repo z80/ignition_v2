@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 62**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 63**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -548,7 +548,7 @@ Earth has moving cloud layers with local mist and optional cloud shadows (W1–W
 
 **Flames and smoke** have no depth. The air effect would treat them as if they were as far away as the sky behind them, and hide them. A second small effect, `IgnAirBefore`, therefore keeps the picture from before they are drawn, and they are added again after the air. Both belong into the compositor of a scene.
 
-#### W. Weather and clouds on Earth (W1–W7.2 implemented; W7.3–4 planned; lower-end GPU check pending)
+#### W. Weather and clouds on Earth (W1–W7.3 implemented; W7.4 planned; lower-end GPU check pending)
 
 **First aim:** give the clear sky some life. From the launch pad, see patches of blue between moving white clouds. After launch, look back down at the same cloud banks over the coast. From the Moon, see the larger formations on the sunlit side of Earth. Keep the navigation map clear.
 
@@ -762,7 +762,7 @@ The 1080p GPU differences varied by several milliseconds across sweeps and somet
 
 ![Matching camera views with Auto, High precipitation and maximum weather](docs/images/weather_w67.jpg)
 
-#### W7. Cloud shape and stability in motion (W7.1–2 implemented; W7.3–4 planned)
+#### W7. Cloud shape and stability in motion (W7.1–3 implemented; W7.4 planned)
 
 **Aim.** Break up the smooth spherical outline of the cloud decks seen from above and remove the flickering square patches visible in nearby High clouds during normal flight. Keep the cost comparable to the current High mode. Prioritize ordinary motion over perfect pictures during a rapid camera turn.
 
@@ -786,7 +786,7 @@ The table gives tuning values, not physical specifications. Real Earth retains i
 
 ![Matched Godot views and local cloud elevation profiles](docs/images/cloud_relief_w71.jpg)
 
-**W7.2 — Shared volumetric sampling grid (implemented).** On High, a separate compute pass generates a viewport-wide grid at 8-pixel spacing on every frame. Each GPU invocation owns one ray of one active deck. It evaluates the same 24 depth intervals, including the two self-shadow probes at occupied samples. It writes density and density-weighted sunlight as a pair of half floats, including explicit zeros for misses. A GPU barrier separates generation from the atmospheric pass. No history, adaptive cadence, CPU readback or world-space cache.
+**W7.2 — Shared volumetric sampling grid (implemented).** The W7.2 baseline generated an 8-pixel grid on every High frame. W7.3 reuses its compute pass with a different sampling schedule. Each GPU invocation owns one ray of one active deck. It evaluates the same 24 depth intervals, including the two self-shadow probes at occupied samples. It writes density and density-weighted sunlight as a pair of half floats, including explicit zeros for misses. A GPU barrier separates generation from the atmospheric pass. No history, adaptive cadence, CPU readback or world-space cache.
 
 - The compositor gathers nine nodes per 16 × 16 tile, reusing boundary samples. The per-pixel integration keeps its empty-slice mask, first-solid depth test, early opacity exit and transition to the W7.1 sheets. There is a final row and column for interpolation. Partial edge tiles do not read off the grid. The low and middle decks occupy contiguous slots, including when only the middle one is near. Cirrus stays a sheet.
 - At 1920 × 1080 there are 241 columns and 136 rows per deck. Two decks require about 6 MiB of scratch storage. They write about 6 MiB and the tile gathers request about 13.4 MiB per frame before caching. These are layout counts, not hardware bandwidth measurements. Reuse capacity through ascent and resizing, release it on leaving High, and skip generation when neither deck is in range. If the volume pipeline or storage is unavailable, use the layered renderer with local mist.
@@ -796,7 +796,17 @@ The table gives tuning values, not physical specifications. Real Earth retains i
 
 ![High cloud edge before and after W7.2, with motion-compensated brightness differences](docs/images/cloud_grid_w72.png)
 
-**W7.3 — Fixed four-frame updates.** Use a 4-pixel grid. Divide each repeating two-by-two group into four phases and update one phase per frame in a fixed cycle. Reproject previous samples to compensate for camera motion and cloud drift. Composite every frame against current scene depth, not a stale image of the scene. On first use or after a camera or vessel switch, teleport, discontinuous clock change, load or render-size change, discard and rebuild invalid history. This is a screen-space history buffer, not a persistent three-dimensional weather cache. No speed thresholds or adaptive refresh rates.
+**W7.3 — Fixed four-frame updates (implemented).** High now stores a 4-pixel grid for each active low or middle deck. Split every two-by-two group into four phases and update one per rendered frame in a fixed cycle. There are no speed-dependent refresh rates. The 24 depth samples, layer relief, current lighting and per-pixel scene depth are retained. No change to quality defaults or cirrus.
+
+- Each phase retains its original sampling pose per deck and view. Transform a point on the current ray into the old view through the drifting planet-fixed pattern. Calculate camera displacement in double precision, including the deck's local relief shift. Reproject into that phase's own 8-pixel lattice and invert the nonlinear depth spacing to sample between slices. When the old view does not cover a point, interpolate nearby fresh samples. Only real density and self-shadow samples write the history; never feed the reconstructed result back into it. This is not a world-space cache.
+- A small separable tent filter combines adjacent samples, including one node beyond the tile edges, before integrating the volume. This removes the alternating checkerboard seen in the unfiltered prototype at the cost of some softness. Terrain, vessels and the finished picture are not temporally blended. Shared lighting and precipitation samples use packed half floats; sheet and solid depths stay at full precision.
+- Rebuild the entire grid on first use, a camera or followed-vessel change, loading, explicit placement, changes of viewport, render size, planet or active decks, interrupted rendering, clock reversal or a forward clock jump over one second. A jump beyond the 4.8 km local range also discards history. A floating-origin rebase with the same physical eye does not. No generation in orbit. Reuse allocated capacity through ascent, and release it on leaving High.
+
+**W7.3 checks.** The [grid test](docs/building.md#cloud-visibility-check) verified 32,776, 32,640, 32,535 and 32,400 rays per deck across the four phases at 1080p. A rebuild writes all 130,351. With two decks, allocation rose from about 6 MiB to 23.9 MiB per view (95.2 MiB at 4K by layout). Steady-state grid writes still average about 6 MiB per frame at 1080p. Reprojection and filtering add reads and computation, so matching the previous ray budget does not guarantee matching GPU time.
+
+Compared the same W7.2 and W7.3 camera paths, advancing the pan one pixel per frame without waiting for intervening refreshes. Mean aligned brightness change in the 1080p low-edge crop was 0.340 versus 0.324; the middle crop was effectively unchanged at 0.289 versus 0.290. A 250 m/s flight exposed a checkerboard in the first trial. The picture below amplifies differences from neighbouring frames, including real motion, to show the effect of filtering. Fast camera turns and abrupt changes in contrast can still produce artifacts. RTX 4070 viewport timings were too variable to establish a speedup. Retain wider motion and hardware checks for W7.4.
+
+![W7.2, unfiltered interleaving and final W7.3 in a 250 m/s camera pass](docs/images/cloud_interleave_w73.png)
 
 | High mode at 1080p | Sample spacing | Approximate ray evaluations per frame per active deck |
 |---|---:|---:|
@@ -2904,7 +2914,7 @@ Learned so far:
 
 **Done when:** the camera moves from the ground to orbit to the moon without jitter, holes or visible switching, the terrain budget is met, and **you like how it looks**.
 
-**Weather on Earth** (section 6.5): W1 through W5 are complete. Volumetric clouds remain optional. W6.1–7 add local weather, rain and snow, distant showers, wet surfaces, shelter and storms. Auto defaults to Simple with clouds and Off without. W7.1 adds coherent cloud elevations and locally flat fog. W7.2 shares the 8-pixel volumetric grid. Fixed four-frame updates and broader motion validation remain planned (W7.3–4). These and lower-end GPU measurements are not conditions for M1.
+**Weather on Earth** (section 6.5): W1 through W5 are complete. Volumetric clouds remain optional. W6.1–7 add local weather, rain and snow, distant showers, wet surfaces, shelter and storms. Auto defaults to Simple with clouds and Off without. W7.1 adds coherent cloud elevations and locally flat fog. W7.2 shares the 8-pixel volumetric grid. W7.3 interleaves a 4-pixel grid across four frames. Broader motion validation (W7.4) and lower-end GPU measurements remain follow-ups, not conditions for M1.
 
 ### M2. First flight
 

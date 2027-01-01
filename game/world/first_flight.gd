@@ -1187,6 +1187,8 @@ func _watch(made: Vessel) -> void:
 
 ## Without a name: the vessel on the pad. `who`: somebody who is on board already.
 func board(which: Vessel = null, who := "") -> void:
+	if world.air_effect:
+		world.air_effect.reset_cloud_history()
 	if which == null:
 		which = vessel
 	if player.is_active():
@@ -1741,6 +1743,8 @@ func _write() -> Dictionary:
 func _read(data: Dictionary) -> void:
 	if data.is_empty():
 		return
+	if world.air_effect:
+		world.air_effect.reset_cloud_history()
 	is_playing = true
 	_empty_world()
 	_navigation.read(data.get("navigation", {}))
