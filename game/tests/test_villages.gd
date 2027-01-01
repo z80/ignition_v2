@@ -965,6 +965,152 @@ func _check_cast(fox: bool, winter: bool) -> void:
 	check_equal(names.size(), expected.size(), "no duplicate names")
 
 
+func _start_clustered() -> int:
+	scene.free()
+	scene = preload("res://world/first_flight.tscn").instantiate()
+	world = scene.get_node("World")
+	world.pixels_per_cell = 30.0
+	player = scene.get_node("Player")
+	villages = scene.villages
+	people = scene.villagers
+	var original_folder := Saves.folder
+	var loaded: bool = scene.prepare_clustered_world()
+	tree.root.add_child(scene)
+	check(loaded and Saves.folder.begins_with(original_folder + "/clustered/"), "isolated clustered save folder")
+	check(DirAccess.dir_exists_absolute(Saves.folder), "folder available before first autosave")
+	if not loaded:
+		return -1
+	scene.new_game()
+	var town := villages.entries.find_custom(func(entry: Dictionary) -> bool: return entry.seed == 416514628)
+	check(town >= 0, "cached seven-cluster town")
+	return town
+
+
+func test_rollout_discovery_and_restore() -> void:
+	var number := _start_clustered()
+	if number < 0:
+		return
+	var entry: Dictionary = villages.entries[number]
+	var nav: SurfaceNavigation = scene._navigation
+	var key := StringName("village_home_%d" % entry.seed)
+	var seen := {}
+	var examined := 0
+	for i in villages.entries.size():
+		var site: Dictionary = villages.entries[i]
+		check(not seen.has(site.seed), "unique discovery id")
+		seen[site.seed] = true
+		for part: Dictionary in site.clusters:
+			var point: Vector3 = world.get_planet_transform() * (Villages._get_up(part) * (villages._radius + part.elevation_m + 500.0))
+			check(villages.below(point, 1.0).count(i) == 1, "air approach finds this district")
+			examined += 1
+	check_equal(villages._lights.multimesh.instance_count, examined, "night light per district")
+	print("S8: ", seen.size(), " distinct IDs, ", examined, " aerial approaches")
+	var part: Dictionary = entry.clusters.back()
+	player.leave()
+	scene._walk_at({"body": "home", "latitude": part.latitude, "longitude": part.longitude, "heading": 0.0})
+	await _wait(func() -> bool: return villages.near.has(number) and people._village_number == number and people.population_ready(), 1800)
+	check(people._village_number == number and people.population_ready(), "arrived from satellite")
+	if not villages.near.has(number):
+		check(false, "satellite streamed")
+		return
+	var town: Village = villages.near[number]
+	var districts: Array[Village] = [town]
+	districts.append_array(town.satellites)
+	check_equal(districts.size(), 7, "all districts loaded")
+	for district in districts:
+		district.put_right()
+		player.global_position = district.to_global(Vector3(4, 0, 0))
+		scene._village = -1
+		scene._greet_village(0.2)
+		check_equal(scene._village, number, "walk-in from any district")
+		check(villages.get_free_radius(&"home", Vector2(district.latitude, district.longitude)) <= 0.0, "district protected")
+	check_equal(nav.places.size(), 2, "base plus one discovery")
+	if not nav.places.has(key):
+		check(false, "missing discovery")
+		return
+	check_equal(nav.places[key].place, Vector2(entry.latitude, entry.longitude), "destination is the centre")
+	scene._select_destination(nav.places[key])
+	var cast := _local_cast()
+	var residents := people.write_residents()
+	var slot := "rollout_walk"
+	check_equal(scene._saves.save(slot, null), OK, "save at satellite")
+	var layout_key: String = scene._saves.settlement_key
+	scene._saves.settlement_key = "wrong-layout"
+	check(not scene._saves.load_save(slot).is_empty(), "reject mismatched world before loading")
+	scene._saves.settlement_key = layout_key
+	scene.new_game()
+	scene.load_game(slot)
+	Saves.delete(slot)
+	check(nav.places.has(key) and scene._foot_destination == nav.places[key], "restore navigation")
+	check(not scene._discover_village(number), "no repeat discovery on load")
+	await _wait(func() -> bool: return people._village_number == number and people.population_ready(), 1800)
+	check(_local_cast() == cast, "stable roster after load")
+	var restored := people.write_residents()
+	check_equal(restored.get("seed", -1), entry.seed, "restore the same settlement")
+	for id in residents.positions:
+		var before: Array = residents.positions[id]
+		var current: Array = restored.get("positions", {}).get(id, [])
+		check(current.size() == 3 and current[2] == before[2] and Vector2(current[0], current[1]).distance_to(Vector2(before[0], before[1])) < 1.0, "restored resident " + id)
+
+
+func test_rollout_air_and_landing() -> void:
+	var number := _start_clustered()
+	if number < 0:
+		return
+	var entry: Dictionary = villages.entries[number]
+	var outer: Dictionary = entry.clusters.back()
+	var key := StringName("village_home_%d" % entry.seed)
+	scene.design = ReadyMade.get_design(&"Robin")
+	scene.start_again()
+	for i in 3:
+		await tree.physics_frame
+	var vessel: Vessel = scene.vessel
+	for k in 3:
+		vessel.activate_stage()
+	vessel.core.throttle = 0.0
+	for stage: Vessel in scene.fleet.get_stages():
+		scene.fleet.remove(stage)
+	vessel._process(0.0)
+	world.place(&"home", outer.latitude, outer.longitude, 0.0)
+	scene.pilot.autopilot = false
+	for district: Dictionary in entry.clusters:
+		vessel.put(world.get_place_transform(district.latitude, district.longitude, 450.0, 0.0))
+		vessel._change_state(Vessel.State.TOUCHING)
+		scene._greet_village(0.2)
+		check(scene._navigation.places.has(key), "active low flight discovers the settlement")
+		check_equal(villages.below(scene._navigation_position(), 1000.0).count(number), 1, "one result in overlapping districts")
+	var pad := world.get_place_transform(outer.latitude, outer.longitude, 0.3 - vessel.lowest.y, 0.0)
+	vessel.put(pad)
+	Engine.time_scale = 3.0
+	await _wait(func() -> bool: return people.event == Crowd.Event.READY or vessel.state == Vessel.State.DESTROYED, 3000)
+	check(vessel.is_resting and people._village_number == number and people.event == Crowd.Event.READY, "satellite landing draws a crowd")
+	if not vessel.is_resting or not scene._navigation.places.has(key):
+		print("S8 landing: state ", vessel.state, " event ", people.event, " town ", people._village_number)
+		return
+	var around := func() -> bool:
+		var visitors := 0
+		for person in people.people:
+			if person.visible and person.position.distance_to(people.watched) < 40.0:
+				visitors += 1
+		return visitors >= 5
+	await _wait(around, 3600)
+	check(around.call(), "at least five villagers gathered at the outer landing")
+	Engine.time_scale = 1.0
+	scene._select_destination(scene._navigation.places[key])
+	var ship_id := vessel.id
+	var location := world.get_place(vessel.global_position)
+	var slot := "rollout_land"
+	check_equal(scene._saves.save(slot, null), OK, "save landed craft")
+	scene.new_game()
+	scene.load_game(slot)
+	Saves.delete(slot)
+	var loaded: Vessel = scene.fleet.find(ship_id)
+	check(is_instance_valid(loaded) and loaded.is_resting, "restored landed craft")
+	if is_instance_valid(loaded):
+		check(loaded.surface_destination == scene._navigation.places.get(key), "restored vessel destination")
+		check(world.get_place(loaded.global_position).distance_to(location) < 0.0003, "landed position within about one metre")
+
+
 func test_cluster_population() -> void:
 	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
 	# Isolate the inspection catalogue from all the normal game tests.

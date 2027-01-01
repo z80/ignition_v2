@@ -44,7 +44,8 @@ func _site(cold: bool) -> int:
 	for k in villages.entries.size():
 		var entry: Dictionary = villages.entries[k]
 		if (absf(entry.latitude) > Village.COLD) == cold:
-			if number < 0 or entry["size"] > villages.entries[number]["size"]:
+			var metric := "homes" if clustered else "size"
+			if number < 0 or entry[metric] > villages.entries[number][metric]:
 				number = k
 	return number
 
@@ -180,7 +181,7 @@ func _case(number: int, fox: bool, count: int, night := false) -> void:
 	row.merge(_routes())
 	if clustered:
 		row.budget = crowd.detail_budget
-	print("S7 " if clustered else "V9 ", JSON.stringify(row))
+	print("S8 " if "s8" in OS.get_cmdline_user_args() else ("S7 " if clustered else "V9 "), JSON.stringify(row))
 
 
 ## Diagnostic close-up. Same twelve animated residents and camera in every pass.
@@ -253,7 +254,8 @@ func _run() -> void:
 	world = game.get_node("World")
 	villages = game.get_node("Villages")
 	crowd = villages.get_node("People")
-	clustered = "s7" in OS.get_cmdline_user_args()
+	var rollout := "s8" in OS.get_cmdline_user_args()
+	clustered = rollout or "s7" in OS.get_cmdline_user_args()
 	if clustered:
 		var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
 		var plans := home.terrain.plan_settlements(home.radius_km, 100000, {"inspection": true, "summary": true, "cache": "require"})
@@ -279,6 +281,23 @@ func _run() -> void:
 	gpu = root.get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(gpu, true)
 	print("V9 device: ", RenderingServer.get_video_adapter_name(), " MSAA: ", root.msaa_3d)
+	if rollout:
+		for cold in [false, true]:
+			var largest := _site(cold)
+			if largest < 0:
+				_check(false, "Missing climate")
+				break
+			await _place(largest)
+			print("S8 town: ", largest, " homes ", villages.entries[largest].homes, " clusters ", villages.entries[largest].cluster_count)
+			for fox in [false, true]:
+				await _case(largest, fox, -1)
+				if failed:
+					break
+		RenderingServer.viewport_set_measure_render_time(gpu, false)
+		game.free()
+		await create_timer(.3).timeout
+		quit(1 if failed else 0)
+		return
 	if clustered:
 		var number: int = villages.entries.find_custom(func(entry: Dictionary) -> bool: return entry.seed == 416514628)
 		if number >= 0:

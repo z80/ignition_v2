@@ -84,6 +84,10 @@ func _apply(world: IgnWorldView, villages: Villages, eye: Vector3) -> void:
 				continue
 			var distance := eye.distance_to(site.global_position)
 			site.set_rain_film(response.x * (1.0 - smoothstep(180.0, 650.0, distance)))
+			if site is Village:
+				for satellite in site.satellites:
+					var local_distance := eye.distance_to(satellite.global_position)
+					satellite.set_rain_film(response.x * (1.0 - smoothstep(180.0, 650.0, local_distance)))
 
 
 func clear(world: IgnWorldView, villages: Villages, particles: ShaderMaterial) -> void:

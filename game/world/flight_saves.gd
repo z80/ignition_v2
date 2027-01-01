@@ -11,6 +11,7 @@ var can_save := func() -> String: return "" ## Why not, or nothing.
 var describe := func() -> Dictionary: return {} ## title, place, played
 
 var _wait := INF
+var settlement_key := "" ## Empty for the original world.
 
 
 func _ready() -> void:
@@ -87,6 +88,12 @@ func load_save(save_name: String) -> String:
 		return "Nothing saved yet." if not FileAccess.file_exists(Saves.path_of(save_name)) else "This save game is damaged."
 	if not content["sections"].has(String(SavesPage.SECTION)):
 		return "This is not a save game of a flight."
+	var section = content.sections[String(SavesPage.SECTION)]
+	if not section is Dictionary or not section.get("data") is Dictionary:
+		return "This save game is damaged."
+	var flight: Dictionary = section.data
+	if flight.get("settlement_key", "") != settlement_key:
+		return "This flight belongs to a different settlement layout. Start a new game or use the matching world."
 	restart_clock()
 	match Saves.load_save(save_name):
 		OK:

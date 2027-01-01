@@ -969,7 +969,7 @@ Each cold village has a Christmas tree beside the well, with ornaments, twinklin
 
 #### Village development roadmap — V complete, S planned
 
-**Next: S8 — whole-settlement regression.** S1a–S7 are complete for the cached cluster inspection world. Keep existing layouts active in normal games until the new world passes discovery, landing, population, save and performance checks. Phase V is complete with V8 intentionally skipped. Keep the V7 defaults and compare against V9 and S1f when expanding settlements.
+**S8 status: functional checks passed, default rollout on hold.** Clustered settlements are available for opt-in playtesting. Keep the current world as the default until large-town frame pacing and packaged startup are verified.
 
 ##### Phase V — Village population
 
@@ -1212,6 +1212,21 @@ Assign homes in stable roster order, giving each neighbourhood a resident before
 
 **S7 profile.** Forward+, 1080p, RTX 4070, same temperate 85-person town. Street / staged gathering p95 frame times were 16.13 / 16.96 ms at 64 full-detail walkers and 19.77 / 21.65 ms with all 85 at full detail. All 64 route probes succeeded in each case. Retain the 64 default. The gathering still narrowly exceeded 16.67 ms. This is not a largest-town, winter, or slower-hardware guarantee. Check those cases and actual vessel arrival at outlying clusters in S8.
 
+**S8 — Whole-settlement regression and rollout decision.** Launch with the user argument `--clustered-settlements` to load the matching pre-generated world on a private terrain resource. A missing cache stops this launch rather than silently generating a different world. Normal launches remain unchanged. Clustered saves are separate, grouped by layout key. Flight loading rejects a different key before changing the world. Stable identities and home neighbourhoods come from the seeded roster. The active settlement also stores non-tumbling residents' local positions, not transient animation or dialogue state.
+
+Streaming, low-flight discovery, lighting, rain response and impact protection account for satellites. Walking and flight discovery resolve to a single destination at the settlement centre. Checked the aerial lookup at all 1,769 cluster centres across 853 distinct settlement IDs. In a seven-cluster town, exercised all seven on-foot and low-flight approaches, satellite landing, a gathering of at least five residents, and save/reload of the walker, residents, discovery, selected destination and landed vessel. The targeted Godot regression run passed 55 tests and 112,085 checks without logged errors. This was not a physical landing at every site or a full packaged-game regression.
+
+**Large-town profile.** Forward+, RTX 4070, 1080p, daytime, 64 full-detail walkers. The profiler selects the largest town in each climate and forces each roster in turn. Distant updates are staggered and obstacle checks use a local spatial index. Values below are frame p95 in milliseconds after these changes.
+
+| Town | Roster | Residents | Street | Staged gathering |
+|---|---|---:|---:|---:|
+| Temperate, 149 homes | Ordinary | 124 | 19.45 | 17.49 |
+| Temperate, 149 homes | Fox | 94 | 18.26 | 19.31 |
+| Winter, 150 homes | Ordinary | 125 | 16.72 | 18.78 |
+| Winter, 150 homes | Fox | 94 | 18.72 | 24.83 |
+
+All 64 route probes succeeded in each case. The worst gathering p95 across these runs fell from 36.61 to 24.83 ms, still over the 16.67 ms target. One winter fox arrival frame reached 100.62 ms. Before enabling by default, reduce arrival and active-crowd costs, repeat the stress profile, and verify the cache in the exported build. Do not delete or migrate original saves.
+
 **Terrain fallback.** Keep retry budgets bounded, configurable and deterministic. Preserve the requested category as long as possible:
 
 1. Try the requested layout at local elevations. Resolve plot failures with orientation, local pads or relocation before rotating or rearranging whole clusters.
@@ -1240,7 +1255,7 @@ Record requested and placed categories, cluster counts, terrain treatments, rero
 - [x] **S6 — Suitability, fallback and validation.** Tested terrain scenarios, layout alternatives, independent industrial access and failure isolation. Repeated S1f and recorded the synchronous generation cost as a rollout blocker.
 - [x] **S6a — Pre-generation and caching.** Baked and verified the default world, tested cache invalidation and recovery, and repeated three cached flyovers.
 - [x] **S7 — Population scaling.** Verified housing-based scaling, stable home neighbourhoods, local and cross-town trips, satellite visibility and the distance-based detail budget in the cached inspection world.
-- [ ] **S8 — Whole-settlement regression.** Verify approach from every cluster, on foot and by air. Revisit centre-based discovery, visibility, landing and gathering distances. Confirm a single discovery and map destination, connected routes, stable new-format saves and acceptable performance at the largest size.
+- [x] **S8 — Whole-settlement regression and readiness assessment.** Functional checks passed. Keep rollout opt-in until the remaining performance and packaging checks above pass.
 
 #### Terrain cost per chunk
 

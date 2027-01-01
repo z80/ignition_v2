@@ -87,6 +87,46 @@ var _quitting := false
 var _village := -1 ## Where the player is on foot.
 var _discovery_wait := 0.0
 var _before_launch := {} ## The whole world at that moment, for one flight that shall never have happened.
+var _original_save_folder := ""
+
+
+## S8 opt-in. Prepare a private resource before World enters the tree. Never rebuild
+## a missing catalogue synchronously, or change the shared home-system resource.
+func prepare_clustered_world() -> bool:
+	if world.is_inside_tree():
+		return false
+	var system := world.system.duplicate() as IgnSystemDef
+	var bodies := system.bodies.duplicate()
+	var index := bodies.find_custom(func(body: IgnBodyDef) -> bool: return body.id == Villages.BODY)
+	if index < 0:
+		return false
+	var home := bodies[index].duplicate() as IgnBodyDef
+	var terrain := home.terrain.duplicate() as IgnTerrainDef
+	var plans := terrain.plan_settlements(home.radius_km, 100000, {"cache": "require", "inspection": true, "summary": true})
+	if plans.is_empty():
+		return false
+	home.terrain = terrain
+	bodies[index] = home
+	system.bodies = bodies
+	world.system = system
+	_saves.settlement_key = terrain.settlement_cache_info().key
+	return true
+
+
+func _enter_tree() -> void:
+	if get_tree().current_scene == self and "--clustered-settlements" in OS.get_cmdline_user_args():
+		if not prepare_clustered_world():
+			push_error("Clustered world unavailable: verify the baked settlement catalogue.")
+			get_tree().quit(1)
+			return
+	if not _saves.settlement_key.is_empty():
+		_original_save_folder = Saves.folder
+		Saves.folder = Saves.folder.path_join("clustered").path_join(_saves.settlement_key)
+		if DirAccess.make_dir_recursive_absolute(Saves.folder) != OK:
+			push_error("Cannot prepare the separate clustered-world save folder.")
+			get_tree().quit(1)
+			return
+		print("Clustered settlements active: ", _saves.settlement_key)
 
 
 func _ready() -> void:
@@ -222,6 +262,8 @@ func _check_startup() -> void:
 
 
 func _exit_tree() -> void:
+	if not _original_save_folder.is_empty():
+		Saves.folder = _original_save_folder
 	Saves.unregister(&"flight")
 	Sound.play_music(&"")
 	get_tree().paused = false
@@ -403,6 +445,9 @@ func _quit() -> void:
 
 ## No vessels, nobody around, nothing going on.
 func _empty_world() -> void:
+	if not _saves.settlement_key.is_empty():
+		villagers._move_to(null)
+		villagers.clear_restore()
 	_village = -1
 	_discovery_wait = 0.0
 	_destinations.close()
@@ -1727,6 +1772,9 @@ func _write() -> Dictionary:
 		"time_days": world.time_days,
 		"played": played,
 	}
+	if not _saves.settlement_key.is_empty():
+		out["settlement_key"] = _saves.settlement_key
+		out["residents"] = villagers.write_residents()
 	if pilot.active and not is_lost:
 		out["current"] = vessel.id
 		for saved: Dictionary in out["vessels"]:
@@ -1749,6 +1797,8 @@ func _read(data: Dictionary) -> void:
 		world.air_effect.reset_cloud_history()
 	is_playing = true
 	_empty_world()
+	if not _saves.settlement_key.is_empty():
+		villagers.read_residents(data.get("residents", {}))
 	_navigation.read(data.get("navigation", {}))
 	_foot_destination = _navigation.places.get(StringName(data.get("foot_destination", "")))
 	played = data.get("played", 0.0)

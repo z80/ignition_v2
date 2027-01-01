@@ -23,6 +23,7 @@ var dark := 0.0
 
 var _radius := 1.0
 var _middles: PackedVector3Array = [] ## In the axes of the planet.
+var _districts: Array[PackedVector3Array] = [] ## One or more centres per logical settlement.
 var _middles_of_works: PackedVector3Array = []
 var _lights: MultiMeshInstance3D
 var _home := -1 ## Number of the one at the launch site.
@@ -52,7 +53,11 @@ func setup(new_world: IgnWorldView) -> void:
 	group.use_colors = true
 	group.mesh = QuadMesh.new()
 	(group.mesh as QuadMesh).size = Vector2(2.0, 2.0)
-	group.instance_count = entries.size()
+	var lights := 0
+	for entry: Dictionary in entries:
+		lights += entry.clusters.size() if entry.has("clusters") else 1
+	group.instance_count = lights
+	var light_index := 0
 	var least := HOME_REACH
 	for k in entries.size():
 		var away := (Vector2(entries[k]["latitude"], entries[k]["longitude"]) - PAD).length() * PI / 180.0 * _radius
@@ -61,9 +66,18 @@ func setup(new_world: IgnWorldView) -> void:
 			_home = k
 		var up := _get_up(entries[k])
 		_middles.append(up * _radius)
-		group.set_instance_transform(k, Transform3D(Basis(), up * (_radius + float(entries[k]["height"]) + 6.0)))
-		group.set_instance_custom_data(k, Color(entries[k]["size"] * 0.62, fposmod(k * 0.618, 1.0), entries[k]["houses"]))
-		group.set_instance_color(k, Color(up.x * 0.5 + 0.5, up.y * 0.5 + 0.5, up.z * 0.5 + 0.5))
+		var centres := PackedVector3Array()
+		for part: Dictionary in entries[k].get("clusters", [entries[k]]):
+			var local_up := _get_up(part)
+			centres.append(local_up * _radius)
+			var height: float = part.get("elevation_m", entries[k].height)
+			var built: float = part.get("built", entries[k].size * 0.62)
+			var homes: int = part.get("homes", entries[k].houses)
+			group.set_instance_transform(light_index, Transform3D(Basis(), local_up * (_radius + height + 6.0)))
+			group.set_instance_custom_data(light_index, Color(built, fposmod(light_index * 0.618, 1.0), homes))
+			group.set_instance_color(light_index, Color(local_up.x * 0.5 + 0.5, local_up.y * 0.5 + 0.5, local_up.z * 0.5 + 0.5))
+			light_index += 1
+		_districts.append(centres)
 	_look.shader = LIGHTS
 	_lights = MultiMeshInstance3D.new()
 	_lights.multimesh = group
@@ -96,9 +110,11 @@ func below(point: Vector3, reach: float) -> PackedInt32Array:
 	var local := world.get_planet_transform().affine_inverse() * point
 	var projected := local.normalized() * _radius
 	var chord := 2.0 * _radius * sin(minf(PI, reach / _radius) * 0.5)
-	for k in _middles.size():
-		if projected.distance_squared_to(_middles[k]) <= chord * chord:
-			result.append(k)
+	for k in _districts.size():
+		for centre in _districts[k]:
+			if projected.distance_squared_to(centre) <= chord * chord:
+				result.append(k)
+				break
 	return result
 
 
@@ -128,6 +144,9 @@ func _process(delta: float) -> void:
 	Settlement.LOOK.set_shader_parameter(&"light", light)
 	for place: Settlement in near.values() + near_works.values():
 		place.shine(dark, light)
+		if place is Village:
+			for satellite in place.satellites:
+				satellite.shine(dark, light)
 	_next -= delta
 	if _next < 0.0:
 		_next = 0.25
@@ -136,7 +155,7 @@ func _process(delta: float) -> void:
 
 ## At most one is built at a time.
 func _choose(eye: Vector3) -> void:
-	var number := _find_next(eye, near, _middles, FROM, TO)
+	var number := _find_next(eye, near, _middles, FROM, TO, true)
 	if number >= 0:
 		var village := Village.new()
 		village.setup(world, BODY, entries[number], get_title(number))
@@ -152,11 +171,14 @@ func _choose(eye: Vector3) -> void:
 
 
 ## The nearest one that is missing, or -1. Takes away what is too far.
-func _find_next(eye: Vector3, list: Dictionary, middles: PackedVector3Array, from: float, to: float) -> int:
+func _find_next(eye: Vector3, list: Dictionary, middles: PackedVector3Array, from: float, to: float, residential := false) -> int:
 	var nearest := -1
 	var least := from
 	for k in middles.size():
 		var away := eye.distance_to(middles[k])
+		if residential and _districts[k].size() > 1:
+			for centre in _districts[k]:
+				away = minf(away, eye.distance_to(centre))
 		if list.has(k):
 			if away > to:
 				_remove(list, k)
@@ -188,6 +210,11 @@ func get_free_radius(body: StringName, place: Vector2) -> float:
 	if body != BODY:
 		return out
 	for k in entries.size():
+		if entries[k].has("clusters"):
+			for part: Dictionary in entries[k].clusters:
+				var offset := _get_place_in(part, place)
+				out = minf(out, offset.length() - part.built - part.blend_width_m)
+			continue
 		var here := _get_place_in(entries[k], place)
 		if here.length() > float(entries[k]["size"]) + 150.0:
 			continue
@@ -210,4 +237,5 @@ func get_free_radius(body: StringName, place: Vector2) -> float:
 func _get_place_in(entry: Dictionary, place: Vector2) -> Vector2:
 	var way := place - Vector2(entry["latitude"], entry["longitude"])
 	var level := Vector2(wrapf(way.y, -180.0, 180.0) * cos(deg_to_rad(place.x)), -way.x) * PI / 180.0 * _radius # East and south.
-	return level.rotated(-deg_to_rad(entry["heading"]))
+	var heading: float = entry.heading if entry.has("heading") else -float(entry.turn_degrees)
+	return level.rotated(-deg_to_rad(heading))

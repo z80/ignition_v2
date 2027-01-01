@@ -295,7 +295,7 @@ Keep `game/bodies/home_settlements.ignsettlements` with the matching source and 
 
 ### Cluster population (S7)
 
-In the clustered inspection world, **Villages/People** uses **Count** for five homes, **Residents Per Extra Home** (0.64) for growth, **Local Walk Chance** (0.8) for outings from home, and **Detail Budget** (64) for full-detail walkers. The detail budget does not limit roster size. **Scale by Size** off and **Count** zero retain their V7 behaviour. Normal games continue using the original layouts and diameter scaling until S8.
+In the clustered inspection world, **Villages/People** uses **Count** for five homes, **Residents Per Extra Home** (0.64) for growth, **Local Walk Chance** (0.8) for outings from home, and **Detail Budget** (64) for full-detail walkers. The detail budget does not limit roster size. **Scale by Size** off and **Count** zero retain their V7 behaviour. Normal games continue using the original layouts and diameter scaling while clustered playtesting is opt-in.
 
 Run the cached seven-neighbourhood test and the 1080p comparison from the project root after rebuilding the extension. The profiler uses the pre-generated asset and runs the same 85-person town with 64 and then all 85 walkers at full detail.
 
@@ -304,6 +304,19 @@ $godot = Get-Content godot.local
 & $godot --headless --path game res://tests/run_tests.tscn -- test_cluster_population
 & $godot --path game --windowed --resolution 800x450 --disable-vsync --audio-driver Dummy --script ../tools/profile_villages.gd -- s7
 ```
+
+### Clustered settlement playtest (S8)
+
+Run from the project root with the rebuilt extension and the matching pre-generated catalogue. Use the first command after setting `$godot` for the opt-in main menu. Choose New Game on first use. The other commands run the focused save/discovery and landing regressions and the largest-town graphics benchmark, respectively.
+
+```powershell
+$godot = Get-Content godot.local
+& $godot --path game -- --clustered-settlements
+& $godot --headless --path game res://tests/run_tests.tscn -- test_rollout test_cluster_population
+& $godot --path game --windowed --resolution 800x450 --disable-vsync --audio-driver Dummy --script ../tools/profile_villages.gd -- s8
+```
+
+A clustered launch uses a separate subfolder under the active save folder, keyed by the settlement layout. Omit the switch to return to the original game and its saves. If the cache is unavailable, verify the bake before trying again. The S8 profile checks the largest temperate and winter towns with ordinary and fox rosters. Do not run other graphics-heavy work at the same time.
 
 ### Village performance (V9)
 

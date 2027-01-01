@@ -77,7 +77,31 @@ var _local_nodes: Array[PackedInt32Array] = []
 var _detail: Dictionary[Spectator, bool] = {}
 var _asleep: Dictionary[Spectator, bool] = {}
 var _detail_timer := 0.0
-var _distant_timer := 0.0
+var _distant_time := PackedFloat32Array()
+var _wall_cells := {}
+var _post_cells := {}
+const BLOCK_SIZE := 16.0
+var _restore: Dictionary = {}
+
+
+func clear_restore() -> void:
+	_restore.clear()
+
+
+## The world key fixes the roads. Save only the active cast's safe local X/Z
+## positions, never references to transient nodes, balloons or physics states.
+func write_residents() -> Dictionary:
+	if not population_ready() or _centres.is_empty():
+		return _restore.duplicate(true)
+	var positions := {}
+	for person in people:
+		if person.tumble == null:
+			positions[person.resident_id] = [person.position.x, person.position.z, person.home_cluster]
+	return {"seed": villages.entries[_village_number].seed, "positions": positions}
+
+
+func read_residents(data: Dictionary) -> void:
+	_restore = data.duplicate(true)
 
 var _walls: Array[Dictionary] = [] ## "at" (x, z), "turn", "half" (Vector2), "reach".
 var _posts: Array[Vector3] = [] ## x, z, radius: well, trees, lamps.
@@ -215,7 +239,7 @@ func _clear_people() -> void:
 	_detail.clear()
 	_asleep.clear()
 	_detail_timer = 0.0
-	_distant_timer = 0.0
+	_distant_time.clear()
 	_wearing_foxes = false
 	balloons.clear()
 	_unsaid.clear()
@@ -320,6 +344,8 @@ func _move_to(new_village: Village) -> void:
 	_clear_people()
 	_centres.clear()
 	_local_nodes.clear()
+	_wall_cells.clear()
+	_post_cells.clear()
 	_population_dirty = true
 	if village == null:
 		return
@@ -345,7 +371,10 @@ func _place_people(positions: Dictionary) -> void:
 	var entry: Dictionary = villages.entries[_village_number]
 	chance.seed = entry.seed
 	var homes := home_assignments(entry.clusters, people.size()) if not _centres.is_empty() else PackedInt32Array()
+	var restoring: bool = not homes.is_empty() and int(_restore.get("seed", -1)) == entry.seed
+	_distant_time.resize(people.size())
 	for i in people.size():
+		_distant_time[i] = 0.4 * float(i % 24) / 24.0
 		var person := people[i]
 		var at: Vector2
 		var spread := 1.0
@@ -357,6 +386,12 @@ func _place_people(positions: Dictionary) -> void:
 			at = _strolls[local[chance.randi() % local.size()]]
 			spread = 0.55
 		var start := keep_out(Vector3(at.x + chance.randf_range(-spread, spread), 0.0, at.y + chance.randf_range(-spread, spread)))
+		if restoring:
+			var saved: Array = _restore.get("positions", {}).get(person.resident_id, [])
+			if saved.size() == 3 and int(saved[2]) == person.home_cluster:
+				var restored := Vector3(saved[0], 0.0, saved[1])
+				if restored.is_finite() and restored.length() <= entry.span_m + VISIT + 50.0:
+					start = keep_out(restored)
 		person.group = positions.get(person.resident_id, start)
 		person.stand = person.group
 		person.go_to_stand()
@@ -365,6 +400,8 @@ func _place_people(positions: Dictionary) -> void:
 		if not homes.is_empty() and not person.visible:
 			_asleep[person] = true
 		person.process_mode = Node.PROCESS_MODE_INHERIT if person.visible else Node.PROCESS_MODE_DISABLED
+	if restoring:
+		clear_restore()
 
 
 func _sleeping(person: Spectator) -> bool:
@@ -429,13 +466,14 @@ func _update_detail(delta: float) -> void:
 				break
 			selected[people[item[1]]] = true
 		_detail = selected
-	_distant_timer += minf(delta, 0.1)
-	if _distant_timer < 0.4:
-		return
-	for person in people:
-		if not _detail.has(person) and not _asleep.has(person):
-			person.travel_distant(_distant_timer)
-	_distant_timer = 0.0
+	# Stagger distant route searches instead of advancing the entire town in one frame.
+	for i in people.size():
+		var person := people[i]
+		_distant_time[i] += minf(delta, 0.1)
+		if _distant_time[i] >= 0.4:
+			_distant_time[i] -= 0.4
+			if not _detail.has(person) and not _asleep.has(person):
+				person.travel_distant(0.4)
 
 
 ## Some go to bed. Nobody sees how.
@@ -503,11 +541,20 @@ func _get_phrases(who: String, occasion: StringName) -> Phrases:
 	return super(who, occasion)
 
 
+func _index_obstacle(cells: Dictionary, at: Vector2, radius: float, item: Variant) -> void:
+	var low := Vector2i(((at - Vector2.ONE * radius) / BLOCK_SIZE).floor())
+	var high := Vector2i(((at + Vector2.ONE * radius) / BLOCK_SIZE).floor())
+	for x in range(low.x, high.x + 1):
+		for y in range(low.y, high.y + 1):
+			cells.get_or_add(Vector2i(x, y), []).append(item)
+
+
 func keep_out(place: Vector3) -> Vector3:
 	if place.y > 40.0 and _centres.is_empty():
 		return place
 	var flat := Vector2(place.x, place.z)
-	for wall in _walls:
+	var walls: Array = _walls if _centres.is_empty() else _wall_cells.get(Vector2i((flat / BLOCK_SIZE).floor()), [])
+	for wall: Dictionary in walls:
 		var way: Vector2 = flat - wall["at"]
 		if way.length_squared() > wall["reach"] * wall["reach"]:
 			continue
@@ -521,7 +568,8 @@ func keep_out(place: Vector3) -> Vector3:
 		else:
 			beside.y = half.y * (1.0 if beside.y >= 0.0 else -1.0)
 		flat = wall["at"] + beside.rotated(-float(wall["turn"]))
-	for post in _posts:
+	var posts: Array = _posts if _centres.is_empty() else _post_cells.get(Vector2i((flat / BLOCK_SIZE).floor()), [])
+	for post: Vector3 in posts:
 		var way := flat - Vector2(post.x, post.y)
 		if way.length_squared() < post.z * post.z:
 			flat = Vector2(post.x, post.y) + (way.normalized() if way.length() > 0.01 else Vector2.RIGHT) * post.z
@@ -627,6 +675,8 @@ func _build_neighbourhoods(entry: Dictionary) -> void:
 		_centres.append(centre)
 		var angle := Vector2(relative.basis.x.x, relative.basis.x.z).angle()
 		var transform := Transform2D(angle, centre)
+		var first_wall := _walls.size()
+		var first_post := _posts.size()
 		for house: Dictionary in part.houses:
 			var half: Vector2 = house.half + Vector2(0.4, 0.4)
 			_walls.append({"at": transform * house.at, "turn": house.turn - angle, "half": half, "reach": half.length()})
@@ -639,6 +689,11 @@ func _build_neighbourhoods(entry: Dictionary) -> void:
 			if room > 0.0:
 				var at: Vector2 = transform * thing.at
 				_posts.append(Vector3(at.x, at.y, room))
+		for k in range(first_wall, _walls.size()):
+			_index_obstacle(_wall_cells, _walls[k].at, _walls[k].reach, _walls[k])
+		for k in range(first_post, _posts.size()):
+			var post := _posts[k]
+			_index_obstacle(_post_cells, Vector2(post.x, post.y), post.z, post)
 		var local := PackedInt32Array()
 		var ends := PackedInt32Array()
 		for w in part.ways.size():
