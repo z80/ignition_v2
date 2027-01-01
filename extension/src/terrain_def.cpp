@@ -11,7 +11,7 @@ namespace {
 constexpr double degree = ign::pi / 180.0;
 // In the order of tools/ground_textures.py.
 const char *materials = "Grass,Meadow,Sand,Ripples,Gravel,Dust,Rock,Layered Rock,Scree,Snow";
-const char *stamp_kinds = "Hill,Mesa,Crater,Flat,Canyon,Cave,Arch,Volcano,Village,Track,Works,Shield Volcano,Basin,Terraced Crater";
+const char *stamp_kinds = "Hill,Mesa,Crater,Flat,Canyon,Cave,Arch,Volcano,Village,Track,Works,Shield Volcano,Basin,Terraced Crater,Infilled Basin";
 
 ign::TerrainMask region_mask(double latitude, double longitude, double inner, double outer, double outside, double warp) {
 	ign::TerrainMask mask;
@@ -163,6 +163,7 @@ void IgnTerrainStamp::_bind_methods() {
 	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, raise, PROPERTY_HINT_RANGE, "-1000,1000,0.1,or_greater,or_less,suffix:m");
 	IGN_BIND(IgnTerrainStamp, Variant::BOOL, keeps_free, PROPERTY_HINT_NONE, "");
 	IGN_BIND(IgnTerrainStamp, Variant::BOOL, protected_site, PROPERTY_HINT_NONE, "");
+	IGN_BIND(IgnTerrainStamp, Variant::INT, dust_finish, PROPERTY_HINT_ENUM, "None,Pale Deposit,Fresh Impact");
 	IGN_BIND(IgnTerrainStamp, Variant::INT, works, PROPERTY_HINT_ENUM, "Factory,Solar Tower,Nuclear Plant,Wind Turbines");
 	IGN_BIND(IgnTerrainStamp, Variant::INT, settlement_category, PROPERTY_HINT_ENUM, "Hamlet,Small Village,Standard Village,Large Village,Small Town");
 	IGN_BIND(IgnTerrainStamp, Variant::FLOAT, turn, PROPERTY_HINT_RANGE, "-180,180,0.1,degrees");
@@ -367,6 +368,28 @@ ign::Terrain IgnTerrainDef::to_core(double radius, std::vector<ign::Terrain::Set
 	}
 	out.finish(trace, cluster_candidates);
 	return out;
+}
+
+PackedVector4Array IgnTerrainDef::dust_marks(double radius) const {
+	// Match dust_marks in regolith.gdshaderinc. Store unit direction and signed chord radius.
+	PackedVector4Array marks;
+	marks.resize(8);
+	int count = 0;
+	for (int i = 0; i < stamps.size(); ++i) {
+		const Ref<IgnTerrainStamp> stamp = stamps[i];
+		if (stamp.is_null() || !stamp->get_enabled() || !stamp->get_dust_finish()) {
+			continue;
+		}
+		if (count == marks.size()) {
+			WARN_PRINT("Only the first eight dust finishes per body are drawn.");
+			break;
+		}
+		const auto site = stamp->to_core();
+		const auto &d = site.direction;
+		const double sign = stamp->get_dust_finish() == 2 ? -1.0 : 1.0;
+		marks.set(count++, Vector4(d.x, d.y, d.z, sign * site.size / radius));
+	}
+	return marks;
 }
 
 Array IgnTerrainDef::trace_settlements(double radius_km) const {

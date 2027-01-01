@@ -4,6 +4,7 @@ render_mode unshaded, shadows_disabled, fog_disabled;
 
 #include "no_far_limit.gdshaderinc"
 #include "noise.gdshaderinc"
+#include "regolith.gdshaderinc"
 
 uniform vec3 color : source_color = vec3(0.7);
 uniform bool shines = false;
@@ -65,6 +66,7 @@ void fragment() {
 	if (shaped) {
 		float slope = 1.0 - dot(up, body_axes * normalize(on_body));
 		surface = mix(ground_color, rock_color, smoothstep(0.06, 0.35, slope));
+		surface = dust_surface(surface, normalize(on_body), slope, 0.0);
 		if (in_sky) {
 			surface *= strength;
 		}

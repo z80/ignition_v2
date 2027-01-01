@@ -632,6 +632,37 @@ TEST_CASE("terraced crater cuts a broad bowl with a low lip and a rotating breac
 	CHECK(sample(1.0, north * -1.0) < 0.0);
 }
 
+TEST_CASE("an infilled basin buries irregular relief without a high rim or sharp seam") {
+	Terrain t;
+	t.radius = 2500.0;
+	t.shape.axes = Vec3(3120, 2190, 2600);
+	TerrainStamp basin;
+	basin.direction = Vec3(1, 0, 0);
+	basin.kind = TerrainStamp::Kind::InfilledBasin;
+	basin.size = 525.0;
+	basin.height = 74.0;
+	basin.roughness = 0.48;
+	t.finish();
+	const Terrain original = t;
+	t.stamps = { basin };
+	t.finish();
+	const double level = original.ground(basin.direction) - basin.height;
+	for (const Vec3 side : { Vec3(0, 1, 0), Vec3(0, 0, 1) }) {
+		for (int i = -110; i <= 110; ++i) {
+			const double angle = 2.0 * std::asin(0.005 * i * basin.size / t.radius);
+			const Vec3 ray = basin.direction * std::cos(angle) + side * std::sin(angle);
+			const double height = t.ground(ray);
+			if (std::abs(i) <= 30) {
+				CHECK(height == doctest::Approx(level));
+			}
+			if (std::abs(i) >= 100) {
+				CHECK(height == doctest::Approx(original.ground(ray)));
+			}
+			CHECK(height <= std::max(level, original.ground(ray)) + 0.21 * basin.height);
+		}
+	}
+}
+
 TEST_CASE("flood channels and deposits cross a sediment basin without adding twice") {
 	Terrain t;
 	t.radius = 106404.0;

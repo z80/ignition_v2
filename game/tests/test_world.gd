@@ -541,6 +541,10 @@ func test_mars_moons_ground_map_and_collision() -> void:
 			# Stickney bed, inner crater, west rim, north ramp, Rubble Sea and middle groove.
 			sites.append_array([Vector2(-6, -52), Vector2(-8, -58), Vector2(-6, -78),
 				Vector2(9, -52), Vector2(25, -52), Vector2(-9, 18)])
+		else:
+			# Plains, Swift bed and buried side, Voltaire bed and lip, overlook.
+			sites.append_array([Vector2(30, 106), Vector2(9, 114), Vector2(21, 114),
+				Vector2(-23, 82), Vector2(-23, 96), Vector2(27, 137)])
 		for site: Vector2 in sites:
 			world.place(id, site.x, site.y, 4.0)
 			var label := "%s %s" % [id, site]
@@ -594,6 +598,37 @@ func test_phobos_landmarks() -> void:
 	for i in latitudes.size():
 		var depth := world.get_height_of(world.get_point(latitudes[i], 0)) - cuts[i]
 		check(depth > 50.0 and depth < 130.0, "claw %d depth %.1f m" % [i, depth])
+
+
+func test_deimos_landmarks() -> void:
+	world.place(&"deimos", 30.0, 106.0, 1.7)
+	check(world.get_body_def().terrain.paths.is_empty(), "no grooves on the plains")
+	for centre in [Vector2(30, 106), Vector2(9, 114)]:
+		var bed := world.get_height_of(world.get_point(centre.x, centre.y))
+		for lat in range(-2, 3):
+			for lon in range(-2, 3):
+				var level := world.get_height_of(world.get_point(centre.x + lat, centre.y + lon))
+				check_near(level, bed, 0.002, "level dust at %s" % centre)
+	var swift := world.get_height_of(world.get_point(9, 114))
+	var voltaire := world.get_height_of(world.get_point(-23, 82))
+	check(absf(world.get_height_of(world.get_point(21, 114)) - swift) < 45.0, "Swift buried into the plains")
+	check(world.get_height_of(world.get_point(-23, 96)) - voltaire > 200.0, "Voltaire has a high, sharp eastern lip")
+	var route := [Vector2(30, 106), Vector2(41, 127), Vector2(41, 138), Vector2(27, 137)]
+	var start := world.get_point(30, 106)
+	var last := start
+	var steepest := 0.0
+	for k in range(1, route.size()):
+		var a: Vector2 = route[k - 1]
+		var b: Vector2 = route[k]
+		var count := ceili(a.distance_to(b) * 10.0)
+		for i in range(1, count + 1):
+			var site := a.lerp(b, float(i) / count)
+			var point := world.get_point(site.x, site.y)
+			var rise := world.get_height_of(point) - world.get_height_of(last)
+			steepest = maxf(steepest, rad_to_deg(asin(absf(rise) / point.distance_to(last))))
+			last = point
+	check(steepest < 30.0, "northern climb grade %.1f°" % steepest)
+	check(world.get_height_of(last) - world.get_height_of(start) > 400.0, "overlook stands clear of the plains")
 
 
 func test_objects_change_the_ground_where_they_are() -> void:

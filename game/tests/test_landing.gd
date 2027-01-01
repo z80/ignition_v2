@@ -267,13 +267,21 @@ func test_robin_at_hellas() -> void:
 
 
 func test_phobos_rubble_sea_touchdown() -> void:
-	await _above_site(&"Robin", &"phobos", 25.0, -52.0, 15.0, 0.5, 0.0, true)
+	await _small_moon_touchdown(&"phobos", 25.0, -52.0, "Rubble Sea")
+
+
+func test_deimos_ivory_plains_touchdown() -> void:
+	await _small_moon_touchdown(&"deimos", 30.0, 106.0, "Ivory Plains")
+
+
+func _small_moon_touchdown(body: StringName, latitude: float, longitude: float, site: String) -> void:
+	await _above_site(&"Robin", body, latitude, longitude, 15.0, 0.5, 0.0, true)
 	_separate_robin()
 	vessel.legs_out = true
 	scene.pilot.autopilot = false
 	Engine.time_scale = 4.0
 	await _wait(func() -> bool: return vessel.state in [Vessel.State.RESTING, Vessel.State.DESTROYED], 4000)
-	check_equal(vessel.state, Vessel.State.RESTING, "Robin settles on the Rubble Sea")
+	check_equal(vessel.state, Vessel.State.RESTING, "Robin settles on the " + site)
 
 
 func _mars_landing(latitude: float, longitude: float, site: String, tolerance: float) -> void:

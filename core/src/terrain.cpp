@@ -1568,6 +1568,15 @@ double Terrain::value(const Region &region, const Vec3 &p) const {
 				const double ramp = mix(floor, ramp_end, mix(t, smooth(0.0, 1.0, t), 0.2));
 				f = mix(f, mix(wall, ramp, breach), smooth(1.35, 1.0, u));
 			} break;
+			case Kind::InfilledBasin: {
+				// Dust covers the old relief up to a common level. Only fragments of the
+				// lip emerge from the fill; no continuous raised ring on a sloping host.
+				const double drift = s.roughness * broken(beside * (2.5 / s.size), s.seed);
+				const double x = u + 0.16 * drift * smooth(1.0, 0.65, u);
+				const double bed = r - radius - placed.base + s.height;
+				const double lip = smooth(0.65, 0.86, x) * smooth(1.0, 0.86, x);
+				f = mix(bed, f, smooth(0.40, 1.0, x)) - s.height * lip * std::max(0.0, 0.04 + 0.32 * drift);
+			} break;
 			case Kind::Basin: {
 				// Sediments bury the old relief. Preserve channels and bars through the rim and across the floor.
 				const double rough = broken(on_ground * (5.0 / s.size), s.seed);

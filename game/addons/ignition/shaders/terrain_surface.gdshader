@@ -6,6 +6,7 @@ render_mode cull_back, depth_draw_always, ambient_light_disabled, specular_disab
 #include "ground_materials.gdshaderinc"
 #include "snow_crystals.gdshaderinc"
 #include "wet_surface.gdshaderinc"
+#include "regolith.gdshaderinc"
 
 uniform vec3 ground_color : source_color = vec3(0.5);
 uniform vec3 dry_color : source_color = vec3(0.5);
@@ -182,6 +183,7 @@ void fragment() {
 		m.slope = mix(m.slope, other_one.slope, t);
 	}
 	surface *= (0.85 + 0.3 * close) * (1.0 + 0.4 * grain);
+	surface = dust_surface(surface, p, steep, grain);
 	if (tilled > 0.0) {
 		// Furrows and rows. They repeat together with the pattern.
 		float rows = sin(TAU * dot(pattern, vec3(1229.0, 614.0, 1638.0) / 4096.0)) * smoothstep(0.9, 0.2, pixel);

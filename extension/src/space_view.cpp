@@ -228,6 +228,7 @@ void IgnSpaceView::rebuild() {
 			material->set_shader_parameter("ice_latitude", Vector2(ground->get_north_ice_latitude(), ground->get_south_ice_latitude()));
 			if (core.body(i).surface) {
 				material->set_shader_parameter("shaped", true);
+				material->set_shader_parameter("dust_marks", ground->dust_marks(core.body(i).radius));
 			} else {
 				relief.push_back({ i, std::async(std::launch::async, measure_ground, ground->to_core(core.body(i).radius)) });
 			}

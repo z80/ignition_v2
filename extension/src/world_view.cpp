@@ -388,6 +388,7 @@ void IgnWorldView::rebuild() {
 					return material;
 				};
 				auto shape = b.surface ? b.surface : std::make_shared<const ign::Terrain>(terrain->to_core(b.radius));
+				const auto dust_marks = terrain->dust_marks(b.radius);
 				if (shape->shape.enabled()) {
 					d.node->set_mesh(TerrainView::coarse_mesh(*shape));
 					d.material->set_shader(ResourceLoader::get_singleton()->load("res://addons/ignition/shaders/map_body.gdshader"));
@@ -396,6 +397,7 @@ void IgnWorldView::rebuild() {
 					d.material->set_shader_parameter("smallest_radius", 0.9);
 					d.material->set_shader_parameter("ground_color", terrain->get_ground_color());
 					d.material->set_shader_parameter("rock_color", terrain->get_rock_color());
+					d.material->set_shader_parameter("dust_marks", dust_marks);
 				}
 				for (const Drawn &old : before) {
 					if (old.id == b.id && !old.dug.empty()) {
@@ -424,6 +426,7 @@ void IgnWorldView::rebuild() {
 					d.ground_material->set_shader_parameter("skylight", d.air.skylight);
 				}
 				d.ground_material->set_shader_parameter("shaped", shape->shape.enabled());
+				d.ground_material->set_shader_parameter("dust_marks", dust_marks);
 				d.ground_material->set_shader_parameter("ground_color", terrain->get_ground_color());
 				d.ground_material->set_shader_parameter("dry_color", terrain->get_dry_color());
 				d.ground_material->set_shader_parameter("rock_color", terrain->get_rock_color());

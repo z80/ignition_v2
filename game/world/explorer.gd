@@ -59,6 +59,22 @@ const MARS_VIEWS: Array[Dictionary] = [
 		"height": 1.7, "seconds": 4030.0, "look": "rust", "fov": 72.0},
 ]
 
+## Ctrl + 1–6. Keep Shift + 1–9 and the original unmodified keys intact.
+const DEIMOS_VIEWS: Array[Dictionary] = [
+	{"name": "The dust moon", "body": "deimos", "latitude": -8.0, "longitude": 100.0,
+		"height": 2890.0, "seconds": 1820.5, "look": "deimos"},
+	{"name": "Ivory Plains", "body": "deimos", "latitude": 30.0, "longitude": 106.0,
+		"height": 1.7, "seconds": 3200.0, "look": "", "heading": -5.0, "pitch": 4.0},
+	{"name": "Swift", "body": "deimos", "latitude": 16.0, "longitude": 126.0,
+		"height": 700.0, "seconds": 3600.0, "look": "", "heading": 210.0, "pitch": -55.0},
+	{"name": "Voltaire", "body": "deimos", "latitude": -13.0, "longitude": 98.0,
+		"height": 965.0, "seconds": 1150.0, "look": "", "heading": 218.0, "pitch": -51.0},
+	{"name": "Ivory Overlook", "body": "deimos", "latitude": 27.0, "longitude": 137.0,
+		"height": 1.7, "seconds": 800.0, "look": "", "heading": 192.0, "pitch": -11.0, "fov": 80.0},
+	{"name": "Above the overlook", "body": "deimos", "latitude": 27.0, "longitude": 137.0,
+		"height": 180.0, "seconds": 800.0, "look": "", "heading": 190.0, "pitch": -12.0, "fov": 86.0},
+]
+
 var _last_up := Vector3.UP
 var _has_mars_views := false
 var _normal_fov: float
@@ -139,6 +155,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		var number: int = 9 if event.physical_keycode == KEY_0 else event.physical_keycode - KEY_1
 		if event.shift_pressed and _has_mars_views and number >= 0 and number < MARS_VIEWS.size():
 			go_to(MARS_VIEWS[number])
+			return
+		if event.ctrl_pressed and _has_mars_views and number >= 0 and number < DEIMOS_VIEWS.size():
+			go_to(DEIMOS_VIEWS[number])
 			return
 		if number >= 0 and number < PLACES.size() and event.physical_keycode <= KEY_9:
 			go_to(PLACES[number])
@@ -229,6 +248,7 @@ func _describe() -> String:
 		else "Enter walk   1-9 places   0 cave   WASD, Shift, Ctrl move   Alt faster   right mouse button look"
 	if not walks and _has_mars_views:
 		keys += "\nShift + 1 Mars sky   2–3 Phobos   4–5 Deimos   6–9 Stickney & Claw Marks"
+		keys += "\nCtrl + 1 Deimos   2 Ivory Plains   3 Swift   4 Voltaire   5–6 Overlook"
 	return "%s   height %s   sun %.1f°   time x%s\n%s   , . time" % [
 		String(world.get_reference()).capitalize(), _length(height), world.get_sun_elevation(), String.num(world.time_warp, 0), keys]
 

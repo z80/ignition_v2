@@ -75,6 +75,7 @@ class IgnTerrainStamp : public godot::Resource {
 	IGN_PROPERTY(double, raise, 0.0)
 	IGN_PROPERTY(bool, keeps_free, false)
 	IGN_PROPERTY(bool, protected_site, false)
+	IGN_PROPERTY(int, dust_finish, 0)
 	IGN_PROPERTY(int, works, 0)
 	IGN_PROPERTY(int, settlement_category, ign::SettlementWeights::StandardVillage)
 	IGN_PROPERTY(double, turn, 0.0)
@@ -193,6 +194,7 @@ public:
 
 	void set_things(const godot::TypedArray<IgnSurfaceRule> &value) { set_list(things, value); }
 	godot::TypedArray<IgnSurfaceRule> get_things() const { return things; }
+	godot::PackedVector4Array dust_marks(double radius) const;
 
 	ign::Terrain to_core(double radius, std::vector<ign::Terrain::SettlementAttempt> *trace = nullptr, std::vector<ign::TerrainStamp> *cluster_candidates = nullptr) const;
 	godot::Array plan_settlements(double radius_km, int max_sites, const godot::Dictionary &options);

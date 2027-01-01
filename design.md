@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 70**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 71**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -927,7 +927,7 @@ Before shipping changed terrain, check saved landed craft and engine craters at 
 
 #### Phobos and Deimos
 
-**P1–P3 implemented · P4–P7 proposed. Next: P4.1 — the Ivory Plains, Swift and Voltaire.** Work on the small Solar System first. Leave the real-size system unchanged and keep testing it. Build both moons together, then develop Phobos first. The aim is to recognise each moon by its outline from orbit and to find a reason to explore it after landing. Exaggerate what makes it distinctive, not every detail.
+**P1–P4 implemented · P5–P7 proposed. Next: P5.1 — landmark candidates on both moons.** Work on the small Solar System first. Leave the real-size system unchanged and keep testing it. Build both moons together, then develop Phobos first. The aim is to recognise each moon by its outline from orbit and to find a reason to explore it after landing. Exaggerate what makes it distinctive, not every detail.
 
 **P1 values and P2 shape targets.** Keep the approximate relative sizes and orbital distances, but enlarge both moons to make room for landscapes and give them enough gravity for encounters. The dimensions are full extents, not semi-axes. Periods, escape speeds and spheres of influence are estimates from the current game model, not flight tests. Recalculate them if the inputs change.
 
@@ -1007,10 +1007,28 @@ At 6° S, 78° W the west rim is now 696 m above the floor instead of 1,098 m. A
 
 ##### P4. Deimos — the dust-covered moon
 
-- [ ] **P4.1** Shape broad smooth slopes and the pale Ivory Plains. Give Swift a buried rim and level floor; make Voltaire sharper with bright exposed material. Keep the plains free of dense small craters and grooves.
-- [ ] **P4.2** Compare warm grey, dusty beige and muted violet-brown ground with bright downhill streaks and a few exposed dark outcrops. Choose a high viewpoint where the curvature of the horizon is conspicuous.
+- [x] **P4.1** Shape broad smooth slopes and the pale Ivory Plains. Give Swift a buried rim and level floor; make Voltaire sharper with bright exposed material. Keep the plains free of dense small craters and grooves.
+- [x] **P4.2** Compare warm grey, dusty beige and muted violet-brown ground with bright downhill streaks and a few exposed dark outcrops. Choose a high viewpoint where the curvature of the horizon is conspicuous.
 
-**Review:** compare both moons at the same apparent size and lighting, then at walking height. Deimos should look smoother and quieter even in greyscale. Select a landing area and a route from the plains to the high viewpoint.
+**P4 review — the small system.** In Explorer use **Ctrl + 1–6** in the order shown: orbit, the landing site on the Ivory Plains, Swift, Voltaire, the Ivory Overlook on foot and the view 180 m above it. From the last position the horizon curves below Mars, with Swift just beyond the ridge. [Compare six lookout positions](docs/images/deimos-lookouts-p4.jpg).
+
+![Deimos in Godot: orbit and plains, Swift and Voltaire, on the overlook and above it](docs/images/deimos-p4.jpg)
+
+**Two different impacts.** Swift (9° N, 114° E) has a level fill, a low northern rim buried in the plains and a crescent of darker rock to the south. Voltaire (23° S, 82° E) is a deeper, sharper impact with groups of fresh streaks descending the walls. These streaks are a surface treatment, not trenches. Both map and flight materials take their locations from the terrain stamps. The plains and Swift use the same editable `Infilled Basin` profile. The positions and scale are artistic choices.
+
+**Palette — middle row.** Warm grey lost some contrast with the pale slides. The violet-brown version made the deposits stand out but coloured nearly the entire disk. Dusty beige keeps the plains light, with darker outcrops and bright exposed material at Voltaire. Camera, light and terrain seed are fixed down each column.
+
+![Warm grey, dusty beige and muted violet-brown in orbit and at Voltaire](docs/images/deimos-palettes-p4.jpg)
+
+**Matched views.** Phobos left, Deimos right. In the 1280 × 720 viewport, sampled widths were 749.4 and 749.0 pixels, with the Sun at 45.26° in both views. The middle row is the same capture in greyscale. Deimos has two broad impact features and an otherwise quiet surface instead of repeated grooves. The last row compares the moons at 1.7 m, looking in the same local direction with the Sun at 35.19°.
+
+![Phobos and Deimos: same lighting in orbit, greyscale and on foot](docs/images/moons-p4.jpg)
+
+**Landing and climb.** Start at **30° N, 106° E** in the centre of the Ivory Plains. The inner 136 m radius is reserved for touchdown. The direct eastward climb reaches 40.6°. Instead go via **41° N, 127° E**, then **41° N, 138° E**, then south to **27° N, 137° E**. Sampling these legs at no more than 0.1° intervals gave 1,791 m of travel, 438 m of net height gain and a maximum along-route slope of 26.6°. This is a ground survey, not a complete crew traverse.
+
+**Checks.** All 161 core tests and 16 focused Godot tests passed. Robin settled after a 15 m drop on the plains, and the walker stood at all four route points. Six new Deimos sites passed the map, ground ray and Jolt collision checks (25 cm collision tolerance). The checks also covered both systems, the existing Phobos sites and all six new shortcuts. A transfer from Mars and a full traverse were not tested here.
+
+**Repeat.** Use `tools/review_deimos.gd` with Forward+ at 1280 × 720 and a new sheet name after `--`. Append `palettes`, `lookouts` or `pair` for each comparison. Use `-- survey` headless for the routes and crater profiles.
 
 ##### P5. Landmarks worth visiting
 

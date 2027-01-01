@@ -55,10 +55,20 @@ func test_mars_moons_explorer_shortcuts() -> void:
 			check_equal(explorer.fov, normal_fov, "restore the normal lens")
 			check(world.get_height_above_ground() > 3000.0, "approach from space")
 	event.shift_pressed = false
+	event.ctrl_pressed = true
+	var heights := [2890.0, 1.7, 700.0, 965.0, 1.7, 180.0]
+	for i in heights.size():
+		event.physical_keycode = (KEY_1 + i) as Key
+		explorer._unhandled_input(event)
+		check_equal(world.get_reference(), &"deimos", "Ctrl + %d" % (i + 1))
+		check_near(world.get_height_above_ground(), heights[i], 0.01, "Deimos camera clearance")
+		if i >= 4:
+			check(world.get_direction(&"rust").y > 0.15, "Mars above the overlook")
+	event.ctrl_pressed = false
 	event.physical_keycode = KEY_1
 	explorer._unhandled_input(event)
 	check_equal(world.get_reference(), &"home", "plain 1 still goes to the beach")
-	check_equal(explorer.fov, normal_fov, "restore the lens after Stickney")
+	check_equal(explorer.fov, normal_fov, "restore the lens after the moon views")
 	event.physical_keycode = KEY_0
 	explorer._unhandled_input(event)
 	check_near(world.get_current_latitude(), 7.4083552, 0.00001, "0 still goes to the cave")
@@ -77,6 +87,12 @@ func _stand(body: StringName, latitude: float, longitude: float) -> void:
 func test_phobos_north_descent() -> void:
 	for latitude in [25.0, 9.0, -6.0]:
 		await _stand(&"phobos", latitude, -52.0)
+		player.leave()
+
+
+func test_deimos_northern_climb() -> void:
+	for site in [Vector2(30, 106), Vector2(41, 127), Vector2(41, 138), Vector2(27, 137)]:
+		await _stand(&"deimos", site.x, site.y)
 		player.leave()
 
 
