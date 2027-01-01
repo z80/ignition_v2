@@ -28,6 +28,10 @@ const HAIR_PREVIEWS := {
 	"braid_right": {"who": "Ada", "title": "Side braid · Right"},
 	"braid_left_long": {"who": "Ada", "title": "Long side braid · Left"},
 	"braid_right_long": {"who": "Ada", "title": "Long side braid · Right"},
+	"sweep_straight_left": {"who": "Lin", "title": "Side sweep · Straight left"},
+	"sweep_straight_right": {"who": "Lin", "title": "Side sweep · Straight right"},
+	"sweep_waves_left": {"who": "Lin", "title": "Side sweep · Waves left"},
+	"sweep_waves_right": {"who": "Lin", "title": "Side sweep · Waves right"},
 }
 const FOX_ORIGINAL := {
 	"Pippa": "trimmed", "Sakura": "trimmed", "Rin": "trimmed", "Saki": "trimmed",
@@ -162,7 +166,7 @@ static func _let_hair_swing(skeleton: Skeleton3D, is_cold := false) -> void:
 		end = minf(end, joint.y)
 	if over_skirt:
 		places.append(["hips", Vector3(0.0, -0.13, 0.0), 0.19, 0.40])
-	elif skeleton.find_bone("lockL0") >= 0:
+	elif skeleton.find_bone("lockL0") >= 0 or skeleton.find_bone("lockR0") >= 0:
 		# Shoulder locks reach past the knees. Centre each capsule down the limb
 		# from its joint, allowing for the thickness on either side of the chain.
 		for side: String in ["L", "R"]:

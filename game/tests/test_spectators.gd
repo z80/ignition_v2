@@ -646,6 +646,32 @@ func test_shoulder_hair() -> void:
 		suited.free()
 
 
+func test_side_swept_hair() -> void:
+	for cut: String in ["straight", "waves"]:
+		for side: String in ["left", "right"]:
+			var style := "sweep_%s_%s" % [cut, side]
+			var model := Figure.make("Lin", false, false, false, style)
+			tree.root.add_child(model)
+			var rig: Skeleton3D = model.find_child("Skeleton3D")
+			var hair: SpringBoneSimulator3D = rig.find_child("Hair", true, false)
+			var player := Figure.get_player(model)
+			check_equal(hair.setting_count, 2, style + ": back and one shoulder")
+			var prefix := "lockL" if side == "left" else "lockR"
+			check_equal(hair.get_root_bone_name(1), prefix + "0", style + ": correct shoulder")
+			var sign_of_side := 1.0 if side == "left" else -1.0
+			for motion in [&"idle", &"walk", &"run", &"look_up", &"wave", &"fall"]:
+				player.play(motion, 0.0)
+				player.seek(player.current_animation_length * 0.25, true)
+				var chest := rig.get_bone_global_pose(rig.find_bone("chest"))
+				var tip := rig.get_bone_global_pose(rig.find_bone(hair.get_end_bone_name(1))).origin
+				var local_tip := chest.affine_inverse() * tip
+				check(local_tip.x * sign_of_side > 0.03 and local_tip.z > 0.12, style + ": " + motion)
+			model.free()
+			var suited := Figure.make("Lin", true, false, false, style)
+			check(suited.find_child("Hair", true, false) == null, style + ": keep helmet bob")
+			suited.free()
+
+
 func test_side_braids() -> void:
 	for style: String in ["braid_left", "braid_right", "braid_left_long", "braid_right_long"]:
 		var model := Figure.make("Ada", false, false, false, style)
