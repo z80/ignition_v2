@@ -1,6 +1,7 @@
 extends SceneTree
 ## GPU regression for cloud rendering on both Earths. Run with Forward+, not --headless:
 ## godot --path game --windowed --resolution 960x540 --script ../tools/check_clouds.gd
+## Append -- 1080p to exercise the six-ray curtain path in a full HD viewport.
 ## The positions and times pick a bank and a gap for the current seeds.
 
 const DISTANCES := [5.0, 40.0, 100.0, 200.0, 500.0]
@@ -230,13 +231,17 @@ func _run() -> void:
 		push_error("Cloud check requires a rendering device.")
 		quit(1)
 		return
+	if "1080p" in OS.get_cmdline_user_args():
+		root.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
+		root.content_scale_size = Vector2i(1920, 1080)
+		root.scaling_3d_scale = 1.0
 	var scene: Node = load("res://world/first_planet.tscn").instantiate()
 	world = scene.get_node("World")
 	camera = scene.get_node("Explorer")
 	scene.get_node("Screen").hide()
 	root.add_child(scene)
 	# Exercise the distant pass directly without changing saved preferences.
-	scene.get_node("Rain").set_process(false)
+	scene.get_node("Rain").set_quality(0)
 	camera.make_current()
 	camera.set_process(false)
 	world.time_warp = 0.0

@@ -272,6 +272,8 @@ func test_lightning_comfort_setting() -> void:
 	check(not event.is_empty(), "known storm")
 	if event.is_empty():
 		return
+	check(not Settings.get_value("access", "lightning"), "automatic weather starts without flashes")
+	Settings.set_value("access", "lightning", true)
 	Settings.set_value("graphics", "precipitation", 1)
 	for t in [-0.06, 0.07]:
 		world.time_days = (event.time + t) / 86400.0
@@ -294,7 +296,17 @@ func test_lightning_comfort_setting() -> void:
 
 func test_rain_settings_survive_restart() -> void:
 	var rain = scene.get_node("Rain")
-	check(not rain.is_processing() and not rain.visible, "rain starts Off")
+	check_equal(Settings.get_value("graphics", "precipitation"), Graphics.AUTO_PRECIPITATION, "fresh Auto")
+	check(rain.is_processing() and rain._quality == 1, "High preset starts with Simple precipitation")
+	Graphics.set_preset(0)
+	check(not rain.is_processing() and not rain.visible, "Auto with Low skips weather")
+	Graphics.set_preset(1)
+	check_equal(rain._quality, 1, "Medium restores Simple precipitation")
+	Graphics.set_preset(2)
+	Settings.set_value("graphics", "clouds", 3)
+	check_equal(rain._quality, 1, "volumetric clouds do not silently enable High precipitation")
+	Settings.set_value("graphics", "clouds", 2)
+	check_equal(Settings.get_value("graphics", "precipitation"), Graphics.AUTO_PRECIPITATION, "Auto remains selected")
 	Settings.set_value("graphics", "precipitation", 2)
 	check(rain.is_processing() and not world.cloud_shadows, "High rain without cloud shadows")
 	check_equal(Graphics.get_preset(), 2, "rain does not change the preset")
@@ -311,6 +323,15 @@ func test_rain_settings_survive_restart() -> void:
 	check(rain.is_processing() and not world.clouds, "independent rain selection at restart")
 	Settings.set_value("graphics", "precipitation", 0)
 	check(not rain.is_processing() and not rain.visible, "Off stops the update and draw")
+	Graphics.set_preset(2)
+	check_equal(rain._quality, 0, "explicit Off beats the High preset")
+	Settings.set_value("graphics", "precipitation", 1)
+	Graphics.set_preset(0)
+	check_equal(rain._quality, 1, "explicit Simple beats the Low preset")
+	Settings.set_value("graphics", "precipitation", Graphics.AUTO_PRECIPITATION)
+	check_equal(rain._quality, 0, "back to automatic with clouds Off")
+	Settings.load_file()
+	check_equal(Graphics.precipitation_level(), 0, "automatic choice survives reload")
 
 
 func test_simple_clouds_survive_restart() -> void:

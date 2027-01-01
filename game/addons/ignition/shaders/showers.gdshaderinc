@@ -1,11 +1,16 @@
-// High precipitation only. Distances in km. Every 16x16 tile samples a 3x3
-// grid of rays at common distances, so one falling column spans adjacent rows.
-// 252 lanes fill all slices in one pass. Only the weather, never depth, is shared.
+// High precipitation only. Distances in km. Sample more often across a
+// curtain than along its vertical streaks. At low resolution keep all 3 rows.
+// Only weather is interpolated. The farthest depth in the tile is for culling.
 const int SHOWER_STEPS = 28;
 const float SHOWER_START = 0.35;
 const float SHOWER_END = 16.0;
 shared vec2 shower_grid[9 * SHOWER_STEPS]; // optical depth per km, frozen part
 shared uint shower_mask;
+shared uint shower_end;
+
+int shower_rows() {
+	return v.depth_size.w >= 900.0 ? 2 : 3;
+}
 
 // Keep shallow slices almost vertical: neighbouring elevations sample the
 // same horizontal columns, rather than streaking across different storms.
@@ -72,11 +77,14 @@ vec2 shower_density(vec3 ray, float distance) {
 
 void prepare_showers() {
 	int lane = int(gl_LocalInvocationIndex);
-	int slice = lane / 9;
-	if (slice >= SHOWER_STEPS) {
+	int rows = shower_rows();
+	int slice = lane / (3 * rows);
+	// shower_scale is never below one, so this lower bound is conservative.
+	// A skipped slice never sets its mask bit or reads the unwritten samples.
+	if (slice >= SHOWER_STEPS || shower_distance(float(slice)) >= uintBitsToFloat(shower_end)) {
 		return;
 	}
-	vec2 corner = vec2(lane % 3, (lane / 3) % 3) * 0.5;
+	vec2 corner = vec2(lane % 3, (lane / 3) % rows) / vec2(2.0, rows - 1);
 	vec3 ray = normalize(view_ray((vec2(gl_WorkGroupID.xy) + corner) * vec2(gl_WorkGroupSize.xy)));
 	vec2 sample_depth = shower_density(ray, shower_scale(ray) * shower_distance(float(slice) + 0.5));
 	shower_grid[lane] = sample_depth;
@@ -98,7 +106,8 @@ Shower trace_showers(Air air, vec3 direction, float end) {
 	if (mask == 0u || end <= SHOWER_START) {
 		return result;
 	}
-	vec2 p = (vec2(gl_LocalInvocationID.xy) + 0.5) / 8.0;
+	int rows = shower_rows();
+	vec2 p = (vec2(gl_LocalInvocationID.xy) + 0.5) * vec2(2.0, rows - 1) / vec2(gl_WorkGroupSize.xy);
 	vec2 uv = fract(p);
 	int base = 3 * int(p.y) + int(p.x);
 	vec3 depth = vec3(0.0);
@@ -115,7 +124,7 @@ Shower trace_showers(Air air, vec3 direction, float end) {
 			break;
 		}
 		float stop = min(end, scale * shower_distance(float(n + 1)));
-		int i = base + n * 9;
+		int i = base + n * (3 * rows);
 		vec2 sample_depth = mix(mix(shower_grid[i], shower_grid[i + 1], uv.x),
 				mix(shower_grid[i + 3], shower_grid[i + 4], uv.x), uv.y) * (stop - start);
 		// Clamp the final contribution too: no sudden tint jump when the

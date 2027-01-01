@@ -46,7 +46,7 @@ $godot = Get-Content .\godot.local -First 1
 if ($LASTEXITCODE -ne 0) { throw 'Cloud visibility check failed' }
 ```
 
-The check toggles shadows over the coast in Simple, Medium and High. Surface pixels should darken and recover without changing the sky. It looks up between and above the layers, advances the clock and checks that resetting time restores the same sky. High should change the nearby cloud silhouette at 2 km but match Medium at 60 km. On both Earths, five dark markers test visibility inside a bank and in a gap with Simple and High. The nearest marker should stay clear, the distant ones fade in dense cloud, and rewinding the clock should reproduce the bank. The distant shower check looks at rain and snow from dry camera positions. Switching curtains on should change the distant view without affecting a marker 100 m away. From orbit it should not change the sampled image. The test positions and world times depend on the cloud seeds and drift speeds; revisit them if the patterns change.
+Append `-- 1080p` to exercise the six-ray curtain grid as well as the normal nine-ray test at the smaller resolution (run once with and once without the option). The check toggles shadows over the coast in Simple, Medium and High. Surface pixels should darken and recover without changing the sky. It looks up between and above the layers, advances the clock and checks that resetting time restores the same sky. High should change the nearby cloud silhouette at 2 km but match Medium at 60 km. On both Earths, five dark markers test visibility inside a bank and in a gap with Simple and High. The nearest marker should stay clear, the distant ones fade in dense cloud, and rewinding the clock should reproduce the bank. The distant shower check looks at rain and snow from dry camera positions. Switching curtains on should change the distant view without affecting a marker 100 m away. From orbit it should not change the sampled image. The test positions and world times depend on the cloud seeds and drift speeds; revisit them if the patterns change.
 
 ## Cloud GPU timings
 
@@ -59,6 +59,28 @@ if ($LASTEXITCODE -ne 0) { throw 'Cloud profiling failed' }
 ```
 
 To select views, append e.g. `-- overhead bank gap`. Views are `coast`, `bank`, `gap`, `edge`, `overhead`, `transition` and `orbit`. Each row reports viewport GPU milliseconds in Off, Simple, Medium, High order, then the median paired differences from Off. The four sweeps alternate forward and reverse; each setting settles for 12 frames before 36 measured frames. These are whole-viewport estimates, not isolated shader timings. Repeat noisy measurements, especially when a more expensive setting looks faster.
+
+## Complete weather profile
+
+Use Forward+ after building and importing. This benchmark runs the normal air, precipitation, surface and storm code in the explorer scene. It overrides quality only in memory and does not write preferences. Run it once for each GPU you want to compare, with other GPU work idle and the same game settings. It prints the adapter, antialiasing mode and lightning preference. If **Game → Comfort → Lightning flashes** is on, the storm scene includes a visible lightning strike in each sweep. Turn it off to keep the storm without the flash.
+
+```powershell
+$godot = Get-Content .\godot.local -First 1
+& $godot --path game --windowed --resolution 960x540 --audio-driver Dummy --disable-vsync --script ../tools/profile_weather.gd
+if ($LASTEXITCODE -ne 0) { throw 'Weather profile failed' }
+```
+
+The default render size is 1920 × 1080 regardless of window size. Append `-- 720p` for 1280 × 720, or `-- rain flight storm` to select views. Available views: `dry`, `rain`, `snow`, `flight`, `storm`, `orbit`, `earth`. Flight is a scripted low pass at 240 m/s, not a flight-physics benchmark. The world clock advances by one sixtieth of a second per picture, rewinding between repetitions. Effects audio runs through the dummy audio driver.
+
+The five columns are clear, Medium clouds alone, Medium clouds with Simple precipitation, Medium clouds with High precipitation, and High clouds with cloud shadows and High precipitation. For each column, the values are:
+
+1. Whole viewport GPU time in ms.
+2. Paired GPU difference from Medium clouds alone, in ms. The first column normally has a negative difference.
+3. Median weather update CPU time in µs, excluding the cost of advancing the world.
+4. Median of the peak update times per block in µs.
+5. Median of the mean shelter CPU times per physics tick in µs.
+
+Four sweeps alternate forward and reverse. Each block settles for 12 frames and measures 30. The final spread is the range of paired GPU differences for each column. When the range dominates a difference or enabling weather seems to make the frame much faster, repeat rather than interpreting it as a saving. A run at lower resolution is not a substitute for a different GPU.
 
 ## Jet intake regression checks
 

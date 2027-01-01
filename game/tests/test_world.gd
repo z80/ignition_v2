@@ -246,6 +246,25 @@ func test_rain_shelter_columns() -> void:
 	eye.x = 8.0
 	surfaces.update(world, null, eye, world.get_weather(eye), true, material)
 	check(not surfaces.sheltered, "rain outside the roof")
+	# A clear flight volume must skip the grid, but not a high static roof.
+	eye = Vector3.UP * 46.0
+	for step in 4:
+		eye.x = 4.0 * step
+		surfaces.update(world, null, eye, world.get_weather(eye), true, material)
+		surfaces.physics(world, 1.0 / 60.0)
+		check(not surfaces._has_cover(), "clear flight bypasses the ray grid")
+	roof.position.y = 52.0
+	await tree.physics_frame
+	await tree.physics_frame
+	eye.x = 0.0
+	surfaces.update(world, null, eye, world.get_weather(eye), true, material)
+	for i in 16:
+		surfaces.physics(world, 1.0 / 60.0)
+	surfaces.update(world, null, eye, world.get_weather(eye), true, material)
+	check(surfaces.sheltered and surfaces._has_cover(), "tall structure restores exact queries")
+	world.time_days = 3360.0 / 86400.0
+	surfaces.update(world, null, eye, world.get_weather(eye), true, material)
+	check_equal(surfaces.response, Vector4.ZERO, "time jump invalidates the film cache")
 	roof.free()
 	world.place(&"home", 7.2432, -177.5265, 1.7)
 	world.time_days = 20952.0 / 86400.0
@@ -296,6 +315,7 @@ func test_thunder_timing_and_warp() -> void:
 	world.place(&"home", 7.215, -177.36, 2.0)
 	var storm := preload("res://world/thunderstorm.gd").new()
 	world.add_child(storm)
+	storm._flashes = true # Exercise the opt-in visual channel as well as audio.
 	var event := world.get_lightning(Vector3.ZERO, 211)
 	check(not event.is_empty(), "nearby seeded discharge")
 	if event.is_empty():

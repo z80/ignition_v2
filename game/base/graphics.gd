@@ -7,7 +7,9 @@ signal picture_taken(path: String)
 
 const LEVELS := ["Low", "Medium", "High"]
 ## Low: clear sky. Medium: one layer. High: layered sky. Volumes are manual only.
-## Presets never change the independent cloud shadow or precipitation preferences.
+## Presets never overwrite explicit precipitation or shadow preferences.
+## Auto follows the cloud setting without writing the resolved level to disk.
+const AUTO_PRECIPITATION := -1
 const PRESETS := [
 	{"render_scale": 0.7, "smoothing": 0, "shadows": 0, "clouds": 0, "landscape": 0, "plants": 0},
 	{"render_scale": 0.85, "smoothing": 1, "shadows": 1, "clouds": 1, "landscape": 1, "plants": 1},
@@ -65,6 +67,13 @@ func get_preset() -> int:
 func set_preset(level: int) -> void:
 	for key: String in PRESETS[level]:
 		Settings.set_value("graphics", key, PRESETS[level][key])
+
+
+func precipitation_level() -> int:
+	var choice: int = Settings.get_value("graphics", "precipitation")
+	if choice == AUTO_PRECIPITATION:
+		return 0 if Settings.get_value("graphics", "clouds") == 0 else 1
+	return choice
 
 
 func apply() -> void:

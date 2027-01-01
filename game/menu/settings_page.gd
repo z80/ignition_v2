@@ -132,7 +132,7 @@ func _show_sound() -> void:
 
 
 func _show_picture() -> void:
-	var line := _line("Quality", "Sets sharpness, edges, shadows, clouds, landscape and plants. Cloud shadows and precipitation stay as chosen.")
+	var line := _line("Quality", "Sets sharpness, edges, shadows, clouds, landscape and plants. Cloud shadows and manual precipitation choices stay as chosen.")
 	var preset := Graphics.get_preset()
 	for level in Graphics.LEVELS.size():
 		var button := MenuLook.button(line, Graphics.LEVELS[level], func() -> void:
@@ -149,8 +149,9 @@ func _show_picture() -> void:
 	_choice("Clouds", "graphics", "clouds", [["Off", 0], ["Simple", 1], ["Medium", 2], ["High", 3]], "Simple: one layer. Medium: banks and cirrus (High preset). High: nearby 3D clouds, extra GPU cost.")
 	var cloud_shadows := _switch("Cloud shadows", "graphics", "cloud_shadows", "Moving shade on land and water. Requires clouds; uses extra GPU time.")
 	cloud_shadows.disabled = Settings.get_value("graphics", "clouds") == 0
-	_choice("Precipitation", "graphics", "precipitation", [["Off", 0], ["Simple", 1], ["High", 2]],
-		"Rain, snow and thunderstorms. High adds distant showers and splashes. Lightning flashes can be disabled under Game.")
+	_choice("Precipitation", "graphics", "precipitation",
+		[["Auto", Graphics.AUTO_PRECIPITATION], ["Off", 0], ["Simple", 1], ["High", 2]],
+		"Auto: Simple with clouds, Off without. High adds distant showers and splashes. Enable lightning flashes under Game.")
 	_choice("Landscape", "graphics", "landscape", [["Coarse", 0], ["Medium", 1], ["Fine", 2]])
 	_choice("Plants and stones", "graphics", "plants", [["Near", 0], ["Medium", 1], ["Far", 2]])
 	_switch("Full screen", "graphics", "fullscreen")

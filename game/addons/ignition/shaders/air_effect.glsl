@@ -346,6 +346,19 @@ void main() {
 	air.layer_width = v.absorption_layer_width.a;
 	air.layer = v.layer_glare.rgb;
 
+	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+	bool valid = all(lessThan(pixel, ivec2(v.depth_size.zw)));
+	vec3 ray = view_ray(vec2(pixel) + 0.5);
+	float ray_length = length(ray);
+
+	// See no_far_limit.gdshaderinc for the two parts of the depth.
+	float depth = valid ? texelFetch(depth_buffer, pixel, 0).r : 0.0;
+	float end = 1e12;
+	if (depth > 0.0) {
+		float ahead = depth > v.depth_size.x ? v.depth_size.y / (depth + v.depth_size.x) : 0.5 * v.depth_size.y / depth;
+		end = ahead * ray_length * 0.001;
+	}
+
 	if (v.mist.w > 0.0) {
 		prepare_sheets(air);
 	}
@@ -355,12 +368,17 @@ void main() {
 	if (volumes || showers) {
 		if (gl_LocalInvocationIndex == 0u) {
 			shower_mask = 0u;
+			shower_end = 0u;
 		}
 		if (gl_LocalInvocationIndex < 2u) {
 			occupied[gl_LocalInvocationIndex] = 0u;
 		}
 		barrier();
 		if (showers) {
+			// Nonnegative distances have the same order as their unsigned bits.
+			// Keep padded lanes in both barriers without reading outside the image.
+			atomicMax(shower_end, valid ? floatBitsToUint(end) : 0u);
+			barrier();
 			prepare_showers();
 		}
 		if (v.layers[0].weather.w > 0.0) {
@@ -376,19 +394,8 @@ void main() {
 	if (v.mist.w > 0.0 || showers) {
 		barrier();
 	}
-	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
-	if (any(greaterThanEqual(pixel, ivec2(v.depth_size.zw)))) {
+	if (!valid) {
 		return;
-	}
-	vec3 ray = view_ray(vec2(pixel) + 0.5);
-	float ray_length = length(ray);
-
-	// See no_far_limit.gdshaderinc for the two parts of the depth.
-	float depth = texelFetch(depth_buffer, pixel, 0).r;
-	float end = 1e12;
-	if (depth > 0.0) {
-		float ahead = depth > v.depth_size.x ? v.depth_size.y / (depth + v.depth_size.x) : 0.5 * v.depth_size.y / depth;
-		end = ahead * ray_length * 0.001;
 	}
 
 	vec3 light, pass;

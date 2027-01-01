@@ -22,6 +22,21 @@ var _age := 0.0
 var _overhangs := false
 var _need_map := false
 var _spray := false
+var _above := false
+var _empty := false
+var _probe := PhysicsShapeQueryParameters3D.new()
+var _history_body := &""
+var _history_time := 0.0
+var _history_position := Vector3.ZERO
+var _history := Vector2.ZERO
+
+
+func _init() -> void:
+	# Conservative bounds for the ray grid, including its scrolling margin.
+	var box := BoxShape3D.new()
+	box.size = Vector3(40.0, 124.0, 40.0)
+	_probe.shape = box
+	_probe.collision_mask = 1
 
 
 func bind_pavement(skin: MeshInstance3D) -> void:
@@ -37,16 +52,20 @@ func bind_pavement(skin: MeshInstance3D) -> void:
 		_pavement.append({"skin": skin, "index": i, "dry": skin.get_surface_override_material(i), "wet": wet})
 
 
+func _has_cover() -> bool:
+	return _need_map and not _empty and _map != null
+
+
 func _cover_uniforms(material: ShaderMaterial) -> void:
-	material.set_shader_parameter("has_roof_map", _need_map and _map != null)
-	if _need_map and _map:
+	material.set_shader_parameter("has_roof_map", _has_cover())
+	if _has_cover():
 		material.set_shader_parameter("roof_map", _map)
 		material.set_shader_parameter("to_roof", _frame.affine_inverse())
 
 
 func _apply(world: IgnWorldView, villages: Villages, eye: Vector3) -> void:
 	var enabled := response.x > 0.0
-	world.set_surface_weather(response, _map if _need_map else null, _frame.affine_inverse())
+	world.set_surface_weather(response, _map if _has_cover() else null, _frame.affine_inverse())
 	for entry in _pavement:
 		if not is_instance_valid(entry.skin):
 			continue
@@ -65,15 +84,31 @@ func _apply(world: IgnWorldView, villages: Villages, eye: Vector3) -> void:
 
 
 func clear(world: IgnWorldView, villages: Villages, particles: ShaderMaterial) -> void:
+	if not _need_map and response == Vector4.ZERO:
+		return
+	var had_cover := _has_cover()
 	_need_map = false
 	_spray = false
 	sheltered = false
 	_body = &""
-	if particles.shader and _map:
+	if particles.shader and had_cover:
 		particles.set_shader_parameter("has_roof_map", false)
 	if response != Vector4.ZERO:
 		response = Vector4.ZERO
 		_apply(world, villages, Vector3.ZERO)
+
+
+# Only the slow surface response is cached. The camera's precipitation, particle
+# phase, roofs and sound are still evaluated at their original cadence.
+func _film(world: IgnWorldView, ground: Vector3, now: float) -> Vector2:
+	var at := world.get_planet_transform().affine_inverse() * ground
+	if _history_body != world.get_reference() or now < _history_time or now - _history_time >= 0.1 \
+			or at.distance_squared_to(_history_position) > 4.0:
+		_history = world.get_surface_weather(ground)
+		_history_body = world.get_reference()
+		_history_time = now
+		_history_position = at
+	return _history
 
 
 func update(world: IgnWorldView, villages: Villages, eye: Vector3, state: Dictionary, high: bool, particles: ShaderMaterial) -> void:
@@ -81,7 +116,8 @@ func update(world: IgnWorldView, villages: Villages, eye: Vector3, state: Dictio
 	var ground := world.get_ground(eye)
 	var up := world.get_vertical(eye)
 	var clearance := (eye - ground).dot(up)
-	var weather := world.get_surface_weather(ground) if clearance < 650.0 else Vector2.ZERO
+	var now := world.get_time_seconds()
+	var weather := _film(world, ground, now) if clearance < 650.0 else Vector2.ZERO
 	var wet := weather.x > 0.003
 	if not wet and state.get("precipitation", 0.0) < 0.003:
 		clear(world, villages, particles)
@@ -90,13 +126,17 @@ func update(world: IgnWorldView, villages: Villages, eye: Vector3, state: Dictio
 	if spray and not _spray:
 		_next = 0 # Fill in the unmeshed terrain and water heights immediately on High.
 	_spray = spray
+	if _above and clearance <= 24.0:
+		_empty = false
+		_next = 0
+	_above = clearance > 24.0
 	_need_map = clearance < 90.0
 	if _need_map:
 		_follow(world, eye, up, state.cell_position)
 	else:
 		_body = &""
 	sheltered = clearance < -0.35
-	if _need_map and _map:
+	if _has_cover():
 		var local := _frame.affine_inverse() * eye
 		var x := clampi(MID + roundi(local.x), 0, SIDE - 1)
 		var z := clampi(MID + roundi(local.z), 0, SIDE - 1)
@@ -105,7 +145,7 @@ func update(world: IgnWorldView, villages: Villages, eye: Vector3, state: Dictio
 		_cover_uniforms(particles)
 	var next := Vector4.ZERO
 	if wet:
-		next = Vector4(weather.x, weather.y, fposmod(world.get_time_seconds(), 32.0), 1.0 if high else 0.0)
+		next = Vector4(weather.x, weather.y, fposmod(now, 32.0), 1.0 if high else 0.0)
 	if wet or response != next:
 		response = next
 		_apply(world, villages, eye)
@@ -121,13 +161,17 @@ func _follow(world: IgnWorldView, eye: Vector3, up: Vector3, cell: Vector3) -> v
 	var move := _axes.transposed() * shift
 	if jump or absf(move.y) > 8.0 or absf(move.x) > 2.0 or absf(move.z) > 2.0:
 		var previous := _heights
-		_heights = Image.create(SIDE, SIDE, false, Image.FORMAT_RF)
-		_heights.fill(Color(CLEAR, 0, 0))
+		if jump or not _above:
+			_empty = false
+		if not _empty:
+			_heights = Image.create(SIDE, SIDE, false, Image.FORMAT_RF)
+			_heights.fill(Color(CLEAR, 0, 0))
 		if not jump and absf(move.y) <= 8.0:
 			# Scroll by whole metres so walking across a cell boundary does not
 			# briefly erase all the roof samples. Only the new edges are empty.
 			var slide := Vector2i(roundi(move.x), roundi(move.z))
-			_heights.blit_rect(previous, Rect2i(0, 0, SIDE, SIDE), -slide)
+			if not _empty:
+				_heights.blit_rect(previous, Rect2i(0, 0, SIDE, SIDE), -slide)
 			shift -= _axes * Vector3(slide.x, 0, slide.y)
 		else:
 			shift = Vector3.ZERO
@@ -140,13 +184,13 @@ func _follow(world: IgnWorldView, eye: Vector3, up: Vector3, cell: Vector3) -> v
 		_overhangs = world.has_overhangs_near(eye, 50.0)
 		_next = 0
 		_age = 0.0
-		if _map:
+		if _map and not _empty:
 			_map.update(_heights)
 	_frame = Transform3D(planet.basis * _axes, eye - planet.basis * shift)
 
 
 func has_impacts() -> bool:
-	return _spray and _need_map and _map != null
+	return _spray and _has_cover()
 
 
 func physics(world: IgnWorldView, delta: float) -> void:
@@ -162,6 +206,17 @@ func physics(world: IgnWorldView, delta: float) -> void:
 		_age = 0.0
 	var space := world.get_world_3d().direct_space_state
 	var up := _frame.basis.y
+	if _next == 0 and _above:
+		# In low flight the grid can move several metres every tick. A single
+		# empty box query rules out all 1089 rays. Never skip natural arches.
+		_probe.transform = Transform3D(_frame.basis, _frame.origin + up * 39.0)
+		if not _overhangs and space.intersect_shape(_probe, 1).is_empty():
+			_empty = true
+			_next = SIDE * SIDE
+			return
+		if _empty:
+			_heights.fill(Color(CLEAR, 0, 0))
+			_empty = false
 	var ray := PhysicsRayQueryParameters3D.create(Vector3.ZERO, Vector3.UP, 1)
 	var until := Time.get_ticks_usec() + 650
 	while _next < SIDE * SIDE:

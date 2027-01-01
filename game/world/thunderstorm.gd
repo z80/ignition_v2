@@ -80,13 +80,20 @@ func _channel(a: Vector3, b: Vector3, levels: int, rng: RandomNumberGenerator) -
 
 
 func _ribbon(mesh: ImmediateMesh, points: PackedVector3Array, start: float, finish: float) -> void:
+	# One strip for the whole discharge. Repeat each endpoint so connecting
+	# successive branches emits only zero-area triangles, not visible bridges.
 	var last := points.size() - 1
-	for i in last:
-		for edge in [0, 1, 2, 2, 1, 3]:
-			var j: int = i + (edge >> 1)
-			var axis := points[mini(last, j + 1)] - points[maxi(0, j - 1)]
-			mesh.surface_set_normal(axis.normalized())
-			mesh.surface_set_uv(Vector2(-1.0 if edge % 2 == 0 else 1.0, lerpf(start, finish, float(j) / last)))
+	for j in points.size():
+		var axis := points[mini(last, j + 1)] - points[maxi(0, j - 1)]
+		var power := lerpf(start, finish, float(j) / last)
+		mesh.surface_set_normal(axis.normalized())
+		mesh.surface_set_uv(Vector2(-1.0, power))
+		if j == 0:
+			mesh.surface_add_vertex(points[j])
+		mesh.surface_add_vertex(points[j])
+		mesh.surface_set_uv(Vector2(1.0, power))
+		mesh.surface_add_vertex(points[j])
+		if j == last:
 			mesh.surface_add_vertex(points[j])
 
 
@@ -97,7 +104,7 @@ func _build(event: Dictionary) -> void:
 	var top := Vector3(rng.randf_range(-0.13, 0.13), 1.0, rng.randf_range(-0.13, 0.13)) * height
 	var main := _channel(top, Vector3.DOWN * 2.0, 6, rng)
 	var mesh := ImmediateMesh.new()
-	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 	_ribbon(mesh, main, 0.77, 1.0)
 	for i in 6:
 		var joint := main[rng.randi_range(6, 45)]
@@ -188,6 +195,7 @@ func update(eye: Vector3, strength: float, sheltered: bool) -> void:
 		_slot = floori(now / WINDOW) - 1
 		_body = body
 	_last_eye = at
+	var changed := _strength != strength
 	_strength = strength
 	var slot := floori(now / WINDOW)
 	if slot != _slot:
@@ -200,7 +208,7 @@ func update(eye: Vector3, strength: float, sheltered: bool) -> void:
 			_bolt.show()
 	if _bolt.visible and not _strike.is_empty() and now - _strike.time < DURATION:
 		_flash(planet, eye, now - _strike.time)
-	else:
+	elif _bolt.visible or changed:
 		_extinguish()
 	_listen(planet, eye, now, sheltered)
 	_previous = now

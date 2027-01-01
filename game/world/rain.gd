@@ -34,9 +34,14 @@ func _ready() -> void:
 
 
 func _setting(section: String, key: String) -> void:
-	if section != "graphics" or key not in ["", "precipitation"]:
+	if section != "graphics" or key not in ["", "precipitation", "clouds"]:
 		return
-	_quality = clampi(Settings.get_value("graphics", "precipitation"), 0, LIMITS.size() - 1)
+	set_quality(Graphics.precipitation_level())
+
+
+## Apply only to this view. The profiler must never change the player's preferences.
+func set_quality(value: int) -> void:
+	_quality = clampi(value, 0, LIMITS.size() - 1)
 	set_process(_quality > 0)
 	set_physics_process(_quality > 0)
 	if _quality < 2:
