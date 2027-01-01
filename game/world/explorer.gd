@@ -75,6 +75,24 @@ const DEIMOS_VIEWS: Array[Dictionary] = [
 		"height": 180.0, "seconds": 800.0, "look": "", "heading": 190.0, "pitch": -12.0, "fov": 86.0},
 ]
 
+## Ctrl + Shift + 1–7. The last view starts outside the lip so Enter lands on the slope.
+const PHOBOS_SITES: Array[Dictionary] = [
+	{"name": "The Monolith", "body": "phobos", "latitude": 28.903316, "longitude": -70.470688,
+		"height": 1.7, "seconds": 3990.0, "look": "", "heading": 10.74, "pitch": 11.16, "fov": 58.0},
+	{"name": "West rockfall", "body": "phobos", "latitude": -0.817082, "longitude": -60.337296,
+		"height": 65.0, "seconds": 2800.0, "look": "", "heading": -134.98, "pitch": -21.98, "fov": 58.0},
+	{"name": "South rockfall", "body": "phobos", "latitude": -10.12791, "longitude": -47.176132,
+		"height": 35.0, "seconds": 3700.0, "look": "", "heading": -52.92, "pitch": -8.18, "fov": 58.0},
+	{"name": "The Chasm", "body": "phobos", "latitude": -11.6335, "longitude": 25.988611,
+		"height": 245.0, "seconds": 1250.0, "look": "", "heading": -21.2, "pitch": -48.39, "fov": 58.0},
+	{"name": "Below the collapse", "body": "phobos", "latitude": -13.642942, "longitude": 33.502724,
+		"height": 54.0, "seconds": 1580.0, "look": "", "heading": 148.92, "pitch": 13.71, "fov": 58.0},
+	{"name": "The Broken Shelf", "body": "phobos", "latitude": -1.255411, "longitude": -44.873405,
+		"height": 1.7, "seconds": 4030.0, "look": "", "heading": -40.47, "pitch": 8.85, "fov": 58.0},
+	{"name": "Shelf approach", "body": "phobos", "latitude": -2.0, "longitude": -44.749,
+		"height": 1.7, "seconds": 4180.0, "look": "", "heading": 0.0, "pitch": 30.0, "fov": 74.0},
+]
+
 ## The same seed at eye height. Shift + 0 for Phobos, Ctrl + 0 for Deimos.
 const OUTCROP_VIEWS: Array[Dictionary] = [
 	{"name": "Exposed block", "body": "phobos", "latitude": 8.28491, "longitude": 72.504395,
@@ -163,6 +181,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		var number: int = 9 if event.physical_keycode == KEY_0 else event.physical_keycode - KEY_1
 		if event.physical_keycode == KEY_0 and _has_mars_views and (event.shift_pressed or event.ctrl_pressed):
 			go_to(OUTCROP_VIEWS[0 if event.shift_pressed else 1])
+			return
+		if event.ctrl_pressed and event.shift_pressed and _has_mars_views and number >= 0 and number < PHOBOS_SITES.size():
+			go_to(PHOBOS_SITES[number])
 			return
 		if event.shift_pressed and _has_mars_views and number >= 0 and number < MARS_VIEWS.size():
 			go_to(MARS_VIEWS[number])
@@ -261,6 +282,7 @@ func _describe() -> String:
 		keys += "\nShift + 1 Mars sky   2–3 Phobos   4–5 Deimos   6–9 Stickney & Claw Marks"
 		keys += "\nCtrl + 1 Deimos   2 Ivory Plains   3 Swift   4 Voltaire   5–6 Overlook"
 		keys += "\nShift + 0 exposed rock   Ctrl + 0 buried rock"
+		keys += "\nCtrl + Shift + 1 Monolith   2–3 rockfalls   4–5 Chasm   6–7 Broken Shelf"
 	return "%s   height %s   sun %.1f°   time x%s\n%s   , . time" % [
 		String(world.get_reference()).capitalize(), _length(height), world.get_sun_elevation(), String.num(world.time_warp, 0), keys]
 

@@ -71,6 +71,15 @@ func test_mars_moons_explorer_shortcuts() -> void:
 		explorer._unhandled_input(event)
 		check_equal(world.get_reference(), moon, "outcrop on " + String(moon))
 		check_near(world.get_height_above_ground(), 1.7, 0.01, "outcrop at eye height")
+	event.ctrl_pressed = true
+	event.shift_pressed = true
+	for i in explorer.PHOBOS_SITES.size():
+		event.physical_keycode = (KEY_1 + i) as Key
+		explorer._unhandled_input(event)
+		var site: Dictionary = explorer.PHOBOS_SITES[i]
+		check_equal(world.get_reference(), &"phobos", site.name)
+		check_near(world.get_current_longitude(), site.longitude, 0.00001, site.name)
+		check_near(world.get_height_above_ground(), site.height, 0.01, site.name)
 	event.shift_pressed = false
 	event.ctrl_pressed = false
 	event.physical_keycode = KEY_1
@@ -93,9 +102,41 @@ func _stand(body: StringName, latitude: float, longitude: float) -> void:
 
 
 func test_outcrop_footing() -> void:
-	for place in scene.get_node("Explorer").OUTCROP_VIEWS:
+	var explorer = scene.get_node("Explorer")
+	for place in explorer.OUTCROP_VIEWS + explorer.PHOBOS_SITES:
+		if place.height != 1.7:
+			continue
 		await _stand(place.body, place.latitude, place.longitude)
 		player.leave()
+
+
+func test_phobos_shelf_shelter() -> void:
+	# Start on the exposed slope. Entering on the overhang itself puts us on its roof.
+	var explorer = scene.get_node("Explorer")
+	explorer.go_to(explorer.PHOBOS_SITES[6])
+	explorer._change_mode()
+	for i in 2000:
+		await tree.physics_frame
+		if world.is_solid_near(player) and player.is_on_floor():
+			break
+	check(player.is_on_floor(), "stands below the shelf")
+	var start := player.global_position
+	Input.action_press(&"walk_forward")
+	for i in 1600:
+		await tree.physics_frame
+		if player.global_position.x - start.x >= 19.5:
+			break
+	Input.action_release(&"walk_forward")
+	var eye := player.global_position + Vector3.UP * 1.7
+	var roof := world.look_for_ground(eye, Vector3.UP)
+	check(player.global_position.x - start.x >= 19.5, "walks into the shelter: %s" % eye)
+	check(roof > 1.0 and roof < 7.0, "shelter clearance above eye %.2f m" % roof)
+	var query := PhysicsRayQueryParameters3D.create(eye, eye + Vector3.UP * 10)
+	query.exclude = [player.get_rid()]
+	var hit := world.get_world_3d().direct_space_state.intersect_ray(query)
+	check(not hit.is_empty(), "solid roof above the walker")
+	if not hit.is_empty():
+		check_near(hit.position.y - eye.y, roof, 0.25, "shelf underside collision")
 
 
 func test_phobos_north_descent() -> void:

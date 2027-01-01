@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 73**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 74**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -927,7 +927,7 @@ Before shipping changed terrain, check saved landed craft and engine craters at 
 
 #### Phobos and Deimos
 
-**P1–P4 and P5.1 implemented · P5.2–P7 proposed. Next: P5.2 — Phobos: exposed rock and collapse.** Work on the small Solar System first. Leave the real-size system unchanged and keep testing it. Build both moons together, then develop Phobos first. The aim is to recognise each moon by its outline from orbit and to find a reason to explore it after landing. Exaggerate what makes it distinctive, not every detail.
+**P1–P4 and P5.1–P5.2 implemented · P5.3–P7 proposed. Next: P5.3 — Deimos: burial and dust accumulation.** Work on the small Solar System first. Leave the real-size system unchanged and keep testing it. Build both moons together, then develop Phobos first. The aim is to recognise each moon by its outline from orbit and to find a reason to explore it after landing. Exaggerate what makes it distinctive, not every detail.
 
 **P1 values and P2 shape targets.** Keep the approximate relative sizes and orbital distances, but enlarge both moons to make room for landscapes and give them enough gravity for encounters. The dimensions are full extents, not semi-axes. Periods, escape speeds and spheres of influence are estimates from the current game model, not flight tests. Recalculate them if the inputs change.
 
@@ -1061,10 +1061,29 @@ Both use seed 427, a 21 m long half-axis, breadth ratio 0.72, full height 29 m a
 
 ###### P5.2 — Phobos: exposed rock and collapse
 
-- [ ] **The Monolith (priority).** Try one exceptional, asymmetrical boulder inspired by the Phobos Monolith. Start around 50–80 m tall, with a broad embedded base, inclined fractured faces and a few smaller fragments nearby. It must read as a fallen block, not an upright slab or pillar.
-- [ ] **Stickney Debris Fields.** Cluster fallen blocks from a few metres to tens of metres across beneath selected scarps. Leave gaps between deposits; do not rebuild a continuous ring around the crater.
-- [ ] **The Chasm.** Widen and deepen a short stretch of an existing Claw Mark. Expose bedrock on one bank and let collapsed material partly fill the trench. No bridge across it.
-- [ ] **The Broken Shelf.** Try a fractured ledge with a modest overhang, shelter beneath it and rubble at its foot. Keep it only if the surrounding rock explains how it stands.
+- [x] **The Monolith.** One broad, split boulder with an inclined face, a broken toe and a smaller detached fragment. The centre rises 62.9 m above the original ground. Its full 94 m height includes buried rock.
+- [x] **Stickney Debris Fields.** Seven blocks below the west wall and six in the south, with long diameters of 8–42 m before burial. Smaller, seeded fragments collect preferentially downhill. The two falls are separate, leaving the north descent and most of the bowl clear.
+- [x] **The Chasm.** A wider, deeper stretch of the middle Claw Mark between 25° and 35° E. The new cut follows the old one rather than adding both depths. Two masses emerge on the north bank. A slide from the south carries three blocks partway across the floor. There is no bridge.
+- [x] **The Broken Shelf.** The uphill end disappears into Stickney’s east wall. Increasing burial from 0.42 to 0.61 shortened the unsupported lip while leaving a walkable pocket below it.
+
+**P5.2 review — small system only.** From orbit the crater and grooves still dominate. The new sites are for low passes and walking. All four go forward to the P5.4 scale and gameplay review; these Explorer views are not navigation markers.
+
+| Explorer: Ctrl + Shift + | Formation | Site or anchor (latitude, longitude) | Seeds |
+|---|---|---|---|
+| 1 | Monolith at eye height | 29.2° N, 68.6° W | 611, 616, 618 |
+| 2, 3 | West and south rockfalls | 1.8° S, 61.6° W; 12.18° S, 45.92° W | 710–716, 730–735 |
+| 4, 5 | Chasm from above and below the collapse | 12.95° S, 29.5° E; 14.3° S, 30.85° E | cut 318, slide 541, blocks 647, 651, 653–655 |
+| 6, 7 | Broken Shelf in profile and on approach | 2° S, 44° W | 633 |
+
+At **Ctrl + Shift + 7**, release the modifiers, press **Enter** and walk straight uphill for about 20 m. Look north along the underside. The view starts outside the overhang because entering walking mode directly above the lip places the walker on the roof.
+
+![Monolith from above and below, west and south rockfalls, Chasm and collapse, Broken Shelf and shelter](docs/images/phobos-p52.jpg)
+
+**Measurements.** The trench floor at 12.95° S, 29.5° E is 68.1 m below the original groove. At 14.3° S, 30.85° E the slide restores 39.6 m of the 69.4 m cut before adding the fallen rock. The earlier low pass at 9° S, 18° E is unchanged. On the sheltered slope at 2° S, 44.416° W there is about 3.5 m of rock clearance above a 1.7 m eye height.
+
+**Checks.** All 17 focused Godot tests passed (459 checks). All 22 new blocks were accepted. Map height, ground rays and Jolt agreed at the Monolith, both rockfalls, the slide and the shelf top. The walker reached the shelter from view 7 and the underside matched the collision mesh within 25 cm. Both moon touchdown tests and the existing route samples passed. Continuous traverses and jetpack clearance remain for P5.4.
+
+**Repeat.** Run `tools/review_phobos_sites.gd` in Forward+ at 1280 × 720 with a fresh sheet name after `--`. The sheet uses Explorer views 1–6 plus an overhead Monolith view and a camera under the shelf. The Phobos-only talus rule uses seed 729 and the same downhill mask as the fine fragments.
 
 ###### P5.3 — Deimos: burial and dust accumulation
 

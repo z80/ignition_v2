@@ -2,6 +2,7 @@
 
 [ext_resource type="IgnCaveSettings" path="res://bodies/caves/volcanic_lava_tube.tres" id="lava_tube"]
 [ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/outcrop_fragments.tres" id="rock_fragments"]
+[ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/phobos_talus.tres" id="phobos_talus"]
 [ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/bare_boulders.tres" id="thing_bare_boulders"]
 [ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/bare_pebbles.tres" id="thing_bare_pebbles"]
 [ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/bare_stones.tres" id="thing_bare_stones"]
@@ -1026,6 +1027,371 @@ weathering = 0.13
 burial = 0.26
 debris_density = 0.92
 
+[sub_resource type="IgnTerrainPath" id="phobos_chasm"]
+resource_name = "The Chasm • widened middle fracture"
+roughness = 0.42
+seed = 318
+points = PackedVector4Array(-11.4, 25, 135, 0, -12.25, 27.5, 211, 143, -12.95, 29.5, 255, 176, -13.65, 31.6, 267, 183, -14, 33, 225, 148, -14.75, 35, 135, 0)
+
+[sub_resource type="IgnTerrainPath" id="phobos_slide"]
+resource_name = "The Chasm • south bank collapse"
+profile = 2
+roughness = 0.8
+seed = 541
+points = PackedVector4Array(-16.2, 30.2, 43, 0, -15.2, 30.45, 72, 21, -14.3, 30.85, 98, 43, -13.65, 31.32, 87, 27, -13.35, 31.95, 48, 0)
+
+[sub_resource type="IgnTerrainStamp" id="phobos_monolith"]
+resource_name = "The Monolith"
+kind = 15
+latitude = 29.2
+longitude = -68.6
+size = 58.0
+height = 94.0
+turn = 62.0
+roughness = 0.56
+seed = 611
+breadth = 0.73
+fracture = 0.94
+weathering = 0.17
+burial = 0.25
+debris_density = 0.29
+
+[sub_resource type="IgnTerrainStamp" id="phobos_skerry"]
+resource_name = "Monolith • toe"
+kind = 15
+latitude = 28.29
+longitude = -69.84
+size = 12.0
+height = 17.0
+turn = -33.0
+roughness = 0.56
+seed = 616
+breadth = 0.7
+fracture = 0.71
+weathering = 0.17
+burial = 0.37
+debris_density = 0.42
+
+[sub_resource type="IgnTerrainStamp" id="phobos_flake"]
+resource_name = "Monolith • spall"
+kind = 15
+latitude = 30.15
+longitude = -67.88
+size = 7.0
+height = 6.0
+turn = 83.0
+roughness = 0.56
+seed = 618
+breadth = 0.64
+fracture = 0.71
+weathering = 0.17
+burial = 0.45
+debris_density = 0.24
+
+[sub_resource type="IgnTerrainStamp" id="phobos_shelf"]
+resource_name = "The Broken Shelf"
+kind = 15
+latitude = -2.0
+longitude = -44.0
+size = 43.0
+height = 25.0
+turn = 14.0
+roughness = 0.56
+seed = 633
+breadth = 0.77
+fracture = 0.94
+weathering = 0.17
+burial = 0.61
+debris_density = 0.85
+
+[sub_resource type="IgnTerrainStamp" id="phobos_bank"]
+resource_name = "The Chasm • exposed bank"
+kind = 15
+latitude = -11.78
+longitude = 30.04
+size = 42.0
+height = 46.0
+turn = -16.0
+roughness = 0.56
+seed = 647
+breadth = 0.55
+fracture = 0.94
+weathering = 0.17
+burial = 0.37
+debris_density = 0.59
+
+[sub_resource type="IgnTerrainStamp" id="phobos_spur"]
+resource_name = "The Chasm • spur"
+kind = 15
+latitude = -12.54
+longitude = 31.64
+size = 24.0
+height = 31.0
+turn = -29.0
+roughness = 0.56
+seed = 651
+breadth = 0.63
+fracture = 0.71
+weathering = 0.17
+burial = 0.31
+debris_density = 0.42
+
+[sub_resource type="IgnTerrainStamp" id="phobos_slip"]
+resource_name = "The Chasm • slump"
+kind = 15
+latitude = -14.3
+longitude = 30.79
+size = 26.0
+height = 24.0
+turn = -48.0
+roughness = 0.56
+seed = 653
+breadth = 0.84
+fracture = 0.71
+weathering = 0.17
+burial = 0.38
+debris_density = 0.68
+
+[sub_resource type="IgnTerrainStamp" id="phobos_scree"]
+resource_name = "The Chasm • slide toe"
+kind = 15
+latitude = -13.56
+longitude = 31.4
+size = 13.0
+height = 19.0
+turn = 12.0
+roughness = 0.56
+seed = 654
+breadth = 0.72
+fracture = 0.71
+weathering = 0.17
+burial = 0.40
+debris_density = 0.65
+
+[sub_resource type="IgnTerrainStamp" id="phobos_scree_b"]
+resource_name = "The Chasm • slide fragment"
+kind = 15
+latitude = -13.1
+longitude = 31.63
+size = 5.0
+height = 7.0
+turn = -62.0
+roughness = 0.56
+seed = 655
+breadth = 0.51
+fracture = 0.71
+weathering = 0.17
+burial = 0.36
+debris_density = 0.7
+
+[sub_resource type="IgnTerrainStamp" id="phobos_west_1"]
+resource_name = "Stickney • west fall 1"
+kind = 15
+latitude = -1.8
+longitude = -61.6
+size = 19.0
+height = 25.0
+turn = 66.0
+roughness = 0.56
+seed = 710
+breadth = 0.62
+fracture = 0.71
+weathering = 0.17
+burial = 0.32
+debris_density = 0.76
+
+[sub_resource type="IgnTerrainStamp" id="phobos_west_2"]
+resource_name = "Stickney • west fall 2"
+kind = 15
+latitude = -2.54
+longitude = -61.31
+size = 11.0
+height = 17.0
+turn = -32.0
+roughness = 0.56
+seed = 711
+breadth = 0.85
+fracture = 0.71
+weathering = 0.17
+burial = 0.35
+debris_density = 0.76
+
+[sub_resource type="IgnTerrainStamp" id="phobos_west_3"]
+resource_name = "Stickney • west fall 3"
+kind = 15
+latitude = -1.31
+longitude = -61.09
+size = 8.0
+height = 9.0
+turn = 21.0
+roughness = 0.56
+seed = 712
+breadth = 0.67
+fracture = 0.71
+weathering = 0.17
+burial = 0.38
+debris_density = 0.76
+
+[sub_resource type="IgnTerrainStamp" id="phobos_west_4"]
+resource_name = "Stickney • west fall 4"
+kind = 15
+latitude = -1.84
+longitude = -60.86
+size = 7.0
+height = 8.0
+turn = 38.0
+roughness = 0.56
+seed = 713
+breadth = 0.62
+fracture = 0.71
+weathering = 0.17
+burial = 0.41
+debris_density = 0.76
+
+[sub_resource type="IgnTerrainStamp" id="phobos_west_5"]
+resource_name = "Stickney • west fall 5"
+kind = 15
+latitude = -2.57
+longitude = -60.73
+size = 5.0
+height = 6.0
+turn = -55.0
+roughness = 0.56
+seed = 714
+breadth = 0.85
+fracture = 0.71
+weathering = 0.17
+burial = 0.32
+debris_density = 0.76
+
+[sub_resource type="IgnTerrainStamp" id="phobos_west_6"]
+resource_name = "Stickney • west fall 6"
+kind = 15
+latitude = -1.94
+longitude = -60.42
+size = 4.0
+height = 3.0
+turn = 25.0
+roughness = 0.56
+seed = 715
+breadth = 0.67
+fracture = 0.71
+weathering = 0.17
+burial = 0.35
+debris_density = 0.76
+
+[sub_resource type="IgnTerrainStamp" id="phobos_west_7"]
+resource_name = "Stickney • west fall 7"
+kind = 15
+latitude = -1.05
+longitude = -62.45
+size = 14.0
+height = 14.0
+turn = -28.0
+roughness = 0.56
+seed = 716
+breadth = 0.62
+fracture = 0.71
+weathering = 0.17
+burial = 0.38
+debris_density = 0.76
+
+[sub_resource type="IgnTerrainStamp" id="phobos_south_1"]
+resource_name = "Stickney • south fall 1"
+kind = 15
+latitude = -12.18
+longitude = -45.92
+size = 15.0
+height = 21.0
+turn = -61.0
+roughness = 0.56
+seed = 730
+breadth = 0.62
+fracture = 0.71
+weathering = 0.17
+burial = 0.32
+debris_density = 0.76
+
+[sub_resource type="IgnTerrainStamp" id="phobos_south_2"]
+resource_name = "Stickney • south fall 2"
+kind = 15
+latitude = -12.47
+longitude = -46.61
+size = 8.0
+height = 11.0
+turn = -18.0
+roughness = 0.56
+seed = 731
+breadth = 0.85
+fracture = 0.71
+weathering = 0.17
+burial = 0.35
+debris_density = 0.76
+
+[sub_resource type="IgnTerrainStamp" id="phobos_south_3"]
+resource_name = "Stickney • south fall 3"
+kind = 15
+latitude = -11.62
+longitude = -46.35
+size = 6.0
+height = 6.0
+turn = 71.0
+roughness = 0.56
+seed = 732
+breadth = 0.67
+fracture = 0.71
+weathering = 0.17
+burial = 0.38
+debris_density = 0.76
+
+[sub_resource type="IgnTerrainStamp" id="phobos_south_4"]
+resource_name = "Stickney • south fall 4"
+kind = 15
+latitude = -11.05
+longitude = -45.22
+size = 21.0
+height = 18.0
+turn = 5.0
+roughness = 0.56
+seed = 733
+breadth = 0.62
+fracture = 0.71
+weathering = 0.17
+burial = 0.41
+debris_density = 0.76
+
+[sub_resource type="IgnTerrainStamp" id="phobos_south_5"]
+resource_name = "Stickney • south fall 5"
+kind = 15
+latitude = -11.21
+longitude = -45.85
+size = 7.0
+height = 9.0
+turn = 70.0
+roughness = 0.56
+seed = 734
+breadth = 0.85
+fracture = 0.71
+weathering = 0.17
+burial = 0.32
+debris_density = 0.76
+
+[sub_resource type="IgnTerrainStamp" id="phobos_south_6"]
+resource_name = "Stickney • south fall 6"
+kind = 15
+latitude = -10.78
+longitude = -46.12
+size = 4.0
+height = 5.0
+turn = -12.0
+roughness = 0.56
+seed = 735
+breadth = 0.67
+fracture = 0.71
+weathering = 0.17
+burial = 0.35
+debris_density = 0.76
+
 [sub_resource type="IgnTerrainDef" id="phobos_terrain"]
 rock_reserves = PackedVector3Array(-5, -52, 395, 2, -52, 395, 9, -52, 395, 16, -52, 395, 23, -52, 395)
 shape_axes_m = Vector3(5820, 3830, 4560)
@@ -1033,10 +1399,10 @@ shape_distortion_m = 620.0
 shape_seed = 137
 shape_faces = PackedVector4Array(14, 12, 4730, 330, -34, -26, 4150, 260, 48, 148, 3960, 420, -20, 107, 3700, 380, 9, -128, 4030, 290, 74, -40, 3500, 300)
 layers = Array[IgnTerrainLayer]([SubResource("phobos_highlands"), SubResource("phobos_rubble")])
-stamps = Array[IgnTerrainStamp]([SubResource("stickney"), SubResource("stickney_inner"), SubResource("rubble_sea"), SubResource("claw_impact"), SubResource("claw_satellite"), SubResource("phobos_outcrop")])
-paths = Array[IgnTerrainPath]([SubResource("claw_north"), SubResource("claw_upper"), SubResource("claw_middle"), SubResource("claw_lower"), SubResource("claw_south")])
+stamps = Array[IgnTerrainStamp]([SubResource("stickney"), SubResource("stickney_inner"), SubResource("rubble_sea"), SubResource("claw_impact"), SubResource("claw_satellite"), SubResource("phobos_outcrop"), SubResource("phobos_monolith"), SubResource("phobos_skerry"), SubResource("phobos_flake"), SubResource("phobos_shelf"), SubResource("phobos_bank"), SubResource("phobos_spur"), SubResource("phobos_slip"), SubResource("phobos_scree"), SubResource("phobos_scree_b"), SubResource("phobos_west_1"), SubResource("phobos_west_2"), SubResource("phobos_west_3"), SubResource("phobos_west_4"), SubResource("phobos_west_5"), SubResource("phobos_west_6"), SubResource("phobos_west_7"), SubResource("phobos_south_1"), SubResource("phobos_south_2"), SubResource("phobos_south_3"), SubResource("phobos_south_4"), SubResource("phobos_south_5"), SubResource("phobos_south_6")])
+paths = Array[IgnTerrainPath]([SubResource("claw_north"), SubResource("claw_upper"), SubResource("claw_middle"), SubResource("claw_lower"), SubResource("claw_south"), SubResource("phobos_chasm"), SubResource("phobos_slide")])
 scatters = Array[IgnTerrainScatter]([SubResource("phobos_craters")])
-things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_boulders"), ExtResource("thing_bare_pebbles"), ExtResource("rock_fragments")])
+things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_boulders"), ExtResource("thing_bare_pebbles"), ExtResource("rock_fragments"), ExtResource("phobos_talus")])
 ground_color = Color(0.23, 0.215, 0.215, 1)
 dry_color = Color(0.305, 0.235, 0.205, 1)
 rock_color = Color(0.325, 0.305, 0.30, 1)

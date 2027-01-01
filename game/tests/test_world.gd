@@ -542,6 +542,9 @@ func test_mars_moons_ground_map_and_collision() -> void:
 			sites.append_array([Vector2(-6, -52), Vector2(-8, -58), Vector2(-6, -78),
 				Vector2(9, -52), Vector2(25, -52), Vector2(-9, 18)])
 			sites.append_array([Vector2(8, 72), Vector2(8.12, 72.02), Vector2(8.28491, 72.504395)])
+			# Monolith crown, both debris fields, collapsed bank and shelf top.
+			sites.append_array([Vector2(29.2, -68.6), Vector2(-1.8, -61.6), Vector2(-12.18, -45.92),
+				Vector2(-14.3, 30.79), Vector2(-2, -44)])
 		else:
 			# Plains, Swift bed and buried side, Voltaire bed and lip, overlook.
 			sites.append_array([Vector2(30, 106), Vector2(9, 114), Vector2(21, 114),
@@ -574,9 +577,13 @@ func test_outcrop_placement_and_reserves() -> void:
 		if body.id not in [&"phobos", &"deimos"]:
 			continue
 		var terrain := body.terrain.duplicate(true) as IgnTerrainDef
-		var rock := terrain.stamps.filter(func(stamp): return stamp.kind == 15)[0] as IgnTerrainStamp
+		var rocks := terrain.stamps.filter(func(stamp): return stamp.kind == 15)
+		var rock := rocks[0] as IgnTerrainStamp
 		var placements := func() -> Array:
 			return terrain.get_placed(body.radius_km).filter(func(item): return item.kind == 15)
+		check_equal(placements.call().size(), rocks.size(), "no authored block silently rejected")
+		for other in rocks.slice(1):
+			other.enabled = false
 		var before: Array = placements.call()
 		check_equal(before.size(), 1, "one reference outcrop")
 		rock.search_radius = 110.0
@@ -591,6 +598,40 @@ func test_outcrop_placement_and_reserves() -> void:
 			rock.latitude = site.x
 			rock.longitude = site.y
 			check(placements.call().is_empty(), "kept clear: %s %s" % [body.id, site])
+
+
+func test_phobos_rock_and_collapse() -> void:
+	var sites := [Vector2(29.2, -68.6), Vector2(-12.95, 29.5), Vector2(-11, 29.5),
+		Vector2(-14.3, 30.85), Vector2(-9, 18)]
+	var sample := func() -> PackedFloat64Array:
+		world.place(&"phobos", 25, -52, 4.0)
+		var result := PackedFloat64Array()
+		for site: Vector2 in sites:
+			result.append(world.get_height_of(world.get_point(site.x, site.y)))
+		return result
+	var finished: PackedFloat64Array = sample.call()
+	# Compare against the original Claw Mark and the widened trench before the slide.
+	var bare := func(widened: bool) -> PackedFloat64Array:
+		var system := HOME.duplicate(true) as IgnSystemDef
+		for body in system.bodies:
+			if body.id != &"phobos":
+				continue
+			for stamp in body.terrain.stamps:
+				if stamp.kind == 15:
+					stamp.enabled = false
+			for path in body.terrain.paths:
+				if path.resource_name.begins_with("The Chasm"):
+					path.enabled = widened and path.profile != 2 # Deposit
+		world.system = system
+		return sample.call()
+	var before: PackedFloat64Array = bare.call(false)
+	var open: PackedFloat64Array = bare.call(true)
+	var rise := finished[0] - before[0]
+	check(rise > 50 and rise < 80, "Monolith exposure %.1f m" % rise)
+	check(before[1] - finished[1] > 50, "deeper trench")
+	check(before[2] - finished[2] > 40, "wider north bank")
+	check(finished[3] > open[3] + 25 and finished[3] < before[3], "slide fills only part of the cut")
+	check_near(finished[4], before[4], 0.002, "earlier middle groove unchanged")
 
 
 func test_phobos_landmarks() -> void:

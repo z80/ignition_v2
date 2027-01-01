@@ -1,0 +1,27 @@
+[gd_resource type="IgnSurfaceRule" format=3]
+
+[ext_resource type="ArrayMesh" path="res://world/nature/stone_1.res" id="1"]
+[ext_resource type="ArrayMesh" path="res://world/nature/stone_2.res" id="2"]
+[ext_resource type="ArrayMesh" path="res://world/nature/stone_3.res" id="3"]
+[ext_resource type="ArrayMesh" path="res://world/nature/stone_4.res" id="4"]
+[ext_resource type="ArrayMesh" path="res://world/nature/stone_5.res" id="5"]
+[ext_resource type="ArrayMesh" path="res://world/nature/stone_6.res" id="6"]
+[ext_resource type="Material" path="res://world/nature/stone.tres" id="7"]
+
+[resource]
+id = &"phobos_talus"
+meshes = Array[Mesh]([ExtResource("1"), ExtResource("2"), ExtResource("3"), ExtResource("4"), ExtResource("5"), ExtResource("6")])
+material = ExtResource("7")
+reach = 455.0
+cell = 48.0
+density = 6.5
+smallest = 1.45
+largest = 6.5
+rarer = 0.55
+steepest = 48.0
+formation_debris = true
+sunk = 0.23
+seed = 729
+any_side_up = true
+upright = 0.0
+solid = 1
