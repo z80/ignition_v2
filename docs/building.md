@@ -307,16 +307,16 @@ $godot = Get-Content godot.local
 
 ### Clustered settlement playtest (S8)
 
-Run from the project root with the rebuilt extension and the matching pre-generated catalogue. Use the first command after setting `$godot` for the opt-in main menu. Choose New Game on first use. The other commands run the focused save/discovery and landing regressions and the largest-town graphics benchmark, respectively.
+Run from the project root with the rebuilt extension and the matching pre-generated catalogue. Normal launches, including Play Project in the editor, use clustered settlements for inspection. Choose New Game on first use. The other commands run the focused save/discovery and landing regressions and the largest-town graphics benchmark, respectively.
 
 ```powershell
 $godot = Get-Content godot.local
-& $godot --path game -- --clustered-settlements
+& $godot --path game
 & $godot --headless --path game res://tests/run_tests.tscn -- test_rollout test_cluster_population
 & $godot --path game --windowed --resolution 800x450 --disable-vsync --audio-driver Dummy --script ../tools/profile_villages.gd -- s8
 ```
 
-A clustered launch uses a separate subfolder under the active save folder, keyed by the settlement layout. Omit the switch to return to the original game and its saves. If the cache is unavailable, verify the bake before trying again. The S8 profile checks the largest temperate and winter towns with ordinary and fox rosters. Do not run other graphics-heavy work at the same time.
+A clustered launch prints `Clustered settlements active:` and uses a separate subfolder under the active save folder, keyed by the settlement layout. Add `-- --legacy-settlements` to the launch command to return to the original game and its saves. If the cache is unavailable, verify the bake before trying again. The S8 profile checks the largest temperate and winter towns with ordinary and fox rosters. Do not run other graphics-heavy work at the same time.
 
 ### Village performance (V9)
 

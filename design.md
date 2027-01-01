@@ -1287,7 +1287,7 @@ Each cold village has a Christmas tree beside the well, with ornaments, twinklin
 
 #### Village development roadmap — V complete, S planned
 
-**Next: S8a.1 — detailed performance diagnostics.** S8 functional checks passed. Clustered settlements remain opt-in until large-town frame pacing and packaged startup are verified.
+**Next: in-game inspection, then S8a.1 — detailed performance diagnostics.** Clustered settlements are the playtest default. Review visible flaws before optimizing. Large-town frame pacing and packaged startup remain open.
 
 ##### Phase V — Village population
 
@@ -1530,7 +1530,7 @@ Assign homes in stable roster order, giving each neighbourhood a resident before
 
 **S7 profile.** Forward+, 1080p, RTX 4070, same temperate 85-person town. Street / staged gathering p95 frame times were 16.13 / 16.96 ms at 64 full-detail walkers and 19.77 / 21.65 ms with all 85 at full detail. All 64 route probes succeeded in each case. Retain the 64 default. The gathering still narrowly exceeded 16.67 ms. This is not a largest-town, winter, or slower-hardware guarantee. Check those cases and actual vessel arrival at outlying clusters in S8.
 
-**S8 — Whole-settlement regression and rollout decision.** Launch with the user argument `--clustered-settlements` to load the matching pre-generated world on a private terrain resource. A missing cache stops this launch rather than silently generating a different world. Normal launches remain unchanged. Clustered saves are separate, grouped by layout key. Flight loading rejects a different key before changing the world. Stable identities and home neighbourhoods come from the seeded roster. The active settlement also stores non-tumbling residents' local positions, not transient animation or dialogue state.
+**S8 — Whole-settlement regression and rollout decision.** Normal launches load the matching pre-generated world on a private terrain resource for inspection. A missing cache stops this launch rather than silently generating a different world. Use the user argument `--legacy-settlements` to compare the original layout and access its saves. Clustered saves are separate, grouped by layout key. Flight loading rejects a different key before changing the world. Stable identities and home neighbourhoods come from the seeded roster. The active settlement also stores non-tumbling residents' local positions, not transient animation or dialogue state.
 
 Streaming, low-flight discovery, lighting, rain response and impact protection account for satellites. Walking and flight discovery resolve to a single destination at the settlement centre. Checked the aerial lookup at all 1,769 cluster centres across 853 distinct settlement IDs. In a seven-cluster town, exercised all seven on-foot and low-flight approaches, satellite landing, a gathering of at least five residents, and save/reload of the walker, residents, discovery, selected destination and landed vessel. The targeted Godot regression run passed 55 tests and 112,085 checks without logged errors. This was not a physical landing at every site or a full packaged-game regression.
 
@@ -1543,7 +1543,7 @@ Streaming, low-flight discovery, lighting, rain response and impact protection a
 | Winter, 150 homes | Ordinary | 125 | 16.72 | 18.78 |
 | Winter, 150 homes | Fox | 94 | 18.72 | 24.83 |
 
-All 64 route probes succeeded in each case. The worst gathering p95 across these runs fell from 36.61 to 24.83 ms, still over the 16.67 ms target. One winter fox arrival frame reached 100.62 ms. Before enabling by default, reduce arrival and active-crowd costs, repeat the stress profile, and verify the cache in the exported build. Do not delete or migrate original saves.
+All 64 route probes succeeded in each case. The worst gathering p95 across these runs fell from 36.61 to 24.83 ms, still over the 16.67 ms target. One winter fox arrival frame reached 100.62 ms. Before release, reduce arrival and active-crowd costs, repeat the stress profile, and verify the cache in the exported build. Do not delete or migrate original saves.
 
 **Terrain fallback.** Keep retry budgets bounded, configurable and deterministic. Preserve the requested category as long as possible:
 
@@ -1573,7 +1573,7 @@ Record requested and placed categories, cluster counts, terrain treatments, rero
 - [x] **S6 — Suitability, fallback and validation.** Tested terrain scenarios, layout alternatives, independent industrial access and failure isolation. Repeated S1f and recorded the synchronous generation cost as a rollout blocker.
 - [x] **S6a — Pre-generation and caching.** Baked and verified the default world, tested cache invalidation and recovery, and repeated three cached flyovers.
 - [x] **S7 — Population scaling.** Verified housing-based scaling, stable home neighbourhoods, local and cross-town trips, satellite visibility and the distance-based detail budget in the cached inspection world.
-- [x] **S8 — Whole-settlement regression and readiness assessment.** Functional checks passed. Keep rollout opt-in until the remaining performance and packaging checks above pass.
+- [x] **S8 — Whole-settlement regression and readiness assessment.** Functional checks passed. Enabled for normal playtesting, not yet cleared for release.
 
 ##### S8a — Large-town performance and packaged-build verification (planned)
 
@@ -1585,7 +1585,7 @@ Preserve settlement density, housing, roster sizes, vessel attraction and close-
 - [ ] **S8a.4 — Arrival and streaming.** Trial the approach schedule below. Replace the fixed four-walkers-per-frame staging rule with an initial 1–2 ms main-thread budget. Request resources in the background, poll completion before retrieval and instantiate on the main thread. Discard obsolete requests safely on flybys or target changes. Measure a bounded recently used model cache on repeat visits. Never expose a partial or mixed roster.
 - [ ] **S8a.5 — Terrain indexing (conditional).** Only if S8a.1 shows material cost, add finer spatial lookup for pads, roads, cluster footprints and industrial access. Compare query time and memory against the current region/zone lookup. Verify identical heights, collision contacts and protection boundaries.
 - [ ] **S8a.6 — Standalone Windows release.** Export with the release extension and run without the editor or a development cache. Confirm the bundled catalogue is the actual source, with 853 settlements, 1,769 clusters and 858 facilities for the S6a default world. Check summer/winter models, fox selection and hard switch, discoveries, navigation, landed craft and resident restoration across executable restarts. Test missing, stale and damaged catalogues: require-mode must fail clearly, while generation-enabled modes must recover without touching saves.
-- [ ] **S8a.7 — Final regression and rollout decision.** Repeat S8 and the instrumented profiles, including ordinary and fox towns in both climates, day/night, winter weather, large gatherings and approaches on foot, by propeller aircraft, supersonic jet and spacecraft. Report cold and warm arrivals separately. Compare each scenario against the proposed targets, document remaining failures and keep rollout opt-in until reviewed.
+- [ ] **S8a.7 — Final regression and rollout decision.** Repeat S8 and the instrumented profiles, including ordinary and fox towns in both climates, day/night, winter weather, large gatherings and approaches on foot, by propeller aircraft, supersonic jet and spacecraft. Report cold and warm arrivals separately. Compare each scenario against the proposed targets and document remaining failures for release review.
 
 **Resident detail trials.** Distances are starting values, not fixed cutoffs. Keep the same logical resident at every tier.
 
@@ -1611,7 +1611,7 @@ Preserve settlement density, housing, roster sizes, vessel attraction and close-
 | Population or density reductions | None |
 | Broken pedestrian links, missing models or save/load regressions | None |
 
-**S9 — Default rollout (proposed, separate decision).** Only after S8a.7 review, decide whether to make clustered settlements the standard world. Preserve existing save isolation. S8a itself does not switch the default.
+**S9 — Release rollout (proposed, separate decision).** After S8a.7 review, decide whether to retain clustered settlements as the standard world for release. Preserve existing save isolation.
 
 #### Terrain cost per chunk
 

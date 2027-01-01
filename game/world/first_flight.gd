@@ -95,7 +95,7 @@ var _before_launch := {} ## The whole world at that moment, for one flight that 
 var _original_save_folder := ""
 
 
-## S8 opt-in. Prepare a private resource before World enters the tree. Never rebuild
+## Prepare a private resource before World enters the tree. Never rebuild
 ## a missing catalogue synchronously, or change the shared home-system resource.
 func prepare_clustered_world() -> bool:
 	if world.is_inside_tree():
@@ -119,7 +119,7 @@ func prepare_clustered_world() -> bool:
 
 
 func _enter_tree() -> void:
-	if get_tree().current_scene == self and "--clustered-settlements" in OS.get_cmdline_user_args():
+	if get_tree().current_scene == self and "--legacy-settlements" not in OS.get_cmdline_user_args():
 		if not prepare_clustered_world():
 			push_error("Clustered world unavailable: verify the baked settlement catalogue.")
 			get_tree().quit(1)
