@@ -253,5 +253,7 @@ void fragment() {
 	other *= 1.0 - 0.998 * cave.y;
 	under_lamps = surface;
 	ALBEDO = vec3(1.0);
-	EMISSION = other;
+	float distant = distant_sunlight();
+	EMISSION = other + distant * sunlit;
+	sunlit *= 1.0 - distant;
 }

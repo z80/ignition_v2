@@ -140,7 +140,9 @@ void fragment() {
 			}
 			under_lamps = vec3(0.0);
 			ALBEDO = vec3(1.0);
-			EMISSION = ambient;
+			float distant = distant_sunlight();
+			EMISSION = ambient + distant * sunlit;
+			sunlit *= 1.0 - distant;
 		}
 	}
 }

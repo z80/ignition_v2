@@ -398,6 +398,36 @@ func _find_part(id: StringName) -> StringName:
 
 
 ## Two launches, one ship: Stork takes Robin along. Robin lands, Stork waits, and Stork alone goes home.
+func test_mars_parking_before_the_return_window() -> void:
+	scene.design = ReadyMade.get_design(&"Stork")
+	scene.start_again()
+	var guide: FlightGuide = scene.pilot.guide
+	var mars: IgnBodyDef = world.system.bodies[3]
+	var radius := mars.radius_km * 1000.0
+	var low := radius + 38000.0
+	var high := radius + 113000.0
+	var speed := sqrt(mars.get_mu() * (2.0 / low - 2.0 / (low + high)))
+	var data := vessel.write()
+	data["state"] = "flying"
+	data["reference"] = 3
+	data["place"] = [low, 0.0, 0.0]
+	data["velocity"] = [0.0, 0.0, -speed]
+	data["momentum"] = [0.0, 0.0, 0.0]
+	vessel.read(data)
+	vessel._process(0.0)
+	var now := vessel.core.get_time()
+	var departure := now + 80.0 * FlightGuide.DAY
+	var arrival := departure + 37.0 * FlightGuide.DAY
+	check_equal(guide.fly_to_planet(vessel, &"home", departure, arrival), "", "return window")
+	check_equal(guide.departs, departure, "preserve the departure date")
+	check_equal(vessel.get_burn_count(), 1, "raise the low point before a long wait")
+	if vessel.get_burn_count() == 1:
+		check(vessel.plan[0] > now and vessel.plan[0] < now + 2000.0, "at the next apoapsis")
+		check(vessel.plan[1] > 0.0, "prograde burn")
+	guide.fly_to_planet(vessel, &"home", now + 3600.0, arrival)
+	check_equal(vessel.get_burn_count(), 0, "no parking burn for an immediate departure")
+
+
 func test_to_mars_and_back() -> void:
 	scene.design = ReadyMade.get_design(&"Stork")
 	for who: String in ["Lin", "Ada"]:

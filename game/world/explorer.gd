@@ -37,10 +37,29 @@ const PLACES: Array[Dictionary] = [
 		"sun": 35.0, "morning": false, "heading": 11.285, "look": "", "pitch": -8.0},
 ]
 
+## Shift + 1–5. Seconds from the epoch, not local sunrise: preserve the alignment of all three bodies.
+const MARS_VIEWS: Array[Dictionary] = [
+	{"name": "Both moons at dusk", "body": "rust", "latitude": 10.0, "longitude": 140.0,
+		"height": 18.0, "seconds": 178680.0, "look": "phobos", "fov": 40.0},
+	{"name": "Approaching Phobos", "body": "phobos", "latitude": -6.0, "longitude": -24.0,
+		"height": 6800.0, "seconds": 18280.0, "look": "phobos"},
+	{"name": "Mars from Phobos", "body": "phobos", "latitude": -8.0, "longitude": 70.0,
+		"height": 8.0, "seconds": 15376.0, "look": "rust"},
+	{"name": "Approaching Deimos", "body": "deimos", "latitude": 7.0, "longitude": 92.0,
+		"height": 3800.0, "seconds": 1328.0, "look": "deimos"},
+	{"name": "Mars from Deimos", "body": "deimos", "latitude": -5.0, "longitude": -17.0,
+		"height": 8.0, "seconds": 13576.0, "look": "rust"},
+]
+
 var _last_up := Vector3.UP
+var _has_mars_views := false
+var _normal_fov: float
 
 
 func _ready() -> void:
+	_normal_fov = fov
+	var ids := world.system.bodies.map(func(body: IgnBodyDef) -> String: return String(body.id))
+	_has_mars_views = "rust" in ids and "phobos" in ids and "deimos" in ids
 	Actions.activate(Actions.Set.SPACE_WALK)
 	Graphics.apply_to_world(world, "clouds")
 	world.origin_moved.connect(_on_origin_moved)
@@ -110,6 +129,9 @@ func _keep_level() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var number: int = 9 if event.physical_keycode == KEY_0 else event.physical_keycode - KEY_1
+		if event.shift_pressed and _has_mars_views and number >= 0 and number < MARS_VIEWS.size():
+			go_to(MARS_VIEWS[number])
+			return
 		if number >= 0 and number < PLACES.size() and event.physical_keycode <= KEY_9:
 			go_to(PLACES[number])
 			return
@@ -145,9 +167,13 @@ func go_to(place: Dictionary) -> void:
 		for candidate: IgnBodyDef in world.system.bodies:
 			if candidate.id == body:
 				def = candidate
+	fov = place.get("fov", _normal_fov)
 	world.time_warp = 0.0
 	world.place(body, place["latitude"], place["longitude"], place["height"])
-	_wait_for_sun(place["sun"], place["morning"], def.rotation_period_hours / 24.0)
+	if place.has("seconds"):
+		world.time_days = place["seconds"] / 86400.0
+	else:
+		_wait_for_sun(place["sun"], place["morning"], def.rotation_period_hours / 24.0)
 	_last_up = world.get_up()
 	var ahead := -basis.z
 	if place["look"] != "":
@@ -190,6 +216,8 @@ func _describe() -> String:
 	var height := world.get_height_of(walker.global_position) if walks else world.get_height_above_ground()
 	var keys := "Enter fly   WASD walk   Shift run   Space jump%s   V view   mouse look" % (", hold for the jetpack" if walker.has_jetpack else "") if walks \
 		else "Enter walk   1-9 places   0 cave   WASD, Shift, Ctrl move   Alt faster   right mouse button look"
+	if not walks and _has_mars_views:
+		keys += "\nShift + 1 Mars sky   2–3 Phobos   4–5 Deimos"
 	return "%s   height %s   sun %.1f°   time x%s\n%s   , . time" % [
 		String(world.get_reference()).capitalize(), _length(height), world.get_sun_elevation(), String.num(world.time_warp, 0), keys]
 

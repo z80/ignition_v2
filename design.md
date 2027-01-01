@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 65**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 67**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -18,6 +18,7 @@ Contents
 4. [What changed in Godot](#4-what-changed-in-godot)
 5. [Target architecture](#5-target-architecture)
 6. [Subsystem designs](#6-subsystem-designs)
+   - [Phobos and Deimos: implementation plan](#phobos-and-deimos)
 7. [Editor integration](#7-editor-integration)
 8. [Reuse map](#8-reuse-map)
 9. [From prototype to game](#9-from-prototype-to-game)
@@ -924,7 +925,90 @@ Rules that make it efficient and smooth:
 
 Before shipping changed terrain, check saved landed craft and engine craters at changed sites. Keep a fixed seed and compare before and after; do not silently leave craft buried or suspended.
 
-**Villages (implemented)** (`core/village`, `world/villages`, `world/residents/villagers.gd`).
+#### Phobos and Deimos
+
+**P1 implemented · P2–P7 proposed. Next: P2.1 — irregular base shapes.** Work on the small Solar System first. Leave the real-size system unchanged and keep testing it. Build both moons together, then develop Phobos first. The aim is to recognise each moon by its outline from orbit and to find a reason to explore it after landing. Exaggerate what makes it distinctive, not every detail.
+
+**P1 values and P2 shape targets.** Keep the approximate relative sizes and orbital distances, but enlarge both moons to make room for landscapes and give them enough gravity for encounters. The dimensions are full extents, not semi-axes. Periods, escape speeds and spheres of influence are estimates from the current game model, not flight tests. Recalculate them if the inputs change.
+
+| Small system | Phobos | Deimos |
+|---|---:|---:|
+| Permanent ID, parent | `phobos`, `rust` | `deimos`, `rust` |
+| Reference radius | 4.5 km | 2.5 km |
+| Target dimensions (P2) | 11 × 9 × 7.5 km | 6 × 5 × 4.3 km |
+| Orbital radius from the centre of Mars | 295 km | 735 km |
+| Gravity at the reference radius | 0.24 m/s² | 0.14 m/s² |
+| Orbital period and synchronous rotation | 1 h 22 min | 5 h 22 min |
+| Escape speed at the reference radius | 46.5 m/s | 26.5 m/s |
+| Sphere of influence, radius from the moon’s centre | 7.85 km | 9.85 km |
+| Apparent diameter of Mars from the near side | 43° | 17° |
+
+**How to follow the plan.** Each step leaves a playable build. Tick a task after its check passes. At each review, record what was tested, the chosen variant and anything still open, then move the **Next** marker. For visual comparisons use the same seed, camera, field of view and light. Save the selected views with the review, as for Olympus Mons.
+
+##### P1. Two moons in the Martian sky
+
+- [x] **P1.1** Append two airless `IgnBodyDef` resources to `game/bodies/home_system.tres` after Mars. Give each a simple rocky terrain and a distinct colour. Keep existing IDs and order. Check both systems load and the moons belong to `rust`.
+- [x] **P1.2** Start with circular prograde orbits in Mars’s equatorial plane. Match spin axes, periods and phases so the same face looks towards Mars. Test the direction to Mars in body coordinates over several orbits and after time warp. Check that Phobos orbits faster than Mars rotates and Deimos more slowly. From the Martian surface they should cross the sky in opposite directions.
+- [x] **P1.3** Add repeatable Explorer views from Mars, on approach to each moon and looking back towards Mars. Keep the existing ten shortcuts usable. Check the orbit lines and labels on the system map.
+
+**P1 review — Godot 4.8, small system.** Both moons are still round, with seeded terrain: dark, rough and cratered on Phobos, lighter and smoother on Deimos. Mars is overhead at the equator at **0° longitude on Phobos and 60° E on Deimos**. Use these as the near-side centres when placing landmarks. To frame Mars near the horizon instead, start around 70° E on Phobos and 17° W on Deimos. The rotation periods are stored in hours, not rounded to the minutes in the table. If the mass or orbit changes, update the spin period too.
+
+- **Tested:** both systems load. The equatorial orbits and near-side directions hold at sampled times out to 100,000 revolutions. Over one minute at the dusk viewpoint Phobos descends and Deimos climbs. Mars spans about 42° and 17° respectively from the two low viewpoints. The flight map shows both labels and orbit lines.
+- **Existing Mars trip:** after redocking, Stork’s low point fell from 38 km to the top of the air (28 km) during the long wait for Earth. Time warp correctly slowed to 4×. For a return from Mars more than two days away, the guide now plans a circularising burn at the high point if the low point is below 50 km and the apsides differ by more than 10 km. It keeps the departure date and leaves the warp limits alone. The parking check, the Mars round trip through parachute descent and the Stork trip to the Moon and back passed. This is not a guarantee for every parking orbit or departure date. The full P7 checks remain open.
+- **Explorer:** run `game/world/first_planet.tscn`. Hold **Shift** and press **1** for both moons at dusk, **2** to approach Phobos, **3** to look back at Mars, **4** to approach Deimos or **5** to look back at Mars. Each resets the clock to a fixed instant and pauses it; use `.` to advance time and `,` to slow it. The dusk view uses a 40° lens; the other views restore the scene’s normal 62°. Plain number keys are unchanged.
+- **Visual check:** at first local sunset switched off the light on distant terrain too. Distant spheres and terrain now use their own computed sunlight independently of local shadows. `tools/review_mars_moons.gd` checks both disks against the surrounding sky and captures the five views and flight map in Forward+. Give each comparison a new name. The first row shows the Martian sky and the map; the next two show Phobos and Deimos, approach on the left and looking back on the right.
+
+![P1: the two moons at dusk, their orbits, and Mars from each moon](docs/images/mars-moons-p1.jpg)
+
+##### P2. Irregular shapes shared by terrain, collision and map
+
+- [ ] **P2.1** Add an optional base shape to `IgnTerrainDef` and the C++ terrain model: three semi-axes, broad seeded distortions and a few editable flattened faces. Keep a sphere as the default, and the reference radius for orbital calculations. Apply ordinary layers, paths and stamps on top. Verify unchanged heights on existing worlds.
+- [ ] **P2.2** Include the full shape in terrain bounds, chunk selection, ground queries, collision and altitude above ground. Sample the tips, short axes and deepest hollows. Check for missing ground, floating rocks and sudden changes as detail levels switch.
+- [ ] **P2.3** Give the map and distant view the same coarse silhouette and major basins. The current map shades a sphere from layer heights alone. Compare it with the flight view at matching orientations, including the transition to detailed terrain.
+
+**Review:** compare at least three silhouettes per moon from the end, side and pole. Choose an elongated, angular, asymmetric Phobos and a softer, slightly triangular Deimos. Both must be recognisable without colour or labels.
+
+##### P3. Phobos — the fractured moon
+
+- [ ] **P3.1** Place Stickney on the Mars-facing side. Try a basin about 4 km across with a broken rim, terraces and a smaller crater inside. Choose a viewpoint on the floor where the broken rim frames Mars. Check the rim, floor and approach against the terrain mesh.
+- [ ] **P3.2** Add the Claw Marks: long, nearly parallel grooves that cross or fade under debris. Try the existing `IgnTerrainPath` first; add a fracture profile only if it is needed. Keep a quieter Rubble Sea nearby for landing.
+- [ ] **P3.3** Compare dark graphite and rusty brown rock, pale fresh exposures and coarse rubble under low and high sunlight. Keep the main grooves readable from orbit and the landing area clear of large hazards.
+
+**Review:** show the crater and grooves from orbit, a low pass along a trench, and Mars framed by the rim from the floor. Pick the strongest composition that still leaves a practical route down.
+
+##### P4. Deimos — the dust-covered moon
+
+- [ ] **P4.1** Shape broad smooth slopes and the pale Ivory Plains. Give Swift a buried rim and level floor; make Voltaire sharper with bright exposed material. Keep the plains free of dense small craters and grooves.
+- [ ] **P4.2** Compare warm grey, dusty beige and muted violet-brown ground with bright downhill streaks and a few exposed dark outcrops. Choose a high viewpoint where the curvature of the horizon is conspicuous.
+
+**Review:** compare both moons at the same apparent size and lighting, then at walking height. Deimos should look smoother and quieter even in greyscale. Select a landing area and a route from the plains to the high viewpoint.
+
+##### P5. Landmarks worth visiting
+
+- [ ] **P5.1** On Phobos, try the Broken Crown of split rim rocks, an isolated Monolith and the Chasm with a natural bridge. On Deimos, try the Cathedral of leaning rocks, the Needle, the half-buried Sleeping Giant and the Window, an arch framing Mars. These are artistic candidates, not a required count or a claim of real geography.
+- [ ] **P5.2** Reuse solid terrain stamps, caves, arches and seeded rock placement where possible. Check each retained formation from above and below, walk under overhangs and test clearance on a jetpack pass. Keep the landing sites accessible.
+
+**Review:** retain landmarks that help a player navigate by sight. On each moon, find one from orbit, reach it from the landing site and mark it with a personal waypoint.
+
+##### P6. Travel, landing and low-gravity exploration
+
+- [ ] **P6.1** Generalise satellite selection in the burn panel and flight guide. The existing 15 km parking altitude for airless bodies lies outside both moons’ spheres of influence. Choose approach and capture distances per body, above the highest terrain and inside the reference-change boundary. Test actual trajectories over several revolutions; use a direct approach if a safe orbit does not fit.
+- [ ] **P6.2** Check slow approaches, braking cues, touchdown and relaunch on irregular ground. Test the reference change both ways at normal speed and under warp. Verify the rotating surface map, waypoint selection and distance read-outs without changing the vessel target.
+- [ ] **P6.3** Compare gentle hops, deliberate long jumps and jetpack control. At the current launch speed a level-ground jump would take about 39 s on Phobos and 66 s on Deimos under constant gravity. Make ordinary movement controllable without losing the fun of crossing a trench in one leap. Retest Earth and the Moon.
+
+**Review:** starting in Mars orbit, select each moon, approach, land, explore, take off and return to Mars orbit using only in-game controls and instruments. Record fuel use, clearances and any point where the player needs outside information.
+
+##### P7. Saves, performance and regression checks
+
+- [ ] **P7.1** Load a pre-expansion save. Check existing Mars flights and landed craft, including the effect of the new moons on predicted encounters. Save and reload in flight and on both surfaces; verify positions, crews, waypoints and engine craters.
+- [ ] **P7.2** Run the core and Godot checks for both systems. Repeat the existing Earth–Moon and Earth–Mars trips. Compare startup, map opening, frame times and terrain streaming with the pre-P1 build on the same hardware, including fast low passes and both moons visible from Mars.
+- [ ] **P7.3** Record the final body values, retained landmarks, fixed viewpoints, test results and remaining issues here. Keep any expansion of the real-size system a separate decision.
+
+**Done when:** both moons are distinct from orbit and on foot, the P6 trips survive save/load, and existing journeys still work. Record any performance regressions and resolve or explicitly accept them before rollout.
+
+#### Villages (implemented)
+
+(`core/village`, `world/villages`, `world/residents/villagers.gd`).
 
 ![The village seen from the launch pad, at the well, at night, from above](docs/images/villages.jpg)
 
@@ -969,7 +1053,7 @@ Each cold village has a Christmas tree beside the well, with ornaments, twinklin
 
 #### Village development roadmap — V complete, S planned
 
-**S8 status: functional checks passed, default rollout on hold.** Clustered settlements are available for opt-in playtesting. Keep the current world as the default until large-town frame pacing and packaged startup are verified.
+**Next: S8a.1 — detailed performance diagnostics.** S8 functional checks passed. Clustered settlements remain opt-in until large-town frame pacing and packaged startup are verified.
 
 ##### Phase V — Village population
 
@@ -1256,6 +1340,44 @@ Record requested and placed categories, cluster counts, terrain treatments, rero
 - [x] **S6a — Pre-generation and caching.** Baked and verified the default world, tested cache invalidation and recovery, and repeated three cached flyovers.
 - [x] **S7 — Population scaling.** Verified housing-based scaling, stable home neighbourhoods, local and cross-town trips, satellite visibility and the distance-based detail budget in the cached inspection world.
 - [x] **S8 — Whole-settlement regression and readiness assessment.** Functional checks passed. Keep rollout opt-in until the remaining performance and packaging checks above pass.
+
+##### S8a — Large-town performance and packaged-build verification (planned)
+
+Preserve settlement density, housing, roster sizes, vessel attraction and close-up character detail. Start with measurements. Use S8a.1 to decide which optimizations to implement, record any skipped work and repeat the same cases after each change. Packaged verification and final regression are required regardless of which optimizations prove useful.
+
+- [ ] **S8a.1 — Detailed diagnostics.** Repeat the S8 largest-town runs with the same seeds, camera paths, settings and hardware. Separate first arrival from steady walking and vessel gatherings. Measure resource loading, main-thread instantiation, animation and skeletons, hair springs, near/far fur, terrain query counts and cost, avoidance, routing, speech and reactions, and building, prop and industry streaming. Use controlled one-subsystem-at-a-time comparisons. Record CPU and GPU times, frame percentiles, arrival spikes, memory and resident counts by detail level.
+- [ ] **S8a.2 — Distance-based resident detail.** Trial the tiers below with configurable thresholds and hysteresis. Keep distant streets visibly populated without simulating everyone at full detail. Preserve identity, outfit, home, route and destination across transitions. Prioritize conversations, tumbles, recovery and direct gameplay interactions. Keep the existing 64-person full-detail budget as a starting point, not a roster cap.
+- [ ] **S8a.3 — Movement and navigation.** Interpolate cached elevations along validated pedestrian routes. Keep exact terrain queries near the player, off-route, during gatherings outside prepared paths, after impacts and on modified ground. Extend the obstacle grid to person-to-person avoidance. Cache common routes between cluster entrances, junctions and the centre, computing the first and last legs per walker. Invalidate affected data when terrain or connectivity changes.
+- [ ] **S8a.4 — Arrival and streaming.** Trial the approach schedule below. Replace the fixed four-walkers-per-frame staging rule with an initial 1–2 ms main-thread budget. Request resources in the background, poll completion before retrieval and instantiate on the main thread. Discard obsolete requests safely on flybys or target changes. Measure a bounded recently used model cache on repeat visits. Never expose a partial or mixed roster.
+- [ ] **S8a.5 — Terrain indexing (conditional).** Only if S8a.1 shows material cost, add finer spatial lookup for pads, roads, cluster footprints and industrial access. Compare query time and memory against the current region/zone lookup. Verify identical heights, collision contacts and protection boundaries.
+- [ ] **S8a.6 — Standalone Windows release.** Export with the release extension and run without the editor or a development cache. Confirm the bundled catalogue is the actual source, with 853 settlements, 1,769 clusters and 858 facilities for the S6a default world. Check summer/winter models, fox selection and hard switch, discoveries, navigation, landed craft and resident restoration across executable restarts. Test missing, stale and damaged catalogues: require-mode must fail clearly, while generation-enabled modes must recover without touching saves.
+- [ ] **S8a.7 — Final regression and rollout decision.** Repeat S8 and the instrumented profiles, including ordinary and fox towns in both climates, day/night, winter weather, large gatherings and approaches on foot, by propeller aircraft, supersonic jet and spacecraft. Report cold and warm arrivals separately. Compare each scenario against the proposed targets, document remaining failures and keep rollout opt-in until reviewed.
+
+**Resident detail trials.** Distances are starting values, not fixed cutoffs. Keep the same logical resident at every tier.
+
+| Camera distance | Proposed treatment |
+|---|---|
+| Under 35 m | Full appearance, animation, hair physics, interaction and avoidance |
+| 35–100 m | Full appearance with less frequent physics and behaviour updates |
+| 100–250 m | Simplified animation, distant fur and no dynamic hair simulation |
+| 250–700 m | Lightweight visible representation with occasional position updates |
+| Beyond 700 m | Logical simulation only |
+
+**Streaming trials.** Start settlement metadata and industrial preparation at 12–16 km, building and prop requests at 6–9 km, outfit requests at 2–4 km and incremental resident creation at 1–2 km. Aim for visible residents by 700 m. Check readiness at high closing speeds rather than assuming a fixed distance always gives enough time.
+
+**Proposed acceptance targets.** Use the S8 reference setup (1080p Forward+, RTX 4070) and record build type. Measure cached catalogue preparation separately from full startup. These are goals, not achieved results.
+
+| Metric | Target |
+|---|---:|
+| Median frame time | ≤ 13 ms |
+| Frame p95 | ≤ 16.67 ms |
+| Frame p99 | ≤ 22 ms |
+| Maximum settlement arrival frame | ≤ 33.33 ms |
+| Cached catalogue preparation | ≤ 1 s |
+| Population or density reductions | None |
+| Broken pedestrian links, missing models or save/load regressions | None |
+
+**S9 — Default rollout (proposed, separate decision).** Only after S8a.7 review, decide whether to make clustered settlements the standard world. Preserve existing save isolation. S8a itself does not switch the default.
 
 #### Terrain cost per chunk
 

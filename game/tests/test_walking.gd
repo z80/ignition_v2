@@ -22,6 +22,45 @@ func after() -> void:
 	Actions.activate(Actions.Set.MAP)
 
 
+func test_mars_moons_explorer_shortcuts() -> void:
+	var explorer = scene.get_node("Explorer")
+	var normal_fov: float = explorer.fov
+	var event := InputEventKey.new()
+	event.pressed = true
+	event.shift_pressed = true
+	var bodies := [&"rust", &"phobos", &"phobos", &"deimos", &"deimos"]
+	for i in bodies.size():
+		event.physical_keycode = (KEY_1 + i) as Key
+		explorer._unhandled_input(event)
+		check_equal(world.get_reference(), bodies[i], "Shift + %d" % (i + 1))
+		check_equal(world.time_warp, 0.0, "frozen for comparison")
+		if i == 0:
+			var phobos := world.get_direction(&"phobos")
+			var deimos := world.get_direction(&"deimos")
+			check(phobos.y > 0.1 and deimos.y > 0.1, "both above the Martian horizon")
+			check(phobos.angle_to(deimos) < deg_to_rad(0.5 * explorer.fov), "both in the picture")
+			var moment := world.time_days
+			world.time_days += 60.0 / 86400.0
+			check(world.get_direction(&"phobos").y < phobos.y and world.get_direction(&"deimos").y > deimos.y,
+					"Phobos descends while Deimos climbs in the eastern sky")
+			explorer._unhandled_input(event)
+			check_equal(world.time_days, moment, "repeatable after advancing the clock")
+		elif i == 2 or i == 4:
+			check(world.get_direction(&"rust").y > 0.1, "Mars above the horizon")
+			var width := 2.0 * rad_to_deg(asin(106404.0182 / world.get_distance(&"rust")))
+			check_near(width, 42.5 if i == 2 else 16.7, 0.5, "Mars angular diameter")
+		else:
+			check_equal(explorer.fov, normal_fov, "restore the normal lens")
+			check(world.get_height_above_ground() > 3000.0, "approach from space")
+	event.shift_pressed = false
+	event.physical_keycode = KEY_1
+	explorer._unhandled_input(event)
+	check_equal(world.get_reference(), &"home", "plain 1 still goes to the beach")
+	event.physical_keycode = KEY_0
+	explorer._unhandled_input(event)
+	check_near(world.get_current_latitude(), 7.4083552, 0.00001, "0 still goes to the cave")
+
+
 func _stand(body: StringName, latitude: float, longitude: float) -> void:
 	world.place(body, latitude, longitude, 1.7)
 	player.enter(Vector3.ZERO, Vector3.FORWARD)

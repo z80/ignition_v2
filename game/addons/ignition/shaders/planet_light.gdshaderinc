@@ -70,6 +70,12 @@ float cloud_light(vec3 radial, float altitude, float pixel_size) {
 varying vec3 sunlit;
 varying vec3 under_lamps; // Colour of the ground for lamps.
 
+// The scene's directional light switches off at local sunset. Beyond the reach of its
+// shadow map, keep the body's own sunlight even if the observer is on the night side.
+float distant_sunlight() {
+	return smoothstep(1.0, 2.0, origin_height / radius);
+}
+
 void arriving_light(float sun_up, float height, out vec3 direct, out vec3 from_sky) {
 	if (air_thickness > 0.0) {
 		Air air;

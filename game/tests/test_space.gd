@@ -29,6 +29,31 @@ func test_home_system_is_a_small_copy() -> void:
 	check(space.get_distance(&"moon", &"home", 0.0) < 0.5 * space.get_sphere_of_influence(&"home"), "the moon is held safely")
 
 
+func test_mars_moons_stay_locked_in_the_equator() -> void:
+	var def: IgnSystemDef = load(HOME)
+	var space := IgnStarSystem.create(def)
+	var ids := space.get_body_ids()
+	check_equal(ids.slice(0, 4), PackedStringArray(["sun", "home", "moon", "rust"]), "original body order")
+	for id: StringName in [&"phobos", &"deimos"]:
+		check(space.has_body(id), "missing satellite: " + String(id))
+		if not space.has_body(id):
+			continue
+		var moon: IgnBodyDef = def.bodies[ids.find(id)]
+		check_equal(moon.parent_id, &"rust", "parent")
+		check(moon.air == null and moon.terrain != null, "airless terrain")
+		var period := space.get_orbital_period(id)
+		check_near(moon.rotation_period_hours * 3600.0, period, 1.0e-7, "synchronous spin")
+		var longitude := 0.0 if id == &"phobos" else 60.0
+		var near_side := Vector3.RIGHT.rotated(Vector3.UP, deg_to_rad(longitude))
+		for fraction: float in [0.0, 0.25, 0.5, 0.75, 1.37, 7.81, 100000.125]:
+			var t := period * fraction
+			var toward_mars := space.get_position_km(&"rust", id, t).normalized()
+			var north := space.get_orientation(&"rust", t) * Vector3.UP
+			check_near(toward_mars.dot(north), 0.0, 1.0e-6, "Mars equatorial plane")
+			check_near((space.get_orientation(id, t) * near_side).angle_to(toward_mars), 0.0, 1.0e-5, "same face after warp")
+			check_near(space.get_distance(id, &"rust", t), moon.semi_major_axis_km * 1000.0, 0.01, "circular orbit")
+
+
 func test_problems_are_explained() -> void:
 	var def := IgnSystemDef.new()
 	check(def.check().size() == 1, "an empty system is reported")

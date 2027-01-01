@@ -160,7 +160,15 @@ func fly_to_planet(vessel: Vessel, to: StringName, when := 0.0, until := 0.0) ->
 	var victims: Array = vessel.crew.filter(func(who: String) -> bool: return agency.forecast(who, vessel, until - when) >= 1.0) if agency else []
 	if not victims.is_empty():
 		vessel.fleet.news.emit("%s of flight: too much radiation for %s outside of crew quarters." % [FlightHud.time(until - when), " and ".join(victims)])
-	vessel.set_plan(PackedFloat64Array())
+	# After redocking, an eccentric parking orbit can dip into Mars's air over the
+	# weeks until departure. Raise the low point now, before starting the long coast.
+	var parking := PackedFloat64Array()
+	if here == &"rust" and to == &"home" and when - now > LEAD + DAY:
+		var low_point: float = vessel.instruments["periapsis"]
+		var high_point: float = vessel.instruments["apoapsis"]
+		if is_finite(high_point) and low_point < get_height_at(vessel, here) + 10000.0 and high_point - low_point > 10000.0:
+			parking = core.plan_round(vessel.world, true)
+	vessel.set_plan(parking)
 	if to == &"home":
 		set_goal(Goal.GO_HOME)
 	else:
