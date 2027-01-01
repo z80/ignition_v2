@@ -443,6 +443,160 @@ func _is_same(a: VesselDesign, b: VesselDesign) -> bool:
 			return other.id == part.id and other.at.origin.distance_to(part.at.origin) < 0.02 and absf(other.stretch - part.stretch) < 0.01))
 
 
+func _fit_below(desk: BuildDesk, parent: int) -> bool:
+	var above := desk.design.parts[parent].get_info()
+	var root := desk.held.parts[0].get_info()
+	var target := desk._make_target(parent, above.get_point(&"Bottom"), root, root.get_point(&"Top"))
+	desk._targets = [target]
+	desk._problem = desk._find_problem()
+	return desk.place()
+
+
+func test_workbench_split_insert_undo() -> void:
+	var hall := Hangar.new()
+	tree.root.add_child(hall)
+	var desk := hall.desk
+	var rocket := _sparrow()
+	rocket.order_stages()
+	rocket.own_stages = true
+	hall.open(rocket.duplicate())
+	var full_mass := hall.screen.facts.mass
+	var split := rocket.parts.find_custom(func(p: VesselDesign.Part) -> bool: return p.id == &"tank_large")
+	var joint := rocket.parts[split].parent
+	desk.pick(split)
+	var lower := desk.held.duplicate()
+	var upper_mass := hall.screen.facts.mass
+	check(upper_mass < full_mass, "only the upper half remains on the desk")
+	hall.screen._buttons[&"park"].pressed.emit()
+	check_equal(desk.bench.size(), 1, "one complete section on the bench")
+	check_equal(hall.screen.facts.mass, upper_mass, "the parked stage does not contribute to mass")
+	check_equal(hall.screen.facts.price, desk.design.get_price(), "only the active vehicle costs anything")
+	check(not desk.design.to_dictionary().has("bench"), "not part of a vehicle file")
+	desk.take_new(&"tank_large")
+	check(_fit_below(desk, joint), "insert the tank at the split")
+	var inserted := desk.design.parts.size() - 1
+	desk.take_parked(0)
+	check(_is_same(desk.held, lower), "all internal attachments survived")
+	check_equal(_stages_of(desk.held), _stages_of(lower), "manual stages retained")
+	check(desk.held.own_stages, "manual order is still marked")
+	check(_fit_below(desk, inserted), "reattach below the new tank")
+	check(desk.bench.is_empty(), "moved rather than copied")
+	check_equal(desk.design.parts.size(), rocket.parts.size() + 1, "one extra tank")
+	check_equal(desk.design.get_twins(desk.design.parts.size() - 1).size(), 4, "the four fins are still linked")
+	check(desk.design.find_loose().is_empty() and desk.design.find_conflicts().is_empty(), "fits")
+	var finished := desk.design.duplicate()
+	desk.undo()
+	check_equal(desk.bench.size(), 1, "undo reattachment restores the section")
+	desk.undo()
+	check_equal(desk.design.parts.size(), split, "undo insertion")
+	desk.undo()
+	check(desk.bench.is_empty() and _is_same(desk.design, rocket), "undo split")
+	for step in 3:
+		desk.redo()
+	check(desk.bench.is_empty() and _is_same(desk.design, finished), "redo the complete operation")
+	hall.close()
+	hall.free()
+	Actions.activate(Actions.Set.MAP)
+
+
+func test_workbench_in_hall_and_panel() -> void:
+	var previous := tree.root.size
+	tree.root.size = Vector2i(1600, 900)
+	var hall := Hangar.new()
+	tree.root.add_child(hall)
+	var desk := hall.desk
+	var screen := hall.screen
+	var rocket := _head()
+	var tank := rocket.attach(&"tank_large", &"Top", 3, &"Bottom", 0, PI / 3)
+	rocket.attach(&"engine_large", &"Top", tank, &"Bottom")
+	rocket.order_stages()
+	hall.open(rocket.duplicate())
+	for step in 40:
+		hall.camera._process(0.05)
+	hall.camera.is_active = false # Measure placement before automatic reframing.
+	hall.camera.reset_physics_interpolation()
+	await tree.physics_frame
+	await tree.process_frame
+	var mouse := tree.root.get_visible_rect().size * Vector2(0.28, 0.4)
+	desk.get_mouse = func() -> Vector2: return mouse
+	desk.pick(tank)
+	desk.take_new(&"tank_small")
+	check(_is_same(desk.design, rocket), "switching tools puts the section back")
+	desk.put_back()
+	desk.pick(tank)
+	var click := InputEventAction.new()
+	click.action = &"place_part"
+	click.pressed = true
+	desk._unhandled_input(click)
+	check(desk.held == null and desk.bench.size() == 1, "click in empty space parks")
+	check_equal(desk._parked.get_child_count(), 1, "one model in the hall")
+	await tree.physics_frame
+	await tree.physics_frame
+	var body := desk._parked.get_child(0).get_child(0) as RocketPart
+	var pixel := hall.camera.unproject_position(body.global_transform * (Vector3.UP * body.height * 0.5))
+	check(mouse.distance_to(pixel) < 2.0, "parked at the chosen side of the rocket: %s" % pixel)
+	check(desk.ray(pixel).is_empty(), "parked parts cannot accept attachments")
+	desk.get_mouse = func() -> Vector2: return pixel
+	desk._unhandled_input(click)
+	check(desk.held != null and desk.bench.is_empty(), "click the parked model to move it")
+	desk.put_back()
+	check_equal(desk.bench.size(), 1, "cancel brings it back to the hall")
+	screen._buttons[&"bench"].pressed.emit()
+	check(screen._bench.visible, "expand the workbench")
+	await tree.process_frame
+	await tree.process_frame
+	await tree.process_frame
+	var row := screen._bench_rows.get_child(2)
+	if DisplayServer.get_name() != "headless":
+		var picture := row.get_child(0).get_child(0) as TextureRect
+		check(picture.texture != null and picture.texture.get_image().get_used_rect().has_area(), "assembly thumbnail rendered")
+	var actions := row.get_child(1).get_child(2)
+	actions.get_child(1).pressed.emit()
+	check(desk.held != null and desk.bench.size() == 1, "copy leaves the source alone")
+	var panel := screen._bench.get_global_transform_with_canvas() * (screen._bench.size * 0.5)
+	desk.press_at(mouse)
+	desk.release(panel)
+	check_equal(desk.bench.size(), 2, "drag onto the panel")
+	check_equal(desk._parked.get_child_count(), 1, "the stored copy is out of sight")
+	desk.delete_parked(1)
+	check_equal(desk.bench.size(), 1, "delete one")
+	desk.undo()
+	check_equal(desk.bench.size(), 2, "undo deletion")
+	desk.redo()
+	desk.take_parked(0)
+	check(_fit_below(desk, 3), "reattach the rotated stage")
+	check(desk.design.parts[tank].at.basis.is_equal_approx(rocket.parts[tank].at.basis), "keep rotation about the joint")
+	screen._buttons[&"bench"].pressed.emit()
+	check(not screen._bench.visible, "collapse the workbench")
+	hall.close()
+	hall.free()
+	tree.root.size = previous
+	Actions.activate(Actions.Set.MAP)
+
+
+func test_workbench_mirror_and_refusal() -> void:
+	var desk := BuildDesk.new()
+	tree.root.add_child(desk)
+	var plane := ReadyMade.get_design(&"Skylark")
+	desk.set_design(plane.duplicate())
+	var wing := plane.parts.find_custom(func(p: VesselDesign.Part) -> bool: return p.id == &"wing_tapered")
+	var part := plane.parts[wing]
+	desk.pick(wing)
+	desk.park()
+	desk.change_symmetry()
+	desk.take_parked(0)
+	check(desk.mirror and desk.symmetry == 2, "resume the linked mirror pair")
+	check_equal(desk.held.parts[0].get_info().wing, part.get_info().wing, "configured control surfaces survive")
+	var where := plane.parts[part.parent].at.affine_inverse() * part.at.origin
+	desk.put_on_wall(part.parent, 0, where.y, where.x - part.get_info().wall_distance, true)
+	check(desk.place() and _is_same(desk.design, plane), "both wings return in horizontal view")
+	desk.copy(desk.design.parts.size() - 2)
+	desk.put_on_wall(part.parent, 0, where.y, where.x - part.get_info().wall_distance, true)
+	check(not desk.place() and desk.held != null and desk.bench.is_empty(), "a blocked fit is not parking")
+	desk.put_back()
+	desk.free()
+
+
 func test_ready_made_rockets_have_no_mistakes() -> void:
 	for kind: StringName in ReadyMade.get_titles():
 		var design := ReadyMade.get_design(kind)

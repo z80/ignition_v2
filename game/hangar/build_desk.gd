@@ -2,10 +2,11 @@ class_name BuildDesk
 extends Node3D
 ## The rocket in the hall and the hand of the player: takes parts, shows where they fit, puts them on.
 ##
-## All changes happen on the design; after each of them the visible rocket is made anew.
+## Only the active design flies. The workbench and hand belong to the editor.
 
 signal changed ## The design is different now.
 signal hand_changed
+signal bench_changed
 signal design_opened
 signal layout_changed
 signal lifted(change: float)
@@ -15,6 +16,7 @@ signal did(what: StringName) ## put, take or no; for sounds.
 signal crew_changed ## Somebody has another place, or is in the hand.
 
 const LAYER := 1 << 15 ## Only for finding parts with the mouse.
+const BENCH_LAYER := 1 << 16 ## Pickable, never an attachment target.
 const REACH := 85.0 ## So close to a point the part snaps, in pixels of a screen with 900 lines.
 const LONGEST_HISTORY := 100
 const FACE := 34.0 ## Size of the faces beside the rocket, in pixels of a screen with 900 lines.
@@ -35,6 +37,7 @@ var player := "" ## Who the player is: he has a place in the rocket from the beg
 var can_fly := func(_who: String) -> bool: return true ## Asks the agency.
 var nodes: Array[RocketPart] = []
 
+var over_bench := func(_at: Vector2) -> bool: return false ## The drop target in BuildScreen.
 ## Where the mouse is on the screen. A test can put its own hand here.
 var get_mouse := func() -> Vector2: return get_viewport().get_mouse_position()
 
@@ -48,7 +51,12 @@ var _undo: Array[Dictionary] = []
 var _redo: Array[Dictionary] = []
 var picked_wing := -1 ## Index before picking it up; allows applying edits without repositioning.
 var _wing_mounts: Array[Dictionary] = []
-var _before_pick := {} ## The rocket before a part was taken off.
+var _before_pick := {} ## Last committed workspace, even during a drag.
+var bench: Array[Dictionary] = [] ## Immutable snapshots; the root pose is in desk coordinates.
+var _parked := Node3D.new()
+var _loose_basis := Basis.IDENTITY
+var _initial_turn := 0.0
+var _moving := false ## Moving an existing item rather than placing a new copy.
 var _middle_part := -1
 var _middle_motion := Vector2.ZERO
 var _panning := false
@@ -65,6 +73,7 @@ var _hangs := 7.0 ## Where the rocket hung when the hand took something.
 
 func _init() -> void:
 	add_child(_shown)
+	add_child(_parked)
 
 
 static func _tint(color: Color) -> StandardMaterial3D:
@@ -78,7 +87,7 @@ static func _tint(color: Color) -> StandardMaterial3D:
 # --- The rocket
 
 func set_design(new_design: VesselDesign) -> void:
-	drop()
+	put_back()
 	design = new_design
 	mirror = design.horizontal
 	person = ""
@@ -97,10 +106,7 @@ func toggle_layout() -> void:
 	design.horizontal = horizontal
 	mirror = horizontal
 	if held:
-		if horizontal:
-			_before_pick["horizontal"] = true
-		else:
-			_before_pick.erase("horizontal")
+		_before_pick.design["horizontal"] = horizontal
 	_targets.clear()
 	_problem = ""
 	_layout()
@@ -137,6 +143,25 @@ func _layout() -> void:
 		_shown.transform = Transform3D(Basis.IDENTITY, Vector3.UP * _offset)
 
 
+func _add_pick_shapes(parts: Array[RocketPart], slot := -1) -> void:
+	for k in parts.size():
+		var body := StaticBody3D.new()
+		body.collision_layer = LAYER if slot < 0 else BENCH_LAYER
+		body.collision_mask = 0
+		body.set_meta(&"part", k if slot < 0 else slot)
+		for shape: CollisionShape3D in parts[k].get_own("CollisionShape3D"):
+			var copy := CollisionShape3D.new()
+			copy.shape = shape.shape
+			# In flight the hub is only a bump stop. In the editor pick the entire tyre.
+			if parts[k].has_method(&"align_axle") and shape.name == &"Hub":
+				var tyre := SphereShape3D.new()
+				tyre.radius = parts[k].TYRE
+				copy.shape = tyre
+			copy.transform = parts[k]._relative(shape)
+			body.add_child(copy)
+		parts[k].add_child(body)
+
+
 func _show() -> void:
 	_handle_part = -1
 	_drag = {}
@@ -147,22 +172,7 @@ func _show() -> void:
 		_shown.remove_child(child)
 		child.queue_free()
 	nodes = design.build_parts(_shown)
-	for k in nodes.size():
-		var body := StaticBody3D.new()
-		body.collision_layer = LAYER
-		body.collision_mask = 0
-		body.set_meta(&"part", k)
-		for shape: CollisionShape3D in nodes[k].get_own("CollisionShape3D"):
-			var copy := CollisionShape3D.new()
-			copy.shape = shape.shape
-			# In flight the hub is only a bump stop. In the editor pick the entire tyre.
-			if nodes[k].has_method(&"align_axle") and shape.name == &"Hub":
-				var tyre := SphereShape3D.new()
-				tyre.radius = nodes[k].TYRE
-				copy.shape = tyre
-			copy.transform = nodes[k]._relative(shape)
-			body.add_child(copy)
-		nodes[k].add_child(body)
+	_add_pick_shapes(nodes)
 	_wrong.clear()
 	for pair in design.find_conflicts():
 		_wrong[pair.x] = true
@@ -233,6 +243,26 @@ func get_top() -> float:
 
 # --- History
 
+## Entries are never edited in place. Share their data between successive undo steps.
+func _snapshot() -> Dictionary:
+	return {"design": design.to_dictionary(), "bench": bench.duplicate(), "player_out": _player_is_out}
+
+
+## A save in the middle of a pickup should load as if the player had right-clicked.
+func workspace() -> Dictionary:
+	return _before_pick if held else _snapshot()
+
+
+func _restore(state: Dictionary) -> void:
+	var view := design.horizontal
+	design = VesselDesign.from_dictionary(state.design)
+	design.horizontal = view
+	_player_is_out = state.player_out
+	if bench != state.bench:
+		bench.assign(state.bench)
+		_show_bench()
+	_show()
+
 func _remember(state: Dictionary) -> void:
 	_undo.append(state)
 	if _undo.size() > LONGEST_HISTORY:
@@ -242,32 +272,26 @@ func _remember(state: Dictionary) -> void:
 
 ## Before a change that comes from outside, for example of the stages.
 func remember() -> void:
-	_remember(design.to_dictionary())
+	_remember(_snapshot())
 
 
 func undo() -> void:
 	if held:
 		put_back()
 	elif not _undo.is_empty():
-		_redo.append(design.to_dictionary())
-		var view := design.horizontal
-		design = VesselDesign.from_dictionary(_undo.pop_back())
-		design.horizontal = view
-		_show()
+		_redo.append(_snapshot())
+		_restore(_undo.pop_back())
 
 
 func redo() -> void:
 	if not held and not _redo.is_empty():
-		_undo.append(design.to_dictionary())
-		var view := design.horizontal
-		design = VesselDesign.from_dictionary(_redo.pop_back())
-		design.horizontal = view
-		_show()
+		_undo.append(_snapshot())
+		_restore(_redo.pop_back())
 
 
 ## An empty hall. Undo brings the old rocket back.
 func remember_all_and_clear() -> void:
-	drop()
+	put_back()
 	if not design.is_empty():
 		remember()
 	var view := design.horizontal
@@ -289,20 +313,20 @@ func can_redo() -> bool:
 
 ## A new part from the catalogue.
 func take_new(id: StringName) -> void:
-	drop()
+	put_back()
 	var fresh := VesselDesign.new()
 	fresh.add(id, -1, Transform3D.IDENTITY)
-	_before_pick = design.to_dictionary()
+	_before_pick = _snapshot()
 	_hold(fresh)
 
 
 ## A whole ship that will be docked. False: it has no free port.
 func take_payload(payload: VesselDesign) -> bool:
-	drop()
+	put_back()
 	var ship := payload.as_payload()
 	if ship == null:
 		return false
-	_before_pick = design.to_dictionary()
+	_before_pick = _snapshot()
 	_hold(ship)
 	return true
 
@@ -312,9 +336,17 @@ func pick(index: int) -> void:
 	if index == 0 and design.parts.size() > 1:
 		said.emit("Everything hangs on this part. Take the others off first.")
 		return
-	_before_pick = design.to_dictionary()
+	_before_pick = _snapshot()
 	var twins := design.get_twins(index)
 	var branch := design.copy_branch(index)
+	branch.own_stages = design.own_stages
+	var mount := design.parts[index]
+	var turn := 0.0
+	if mount.parent >= 0 and mount.point != &"" and mount.parent_point != &"":
+		var parent := design.parts[mount.parent]
+		var socket := parent.get_info().get_point_at(mount.parent_point, parent.stretch)
+		var neutral := VesselDesign.fit(parent.at, socket, mount.get_info().get_point_at(mount.point, mount.stretch))
+		turn = neutral.basis.x.signed_angle_to(mount.at.basis.x, (parent.at * socket).basis.y)
 	_wing_mounts.clear()
 	if not branch.parts[0].get_info().wing.is_empty():
 		for twin in twins:
@@ -325,24 +357,28 @@ func pick(index: int) -> void:
 	design.remove(twins)
 	design.update_stages()
 	_show()
-	_hold(branch, index if not branch.parts[0].get_info().wing.is_empty() else -1)
+	_hold(branch, index if not branch.parts[0].get_info().wing.is_empty() else -1, true)
+	_loose_basis = mount.at.basis
+	_turn = turn
+	_initial_turn = turn
 
 
 ## The same once more, without taking it off.
 func copy(index: int) -> void:
-	drop()
-	_before_pick = design.to_dictionary()
+	put_back()
+	_before_pick = _snapshot()
 	var twin := design.copy_branch(index)
 	twin.clear_people()
 	_hold(twin)
 
 
-func _hold(branch: VesselDesign, wing_index := -1) -> void:
+func _hold(branch: VesselDesign, wing_index := -1, moving := false) -> void:
+	_moving = moving
+	_loose_basis = Basis.IDENTITY
+	_initial_turn = 0.0
 	picked_wing = wing_index
 	if wing_index < 0:
 		_wing_mounts.clear()
-	for part in branch.parts:
-		part.stage = -1 if not design.own_stages else part.stage
 	_hangs = _offset
 	held = branch
 	_reflected = null
@@ -364,7 +400,7 @@ func resize_wing(dimensions: Dictionary) -> void:
 func apply_wing() -> void:
 	if held == null or picked_wing < 0:
 		return
-	var before := VesselDesign.from_dictionary(_before_pick)
+	var before := VesselDesign.from_dictionary(_before_pick.design)
 	var info := held.parts[0].get_info()
 	var edited := before.get_twins(picked_wing)
 	for index in edited:
@@ -387,24 +423,23 @@ func apply_wing() -> void:
 func drop() -> void:
 	if held == null:
 		return
-	var is_new := JSON.stringify(_before_pick) == JSON.stringify(design.to_dictionary())
 	held = null
 	_clear_ghosts()
-	if not is_new:
+	if _moving:
 		_remember(_before_pick)
 	hand_changed.emit()
 
 
 ## As if it had never been taken.
 func put_back() -> void:
+	_press = Vector2.INF
 	if person != "":
 		put_person(Vector2(-1000.0, -1000.0))
 	if held == null:
 		return
 	held = null
 	_clear_ghosts()
-	design = VesselDesign.from_dictionary(_before_pick)
-	_show()
+	_restore(_before_pick)
 	hand_changed.emit()
 
 
@@ -434,10 +469,105 @@ func place(keep := false) -> bool:
 	_clear_ghosts()
 	_show()
 	if keep:
-		_before_pick = design.to_dictionary()
+		_before_pick = _snapshot()
 		_hold(again)
 	hand_changed.emit()
 	return true
+
+
+# --- Workbench
+
+## Stored designs use the desk frame, not the moving origin of the active rocket.
+func read_bench(saved: Array) -> void:
+	bench.clear()
+	for entry in saved:
+		if not entry is Dictionary or not entry.has_all(["assembly", "in_hall", "turn", "symmetry", "mirror"]) or not entry.assembly is Dictionary:
+			continue
+		var assembly := VesselDesign.from_dictionary(entry.assembly)
+		if assembly != null and not assembly.is_empty() and int(entry.symmetry) in [1, 2, 3, 4, 6]:
+			bench.append(entry)
+	_show_bench()
+
+
+func _show_bench() -> void:
+	for old in _parked.get_children():
+		_parked.remove_child(old)
+		old.queue_free()
+	for slot in bench.size():
+		if not bench[slot].in_hall:
+			continue
+		var assembly := VesselDesign.from_dictionary(bench[slot].assembly)
+		var holder := Node3D.new()
+		_parked.add_child(holder)
+		var parts := assembly.build_parts(holder)
+		_add_pick_shapes(parts, slot)
+		for part in parts:
+			for mesh: MeshInstance3D in part.get_own("MeshInstance3D"):
+				mesh.material_overlay = _loose
+				mesh.transparency = 0.25
+	bench_changed.emit()
+
+
+## Use exactly the pose of the unsnapped ghost, including rotation around the joint.
+func _loose_pose(mouse: Vector2) -> Transform3D:
+	var orient := _shown.basis * _loose_basis * Basis(Vector3.UP, _turn - _initial_turn)
+	if mouse == Vector2.INF:
+		return Transform3D(orient, Vector3.ZERO)
+	var plane := Plane(-camera.global_basis.z, _shown.global_position)
+	var there: Variant = plane.intersects_ray(camera.project_ray_origin(mouse), camera.project_ray_normal(mouse))
+	var middle := to_local(there) if there != null else _shown.position
+	var info := held.parts[0].get_info()
+	if info.wing.is_empty():
+		middle -= orient.y * info.height * held.parts[0].stretch * 0.5
+	return Transform3D(orient, middle)
+
+
+## The panel can also store a section without putting it in the camera's way.
+func park(mouse := Vector2.INF) -> bool:
+	if not held:
+		return false
+	var assembly := held.duplicate()
+	assembly.clear_people() # Parked seats are not a crew reservation.
+	assembly.move(_loose_pose(mouse))
+	_remember(_before_pick)
+	bench.append({
+		"assembly": assembly.to_dictionary(), "in_hall": mouse != Vector2.INF,
+		"turn": _turn, "symmetry": symmetry, "mirror": mirror,
+	})
+	held = null
+	_press = Vector2.INF
+	_clear_ghosts()
+	_show_bench()
+	hand_changed.emit()
+	did.emit(&"put")
+	return true
+
+
+func take_parked(slot: int, as_copy := false) -> void:
+	if held or person != "" or slot < 0 or slot >= bench.size():
+		return
+	_before_pick = _snapshot()
+	var entry := bench[slot]
+	var assembly := VesselDesign.from_dictionary(entry.assembly)
+	var pose := assembly.parts[0].at
+	assembly.move(pose.affine_inverse())
+	if not as_copy:
+		bench.remove_at(slot)
+		_show_bench()
+	symmetry = int(entry.symmetry)
+	mirror = entry.mirror
+	_hold(assembly, -1, not as_copy)
+	_loose_basis = _shown.basis.inverse() * pose.basis
+	_turn = entry.turn
+	_initial_turn = _turn
+
+
+func delete_parked(slot: int) -> void:
+	if held or person != "" or slot < 0 or slot >= bench.size():
+		return
+	remember()
+	bench.remove_at(slot)
+	_show_bench()
 
 
 # --- People
@@ -458,7 +588,7 @@ func _check_people() -> void:
 
 ## From the list, or from his place in the rocket.
 func take_person(who: String) -> void:
-	drop()
+	put_back()
 	if design.find_person(who) >= 0:
 		remember()
 		design.unseat(who)
@@ -522,9 +652,24 @@ func release(at: Vector2) -> void:
 	if person != "" and _press != Vector2.INF and at.distance_to(_press) > 14.0:
 		put_person(at)
 	if held and _press != Vector2.INF and at.distance_to(_press) > 14.0:
-		find_targets(at)
-		place()
+		if over_bench.call(at):
+			park()
+		elif get_viewport().gui_get_hovered_control() == null:
+			_place_or_park(at)
 	_press = Vector2.INF
+
+
+func _place_or_park(at: Vector2, keep := false) -> void:
+	find_targets(at)
+	if not _targets.is_empty():
+		place(keep)
+	elif not _problem.is_empty():
+		said.emit(_problem)
+		did.emit(&"no")
+	elif ray(at, LAYER | BENCH_LAYER).is_empty():
+		park(at)
+	else:
+		said.emit("No matching attachment here. Click clear space to park, or right-click to cancel.")
 
 
 func press_at(at: Vector2) -> void:
@@ -740,9 +885,9 @@ func get_problem() -> String:
 	return _problem
 
 
-func ray(mouse: Vector2) -> Dictionary:
+func ray(mouse: Vector2, layer := LAYER) -> Dictionary:
 	var from := camera.project_ray_origin(mouse)
-	var query := PhysicsRayQueryParameters3D.create(from, from + camera.project_ray_normal(mouse) * 100.0, LAYER)
+	var query := PhysicsRayQueryParameters3D.create(from, from + camera.project_ray_normal(mouse) * 100.0, layer)
 	return get_world_3d().direct_space_state.intersect_ray(query)
 
 
@@ -838,14 +983,7 @@ func _show_ghosts(mouse: Vector2, editing := false) -> void:
 	var look := _loose if editing or places.is_empty() else (_good if _problem == "" else _bad)
 	for k in count:
 		if places.is_empty():
-			# Hangs on the mouse, in the plane of the rocket.
-			var plane := Plane(-camera.global_basis.z, _shown.global_position)
-			var there: Variant = plane.intersects_ray(camera.project_ray_origin(mouse), camera.project_ray_normal(mouse))
-			if there == null:
-				there = _shown.global_position
-			var first_info := held.parts[0].get_info()
-			var offset := Vector3.UP * first_info.height * 0.5 if first_info.wing.is_empty() else Vector3.ZERO
-			_ghosts[k].global_transform = Transform3D(_shown.global_basis, there - _shown.global_basis * offset)
+			_ghosts[k].global_transform = global_transform * _loose_pose(mouse)
 		else:
 			_ghosts[k].global_transform = _shown.global_transform * (places[k]["at"] as Transform3D)
 		var first := true
@@ -857,7 +995,7 @@ func _show_ghosts(mouse: Vector2, editing := false) -> void:
 						info = info.on_mount(places[k]["at"])
 					if part.settings != info.wing:
 						part.configure(info.wing)
-				part.stretch = places[k]["stretch"] if not places.is_empty() else 1.0
+				part.stretch = places[k]["stretch"] if not places.is_empty() else held.parts[0].stretch
 				first = false
 			for model: MeshInstance3D in part.get_own("MeshInstance3D"):
 				model.material_overlay = look
@@ -1006,6 +1144,11 @@ func finish_drag(accept: bool) -> void:
 
 ## Keep the release even when the pointer moves over the catalogue during the drag.
 func _input(event: InputEvent) -> void:
+	# GUI controls can swallow the release of a drag begun in the hall.
+	if is_active and held and _press != Vector2.INF and event.is_action_released(&"place_part"):
+		var mouse: Vector2 = get_mouse.call()
+		if over_bench.call(mouse) and mouse.distance_to(_press) > 14.0:
+			park()
 	if not is_active or _drag.is_empty():
 		return
 	if event is InputEventMouseMotion:
@@ -1051,15 +1194,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif person != "":
 			put_person(at)
 		elif held == null and not seat.is_empty() and seat["who"] != "":
-			press_at(at)
 			take_person(seat["who"])
+			press_at(at)
 		elif held:
-			find_targets(at)
-			if not place(Input.is_key_pressed(KEY_CTRL)) and _targets.is_empty() and _problem.is_empty():
-				said.emit("Move it to a green ball: a free docking port." if held.parts.size() > 1 and held.parts[0].get_info().is_port else "Move it to a green ball." if not held.parts[0].get_info().goes_on_walls else "Move it onto the wall of a tank.")
+			_place_or_park(at, Input.is_key_pressed(KEY_CTRL))
 		elif hovered >= 0:
 			press_at(at)
 			pick(hovered)
+		elif not bench.is_empty():
+			var hit := ray(at, BENCH_LAYER)
+			if not hit.is_empty():
+				press_at(at)
+				take_parked(hit.collider.get_meta(&"part"))
 	elif event.is_action_released(&"place_part"):
 		release(get_mouse.call())
 	elif event.is_action_pressed(&"copy_part") and hovered >= 0:

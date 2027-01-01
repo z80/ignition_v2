@@ -139,7 +139,7 @@ func open(design: VesselDesign, who := "", world: IgnWorldView = null) -> void:
 
 func close() -> void:
 	desk.finish_drag(false)
-	desk.drop()
+	desk.put_back()
 	desk.is_active = false
 	desk.hide()
 	camera.is_active = false

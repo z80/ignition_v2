@@ -23,6 +23,9 @@ var thumbnails := Thumbnails.new()
 var _category := 0
 var _tabs: Array[Button] = []
 var _shelf: GridContainer
+var _bench: ScrollContainer
+var _bench_rows: VBoxContainer
+var _bench_dirty := true
 var _cards: Dictionary[StringName, TextureRect] = {}
 var _about: RichTextLabel
 var _wing: VBoxContainer
@@ -81,6 +84,8 @@ func _ready() -> void:
 		_preview_mach = 0.0
 		_preview_km = 0.0
 		_refresh_stages())
+	desk.over_bench = _over_bench
+	desk.bench_changed.connect(_bench_changed)
 	desk.hand_changed.connect(_refresh_bar)
 	desk.hand_changed.connect(_show_wing)
 	desk.crew_changed.connect(_refresh_crew)
@@ -142,6 +147,12 @@ func _make_shelf() -> void:
 		tab.toggle_mode = true
 		tab.custom_minimum_size = Vector2(90, 30)
 		_tabs.append(tab)
+	var toggle := _button(tabs, "Bench (0)", _toggle_bench, "Workbench: click to expand or collapse. Drop a section here to put it aside.")
+	toggle.toggle_mode = true
+	toggle.add_theme_font_size_override("font_size", 14)
+	_buttons[&"bench"] = toggle
+	_buttons[&"park"] = _button(tabs, "Park", desk.park, "Store the held assembly on the workbench, out of sight of the camera.")
+	_buttons[&"park"].disabled = true
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -152,6 +163,14 @@ func _make_shelf() -> void:
 	_shelf.add_theme_constant_override("h_separation", 8)
 	_shelf.add_theme_constant_override("v_separation", 8)
 	scroll.add_child(_shelf)
+	_bench = ScrollContainer.new()
+	_bench.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_bench.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(_bench)
+	_bench_rows = VBoxContainer.new()
+	_bench_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bench.add_child(_bench_rows)
+	_bench.hide()
 	_about = RichTextLabel.new()
 	_about.bbcode_enabled = true
 	_about.fit_content = false
@@ -166,7 +185,84 @@ func _make_shelf() -> void:
 	_show_category(0)
 
 
+# --- Workbench
+
+func _over_bench(at: Vector2) -> bool:
+	if not is_visible_in_tree() or _files.visible:
+		return false
+	for control: Control in [_bench, _buttons[&"bench"], _buttons[&"park"]]:
+		if control.visible and Rect2(Vector2.ZERO, control.size).has_point(control.get_global_transform_with_canvas().affine_inverse() * at):
+			return true
+	return false
+
+
+func _toggle_bench() -> void:
+	_bench.visible = not _bench.visible
+	_shelf.get_parent().visible = not _bench.visible
+	_buttons[&"bench"].set_pressed_no_signal(_bench.visible)
+	for k in _tabs.size():
+		_tabs[k].set_pressed_no_signal(not _bench.visible and k == _category)
+	if _bench.visible:
+		_refresh_bench()
+		_refresh_bar()
+		_about.text = "[b]Workbench[/b]\nParked sections stay here when you leave. They do not fly.\n\nPick one up to move or attach it. Right-click in the hall to put it back."
+	else:
+		_show_category(_category)
+
+
+func _bench_changed() -> void:
+	_bench_dirty = true
+	_buttons[&"bench"].text = "Bench (%d)" % desk.bench.size()
+	_refresh_bench()
+	_refresh_bar()
+
+
+func _refresh_bench() -> void:
+	if not _bench.visible or not _bench_dirty:
+		return
+	_bench_dirty = false
+	for old in _bench_rows.get_children():
+		_bench_rows.remove_child(old)
+		old.queue_free()
+	_label(_bench_rows, "Workbench", 18, ORANGE)
+	var help := _label(_bench_rows, "Click clear space to park in the hall. Drop here or press Park to keep the view clear.", 14, DIM)
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for slot in desk.bench.size():
+		var entry := desk.bench[slot]
+		var assembly := VesselDesign.from_dictionary(entry.assembly)
+		var row := HBoxContainer.new()
+		_bench_rows.add_child(row)
+		var take := _button(row, "", desk.take_parked.bind(slot), "Pick up this assembly")
+		take.custom_minimum_size = Vector2(80, 82)
+		var picture := TextureRect.new()
+		picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		take.add_child(picture)
+		picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 4)
+		thumbnails.photograph(assembly, picture)
+		var details := VBoxContainer.new()
+		details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(details)
+		var title := _label(details, assembly.parts[0].get_info().title, 15)
+		title.tooltip_text = title.text
+		title.mouse_filter = Control.MOUSE_FILTER_PASS
+		title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		var count := assembly.parts.size()
+		var location := "In hall" if entry.in_hall else "Stored"
+		_label(details, "%d %s · %s" % [count, "part" if count == 1 else "parts", location], 13, DIM)
+		var actions := HBoxContainer.new()
+		details.add_child(actions)
+		for button: Button in [take, _button(actions, "Take", desk.take_parked.bind(slot)),
+				_button(actions, "Copy", desk.take_parked.bind(slot, true)), _button(actions, "Delete", desk.delete_parked.bind(slot))]:
+			button.add_theme_font_size_override("font_size", 13)
+			button.disabled = desk.held != null or desk.person != ""
+
+
 func _show_category(category: int) -> void:
+	_bench.hide()
+	_shelf.get_parent().show()
+	_buttons[&"bench"].set_pressed_no_signal(false)
 	_category = category
 	for k in _tabs.size():
 		_tabs[k].set_pressed_no_signal(k == category)
@@ -195,7 +291,7 @@ func _show_people() -> void:
 func _refresh_crew() -> void:
 	if desk.person != "":
 		return
-	if _category == PEOPLE:
+	if _category == PEOPLE and not _bench.visible:
 		_show_category(PEOPLE)
 	_refresh_goals()
 	_refresh_bar()
@@ -245,7 +341,7 @@ func _on_picture(id: StringName, picture: Texture2D) -> void:
 
 func _describe(info: PartInfo) -> void:
 	if info == null:
-		_about.text = "[color=#b8c4d6]Click a part, then click where it belongs. Green balls show where it fits.\n\nClick a part of the vehicle to take it off again, with everything below it.[/color]"
+		_about.text = "[color=#b8c4d6]Click a part, then click where it belongs. Green balls show where it fits.\n\nClick a part to take off its whole section. Click clear space to park it in the hall, or use Park to store it on the workbench.[/color]"
 		return
 	var lines := ["[b]%s[/b]" % info.title, "[color=#b8c4d6]%s[/color]" % info.description, ""]
 	var mass := "%d kg" % roundi(info.dry_mass)
@@ -620,7 +716,7 @@ func refresh() -> void:
 	_totals.text = "%d parts    %.1f t    price %d" % [desk.design.parts.size(), facts.mass / 1000.0, roundi(facts.price)]
 	if facts.core.has_jets():
 		_totals.text += "\nCold gas for %.0f m/s" % facts.core.get_gas_speed()
-	if _category == PEOPLE and desk.person == "":
+	if _category == PEOPLE and desk.person == "" and not _bench.visible:
 		_show_category(PEOPLE)
 	_refresh_bar()
 
@@ -899,6 +995,16 @@ func _refresh_camera_help() -> void:
 
 
 func _refresh_bar() -> void:
+	_buttons[&"park"].disabled = desk.held == null
+	if _bench.visible:
+		for button: Button in _bench_rows.find_children("*", "Button", true, false):
+			button.disabled = desk.held != null or desk.person != ""
+	_name.editable = desk.held == null
+	_goal.disabled = desk.held != null
+	_plan.disabled = desk.held != null
+	_buttons[&"usual"].disabled = desk.held != null
+	for button: Button in _stages.find_children("*", "Button", true, false):
+		button.disabled = desk.held != null
 	if _tunnel.visible != _show_tunnel():
 		_reset_tunnel()
 	_buttons[&"undo"].disabled = not desk.can_undo()
@@ -948,7 +1054,7 @@ func _process(delta: float) -> void:
 	if desk.held and desk.get_problem() != "":
 		_advice.text = desk.get_problem()
 		_said = 0.3
-	if desk.hovered >= 0 and not desk.held:
+	if desk.hovered >= 0 and not desk.held and not _bench.visible:
 		_describe(desk.design.parts[desk.hovered].get_info())
 
 

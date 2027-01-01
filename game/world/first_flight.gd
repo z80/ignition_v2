@@ -455,6 +455,7 @@ func _empty_world() -> void:
 	_foot_destination = null
 	if hangar.is_open():
 		hangar.close()
+	hangar.desk.read_bench([])
 	if player.is_active():
 		player.leave()
 	pilot.active = false
@@ -1158,7 +1159,7 @@ func enter_hangar() -> void:
 	_leave()
 	is_playing = true
 	_go_to_pad()
-	hangar.open(drawing if drawing else design, agency.get_free(_person), world)
+	hangar.open((drawing if drawing else design).duplicate(), agency.get_free(_person), world)
 
 
 ## On foot again. What was built stays on the desk, and the rocket on the pad is still the old one.
@@ -1203,6 +1204,7 @@ func _wait_for_sun(sun: Vector2) -> void:
 
 func _keep_drawing() -> void:
 	if hangar.is_open():
+		hangar.desk.put_back()
 		drawing = hangar.desk.design.duplicate()
 
 
@@ -1782,9 +1784,15 @@ func _write() -> Dictionary:
 		for saved: Dictionary in out["vessels"]:
 			if saved["id"] == vessel.id:
 				saved["pilot"] = pilot.write()
-	var on_desk := hangar.desk.design if hangar.is_open() else drawing
-	if on_desk:
-		out["drawing"] = on_desk.to_dictionary()
+	var parked := hangar.desk.bench
+	if hangar.is_open():
+		var workspace := hangar.desk.workspace()
+		out["drawing"] = workspace.design
+		parked = workspace.bench
+	elif drawing:
+		out["drawing"] = drawing.to_dictionary()
+	if not parked.is_empty():
+		out["workbench"] = parked.duplicate()
 	if player.is_active():
 		out["player"] = _get_foot_place()
 	if not _before_launch.is_empty():
@@ -1807,6 +1815,8 @@ func _read(data: Dictionary) -> void:
 	world.time_warp = 1.0
 	world.time_days = data["time_days"]
 	world.set_changes(data.get("changes", {}))
+	if data.get("workbench") is Array:
+		hangar.desk.read_bench(data.workbench)
 	drawing = VesselDesign.from_dictionary(data["drawing"]) if data.has("drawing") else null
 	var saved_design := VesselDesign.from_dictionary(data["design"])
 	if saved_design:

@@ -737,6 +737,51 @@ func test_saves_in_orbit_with_a_plan() -> void:
 	Saves.delete("check")
 
 
+func test_workbench_game_save_and_launch() -> void:
+	_click("New game")
+	scene.enter_hangar()
+	var hall: Hangar = scene.hangar
+	var desk := hall.desk
+	var old_save: Dictionary = scene._write()
+	var count := desk.design.parts.size()
+	var complete_mass := hall.screen.facts.mass
+	var split := desk.design.parts.find_custom(func(p: VesselDesign.Part) -> bool: return p.id == &"tank_large")
+	var part := desk.design.parts[split]
+	var parent := part.parent
+	desk.pick(split)
+	check_equal(scene._write().drawing.parts.size(), count, "save during a pickup keeps the complete design")
+	desk.park()
+	var upper := desk.design.parts.size()
+	hall.screen.leave.emit()
+	scene.enter_hangar()
+	check_equal(desk.bench.size(), 1, "parked while walking outside")
+	desk.take_parked(0)
+	_save_and_load()
+	check_equal(desk.bench.size(), 1, "a save during retrieval restores the bench")
+	check_equal(desk.design.parts.size(), upper, "only the upper stage is active")
+	desk.take_parked(0)
+	check_equal(desk.held.parts.size(), count - upper, "all the lower parts survived JSON")
+	var above := desk.design.parts[parent].get_info()
+	var info := desk.held.parts[0].get_info()
+	var target := desk._make_target(parent, above.get_point(part.parent_point), info, info.get_point(part.point))
+	desk._targets = [target]
+	desk._problem = desk._find_problem()
+	check(desk.place(), "reattach at the original socket after loading")
+	check_near(hall.screen.facts.mass, complete_mass, 0.01, "all the mass is back")
+	desk.undo()
+	check_equal(desk.bench.size(), 1, "undo after reload puts it back on the bench")
+	desk.take_parked(0)
+	hall.screen.leave.emit()
+	scene.enter_hangar()
+	check_equal(desk.bench.size(), 1, "leaving with a section in hand puts it back")
+	hall._on_launch()
+	check_equal(scene.design.parts.size(), upper, "the parked stage is not launched")
+	check_equal(vessel.core.get_part_names().size(), upper, "only the active parts fly")
+	check_equal(scene._write().workbench.size(), 1, "bench remains in the game during flight")
+	scene._read(old_save)
+	check(desk.bench.is_empty(), "an older save starts with a clean workbench")
+
+
 func test_saves_in_the_hangar() -> void:
 	_click("New game")
 	scene.enter_hangar()
