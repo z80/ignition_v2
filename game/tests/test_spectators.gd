@@ -603,6 +603,35 @@ func test_long_hair() -> void:
 	check(ends.min() > 0.12 and ends.min() < 0.24, "the longest at the lower leg: %.2f m" % ends.min())
 
 
+func test_half_up_hair() -> void:
+	for style: String in ["half_straight", "half_waves"]:
+		var model := Figure.make("Lin", false, false, false, style)
+		tree.root.add_child(model)
+		var rig: Skeleton3D = model.find_child("Skeleton3D")
+		var hair: SpringBoneSimulator3D = rig.find_child("Hair", true, false)
+		check_equal(hair.setting_count, 2, style + ": independent layers")
+		var player := Figure.get_player(model)
+		for i in 2:
+			var root := "hair0" if i == 0 else "half0"
+			check_equal(hair.get_root_bone_name(i), root, style + ": correct root")
+			check_equal(rig.get_bone_parent(rig.find_bone(root)), rig.find_bone("head"), style + ": tied to head")
+		var back := rig.find_bone(hair.get_end_bone_name(0))
+		var upper := rig.find_bone(hair.get_end_bone_name(1))
+		for motion in [&"idle", &"walk", &"run", &"look_up", &"wave", &"fall"]:
+			player.play(motion, 0.0)
+			player.seek(player.current_animation_length * 0.25, true)
+			var local := rig.get_bone_global_pose(rig.find_bone("chest")).affine_inverse()
+			var lower_tip := local * rig.get_bone_global_pose(back).origin
+			var upper_tip := local * rig.get_bone_global_pose(upper).origin
+			check(upper_tip.y > lower_tip.y, style + ": shorter top layer in " + motion)
+			if motion == &"run" or motion == &"look_up":
+				check(upper_tip.z < -0.2 and lower_tip.z < -0.1, style + ": behind torso in " + motion)
+		model.free()
+		var suited := Figure.make("Lin", true, false, false, style)
+		check(suited.find_child("Hair", true, false) == null, style + ": helmet bob")
+		suited.free()
+
+
 func test_shoulder_hair() -> void:
 	for style: String in ["drape_straight", "drape_waves"]:
 		var model := Figure.make("Lin", false, false, false, style)

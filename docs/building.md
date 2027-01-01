@@ -26,7 +26,7 @@ Open the folder `game` in Godot. F5 starts the game with its main menu, F6 the o
 | `vessels/sparrow.tscn`, `heron`, `swift`, `albatross`, `wren`, `stork`, `robin` | The ready-made rockets, to look at and to change. Their parts are in `parts` |
 | `hangar/hangar.tscn` | The hall in which rockets are built |
 | `world/first_planet.tscn` | The home planet in real scale, from the beach to far away |
-| `world/residents/parade.tscn` | The 90 regular outfits plus Olga’s twin ponytails, Ada’s twin and side braids, and Lin’s straight and wavy styles over one or both shoulders, walking on one plaza without loading a mission |
+| `world/residents/parade.tscn` | The 90 regular outfits plus Olga’s twin ponytails, Ada’s twin and side braids, and Lin’s shoulder and half-up styles, walking on one plaza without loading a mission |
 | `world/system_map.tscn` | Map of the small Solar System |
 
 | Command | Effect |

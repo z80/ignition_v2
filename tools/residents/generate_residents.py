@@ -281,6 +281,24 @@ def straight_fall(p, path, drape=None, sweep=0):
     return smax(section, np.maximum(tip - y, y - 1.265), k=.012)
 
 
+# The tied layer arches away from the crown and falls over the loose back.
+HALF_UP_PATH = [(0, 1.365, -.230), (0, 1.337, -.355), (0, 1.226, -.412),
+                (0, 1.104, -.413), (0, .980, -.397), (0, .858, -.370),
+                (0, .736, -.350), (0, .614, -.365)]
+
+
+def half_up_section(p, waves):
+    x, y, z = np.moveaxis(p, -1, 0)
+    t = np.clip((1.29 - y)/.68, 0, 1)
+    centre = .016*t*np.sin(17*y) if waves else 0
+    # Slightly flattened across the back, with shallow longitudinal grooves.
+    q = np.stack([x - centre, y, z + .22*(z + .39)*t*(1 - t)], axis=-1)
+    radii = [.042, .067, .082, .091, .082, .068, .048, .011]
+    d = smin(*[cap(q, a, b, radii[i], radii[i+1])
+               for i, (a, b) in enumerate(zip(HALF_UP_PATH, HALF_UP_PATH[1:]))], k=.019)
+    return d + .003*np.sin(143*(x - centre) + 3*t)*np.sin(t*np.pi)
+
+
 # The lower part of each shoulder section hangs freely from the chest.
 SHOULDER_TIPS = [(.126, .852, .145), (.112, .731, .152),
                  (.113, .610, .145), (.119, .489, .170),
@@ -544,6 +562,12 @@ class Person:
                 for i, bone in enumerate(chain):
                     self.bones[bone] = ('chest' if i == 0 else chain[i-1], route[i], route[i+1])
                 self.shoulder_bones.append(chain)
+        if path and o.get('half_up'):
+            self.upper_hair = []
+            for i, (a, b) in enumerate(zip(HALF_UP_PATH, HALF_UP_PATH[1:])):
+                bone = f'half{i}'
+                self.bones[bone] = ('head' if i == 0 else self.upper_hair[-1], a, b)
+                self.upper_hair.append(bone)
         if o.get('animal'):
             self.animal = ANIMAL_SHAPES[o['animal']]
             sx, sy, sz = self.animal['scale']
@@ -747,6 +771,8 @@ class Person:
         style = o["style"]
         braid_side = o.get('braid_side') if style == 'braid' else None
         sweep = o.get('sweep', 0) if style == 'waist' else 0
+        half_up = o.get('half_up') if style == 'waist' else None
+        loose = half_up or o.get('drape')
         rnd = np.random.default_rng(o.get("seed", 1))
         bun_y = hc + .264  # Leave room between the bun and the curved glass.
         def front_locks(p):
@@ -754,11 +780,16 @@ class Person:
             q = p.copy()
             q[..., 0] = -braid_side*q[..., 0] if braid_side else np.abs(q[..., 0])
             tied = style in ("braid", "ponytail")
-            wave = .016 if style in ("waves", "mane") else 0
+            wave = .016 if style in ("waves", "mane") or half_up == 'waves' else 0
             points = [(.182, 1.310, .088), (.205, 1.215, .077), (.195, 1.105, .089),
                       (.167 + wave, 1.003, .093), (.140, .924, .097), (.116 - wave, .854, .119),
                       (.098 + wave, .775, .130), (.099, .703, .116), (.080 - wave, .632, .091)]
             radii = [.025, .032, .035, .038, .031, .034, .028, .019, .006]
+            if half_up:
+                points[5] = (.125 - wave, .865, .138)
+                radii[5] = .006
+                return smin(*[cap(q, points[i], points[i+1], radii[i]*.76, radii[i+1]*.76)
+                              for i in range(5)], k=.018)
             if tied:
                 radii = [r*.65 for r in radii]
                 points[7] = (.078, .720, .120) if style == "braid" else (.116, .755, .135)
@@ -945,9 +976,13 @@ class Person:
                 else:
                     for x in np.linspace(-.13, .13, 6):
                         d = smin(d, cap(p, (x*.7, hc + .215, .09), (x, hc + .125 - abs(x)*.12, .200 - x*x*2.2), .034, .020), k=.012)
-                d = smin(d, straight_fall(p, self.hair, o.get('drape'), sweep), k=.036)
+                d = smin(d, straight_fall(p, self.hair, loose, sweep), k=.036)
                 for s in (1, -1):
                     d = smin(d, cap(p, (s*.205, 1.265, -.02), (s*.206, 1.145, .041), .040, .036), k=.02)
+                    if half_up:
+                        gather = [(s*.205, 1.231, .013), (s*.201, 1.260, -.089),
+                                  (s*.136, 1.314, -.173), HALF_UP_PATH[0]]
+                        d = smin(d, tube(p, gather, .043), k=.026)
                 return d
             if style == "waves":
                 # A big mane that gets wider downwards.
@@ -1019,7 +1054,7 @@ class Person:
                 if front_braids or o.get('drape'):
                     return hair_fn(p)
                 return smin(hair_fn(p), front_locks(p), k=.018)
-            colour = straight_colour(hair, self.hair, o.get('drape'), sweep) if style == 'waist' else hair
+            colour = straight_colour(hair, self.hair, loose, sweep) if style == 'waist' else hair
             if strands:
                 colour = braid_colour
             weigh = weigh_ponytail if style == 'ponytail' or twin_braids else self.weigh_hair
@@ -1031,6 +1066,39 @@ class Person:
                 bones += self.other_hair
             front_limit = .41 if braid_side or o.get('twins') == 'front_braids_long' else .30
             self.add(long_hair, (-span, lowest, -.56), (span, hc + .37, front_limit), .0095, colour, bones, .6, weigh)
+            if half_up:
+                def upper_weights(v):
+                    # The short arch starts almost horizontally. Keep the tie on the head.
+                    heights = np.array(HALF_UP_PATH)[:, 1]
+                    centres = (heights[1:] + heights[:-1])*.5
+                    at = np.interp(-v[:, 1], -centres, np.arange(len(centres)))
+                    weights = np.maximum(1 - np.abs(at[:, None] - np.arange(len(centres))), 0)
+                    free = np.clip((-v[:, 2] - .232)/.062, 0, 1)
+                    return np.column_stack((1 - free, weights*free[:, None]))
+
+                self.add(lambda p: half_up_section(p, half_up == 'waves'),
+                         (-.14, .56, -.55), (.14, 1.46, -.15), .007, hair*1.14,
+                         ['head'] + self.upper_hair, .55, upper_weights)
+
+                def band(p):
+                    x, y, z = np.moveaxis(p - V(*HALF_UP_PATH[0]), -1, 0)
+                    return np.hypot(np.hypot(x, y) - .053, z + .023) - .016
+
+                self.add(band, (-.09, 1.28, -.30), (.09, 1.46, -.20), .0055,
+                         srgb(o['accent']), ['head'], .4)
+                if o.get('ribbon'):
+                    def bow(p):
+                        q = p.copy()
+                        q[..., 0] = np.abs(q[..., 0])
+                        loop = cap(q, (.012, 1.382, -.394), (.100, 1.402, -.372), .021, .045)
+                        tail = cap(q, (.029, 1.367, -.390), (.128, 1.245, -.388), .025, .015)
+                        return smin(loop, tail, k=.012)
+
+                    self.add(bow, (-.17, 1.20, -.47), (.17, 1.47, -.30), .005,
+                             srgb(o['accent']), ['head'], .5)
+                    self.add(lambda p: ell(p, (0, 1.38, -.401), (.032, .033, .030)),
+                             (-.05, 1.33, -.46), (.05, 1.43, -.34), .005,
+                             srgb(o['frame']), ['head'], .45)
             if o.get('drape'):
                 anchors = ['head'] + self.shoulder_bones[0] + ['chest']
                 if not sweep:
@@ -2127,7 +2195,7 @@ def walk(phase, style):
     return pose, (0, .012*np.cos(4*np.pi*phase + .4), 0)
 
 
-def run(phase, style, drape=False, braid_side=None, long_braid=False):
+def run(phase, style, drape=False, braid_side=None, long_braid=False, half_up=False):
     """One running cycle: long steps, bent arms, both feet off the ground twice."""
     s = np.sin(2*np.pi*phase)
     knee = lambda p: 16 + 78*np.clip(np.sin(2*np.pi*p + 1.0), 0, 1)**1.3
@@ -2140,11 +2208,14 @@ def run(phase, style, drape=False, braid_side=None, long_braid=False):
         "upperarmL": [(X, 46*s), (Z, -24)], "upperarmR": [(X, -46*s), (Z, 24)],
         "forearmL": [(X, -78), (Z, -6)], "forearmR": [(X, -78), (Z, 6)],
     }
-    if drape:
+    if drape or half_up:
         # Keep the broad back clear of the returning heels. The springs still
         # add secondary motion around these running-only target rotations.
         pose['hair0'] = [(X, 19)]
         pose['hair2'] = [(X, -5)]
+    if half_up:
+        pose['half0'] = [(X, 18)]
+    if drape:
         for side, sign in [('L', 1), ('R', -1)]:
             # Lead the rising knee slightly to allow for the springs' lag.
             rise = .5 + .5*sign*np.sin(2*np.pi*phase + .5)
@@ -2199,7 +2270,7 @@ def cheer(k):
     return pose, (0, .13*up - .035*bent, 0)
 
 
-def look_up(k, ponytail=False, twins=False, drape=False):
+def look_up(k, ponytail=False, twins=False, drape=False, half_up=False):
     """Follows a rocket with the eyes, one hand above them."""
     s = np.sin(2*np.pi*k)
     pitch = -24 - 2*s
@@ -2207,7 +2278,7 @@ def look_up(k, ponytail=False, twins=False, drape=False):
         **DOWN_R, "spine": [(X, -4)], "chest": [(X, -6 + s)], "head": [(X, pitch), (Y_, 4*s)],
         "upperarmL": [(X, -52), (Z, 34)], "forearmL": [(X, -30), (Z, 118)],
     }
-    if ponytail or twins == 'rear_braids' or drape:
+    if ponytail or twins == 'rear_braids' or drape or half_up:
         # The tie moves with the head, but the high-rooted tail should hang
         # relative to the chest instead of swinging forward through the hips.
         # The nape drops when looking up. Sweep the ankle-length pair farther
@@ -2216,6 +2287,8 @@ def look_up(k, ponytail=False, twins=False, drape=False):
         pose['hair0'] = [(X, lift)]
         if twins:
             pose['hairR0'] = [(X, lift)]
+        if half_up:
+            pose['half0'] = [(X, lift)]
     return pose, (0, .002*s, 0)
 
 
@@ -2578,12 +2651,12 @@ def animation_clips(look, style, vertices):
         "walk": (0.9, [walk(k / 16, style) for k in range(17)]),
         "idle": (3.0, [breathe(k / 12) for k in range(13)]),
         "run": (0.6, [run(k / 16, style, look.get('drape'), look.get('braid_side'),
-                         look.get('long_braid')) for k in range(17)]),
+                         look.get('long_braid'), look.get('half_up')) for k in range(17)]),
         "fall": (1.2, [fall(k / 8) for k in range(9)]),
         "wave": (1.6, [wave_(k / 16) for k in range(17)]),
         "cheer": (0.7, [cheer(k / 14) for k in range(15)]),
         "look_up": (3.0, [look_up(k / 12, look['style'] == 'ponytail', look.get('twins'),
-                                 look.get('drape')) for k in range(13)]),
+                                 look.get('drape'), look.get('half_up')) for k in range(13)]),
         "brace": (0.5, [brace(k / 8) for k in range(9)]),
         "tumble": (0.8, [tumble(k / 12) for k in range(13)]),
         "lie": (2.4, [lie(k / 12) for k in range(13)]),
@@ -2805,6 +2878,8 @@ def resident_tasks(folder):
                 tasks.append((dict(look, braid_side=sign, long_braid=True), style, '', 21000, long_file))
         if look['name'] == 'Lin':
             for cut in ('straight', 'waves'):
+                half = dict(look, half_up=cut, ribbon=cut == 'waves')
+                tasks.append((half, style, '', 21000, folder / f'lin_half_{cut}.glb'))
                 tasks.append((dict(look, drape=cut), style, '', 21000, folder / f'lin_drape_{cut}.glb'))
                 for side, sign in [('left', 1), ('right', -1)]:
                     file = folder / f'lin_sweep_{cut}_{side}.glb'

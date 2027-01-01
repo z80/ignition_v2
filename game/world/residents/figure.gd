@@ -32,6 +32,8 @@ const HAIR_PREVIEWS := {
 	"sweep_straight_right": {"who": "Lin", "title": "Side sweep · Straight right"},
 	"sweep_waves_left": {"who": "Lin", "title": "Side sweep · Waves left"},
 	"sweep_waves_right": {"who": "Lin", "title": "Side sweep · Waves right"},
+	"half_straight": {"who": "Lin", "title": "Half-up · Straight"},
+	"half_waves": {"who": "Lin", "title": "Half-up · Waves with ribbon"},
 }
 const FOX_ORIGINAL := {
 	"Pippa": "trimmed", "Sakura": "trimmed", "Rin": "trimmed", "Saki": "trimmed",
@@ -135,7 +137,7 @@ static func _let_hair_swing(skeleton: Skeleton3D, is_cold := false) -> void:
 	springs.name = "Hair"
 	# Rear hair and shoulder sections move independently on shared body colliders.
 	var chains: Array[String] = ["hair"]
-	for prefix: String in ["hairR", "lockL", "lockR"]:
+	for prefix: String in ["hairR", "lockL", "lockR", "half"]:
 		if skeleton.find_bone(prefix + "0") >= 0:
 			chains.append(prefix)
 	springs.setting_count = chains.size()
