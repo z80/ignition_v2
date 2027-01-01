@@ -285,17 +285,21 @@ def straight_fall(p, path, drape=None, sweep=0):
 HALF_UP_PATH = [(0, 1.365, -.230), (0, 1.337, -.355), (0, 1.226, -.412),
                 (0, 1.104, -.413), (0, .980, -.397), (0, .858, -.370),
                 (0, .736, -.350), (0, .614, -.365)]
+HALF_UP_LONG = HALF_UP_PATH + [(0, .508, -.372), (0, .402, -.367),
+                              (0, .295, -.354), (0, straight_landmarks()[1] + .011, -.348)]
 
 
-def half_up_section(p, waves):
+def half_up_section(p, waves, path):
     x, y, z = np.moveaxis(p, -1, 0)
-    t = np.clip((1.29 - y)/.68, 0, 1)
+    long = path is HALF_UP_LONG
+    t = np.clip((1.29 - y)/(1.29 - path[-1][1] if long else .68), 0, 1)
     centre = .016*t*np.sin(17*y) if waves else 0
     # Slightly flattened across the back, with shallow longitudinal grooves.
     q = np.stack([x - centre, y, z + .22*(z + .39)*t*(1 - t)], axis=-1)
-    radii = [.042, .067, .082, .091, .082, .068, .048, .011]
+    radii = [.042, .067, .082, .091, .082]
+    radii += [.077, .071, .065, .058, .048, .034, .011] if long else [.068, .048, .011]
     d = smin(*[cap(q, a, b, radii[i], radii[i+1])
-               for i, (a, b) in enumerate(zip(HALF_UP_PATH, HALF_UP_PATH[1:]))], k=.019)
+               for i, (a, b) in enumerate(zip(path, path[1:]))], k=.019)
     return d + .003*np.sin(143*(x - centre) + 3*t)*np.sin(t*np.pi)
 
 
@@ -563,8 +567,9 @@ class Person:
                     self.bones[bone] = ('chest' if i == 0 else chain[i-1], route[i], route[i+1])
                 self.shoulder_bones.append(chain)
         if path and o.get('half_up'):
+            self.upper_path = HALF_UP_LONG if o.get('long_half') else HALF_UP_PATH
             self.upper_hair = []
-            for i, (a, b) in enumerate(zip(HALF_UP_PATH, HALF_UP_PATH[1:])):
+            for i, (a, b) in enumerate(zip(self.upper_path, self.upper_path[1:])):
                 bone = f'half{i}'
                 self.bones[bone] = ('head' if i == 0 else self.upper_hair[-1], a, b)
                 self.upper_hair.append(bone)
@@ -1069,15 +1074,20 @@ class Person:
             if half_up:
                 def upper_weights(v):
                     # The short arch starts almost horizontally. Keep the tie on the head.
-                    heights = np.array(HALF_UP_PATH)[:, 1]
+                    heights = np.array(self.upper_path)[:, 1]
                     centres = (heights[1:] + heights[:-1])*.5
                     at = np.interp(-v[:, 1], -centres, np.arange(len(centres)))
                     weights = np.maximum(1 - np.abs(at[:, None] - np.arange(len(centres))), 0)
                     free = np.clip((-v[:, 2] - .232)/.062, 0, 1)
+                    if o.get('long_half'):
+                        # Only the arch can touch the tie. The inner curve farther
+                        # down the ponytail must not pick up any head influence.
+                        free = np.maximum(free, np.clip((1.33 - v[:, 1])/.10, 0, 1))
                     return np.column_stack((1 - free, weights*free[:, None]))
 
-                self.add(lambda p: half_up_section(p, half_up == 'waves'),
-                         (-.14, .56, -.55), (.14, 1.46, -.15), .007, hair*1.14,
+                upper_floor = lowest if o.get('long_half') else .56
+                self.add(lambda p: half_up_section(p, half_up == 'waves', self.upper_path),
+                         (-.14, upper_floor, -.55), (.14, 1.46, -.15), .007, hair*1.14,
                          ['head'] + self.upper_hair, .55, upper_weights)
 
                 def band(p):
@@ -2270,7 +2280,7 @@ def cheer(k):
     return pose, (0, .13*up - .035*bent, 0)
 
 
-def look_up(k, ponytail=False, twins=False, drape=False, half_up=False):
+def look_up(k, ponytail=False, twins=False, drape=False, half_up=False, long_half=False):
     """Follows a rocket with the eyes, one hand above them."""
     s = np.sin(2*np.pi*k)
     pitch = -24 - 2*s
@@ -2288,7 +2298,8 @@ def look_up(k, ponytail=False, twins=False, drape=False, half_up=False):
         if twins:
             pose['hairR0'] = [(X, lift)]
         if half_up:
-            pose['half0'] = [(X, lift)]
+            # The high tie drops as the head tilts. Lift the longer tail clear of the ground.
+            pose['half0'] = [(X, lift * (1.85 if long_half else 1.0))]
     return pose, (0, .002*s, 0)
 
 
@@ -2656,7 +2667,7 @@ def animation_clips(look, style, vertices):
         "wave": (1.6, [wave_(k / 16) for k in range(17)]),
         "cheer": (0.7, [cheer(k / 14) for k in range(15)]),
         "look_up": (3.0, [look_up(k / 12, look['style'] == 'ponytail', look.get('twins'),
-                                 look.get('drape'), look.get('half_up')) for k in range(13)]),
+                                 look.get('drape'), look.get('half_up'), look.get('long_half')) for k in range(13)]),
         "brace": (0.5, [brace(k / 8) for k in range(9)]),
         "tumble": (0.8, [tumble(k / 12) for k in range(13)]),
         "lie": (2.4, [lie(k / 12) for k in range(13)]),
@@ -2880,6 +2891,8 @@ def resident_tasks(folder):
             for cut in ('straight', 'waves'):
                 half = dict(look, half_up=cut, ribbon=cut == 'waves')
                 tasks.append((half, style, '', 21000, folder / f'lin_half_{cut}.glb'))
+                if cut == 'waves':
+                    tasks.append((dict(half, long_half=True), style, '', 21000, folder / 'lin_half_waves_long.glb'))
                 tasks.append((dict(look, drape=cut), style, '', 21000, folder / f'lin_drape_{cut}.glb'))
                 for side, sign in [('left', 1), ('right', -1)]:
                     file = folder / f'lin_sweep_{cut}_{side}.glb'

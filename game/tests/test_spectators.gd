@@ -604,7 +604,7 @@ func test_long_hair() -> void:
 
 
 func test_half_up_hair() -> void:
-	for style: String in ["half_straight", "half_waves"]:
+	for style: String in ["half_straight", "half_waves", "half_waves_long"]:
 		var model := Figure.make("Lin", false, false, false, style)
 		tree.root.add_child(model)
 		var rig: Skeleton3D = model.find_child("Skeleton3D")
@@ -617,13 +617,21 @@ func test_half_up_hair() -> void:
 			check_equal(rig.get_bone_parent(rig.find_bone(root)), rig.find_bone("head"), style + ": tied to head")
 		var back := rig.find_bone(hair.get_end_bone_name(0))
 		var upper := rig.find_bone(hair.get_end_bone_name(1))
+		if style == "half_waves_long":
+			var heights := []
+			for joint in [back, upper]:
+				var end := rig.get_bone_global_rest(joint).origin
+				var previous := rig.get_bone_global_rest(rig.get_bone_parent(joint)).origin
+				heights.append(2 * end.y - previous.y)
+			check_near(heights[1], heights[0], 0.015, "upper and loose ends match at mid-calf")
 		for motion in [&"idle", &"walk", &"run", &"look_up", &"wave", &"fall"]:
 			player.play(motion, 0.0)
 			player.seek(player.current_animation_length * 0.25, true)
 			var local := rig.get_bone_global_pose(rig.find_bone("chest")).affine_inverse()
 			var lower_tip := local * rig.get_bone_global_pose(back).origin
 			var upper_tip := local * rig.get_bone_global_pose(upper).origin
-			check(upper_tip.y > lower_tip.y, style + ": shorter top layer in " + motion)
+			if style != "half_waves_long":
+				check(upper_tip.y > lower_tip.y, style + ": shorter top layer in " + motion)
 			if motion == &"run" or motion == &"look_up":
 				check(upper_tip.z < -0.2 and lower_tip.z < -0.1, style + ": behind torso in " + motion)
 		model.free()

@@ -34,6 +34,7 @@ const HAIR_PREVIEWS := {
 	"sweep_waves_right": {"who": "Lin", "title": "Side sweep · Waves right"},
 	"half_straight": {"who": "Lin", "title": "Half-up · Straight"},
 	"half_waves": {"who": "Lin", "title": "Half-up · Waves with ribbon"},
+	"half_waves_long": {"who": "Lin", "title": "Half-up · Long ponytail with ribbon"},
 }
 const FOX_ORIGINAL := {
 	"Pippa": "trimmed", "Sakura": "trimmed", "Rin": "trimmed", "Saki": "trimmed",
@@ -154,6 +155,11 @@ static func _let_hair_swing(skeleton: Skeleton3D, is_cold := false) -> void:
 		springs.set_end_bone_length(i, 0.12)
 		springs.set_stiffness(i, 6.0 if front else 3.6)
 		springs.set_drag(i, 0.60 if front else 0.42)
+		# The extra links of the full-length upper layer amplify each stride.
+		# Keep the ends from curling forward through the loose back.
+		if prefix == "half" and end_index > 6:
+			springs.set_stiffness(i, 12.0)
+			springs.set_drag(i, 0.65)
 		springs.set_radius(i, 0.03)
 		springs.set_gravity(i, 0.0) # Down is not the same direction everywhere.
 		springs.set_enable_all_child_collisions(i, true)
