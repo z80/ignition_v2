@@ -387,7 +387,16 @@ void IgnWorldView::rebuild() {
 					}
 					return material;
 				};
-				auto shape = std::make_shared<const ign::Terrain>(terrain->to_core(b.radius));
+				auto shape = b.surface ? b.surface : std::make_shared<const ign::Terrain>(terrain->to_core(b.radius));
+				if (shape->shape.enabled()) {
+					d.node->set_mesh(TerrainView::coarse_mesh(*shape));
+					d.material->set_shader(ResourceLoader::get_singleton()->load("res://addons/ignition/shaders/map_body.gdshader"));
+					d.material->set_shader_parameter("shaped", true);
+					d.material->set_shader_parameter("in_sky", true);
+					d.material->set_shader_parameter("smallest_radius", 0.9);
+					d.material->set_shader_parameter("ground_color", terrain->get_ground_color());
+					d.material->set_shader_parameter("rock_color", terrain->get_rock_color());
+				}
 				for (const Drawn &old : before) {
 					if (old.id == b.id && !old.dug.empty()) {
 						d.dug = old.dug;
@@ -414,6 +423,7 @@ void IgnWorldView::rebuild() {
 					d.ground_material->set_shader_parameter("sunlight", d.air.sunlight);
 					d.ground_material->set_shader_parameter("skylight", d.air.skylight);
 				}
+				d.ground_material->set_shader_parameter("shaped", shape->shape.enabled());
 				d.ground_material->set_shader_parameter("ground_color", terrain->get_ground_color());
 				d.ground_material->set_shader_parameter("dry_color", terrain->get_dry_color());
 				d.ground_material->set_shader_parameter("rock_color", terrain->get_rock_color());
@@ -1362,7 +1372,9 @@ void IgnWorldView::refresh() {
 		const ign::Vec3 to_sun_far = sun_here - center;
 		const ign::Vec3 to_sun = i == 0 ? ign::Vec3(0, 1, 0) : to_sun_far.normalized();
 		const double strength = strength_at(to_sun_far.length());
-		const Transform3D sphere(Basis().scaled(Vector3(1, 1, 1) * radius * 1.01), to_godot(center));
+		const bool shaped = d.terrain && d.terrain->get_terrain().shape.enabled();
+		const Basis rotation = shaped ? to_basis(from_fixed * core.orientation(i, time)) : Basis();
+		const Transform3D sphere(rotation.scaled(Vector3(1, 1, 1) * radius * (shaped ? 1.0 : 1.01)), to_godot(center));
 		d.node->set_transform(sphere);
 		if (d.sea) {
 			d.sea->set_transform(sphere);

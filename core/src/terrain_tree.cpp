@@ -48,7 +48,8 @@ bool TerrainTree::has_nothing(const Vec3 &center, double size) const {
 	if (size < 0.5 * terrain->radius && !terrain->has_overhangs(center, half_diagonal)) {
 		const double detail = 0.5 * size / TerrainMesh::cells;
 		if (!terrain->has_cliffs(center, half_diagonal)) {
-			return std::abs(terrain->value(terrain->collect(center, 0.0, detail), center)) > 2.0 * half_diagonal;
+			const double margin = terrain->shape.enabled() ? 3.0 : 2.0;
+			return std::abs(terrain->value(terrain->collect(center, 0.0, detail), center)) > margin * half_diagonal;
 		}
 		// Near a cliff the ground may be much closer than the value says: look at 27 smaller cubes.
 		const Terrain::Region region = terrain->collect(center, half_diagonal, detail);

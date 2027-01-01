@@ -213,7 +213,10 @@ func _wait_for_sun(elevation: float, morning: bool, day: float) -> void:
 
 func _describe() -> String:
 	var walks := walker and walker.is_active()
-	var height := world.get_height_of(walker.global_position) if walks else world.get_height_above_ground()
+	var height := world.get_height_above_ground()
+	if walks:
+		var at := walker.global_position
+		height = (at - world.get_ground(at)).dot(world.get_vertical(at))
 	var keys := "Enter fly   WASD walk   Shift run   Space jump%s   V view   mouse look" % (", hold for the jetpack" if walker.has_jetpack else "") if walks \
 		else "Enter walk   1-9 places   0 cave   WASD, Shift, Ctrl move   Alt faster   right mouse button look"
 	if not walks and _has_mars_views:

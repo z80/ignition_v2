@@ -9,6 +9,8 @@
 #include <thread>
 
 #include "ign/noise.hpp"
+#include "ign/propagator.hpp"
+#include "ign/surface.hpp"
 #include "ign/terrain_tree.hpp"
 
 using namespace ign;
@@ -92,6 +94,88 @@ TEST_CASE("the ground lies between the limits and value() agrees with ground()")
 		CHECK(h < t.highest());
 		CHECK(std::abs(t.value(d * (t.radius + h))) < 1e-6);
 		CHECK(t.value(d * (t.radius + h + 5.0)) > 0.0);
+	}
+}
+
+TEST_CASE("an optional moon shape underlies layers, craters, rocks and each mesh level") {
+	Terrain round = example();
+	round.finish();
+	Terrain disabled = round;
+	disabled.shape.distortion = 100.0;
+	disabled.shape.faces.push_back({ { 1, 0, 0 }, 1500.0, 100.0 });
+	disabled.finish();
+	Terrain moon;
+	moon.radius = 4500.0;
+	moon.shape.axes = { 5600, 3750, 4500 };
+	moon.shape.faces.push_back({ { 1, 0, 0 }, 4800.0, 150.0 });
+	moon.finish();
+	CHECK(moon.ground({ 1, 0, 0 }) == doctest::Approx(300));
+	CHECK(moon.ground({ -1, 0, 0 }) == doctest::Approx(1100));
+	CHECK(moon.ground({ 0, 1, 0 }) == doctest::Approx(-750));
+	moon.shape.longitude = pi / 2;
+	CHECK(moon.ground({ 0, 0, -1 }) == doctest::Approx(1100));
+	moon.shape.distortion = 500;
+	moon.shape.seed = 137;
+	TerrainStamp crater;
+	crater.kind = TerrainStamp::Kind::Crater;
+	crater.direction = { 0, 1, 0 };
+	crater.size = 1200;
+	crater.height = 450;
+	moon.stamps.push_back(crater);
+	moon.finish();
+	const auto coarse = moon.collect({}, moon.radius, 50.0);
+	CHECK(moon.ground(crater.direction) == doctest::Approx(moon.layers_height(crater.direction, 0.0) - 450));
+	Random rng(31);
+	for (int k = 0; k < 400; ++k) {
+		const Vec3 d = Vec3(rng.next() - 0.5, rng.next() - 0.5, rng.next() - 0.5).normalized();
+		CHECK(disabled.ground(d) == round.ground(d));
+		const double h = moon.ground(d);
+		CHECK(h >= moon.lowest());
+		CHECK(h <= moon.highest());
+		const Vec3 p = d * (moon.radius + h);
+		CHECK(std::abs(moon.value(coarse, p)) < 1e-6);
+		CHECK(std::abs(moon.ray(p + d * 500.0, -d, 1000.0) - 500.0) < 0.001);
+	}
+	SurfaceRule rock;
+	rock.steepest = 1.2;
+	int found = 0;
+	for (const Vec3 &up : { Vec3(1, 0, 0), Vec3(0, 1, 0), Vec3(0, 0, -1) }) {
+		const Vec3 p = up * (moon.radius + moon.ground(up));
+		for (double edge : { 16.0, 64.0, 256.0 }) {
+			const auto mesh = build_terrain_mesh(moon, p, edge);
+			REQUIRE(mesh.surface_indices > 0);
+			for (size_t i = 0; i < mesh.surface_points; ++i) {
+				const float *v = mesh.positions.data() + 3 * i;
+				CHECK(std::abs(moon.value(p + Vec3(v[0], v[1], v[2]))) < 0.1 * edge / TerrainMesh::cells);
+			}
+		}
+		for (const auto &object : fill_cell(moon, rock, cell_at(moon, rock, p))) {
+			CHECK(std::abs(moon.value(object.place)) < 1e-6);
+			++found;
+		}
+	}
+	CHECK(found > 0);
+}
+
+TEST_CASE("coasting contacts the rotating surface, not the nominal sphere") {
+	auto terrain = std::make_shared<Terrain>();
+	terrain->radius = 2500;
+	terrain->shape.axes = { 3150, 2100, 2600 };
+	terrain->finish();
+	Body body;
+	body.id = "irregular";
+	body.radius = terrain->radius;
+	body.mu = 0.14 * body.radius * body.radius;
+	body.rotation_period = 19000.0;
+	body.surface = terrain;
+	System system;
+	REQUIRE(system.add(body) == 0);
+	for (const Vec3 &axis : { Vec3(1, 0, 0), Vec3(0, 1, 0) }) {
+		int hit = -1;
+		const Flight start{ 0, 0, { axis * 3500.0, axis * -20.0 } };
+		const Flight end = fly(system, start, 100, {}, {}, &hit);
+		CHECK(hit == 0);
+		CHECK(std::abs(terrain->value(system.orientation(0, end.time).conjugate() * end.motion.r)) < 0.001);
 	}
 }
 

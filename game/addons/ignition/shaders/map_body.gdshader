@@ -9,6 +9,11 @@ uniform vec3 color : source_color = vec3(0.7);
 uniform bool shines = false;
 uniform vec3 light_position;
 uniform float smallest_radius = 3.0; // Pixels.
+// Irregular bodies share an actual displaced mesh with the distant flight view.
+uniform bool shaped = false;
+uniform bool in_sky = false;
+uniform vec3 to_sun = vec3(1.0, 0.0, 0.0);
+uniform vec3 strength = vec3(1.0);
 
 // Ground, painted by the same rules as terrain_surface.gdshader, but simpler.
 uniform bool has_heights = false;
@@ -44,10 +49,10 @@ void vertex() {
 	VERTEX *= max(1.0, smallest_radius / max(pixels, 1e-6));
 	enlarged = smoothstep(0.5, 1.0, smallest_radius / max(pixels, 1e-6));
 	POSITION = no_far_limit(PROJECTION_MATRIX * (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)), PROJECTION_MATRIX);
-	on_body = NORMAL;
+	on_body = shaped ? normalize(VERTEX) : NORMAL;
 	body_axes = mat3(normalize(MODEL_MATRIX[0].xyz), normalize(MODEL_MATRIX[1].xyz), normalize(MODEL_MATRIX[2].xyz));
 	outward = normalize(mat3(MODEL_MATRIX) * NORMAL);
-	to_light = light_position - MODEL_MATRIX[3].xyz;
+	to_light = in_sky ? to_sun : light_position - MODEL_MATRIX[3].xyz;
 }
 
 float height_at(vec3 p, float lod) {
@@ -57,7 +62,13 @@ float height_at(vec3 p, float lod) {
 void fragment() {
 	vec3 up = normalize(outward), sun = normalize(to_light);
 	vec3 surface = color, normal = up;
-	if (has_heights) {
+	if (shaped) {
+		float slope = 1.0 - dot(up, body_axes * normalize(on_body));
+		surface = mix(ground_color, rock_color, smoothstep(0.06, 0.35, slope));
+		if (in_sky) {
+			surface *= strength;
+		}
+	} else if (has_heights) {
 		vec3 p = normalize(on_body);
 		float wide_pixel = length(fwidth(p));
 		float lod = log2(max(wide_pixel * 1024.0 / TAU, 1.0));

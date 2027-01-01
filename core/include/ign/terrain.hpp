@@ -210,10 +210,26 @@ struct SettlementLayout {
 	} attempts;
 };
 
+// Optional radial foundation. Axes are metres along X, north and Z before the eastward turn.
+// Facets are plane cuts, in body coordinates. Radius is still the datum for heights and gravity.
+struct BodyShape {
+	struct Face {
+		Vec3 normal;
+		double distance, blend; // Metres from the centre, rounding width in metres.
+	};
+	Vec3 axes;
+	double longitude = 0.0, distortion = 0.0; // Radians, metres.
+	uint32_t seed = 1;
+	std::vector<Face> faces;
+	bool enabled() const { return axes.x > 0.0 && axes.y > 0.0 && axes.z > 0.0; }
+	double radial(const Vec3 &unit) const;
+};
+
 class Terrain {
 public:
 	struct SettlementSurface;
 	double radius = 200000.0;
+	BodyShape shape;
 	std::vector<TerrainLayer> layers;
 	std::vector<TerrainScatter> scatters;
 	std::vector<TerrainPath> paths;
@@ -305,7 +321,7 @@ public:
 	// All factories and power plants.
 	std::vector<Region::Placed> works() const;
 
-	// Height of the noise layers alone.
+	// Base shape and noise layers, without paths or stamps.
 	double layers_height(const Vec3 &direction, double detail) const;
 	// Uses the natural layers only, even after finish(). No dependence on stamp order or LOD.
 	std::optional<SettlementPlane> survey_settlement(const Vec3 &direction, double patch_radius, double water_level = 0.0) const;

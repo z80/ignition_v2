@@ -40,6 +40,9 @@ TerrainMesh build_terrain_mesh(const Terrain &terrain, const Vec3 &center, doubl
 	};
 	// From coarse to fine: blocks far from the ground are filled, only the others are examined.
 	double least_steep = region.neighbourhoods.empty() && region.corridors.empty() ? 1.3 : 12.0;
+	if (terrain.shape.enabled()) {
+		least_steep = std::max(least_steep, 2.5);
+	}
 	for (const Terrain::Region::Placed &placed : region.placed) {
 		if (placed.stamp.kind == TerrainStamp::Kind::Canyon) {
 			least_steep = 3.0; // Its walls begin suddenly.

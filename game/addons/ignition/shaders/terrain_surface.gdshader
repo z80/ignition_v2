@@ -16,6 +16,7 @@ uniform vec3 snow_color : source_color = vec3(0.9);
 uniform vec4 pictures = vec4(0.0, 1.0, 6.0, 2.0);
 uniform vec2 more_pictures = vec2(9.0, 8.0);
 uniform bool sea = false;
+uniform bool shaped = false;
 // From high above, the water is drawn by this shader: the ground below it is raised to the surface.
 uniform bool draws_water = false;
 uniform float rock_height = 100000.0;
@@ -216,6 +217,11 @@ void fragment() {
 	float sun_up = dot(up, to_sun);
 	vec3 arriving, from_sky;
 	arriving_light(sun_up, ground_height, arriving, from_sky);
+	// The reference sphere is not a horizon on an asteroid. Its artificial dip line
+	// cuts straight through sunny facets. Use their actual normals and local shadows.
+	if (shaped && air_thickness == 0.0) {
+		arriving = vec3(1.0);
+	}
 	sunlit = surface * mix(1.0, open, 0.4) * arriving * strength * max(dot(slope_normal, to_sun), 0.0) * smoothstep(-0.05, 0.05, dot(normal, to_sun));
 	// Add to direct light only: shadows, shelter and the setting sun mask the crystals too.
 	if (snow_visible > 0.0 && pixel < 0.007 && sun_up > 0.0 && ground_height > 0.0) {

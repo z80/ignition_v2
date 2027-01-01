@@ -1,12 +1,15 @@
 // Stars, planets and moons on fixed Kepler orbits.
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "ign/kepler.hpp"
 
 namespace ign {
+
+class Terrain;
 
 struct Body {
 	std::string id; // Permanent name; saves refer to it.
@@ -17,6 +20,8 @@ struct Body {
 	double rotation_period = 0.0; // s; 0 = does not rotate, negative = backwards.
 	Vec3 rotation_axis = Vec3(0, 1, 0);
 	double rotation_at_epoch = 0.0; // rad
+	// Optional rotating collision surface for non-spherical bodies. Does not change gravity.
+	std::shared_ptr<const Terrain> surface;
 };
 
 // Positions of all bodies are known exactly for every time, in the past and in the future.

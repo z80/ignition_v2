@@ -1,5 +1,6 @@
 #pragma once
 
+#include <godot_cpp/classes/array_mesh.hpp>
 #include <godot_cpp/classes/shader_material.hpp>
 #include <memory>
 #include <unordered_map>
@@ -9,6 +10,8 @@
 // Draws the terrain of one planet. Calculates in the background; the picture never waits.
 class TerrainView {
 public:
+	// Body-fixed and in units of the reference radius. Shared by map and distant flight views.
+	static godot::Ref<godot::ArrayMesh> coarse_mesh(const ign::Terrain &terrain);
 	TerrainView(std::shared_ptr<const ign::Terrain> terrain, const godot::RID &scenario, const godot::RID &material);
 	~TerrainView();
 

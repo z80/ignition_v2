@@ -39,6 +39,12 @@ ign::Body IgnBodyDef::to_core(int parent) const {
 	body.parent = parent;
 	body.mu = get_mu();
 	body.radius = radius_km * 1000.0;
+	if (terrain.is_valid() && terrain->get_shape_axes_m() != Vector3() && body.radius > 0.0) {
+		auto ground = terrain->to_core(body.radius);
+		if (ground.shape.enabled()) {
+			body.surface = std::make_shared<const ign::Terrain>(std::move(ground));
+		}
+	}
 	body.rotation_period = rotation_period_hours * 3600.0;
 	body.rotation_axis = ign::Vec3(Math::sin(axial_tilt * degree), Math::cos(axial_tilt * degree), 0.0);
 	if (parent >= 0) {

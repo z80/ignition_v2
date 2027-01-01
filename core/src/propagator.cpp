@@ -1,4 +1,5 @@
 #include "ign/propagator.hpp"
+#include "ign/terrain.hpp"
 
 #include <algorithm>
 
@@ -55,14 +56,29 @@ Flight seen_from(const System &system, const Flight &flight, int reference) {
 
 namespace {
 
+// Only evaluate rotating relief inside the shell that may contain ground.
+bool below_surface(const System &system, int index, const Vec3 &r, double time) {
+	const auto &body = system.body(index);
+	const double height = r.length() - body.radius;
+	if (!body.surface) {
+		return height < 0.0;
+	}
+	if (height > body.surface->highest()) {
+		return false;
+	}
+	return height < body.surface->lowest() || height < body.surface->ground(system.orientation(index, time).conjugate() * r);
+}
+
 // Does the path between two moments run through the ground of a body? Both moments come from one
 // step, which is short compared with the distance to every body, so a smooth curve through the
 // two positions and velocities is close enough to find out.
-bool passes_ground(const Motion &a, const Motion &b, double h, double radius, double &part) {
+bool passes_ground(const Motion &a, const Motion &b, double h, const System &system, int index, double start, double &part) {
+	const auto &body = system.body(index);
+	const double outer = body.radius + (body.surface ? body.surface->highest() : 0.0);
 	for (int i = 1; i <= 16; ++i) {
 		const double t = i / 16.0, u = 1.0 - t;
 		const Vec3 r = a.r * (u * u * (1.0 + 2.0 * t)) + a.v * (h * t * u * u) + b.r * (t * t * (3.0 - 2.0 * t)) - b.v * (h * t * t * u);
-		if (r.length() < radius) {
+		if (r.length_squared() < outer * outer && (!body.surface || below_surface(system, index, r, start + h * t))) {
 			part = t;
 			return true;
 		}
@@ -92,7 +108,7 @@ Flight fly(const System &system, const Flight &start, double end_time, const Pus
 		for (int i = 0; i < system.size(); ++i) {
 			const Motion m = seen(now, s, i);
 			const double d = m.r.length();
-			if (d < system.body(i).radius) {
+			if (below_surface(system, i, m.r, now.time)) {
 				if (hit) {
 					*hit = i;
 				}
@@ -113,9 +129,8 @@ Flight fly(const System &system, const Flight &start, double end_time, const Pus
 		}
 		System::Snapshot after = system.snapshot(next.time);
 		for (int i = 0; i < system.size(); ++i) {
-			const double radius = system.body(i).radius;
 			double high;
-			if (!passes_ground(seen(now, s, i), seen(next, after, i), h, radius, high)) {
+			if (!passes_ground(seen(now, s, i), seen(next, after, i), h, system, i, now.time, high)) {
 				continue;
 			}
 			// Find the moment of contact.
@@ -123,7 +138,7 @@ Flight fly(const System &system, const Flight &start, double end_time, const Pus
 			for (int k = 0; k < 40 && (high - low) * h > 1e-6; ++k) {
 				const double middle = 0.5 * (low + high);
 				const Flight f = fly_step(system, now, middle * h, push);
-				(seen(f, system.snapshot(f.time), i).r.length() < radius ? high : low) = middle;
+				(below_surface(system, i, seen(f, system.snapshot(f.time), i).r, f.time) ? high : low) = middle;
 			}
 			if (hit) {
 				*hit = i;

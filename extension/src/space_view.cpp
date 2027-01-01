@@ -1,4 +1,5 @@
 #include "space_view.hpp"
+#include "terrain_view.hpp"
 
 #include <chrono>
 #include <cstring>
@@ -225,14 +226,22 @@ void IgnSpaceView::rebuild() {
 			material->set_shader_parameter("rock_height", ground->get_rock_height());
 			material->set_shader_parameter("snow_height", ground->get_snow_height());
 			material->set_shader_parameter("ice_latitude", Vector2(ground->get_north_ice_latitude(), ground->get_south_ice_latitude()));
-			relief.push_back({ i, std::async(std::launch::async, measure_ground, ground->to_core(core.body(i).radius)) });
+			if (core.body(i).surface) {
+				material->set_shader_parameter("shaped", true);
+			} else {
+				relief.push_back({ i, std::async(std::launch::async, measure_ground, ground->to_core(core.body(i).radius)) });
+			}
 		}
 		material->set_shader_parameter("color", color);
 		material->set_shader_parameter("shines", core.body(i).parent < 0);
 		material->set_shader_parameter("smallest_radius", smallest_body);
 		body_materials.push_back(material);
 		MeshInstance3D *sphere = memnew(MeshInstance3D);
-		sphere->set_mesh(sphere_mesh);
+		if (core.body(i).surface) {
+			sphere->set_mesh(TerrainView::coarse_mesh(*core.body(i).surface));
+		} else {
+			sphere->set_mesh(sphere_mesh);
+		}
 		sphere->set_material_override(material);
 		sphere->set_cast_shadows_setting(GeometryInstance3D::SHADOW_CASTING_SETTING_OFF);
 		always_draw(sphere);
@@ -545,7 +554,9 @@ Vector3 IgnSpaceView::get_place_position(const StringName &id, double latitude, 
 	const int index = core.find(String(id).utf8().get_data());
 	ERR_FAIL_COND_V_MSG(index < 0, Vector3(), vformat("Unknown body '%s'.", String(id)));
 	const double degree = ign::pi / 180.0, lat = latitude * degree, lon = longitude * degree;
-	const ign::Vec3 on = ign::Vec3(std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon)) * core.body(index).radius;
+	const ign::Vec3 direction(std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon));
+	const double height = core.body(index).surface ? core.body(index).surface->ground(direction) : 0.0;
+	const ign::Vec3 on = direction * (core.body(index).radius + height);
 	return to_godot((core.relative(index, focus_index(), clock.time()).r + core.orientation(index, clock.time()) * on) / (km_per_unit * 1000.0));
 }
 

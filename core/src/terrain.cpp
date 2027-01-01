@@ -217,9 +217,29 @@ double TerrainMask::weight(const Vec3 &direction) const {
 	return mix(outside, 1.0, smooth(outer_cos, inner_cos, d));
 }
 
+double BodyShape::radial(const Vec3 &unit) const {
+	const double c = std::cos(longitude), s = std::sin(longitude);
+	const Vec3 local(c * unit.x - s * unit.z, unit.y, s * unit.x + c * unit.z);
+	const Vec3 scaled(local.x / axes.x, local.y / axes.y, local.z / axes.z);
+	double r = 1.0 / scaled.length();
+	if (distortion > 0.0) {
+		// Low frequencies only. Never filter the silhouette away at coarse mesh levels.
+		const double n = 0.74 * noise(local * 1.13, seed) + 0.26 * noise(local * 2.4, seed + 1u);
+		r += distortion * std::clamp(1.6 * n, -1.0, 1.0);
+	}
+	for (const Face &face : faces) {
+		const double facing = unit.dot(face.normal);
+		if (facing > 0.0 && facing * (r + face.blend) > face.distance) {
+			const double limit = face.distance / facing;
+			r = face.blend > 0.0 ? smooth_min(r, limit, face.blend) : std::min(r, limit);
+		}
+	}
+	return r;
+}
+
 double Terrain::layers_height(const Vec3 &direction, double detail) const {
 	const Vec3 on_ground = direction * radius;
-	double h = 0.0;
+	double h = shape.enabled() && direction.length_squared() > 0.0 ? shape.radial(direction) - radius : 0.0;
 	for (const TerrainLayer &layer : layers) {
 		const double weight = layer.mask.weight(direction);
 		if (weight > 0.0) {
@@ -1172,6 +1192,14 @@ void Terrain::finish(std::vector<SettlementAttempt> *trace, std::vector<TerrainS
 	}
 	low = 0.0;
 	high = 0.0;
+	if (shape.enabled()) {
+		const Vec3 &a = shape.axes;
+		low = std::min({ a.x, a.y, a.z }) - shape.distortion - radius;
+		high = std::max({ a.x, a.y, a.z }) + shape.distortion - radius;
+		for (const auto &face : shape.faces) {
+			low = std::min(low, face.distance - radius) - 0.25 * face.blend;
+		}
+	}
 	for (const TerrainLayer &layer : layers) {
 		high += std::abs(layer.height);
 		if (layer.shape == TerrainLayer::Shape::Smooth || layer.height < 0.0) {

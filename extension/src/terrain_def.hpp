@@ -157,6 +157,12 @@ protected:
 class IgnTerrainDef : public godot::Resource {
 	GDCLASS(IgnTerrainDef, godot::Resource)
 
+	// All three semi-axes must be set to enable a non-spherical foundation.
+	IGN_PROPERTY(godot::Vector3, shape_axes_m, godot::Vector3())
+	IGN_PROPERTY(double, shape_longitude, 0.0)
+	IGN_PROPERTY(double, shape_distortion_m, 0.0)
+	IGN_PROPERTY(int, shape_seed, 1)
+	IGN_PROPERTY(godot::PackedVector4Array, shape_faces, godot::PackedVector4Array())
 	IGN_PROPERTY(bool, sea, false)
 	// Colours, and the materials that they give a colour to.
 	IGN_PROPERTY(godot::Color, ground_color, godot::Color(0.45f, 0.45f, 0.43f))

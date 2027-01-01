@@ -49,6 +49,65 @@ bool same(const std::vector<T> &a, const std::vector<T> &b) {
 
 } // namespace
 
+Ref<ArrayMesh> TerrainView::coarse_mesh(const ign::Terrain &terrain) {
+	// One watertight grid, sharing the poles and date line. Collect large craters once,
+	// then sample the same radial field (including hand-placed basins and paths) as the voxels.
+	constexpr int around = 160, across = 80, last = (across - 1) * around + 1;
+	const double radius = terrain.radius;
+	auto region = terrain.collect({}, radius, radius / 64.0);
+	region.detail = radius / around;
+	PackedVector3Array vertices, normals;
+	PackedInt32Array indices;
+	vertices.resize(last + 1);
+	normals.resize(last + 1);
+	indices.resize(6 * (last - 1));
+	Vector3 *points = vertices.ptrw(), *smooth = normals.ptrw();
+	int32_t *next = indices.ptrw();
+	const auto index = [=](int row, int col) {
+		return row == 0 ? 0 : row == across ? last : 1 + (row - 1) * around + col % around;
+	};
+	for (int row = 0; row <= across; ++row) {
+		const double lat = ign::pi * (double(row) / across - 0.5);
+		for (int col = 0; col < (row == 0 || row == across ? 1 : around); ++col) {
+			const double lon = ign::tau * col / around;
+			const ign::Vec3 d(std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon));
+			const ign::Vec3 p = d * (1.0 - terrain.value(region, d * radius) / radius);
+			points[index(row, col)] = Vector3(p.x, p.y, p.z);
+		}
+	}
+	const auto triangle = [&](int a, int b, int c) {
+		const Vector3 n = (points[c] - points[a]).cross(points[b] - points[a]);
+		for (int i : { a, b, c }) {
+			*next++ = i;
+			smooth[i] += n;
+		}
+	};
+	for (int row = 0; row < across; ++row) {
+		for (int col = 0; col < around; ++col) {
+			const int a = index(row, col), b = index(row + 1, col);
+			const int c = index(row, col + 1), d = index(row + 1, col + 1);
+			if (row > 0) {
+				triangle(a, b, c);
+			}
+			if (row + 1 < across) {
+				triangle(c, b, d);
+			}
+		}
+	}
+	for (int i = 0; i <= last; ++i) {
+		smooth[i].normalize();
+	}
+	Array arrays;
+	arrays.resize(Mesh::ARRAY_MAX);
+	arrays[Mesh::ARRAY_VERTEX] = vertices;
+	arrays[Mesh::ARRAY_NORMAL] = normals;
+	arrays[Mesh::ARRAY_INDEX] = indices;
+	Ref<ArrayMesh> mesh;
+	mesh.instantiate();
+	mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays);
+	return mesh;
+}
+
 TerrainView::TerrainView(std::shared_ptr<const ign::Terrain> terrain_, const RID &scenario_, const RID &material_) :
 		terrain(std::move(terrain_)), workers(shared_workers()), scenario(scenario_), material(material_) {
 	make_tree();
@@ -65,6 +124,16 @@ void TerrainView::make_tree() {
 }
 
 bool TerrainView::find_changes(const ign::Terrain &before, const ign::Terrain &after, std::vector<ign::TerrainTree::Area> &areas) {
+	const auto &a = before.shape, &b = after.shape;
+	if ((a.axes - b.axes).length_squared() != 0.0 || a.longitude != b.longitude || a.distortion != b.distortion ||
+			a.seed != b.seed || a.faces.size() != b.faces.size()) {
+		return false;
+	}
+	for (size_t i = 0; i < a.faces.size(); ++i) {
+		if ((a.faces[i].normal - b.faces[i].normal).length_squared() != 0.0 || a.faces[i].distance != b.faces[i].distance || a.faces[i].blend != b.faces[i].blend) {
+			return false;
+		}
+	}
 	if (before.radius != after.radius || !same(before.layers, after.layers) || !same(before.scatters, after.scatters)) {
 		return false;
 	}
@@ -91,6 +160,12 @@ void TerrainView::change(std::shared_ptr<const ign::Terrain> value) {
 		if (areas.empty()) {
 			return;
 		}
+	} else if (before->shape.enabled() || terrain->shape.enabled()) {
+		// The previous root cube need not contain the edited axes.
+		tree.reset();
+		make_tree();
+		shows_something = false;
+		return;
 	} else {
 		areas.push_back({ ign::Vec3(), 1e30 });
 	}

@@ -289,6 +289,23 @@ void IgnTerrainDef::set_list(Array &list, const Array &value) {
 ign::Terrain IgnTerrainDef::natural_layers(double radius) const {
 	ign::Terrain out;
 	out.radius = radius;
+	if (shape_axes_m.is_finite() && shape_axes_m.x > 0 && shape_axes_m.y > 0 && shape_axes_m.z > 0) {
+		const double shortest = std::min({ shape_axes_m.x, shape_axes_m.y, shape_axes_m.z });
+		out.shape.axes = { shape_axes_m.x, shape_axes_m.y, shape_axes_m.z };
+		out.shape.longitude = shape_longitude * degree;
+		out.shape.distortion = std::clamp(shape_distortion_m, 0.0, 0.25 * shortest);
+		out.shape.seed = static_cast<uint32_t>(shape_seed);
+		for (int i = 0; i < shape_faces.size(); ++i) {
+			// Latitude, east longitude, perpendicular distance from centre, rounding width.
+			const Vector4 face = shape_faces[i];
+			if (!face.is_finite() || face.z <= 0.0) {
+				continue;
+			}
+			const double lat = face.x * degree, lon = face.y * degree;
+			const ign::Vec3 normal(std::cos(lat) * std::cos(lon), std::sin(lat), -std::cos(lat) * std::sin(lon));
+			out.shape.faces.push_back({ normal, std::max(0.5 * shortest, double(face.z)), std::clamp(double(face.w), 0.0, 0.4 * shortest) });
+		}
+	}
 	for (int i = 0; i < layers.size(); ++i) {
 		const Ref<IgnTerrainLayer> layer = layers[i];
 		if (layer.is_valid() && layer->get_enabled()) {
@@ -326,7 +343,7 @@ Dictionary IgnTerrainDef::survey_settlement(double radius_km, double latitude, d
 }
 
 ign::Terrain IgnTerrainDef::to_core(double radius, std::vector<ign::Terrain::SettlementAttempt> *trace, std::vector<ign::TerrainStamp> *cluster_candidates) const {
-	if (!trace && !cluster_candidates && inspection && inspection->radius == radius) {
+	if (!trace && !cluster_candidates && inspection && inspection->radius == radius && !inspection->shape.enabled() && shape_axes_m == Vector3()) {
 		return *inspection;
 	}
 	ign::Terrain out = natural_layers(radius);
@@ -384,7 +401,7 @@ Array IgnTerrainDef::get_placed(double radius_km) const {
 }
 
 Array IgnTerrainDef::get_villages(double radius_km) const {
-	if (inspection && inspection->radius == radius_km * 1000.0) {
+	if (inspection && inspection->radius == radius_km * 1000.0 && !inspection->shape.enabled() && shape_axes_m == Vector3()) {
 		return inspection_sites;
 	}
 	Array out;
@@ -838,6 +855,12 @@ void IgnTerrainDef::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_things"), &IgnTerrainDef::get_things);
 	ADD_PROPERTY(list("things", "IgnSurfaceRule"), "set_things", "get_things");
 	IGN_BIND(IgnTerrainDef, Variant::BOOL, sea, PROPERTY_HINT_NONE, "");
+	ADD_GROUP("Base shape", "shape_");
+	IGN_BIND(IgnTerrainDef, Variant::VECTOR3, shape_axes_m, PROPERTY_HINT_NONE, "suffix:m");
+	IGN_BIND(IgnTerrainDef, Variant::FLOAT, shape_longitude, PROPERTY_HINT_RANGE, "-180,180,0.01,degrees");
+	IGN_BIND(IgnTerrainDef, Variant::FLOAT, shape_distortion_m, PROPERTY_HINT_RANGE, "0,1000,0.1,or_greater,suffix:m");
+	IGN_BIND(IgnTerrainDef, Variant::INT, shape_seed, PROPERTY_HINT_NONE, "");
+	IGN_BIND(IgnTerrainDef, Variant::PACKED_VECTOR4_ARRAY, shape_faces, PROPERTY_HINT_NONE, "");
 	ADD_GROUP("Look", "");
 	IGN_BIND(IgnTerrainDef, Variant::COLOR, ground_color, PROPERTY_HINT_COLOR_NO_ALPHA, "");
 	IGN_BIND(IgnTerrainDef, Variant::COLOR, dry_color, PROPERTY_HINT_COLOR_NO_ALPHA, "");

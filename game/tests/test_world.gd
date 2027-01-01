@@ -509,6 +509,55 @@ func test_ground() -> void:
 		check(world.get_point(place.x, place.y).distance_to(world.get_ground(Vector3(300.0, 0.0, 0.0))) < 0.5, "there and back")
 
 
+func test_mars_moons_ground_map_and_collision() -> void:
+	var map := IgnSpaceView.new()
+	map.system = HOME
+	map.km_per_unit = 1.0
+	tree.root.add_child(map)
+	var marker := Node3D.new()
+	world.add_child(marker)
+	world.keep_solid_near(marker, 9.0)
+	for id: StringName in [&"phobos", &"deimos"]:
+		map.focus = id
+		var index := map.get_star_system().get_body_ids().find(id)
+		var body := HOME.bodies[index]
+		var tip := body.terrain.shape_longitude
+		var bottom := INF
+		var top := -INF
+		var lowest := Vector2.ZERO
+		var highest := Vector2.ZERO
+		for lat in range(-90, 91, 10):
+			for lon in range(-180, 180, 10):
+				var altitude := (map.get_place_position(id, lat, lon).length() - body.radius_km) * 1000.0
+				if altitude < bottom:
+					bottom = altitude
+					lowest = Vector2(lat, lon)
+				if altitude > top:
+					top = altitude
+					highest = Vector2(lat, lon)
+		check(bottom < -200.0 and top > 200.0, "relief on both sides of datum: " + String(id))
+		for site: Vector2 in [highest, lowest, Vector2(0, tip), Vector2(0, tip - 180), Vector2(0, tip + 90), Vector2(90, 0), Vector2(-90, 0)]:
+			world.place(id, site.x, site.y, 4.0)
+			var label := "%s %s" % [id, site]
+			var on_map := map.get_place_position(id, site.x, site.y).length() * 1000.0
+			check_near(world.get_height() + body.radius_km * 1000.0, on_map + 4.0, 0.002, label + " map radius")
+			check_near(world.get_height_above_ground(), 4.0, 0.001, label + " altitude")
+			check_near(world.look_for_ground(Vector3.ZERO, Vector3.DOWN), 4.0, 0.002, label + " radial ray")
+			await tree.process_frame
+			for step in 400:
+				await tree.physics_frame
+				if world.is_solid_near(marker):
+					break
+			await tree.physics_frame
+			var query := PhysicsRayQueryParameters3D.create(Vector3.ZERO, Vector3.DOWN * 8.0)
+			var hit := world.get_world_3d().direct_space_state.intersect_ray(query)
+			check(not hit.is_empty(), label + " solid terrain")
+			if not hit.is_empty():
+				check_near(hit.position.y, -4.0, 0.25, label + " collision surface")
+	world.keep_solid_near(marker, 0.0)
+	map.free()
+
+
 func test_objects_change_the_ground_where_they_are() -> void:
 	world.system = HOME.duplicate(true)
 	world.place(&"home", 0.0, -170.0, 0.0)

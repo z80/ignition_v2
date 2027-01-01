@@ -930,6 +930,10 @@ roughness = 0.32
 seed = 313
 
 [sub_resource type="IgnTerrainDef" id="phobos_terrain"]
+shape_axes_m = Vector3(5820, 3830, 4560)
+shape_distortion_m = 620.0
+shape_seed = 137
+shape_faces = PackedVector4Array(14, 12, 4730, 330, -34, -26, 4150, 260, 48, 148, 3960, 420, -20, 107, 3700, 380, 9, -128, 4030, 290, 74, -40, 3500, 300)
 layers = Array[IgnTerrainLayer]([SubResource("phobos_highlands"), SubResource("phobos_rubble")])
 scatters = Array[IgnTerrainScatter]([SubResource("phobos_craters")])
 things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_boulders"), ExtResource("thing_bare_pebbles")])
@@ -974,6 +978,11 @@ height = 0.14
 seed = 323
 
 [sub_resource type="IgnTerrainDef" id="deimos_terrain"]
+shape_axes_m = Vector3(3120, 2190, 2600)
+shape_longitude = 60.0
+shape_distortion_m = 245.0
+shape_seed = 231
+shape_faces = PackedVector4Array(23, 106, 2210, 710, -14, 10, 2150, 650, 0, -119, 2520, 660, -64, 160, 2000, 530)
 layers = Array[IgnTerrainLayer]([SubResource("deimos_hills"), SubResource("deimos_dust")])
 scatters = Array[IgnTerrainScatter]([SubResource("deimos_craters")])
 things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_pebbles")])
