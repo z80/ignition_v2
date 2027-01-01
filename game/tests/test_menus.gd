@@ -420,7 +420,10 @@ func test_destinations_on_foot() -> void:
 	_key(KEY_K)
 	check(panel.visible and tree.paused, "K opens the window and pauses by default")
 	check_equal(panel._planet.get_selected_metadata(), &"home", "starts on Earth")
-	check_equal(panel._planet.item_count, 3, "Earth, Moon and Mars")
+	var bodies := []
+	for i in panel._planet.item_count:
+		bodies.append(panel._planet.get_item_metadata(i))
+	check_equal(bodies, [&"home", &"moon", &"rust", &"phobos", &"deimos"], "all bodies with terrain")
 	panel._list.item_selected.emit(1)
 	check(panel._picked == scene._home_base and panel._rename.disabled and panel._delete.disabled, "base is protected")
 	panel._mark.pressed.emit()

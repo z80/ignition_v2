@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 75**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 76**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -927,7 +927,7 @@ Before shipping changed terrain, check saved landed craft and engine craters at 
 
 #### Phobos and Deimos
 
-**P1–P4 and P5.1–P5.3 implemented · P5.4–P7 proposed. Next: P5.4 — Visual and gameplay review.** Work on the small Solar System first. Leave the real-size system unchanged and keep testing it. Build both moons together, then develop Phobos first. The aim is to recognise each moon by its outline from orbit and to find a reason to explore it after landing. Exaggerate what makes it distinctive, not every detail.
+**P1–P5 complete · P6–P7 proposed. Next: P6.1 — Satellite selection and capture distances.** Work on the small Solar System first. Leave the real-size system unchanged and keep testing it. Build both moons together, then develop Phobos first. The aim is to recognise each moon by its outline from orbit and to find a reason to explore it after landing. Exaggerate what makes it distinctive, not every detail.
 
 **P1 values and P2 shape targets.** Keep the approximate relative sizes and orbital distances, but enlarge both moons to make room for landscapes and give them enough gravity for encounters. The dimensions are full extents, not semi-axes. Periods, escape speeds and spheres of influence are estimates from the current game model, not flight tests. Recalculate them if the inputs change.
 
@@ -1109,10 +1109,44 @@ At **Ctrl + Shift + 7**, release the modifiers, press **Enter** and walk straigh
 
 ###### P5.4 — Visual and gameplay review
 
-- [ ] Compare each candidate with the original terrain at fixed light and camera settings, from orbit, on approach, in a low pass and on foot. Include an astronaut and a landed spacecraft for scale. Remove anything that looks arranged or architectural: no crown, cathedral, needle, deliberately framed arch or figurative silhouette.
-- [ ] Check collision, climbing, footing and jetpack clearance around each retained formation. Walk under any overhang. Retest touchdown and the existing routes on both moons.
-- [ ] On each moon, identify a region from orbit, land at the established site, find at least one landmark by sight on the surface and mark it with a personal waypoint. Do not enlarge a rock just to make it visible from orbit.
-- [ ] Record which candidates were kept, reworked or dropped and why. For retained sites record coordinates, seed, comparison views and test results. Shortlist useful named navigation destinations for the next phase.
+- [x] Compare every candidate with the P5.1 terrain at four distances with fixed lighting and camera settings. Check scale against Lin and Robin.
+- [x] Sample collision, climbing, footing and jetpack clearance at each formation, enter the shelf shelter, retest touchdown and traverse both established routes continuously.
+- [x] Identify the region in an orbital view, test a local touchdown, then travel on foot to a confirmed sightline and mark the viewpoint on each moon. The orbital review and landing are separate checks, not a flight from orbit.
+- [x] Decide what to retain, document the evidence and shortlist navigation destinations. The anchor coordinates and terrain seeds in P5.2 and P5.3 remain unchanged.
+
+**Decision: retain all eight; name four in navigation first.** No new structures, marker geometry or enlargement for orbital visibility. Use Stickney and the Claw Marks to recognise Phobos, and Swift, Voltaire and the Ivory Plains to orient on Deimos. The small formations reward a descent. A destination should lead to a useful viewpoint or entrance, not the top of a rock.
+
+| Site | Decision at player scale | Navigation recommendation |
+|---|---|---|
+| Monolith | Keep the slant, split face and broad foot. Clearly distinct from a pillar, especially against Mars. | **Monolith lookout** on the Rubble Sea side |
+| Stickney Debris Fields | Keep both falls. The west deposit reads as isolated blocks on a steep slope; the gaps matter more than the count. | Leave as incidental terrain |
+| The Chasm | Keep the asymmetric cut and partial fill. The low pass shows the constriction better than the orbital view. | **Chasm approach**, not the unstable-looking slide |
+| Broken Shelf | Keep the more deeply embedded P5.2 version. The uphill shoulder carries the ledge; the downhill pocket can be entered. | **Shelf approach**, outside the lip |
+| Sleeping Giant | Keep the low, uneven ridge. One end disappears into dust; no figurative outline is needed. | **Giant viewpoint** on the plains side |
+| Dark Islands | Keep the P5.3 exposed faces and pale shoulders. Useful for orientation from the landing area. | Personal lookout on the plains; no separate pins on the four rocks |
+| Voltaire Falls | Keep both thin trails. The bright streaks, not the loose fragments, remain the main feature. | Use Voltaire as the regional landmark |
+| Buried Crater | Keep the faint dip and disconnected remnants. At eye height it nearly disappears; grazing light is the clue. | Leave unmarked for discovery |
+
+![Walking scale, Phobos on the left and Deimos on the right](docs/images/scale-p54.jpg)
+
+**Matched captures.** Open the [Phobos pairs](docs/images/phobos-p54.jpg) and [Deimos pairs](docs/images/deimos-p54.jpg) at full size. Rows follow the table for each moon. Across a row the pairs are orbit, approach, low pass and ground. Left is the earlier terrain, right the retained terrain. Each pair shares latitude, longitude, height **above local ground**, heading, pitch, field of view and time. This avoids burying the camera inside the old Chasm wall or crater floor. The comparison disables the new formations on a copy of the system in memory; both halves use the current renderer. The suited resident and parked, legs-down Robin stage are game models at native scale. They are references, not permanent objects or proof of safe landing on the slopes.
+
+**Traversal and discovery.** At normal sprint speed, with no position jumps, the walker reached the floor of Stickney via the northern breach and the Ivory Overlook via the northern climb. Both runs finished within 3 m horizontally of their endpoints. Separate flight tests started Robin 15 m above Rubble Sea and Ivory Plains with a 0.5 m/s descent. Both settled, and the pilot exited and travelled continuously on foot. Automated steering used known coordinates; this verifies visibility and access, not whether an unfamiliar player would find the route unaided.
+
+| Test waypoint | Walking position (latitude, longitude) | Eye to landmark |
+|---|---|---|
+| Monolith lookout | 28.779° N, 66.432° W | about 160 m |
+| Dark Islands lookout | 27.362° N, 111.133° E | about 230 m |
+
+These are representative test-agency personal marks, not changes to a player save. The exact stop varies with touchdown and footing; the second lookout ranged from 230 to 244 m from the rock across runs. At each stop the terrain ray reached the intended rock within 1 m of its sampled crown. The Destinations panel marked the walker’s actual position, selected it on foot and the catalogue preserved the mark through an in-memory write/read. The following views revisit the two sightlines without guidance markers.
+
+![Orbital context and walking sightlines: Phobos above, Deimos below](docs/images/lookouts-p54.jpg)
+
+**Movement limit for P6.3.** The test walker climbed a surveyed 10 m uphill line on six formations and 5 m on the two small blocks at the west rockfall and Voltaire Falls. On the longer trials a step over those two crests could carry the walker off the rock in low gravity. Do not treat them as flat stopping points. From settled footing, an equipped test walker cleared 9 m vertically at each site after 1.5 s of held jump. The ordinary player was not given a jetpack. The separate shelf walk checks the roof against Jolt; a powered ascent under the lip is not a safe route.
+
+**Regression.** 24 focused Godot tests passed (614 checks). The Destinations menu test now verifies all five terrain bodies by ID instead of assuming the three pre-expansion bodies. Both continuous route runs and both discovery runs passed separately.
+
+**Repeat.** Run `tools/review_moon_sites.gd` in Forward+ at 1280 × 720 with `-- phobos fresh-name`, `-- deimos fresh-name` or `-- lookouts fresh-name`. Run `tools/traverse_moons.gd` headless with `--fixed-fps 15`, then `-- phobos route` or `-- phobos discovery`; repeat with `deimos`. The fixed frame rate batches eight 120 Hz physics ticks per frame without changing movement speeds.
 
 ##### P6. Travel, landing and low-gravity exploration
 

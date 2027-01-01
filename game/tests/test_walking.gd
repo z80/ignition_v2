@@ -119,6 +119,48 @@ func test_outcrop_footing() -> void:
 		player.leave()
 
 
+func test_mars_moons_climb_and_jetpack() -> void:
+	# A surveyed uphill line on each formation. Last two values: compass heading and metres.
+	# These are short climbs, not a claim that every face can be scaled on foot.
+	for site: Array in [
+		[&"phobos", "Monolith", 28.98004, -69.03413, 60, 10.0],
+		[&"phobos", "West rockfall", -1.678064, -61.67043, 150, 5.0],
+		[&"phobos", "Chasm spur", -12.65676, 31.84742, 300, 10.0],
+		[&"phobos", "Shelf shoulder", -2.372237, -44.0, 0, 10.0],
+		[&"deimos", "Giant", 29.01309, 90.2871, 330, 10.0],
+		[&"deimos", "Dark Islands", 23.59518, 117.1678, 330, 10.0],
+		[&"deimos", "Voltaire Falls", -16.805, 77.429, 300, 5.0],
+		[&"deimos", "Buried rim", -18.38662, 8.43004, 30, 10.0],
+	]:
+		await _stand(site[0], site[2], site[3])
+		player.set_heading(site[4])
+		var start := player.global_position
+		Input.action_press(&"walk_forward")
+		for i in 720:
+			await tree.physics_frame
+			if (player.global_position - start).slide(Vector3.UP).length() >= site[5]:
+				break
+		Input.action_release(&"walk_forward")
+		# In low gravity the last step over a crest can carry the walker off the surface.
+		for i in 600:
+			await tree.physics_frame
+			if i >= 12 and player.is_on_floor() and player.velocity.length() < 0.1:
+				break
+		var delta := player.global_position - start
+		check(delta.slide(Vector3.UP).length() >= site[5] - 0.25 and delta.y > 0.8, "%s climb: %s" % [site[1], delta])
+		check(player.is_on_floor(), "%s footing after climb" % site[1])
+		# Equip only the test walker. Hold through ignition, without changing normal jump tuning.
+		player.has_jetpack = true
+		Input.action_press(&"jump")
+		for i in 180:
+			await tree.physics_frame
+		Input.action_release(&"jump")
+		var gap := _above_ground()
+		check(player._flies and gap > 9.0 and not player.is_on_ceiling(), "%s jetpack clearance %.2f m" % [site[1], gap])
+		player.has_jetpack = false
+		player.leave()
+
+
 func test_phobos_shelf_shelter() -> void:
 	# Start on the exposed slope. Entering on the overhang itself puts us on its roof.
 	var explorer = scene.get_node("Explorer")
