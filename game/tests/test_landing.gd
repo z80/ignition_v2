@@ -62,6 +62,85 @@ func _separate_robin() -> void:
 		fleet.remove(stage)
 
 
+## Place the centre of mass independently of pitch. The warning follows the ground track.
+func _aircraft_pass(height: float, velocity: Vector3) -> void:
+	var strip: Node3D = scene._strip
+	var axes := strip.global_basis * Basis(Vector3.RIGHT, Vector3.FORWARD, Vector3.UP) * Basis(Vector3.RIGHT, deg_to_rad(6.0))
+	var centre := world.get_ground(strip.global_position) + strip.global_basis.y * height
+	var pose := Transform3D(axes, centre - axes * vessel.center_of_mass)
+	vessel.global_transform = pose
+	vessel.ground_velocity = strip.global_basis * velocity
+	vessel.core.from_body(world, pose, vessel.ground_velocity, Vector3.ZERO)
+	vessel._change_state(Vessel.State.TOUCHING)
+	vessel._update_instruments()
+
+
+func test_aircraft_ground_warning() -> void:
+	var cue: BurnCountdown = scene._hud._countdown
+	for craft: StringName in [&"Skylark", &"Peregrine", &"Raven"]:
+		scene.design = ReadyMade.get_design(craft)
+		scene.start_again()
+		cue._process(0.2)
+		check(cue.describe().is_empty(), "%s: parked" % craft)
+		_aircraft_pass(24.0, Vector3(0, -2, -15))
+		if vessel.jet_cockpit:
+			check(vessel.toggle_wheels(), "retract the gear")
+		cue._process(0.2)
+		var words := cue.describe()
+		check(words.size() == 3 and words[0].begins_with("Ground in ") and words[1] == "" and words[2] == FlightHud.PALE, "%s: gentle descent with the nose up: %s" % [craft, words])
+		check_near(cue._ground_in, 12.0, 0.2, "ground track, not the nose or a ballistic fall")
+		check(cue.burn.is_empty() and not cue._tick.playing and not cue._now.playing, "no burn advice or sounds")
+		if vessel.gear_up:
+			check(vessel.toggle_wheels(), "lower the gear")
+		_aircraft_pass(24.0, Vector3(0, -6, -40))
+		cue._process(0.2)
+		check_equal(cue.describe(), ["Ground in 4.0 s", "", FlightHud.ORANGE], "orange with gear down")
+		_aircraft_pass(24.0, Vector3(0, -12, -60))
+		cue._process(0.2)
+		check_equal(cue.describe(), ["Ground in 2.0 s", "", BurnCountdown.RED], "red on a steep descent")
+		check(not cue._tick.playing and not cue._now.playing, "silent even in the red zone")
+		vessel.wheels_down = 1
+		cue._process(0.01)
+		check(cue.describe().is_empty(), "first wheel contact hides the cue immediately")
+		vessel.wheels_down = 0
+		vessel.instruments.ground_height = 10.0
+		cue._process(0.2)
+		check(cue.describe().is_empty(), "suppress at exactly 10 m")
+		_aircraft_pass(10.5, Vector3(0, -5, -20))
+		cue._process(0.2)
+		check(not cue.describe().is_empty(), "just above the cutoff")
+		_aircraft_pass(9.5, Vector3(0, -5, -20))
+		cue._process(0.01)
+		check(cue.describe().is_empty(), "hide before the next prediction during flare")
+		_aircraft_pass(32.0, Vector3(0, -2, -5))
+		cue._process(0.2)
+		check(cue.describe().is_empty(), "no warning beyond 15 seconds")
+		_aircraft_pass(29.0, Vector3(0, -2, -5))
+		cue._process(0.2)
+		check(not cue.describe().is_empty(), "within the 15-second horizon")
+		for velocity in [Vector3.UP * 20.0, Vector3.ZERO]:
+			_aircraft_pass(24.0, velocity)
+			cue._process(0.2)
+			check(cue.describe().is_empty(), "no projected contact")
+
+
+func test_aircraft_ground_ahead() -> void:
+	scene.design = ReadyMade.get_design(&"Peregrine")
+	scene.start_again()
+	var cue: BurnCountdown = scene._hud._countdown
+	_aircraft_pass(50.0, Vector3(200, 0, -200))
+	cue._process(0.2)
+	check(absf(vessel.instruments.vertical_speed) < 0.2, "flying level")
+	check(not cue.describe().is_empty(), "terrain rising ahead of a level aircraft")
+	await _over_the_sea(&"Raven", 80.0, 10.0, 60.0)
+	cue._process(0.2)
+	check_near(cue._ground_in, 8.0, 0.3, "predict water contact, not the seabed")
+	scene.design = ReadyMade.get_design(&"Sparrow")
+	scene.start_again()
+	cue._process(0.01)
+	check(cue.describe().is_empty(), "no stale aircraft warning after switching to a rocket")
+
+
 func test_full_thrust_at_the_last_moment() -> void:
 	for where: Array in [[2, 4000.0, 30.0, 90.0, "Moon"], [3, 9000.0, 120.0, 260.0, "Mars"]]:
 		await _above(where[0], Vector3(1.0, 0.2, 0.3), where[1], where[2], where[3])

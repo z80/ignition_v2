@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 87**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 88**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -3362,7 +3362,7 @@ Everything is free as long as there is no economy (section 9.6). The report is t
 
 ![Countdown and crater](docs/images/landing.jpg)
 
-**The countdown.** `Vessel::last_burn` in the core flies the rest of the fall in advance: first without thrust, then with full thrust against
+**Rocket countdown.** `Vessel::last_burn` in the core flies the rest of the fall in advance: first without thrust, then with full thrust against
 the motion, with the mass that gets smaller and the air. It searches the latest start that still stops 2 m above the ground. One answer takes about 2 ms on the Moon and 4 ms on Mars.
 
 | Shown | Meaning |
@@ -3373,6 +3373,12 @@ the motion, with the mass that gets smaller and the air. It searches the latest 
 | A warning | Not enough fuel for it, or the engine is weaker than the weight |
 
 A test falls onto the Moon and onto Mars, burns at zero, and stops above the ground. The countdown assumes that the nose points against the flight (AIM 2).
+
+**Aircraft ground warning.** Instead of the rocket countdown, aircraft show a silent, single-line **Ground in 4.3 s** above the speed readout. Project a straight line from the centre of mass along the current ground-relative velocity. Use the first intersection with terrain or sea level, not the direction of the nose or the altitude divided by the sink rate. This can warn of a hillside in level flight. It is a projection, not a simulation of future lift, braking or pilot inputs.
+
+Show the cue only for contact within 15 s. It is white above 5 s, orange from 5 s down to 3 s and red below 3 s. Hide it at or below 10 m above the surface, on any wheel contact and while parked. Fixed and retractable gear follow the same rule. The separate **LOWER GEAR** warning is unchanged.
+
+![Peregrine on approach with the silent aircraft ground warning](docs/images/aircraft_ground_warning.jpg)
 
 **Craters.** Each one is an SDF object like those of section 6.6, in a separate list `dug`, so that it is saved apart from the planet and never
 mixes with its design. Only the cubes that it touches are built again. Until the new solid ground is ready, the old one carries.
