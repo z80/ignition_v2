@@ -4,6 +4,8 @@ extends MenuPage
 
 signal chosen(design: VesselDesign)
 
+var show_prebuilt := func() -> bool: return true
+var vehicle_folder := VesselDesign.FOLDER
 var _list: VBoxContainer
 
 
@@ -14,13 +16,14 @@ func _init() -> void:
 
 func refresh() -> void:
 	MenuLook.clear(_list)
-	MenuLook.label(_list, "Ready-made", 17, MenuLook.DIM)
-	for title: StringName in ReadyMade.get_titles():
-		_add(ReadyMade.get_design(title))
+	if show_prebuilt.call():
+		MenuLook.label(_list, "Ready-made", 17, MenuLook.DIM)
+		for title: StringName in ReadyMade.get_titles():
+			_add(ReadyMade.get_design(title))
 	MenuLook.label(_list, "Yours", 17, MenuLook.DIM)
-	var own := VesselDesign.get_saved_titles()
+	var own := VesselDesign.get_saved_titles(vehicle_folder)
 	for title in own:
-		_add(VesselDesign.load_file(VesselDesign.path_of(title)))
+		_add(VesselDesign.load_file(VesselDesign.path_of(title, vehicle_folder)))
 	if own.is_empty():
 		MenuLook.label(_list, "Vehicles that you save in the hangar appear here.", 15, MenuLook.DIM)
 

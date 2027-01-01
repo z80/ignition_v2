@@ -1030,6 +1030,52 @@ func test_library_stock_and_docking() -> void:
 	_close_library(hall)
 
 
+func test_library_flight_notes() -> void:
+	var before := tree.root.size
+	tree.root.size = Vector2i(1600, 900)
+	var hall := _library_hall()
+	var library := hall.screen._files
+	hall.screen._open_files()
+	if DisplayServer.get_name() == "headless":
+		# The headless display clamps popups to 1 × 1, irrespective of root size.
+		library.size = Vector2i(968, 672)
+	var seen := {}
+	for item in library.rows.get_children():
+		item.pressed.emit()
+		var memo := library.notes.text
+		check(library.read_notes.visible and "\n\n" in memo, "multiline briefing for " + item.text)
+		check(not seen.has(memo), "individual briefing for " + item.text)
+		seen[memo] = true
+		check_equal(memo, library.selected.description, "preview matches " + item.text)
+	check_equal(seen.size(), ReadyMade.get_titles().size(), "one briefing per vehicle")
+	for i in 3:
+		await tree.process_frame
+	var compact := library.notes.size.y
+	library.notes.scroll_to_line(8)
+	library.read_notes.pressed.emit()
+	for item in library.rows.get_children():
+		if item.text == "Wren":
+			item.button_pressed = true
+			item.pressed.emit()
+	for i in 5:
+		await tree.process_frame
+	check(not library.preview.visible and library.notes.size.y > compact, "more room to read across selections")
+	check_equal(library.notes.get_v_scroll_bar().value, 0.0, "each briefing starts at the top")
+	check("Albatross" in library.notes.text, "Wren identifies its carrier")
+	library.read_notes.pressed.emit()
+	check(library.preview.visible and library.selected.title == "Wren", "return to the same preview")
+	var personal := library.selected.duplicate()
+	personal.description = "My own landing plan"
+	personal.save(hall.screen.vehicle_folder)
+	library.tabs[1].pressed.emit()
+	check_equal(library.notes.text, personal.description, "a matching stock name does not replace personal notes")
+	check_equal(hall.desk.design.title, "Sparrow", "reading a briefing does not open the design")
+	check(ReadyMade.get_design(&"Peregrine", false).description.is_empty(), "no new instructions on old aircraft")
+	check(ReadyMade.get_design(&"Raven", true, false).description.is_empty(), "no airbrake advice on chute-only aircraft")
+	_close_library(hall)
+	tree.root.size = before
+
+
 func test_library_manage_copies() -> void:
 	var hall := _library_hall()
 	var screen := hall.screen
@@ -1045,6 +1091,7 @@ func test_library_manage_copies() -> void:
 	library._write_copy()
 	var first := VesselDesign.path_of("My Heron", screen.vehicle_folder)
 	check(FileAccess.file_exists(first) and not library.rename_button.disabled, "a stock duplicate belongs to the player")
+	check_equal(library.notes.text, original["description"], "the personal file inherits the flight notes")
 	check("Modified" in library.modified.text, "the file has a modification date")
 	library._name_item(true)
 	library.new_name.text = "Trainer"

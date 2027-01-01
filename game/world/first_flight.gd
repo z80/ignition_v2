@@ -22,10 +22,15 @@ const EARLY := Vector2(7.0, 11.0) ## Long shadows behind the main menu.
 @export var villagers: Villagers ## Who lives there.
 ## Linear glow colour from 0 to 1000 °C. This only changes appearance, not failure limits.
 @export var incandescence: Gradient
-## Begins with the main menu. Otherwise at once on foot beside the rocket, for trying things out.
+## Begin with the main menu. Otherwise start on foot, beside Sparrow if prebuilt vessels are enabled.
 @export var shows_menu := false
 ## Freeze simulation while browsing and naming surface destinations.
 @export var pause_on_navigation := true
+
+@export_group("Prebuilt Vessels", "prebuilt_vessels_")
+## Offer ready-made designs and start new games with Sparrow on the desk.
+## The main menu always displays Sparrow on the launch pad.
+@export var prebuilt_vessels_enabled := true
 
 @export_group("Village discovery", "discovery_")
 @export_range(1, 1000, 1, "suffix:m") var discovery_walking_radius := 170.0
@@ -246,8 +251,10 @@ func _ready() -> void:
 	_begin_days = world.time_days
 	if shows_menu:
 		show_main_menu()
-	else:
+	elif prebuilt_vessels_enabled:
 		start_again(false)
+	else:
+		new_game()
 	if get_tree().current_scene == self:
 		get_tree().auto_accept_quit = false
 		if DisplayServer.get_name() == "headless" and OS.get_cmdline_user_args().has("--check-startup"):
@@ -279,7 +286,10 @@ func _on_setting(section: String, key: String) -> void:
 func _connect_menu() -> void:
 	_menu.can_save = _why_not_save
 	_menu.get_suggestion = _suggest_name
-	_menu.in_hangar = hangar.is_open
+	_menu.can_return_to_pad = func() -> bool: return hangar.is_open() and not design.is_empty()
+	var show_prebuilt := func() -> bool: return prebuilt_vessels_enabled
+	_menu.rockets.show_prebuilt = show_prebuilt
+	hangar.screen.show_prebuilt = show_prebuilt
 	_menu.at_base = func() -> bool: return player.is_active() and _is_at_home_base()
 	_menu.can_undo = func() -> bool: return not _before_launch.is_empty()
 	_menu.can_wait_for_morning = func() -> bool: return _is_at_home_base() and world.get_sun_elevation() < 5.0
@@ -349,7 +359,7 @@ func show_main_menu(words := "") -> void:
 
 ## Everything from the beginning, on foot between the hangar and an empty launch pad.
 func new_game() -> void:
-	design = ReadyMade.get_design(&"Sparrow")
+	design = ReadyMade.get_design(&"Sparrow") if prebuilt_vessels_enabled else VesselDesign.new()
 	drawing = null
 	played = 0.0
 	Progress.start_new(Progress.SANDBOX)

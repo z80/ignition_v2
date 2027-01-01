@@ -19,6 +19,7 @@ const LISTED := 6 ## So many faces are always in the list.
 var desk: BuildDesk
 var facts := RocketFacts.new()
 var get_candidates := func(_count: int, _besides: Array) -> Array[String]: return [] ## Asks the agency.
+var show_prebuilt := func() -> bool: return true
 var planner: TransferPanel ## For the flight to another planet.
 var thumbnails := Thumbnails.new()
 
@@ -1303,7 +1304,7 @@ func _open_files(action := FileAction.OPEN) -> void:
 	_file_action = action
 	_files.vehicles = vehicle_folder
 	_files.assemblies = assembly_folder
-	_files.browse(["Open", "Merge", "Dock a ship"][action], action == FileAction.DOCK)
+	_files.browse(["Open", "Merge", "Dock a ship"][action], action == FileAction.DOCK, show_prebuilt.call())
 
 
 func _open(design: VesselDesign, folder := "") -> void:

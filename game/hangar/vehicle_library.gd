@@ -13,6 +13,9 @@ var rows: VBoxContainer
 var tabs: Array[Button] = []
 var _tab_group := ButtonGroup.new()
 var picture: TextureRect
+var preview := HBoxContainer.new()
+var read_notes: Button
+var notes_title: Label
 var notes := RichTextLabel.new()
 var figures := RichTextLabel.new()
 var heading: Label
@@ -69,23 +72,31 @@ func _ready() -> void:
 	var details := VBoxContainer.new()
 	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	split.add_child(details)
-	heading = MenuLook.label(details, "Select a design", 24)
+	var header := HBoxContainer.new()
+	details.add_child(header)
+	var identity := VBoxContainer.new()
+	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(identity)
+	heading = MenuLook.label(identity, "Select a design", 24)
 	heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	modified = MenuLook.label(details, "", 14, MenuLook.DIM)
-	var upper := HBoxContainer.new()
-	upper.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	upper.size_flags_stretch_ratio = 1.28
-	upper.add_theme_constant_override("separation", 14)
-	details.add_child(upper)
+	modified = MenuLook.label(identity, "", 14, MenuLook.DIM)
+	read_notes = MenuLook.button(header, "Read full notes", func() -> void: _expand_notes(preview.visible))
+	read_notes.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	preview.size_flags_stretch_ratio = 1.28
+	preview.add_theme_constant_override("separation", 14)
+	details.add_child(preview)
 	_frame.custom_minimum_size.x = 255
 	_frame.add_theme_stylebox_override("panel", MenuLook.box(Color("1c2a3b"), 6))
-	upper.add_child(_frame)
+	preview.add_child(_frame)
 	figures.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	figures.add_theme_font_size_override("normal_font_size", 16)
-	upper.add_child(figures)
-	MenuLook.label(details, "Description", 16, MenuLook.ORANGE)
+	preview.add_child(figures)
+	notes_title = MenuLook.label(details, "Description", 16, MenuLook.ORANGE)
 	notes.selection_enabled = true
 	notes.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	notes.add_theme_font_size_override("normal_font_size", 16)
+	notes.add_theme_constant_override("line_separation", 0)
 	notes.add_theme_stylebox_override("normal", MenuLook.box(Color("162230"), 10))
 	details.add_child(notes)
 	status = MenuLook.label(box, "", 14, MenuLook.DIM)
@@ -124,22 +135,25 @@ func _unhandled_input(event: InputEvent) -> void:
 		hide()
 
 
-func browse(action: String, dock: bool) -> void:
+func browse(action: String, dock: bool, show_prebuilt := true) -> void:
 	_dock = dock
 	use.text = action
 	title = "Vehicle library  ·  " + action
+	tabs[0].visible = show_prebuilt
 	var initial := assemblies if action == "Merge" else vehicles
-	if dock or VesselDesign.get_saved_titles(initial).is_empty():
+	if show_prebuilt and (dock or VesselDesign.get_saved_titles(initial).is_empty()):
 		initial = ""
 	_reload(initial)
 	popup_centered_clamped(Vector2i(968, 672), 0.95)
 
 
 func _change_tab(index: int) -> void:
-	_reload(["", vehicles, assemblies][index])
+	if tabs[index].visible:
+		_reload(["", vehicles, assemblies][index])
 
 
 func _reload(directory: String, prefer_name := "") -> void:
+	_expand_notes(false)
 	MenuLook.clear(rows)
 	var current := ["", vehicles, assemblies].find(directory)
 	tabs[current].button_pressed = true
@@ -180,8 +194,17 @@ func _read(directory: String, label: String) -> VesselDesign:
 	return VesselDesign.load_file(VesselDesign.path_of(label, directory))
 
 
+func _expand_notes(expanded: bool) -> void:
+	preview.visible = not expanded
+	read_notes.text = "Show preview" if expanded else "Read full notes"
+	notes.scroll_to_line(0)
+
+
 func _show_empty(label: String, message: String) -> void:
 	selected = null
+	_expand_notes(false)
+	read_notes.hide()
+	notes_title.text = "Description"
 	heading.text = label
 	modified.text = ""
 	figures.text = ""
@@ -218,6 +241,10 @@ func select(directory: String, label: String) -> void:
 		status.text = "Merge puts a copy in your hand. The current vehicle stays on the desk."
 	elif _dock:
 		status.text = "Only designs with a free docking port are shown."
+	notes_title.text = "Flight notes" if stock else "Description"
+	read_notes.visible = not vehicle.description.is_empty()
+	if not read_notes.visible:
+		_expand_notes(false)
 	notes.text = vehicle.description if not vehicle.description.is_empty() else "No description yet."
 	notes.scroll_to_line(0)
 	figures.text = performance(vehicle.duplicate())

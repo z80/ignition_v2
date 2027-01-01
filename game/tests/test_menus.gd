@@ -98,6 +98,92 @@ func test_from_the_main_menu_into_the_game_and_back() -> void:
 	check(world.get_place(player.global_position).distance_to(place) < 0.0005, "at the same place")
 
 
+func test_prebuilt_vessels_start_and_reload() -> void:
+	var properties := scene.get_property_list()
+	check(properties.any(func(p: Dictionary) -> bool:
+		return p.name == "prebuilt_vessels_enabled" and p.type == TYPE_BOOL and (p.usage & PROPERTY_USAGE_EDITOR) != 0), "boolean switch in the Inspector")
+	check(properties.any(func(p: Dictionary) -> bool:
+		return p.name == "Prebuilt Vessels" and p.hint_string == "prebuilt_vessels_"), "Inspector group and prefix")
+	check(scene.prebuilt_vessels_enabled, "prebuilt vessels are enabled by default")
+	_click("New game")
+	scene.enter_hangar()
+	var hall: Hangar = scene.hangar
+	check_equal(hall.desk.design.title, "Sparrow", "default starting design")
+	check_equal(scene._saves.save("original", null), OK, "save before changing the scene option")
+	scene.prebuilt_vessels_enabled = false
+	scene.show_main_menu()
+	check(vessel.design.title == "Sparrow" and scene.fleet.is_on_pad(vessel), "the title still shows Sparrow")
+	_click("New game")
+	check(scene.design.is_empty() and scene.fleet.get_ships().is_empty(), "the title rocket stays behind")
+	scene.enter_hangar()
+	check(hall.desk.design.is_empty() and hall.screen._buttons[&"launch"].disabled, "start building from scratch")
+	_key(KEY_ESCAPE)
+	check(not menu._buttons.get_children().any(func(b: Button) -> bool: return b.text == "To the rocket on the launch pad"), "cannot relaunch an empty design")
+	menu.close()
+	_save_and_load()
+	check(hall.desk.design.is_empty() and scene.design.is_empty(), "empty desk and launch history survive reload")
+	scene.load_game("original")
+	check_equal(hall.desk.design.title, "Sparrow", "an existing design is not removed")
+	check(not scene.prebuilt_vessels_enabled and menu.can_return_to_pad.call(), "the save restores the rocket, not the scene option")
+
+
+func test_prebuilt_vessels_menus() -> void:
+	var hall: Hangar = scene.hangar
+	var screen := hall.screen
+	var library := screen._files
+	var rockets := menu.rockets
+	screen.vehicle_folder = "user://test/prebuilt/vehicles"
+	screen.assembly_folder = "user://test/prebuilt/assemblies"
+	rockets.vehicle_folder = screen.vehicle_folder
+	for folder: String in [screen.vehicle_folder, screen.assembly_folder]:
+		for label in VesselDesign.get_saved_titles(folder):
+			DirAccess.remove_absolute(VesselDesign.path_of(label, folder))
+	_click("New game")
+	_key(KEY_ESCAPE)
+	_click("Another rocket")
+	check(rockets._list.get_child(0).text == "Ready-made" and rockets._list.get_child(1) is Button, "stock launch choices by default")
+	menu.close()
+	scene.enter_hangar()
+	screen._open_files()
+	check(library.tabs[0].visible and library.selected.title == "Sparrow", "stock fallback by default")
+	library.hide()
+	scene.prebuilt_vessels_enabled = false
+	hall.desk.set_design(ReadyMade.get_design(&"Swift"))
+	for populated in [false, true]:
+		if populated:
+			var copy := ReadyMade.get_design(&"Wren")
+			check_equal(copy.save(screen.vehicle_folder), OK, "personal copy with a stock name")
+			check_equal(copy.save_assembly("Lander", screen.assembly_folder), OK, "personal assembly")
+		for action in [BuildScreen.FileAction.OPEN, BuildScreen.FileAction.MERGE, BuildScreen.FileAction.DOCK]:
+			if action == BuildScreen.FileAction.DOCK:
+				screen._open_payloads()
+			else:
+				screen._open_files(action)
+			var merge: bool = action == BuildScreen.FileAction.MERGE
+			var tab := library.tabs[2 if merge else 1]
+			check(library.visible and not library.tabs[0].visible and tab.visible and tab.button_pressed, "visible personal tab for " + library.use.text)
+			if populated:
+				check_equal(library.selected.title, "Lander" if merge else "Wren", "personal selection for " + library.use.text)
+			else:
+				check(library.selected == null and library.use.disabled and library.rows.get_child_count() == 0, "no hidden fallback for " + library.use.text)
+			library.hide()
+		_key(KEY_ESCAPE)
+		_click("Another rocket")
+		check_equal(rockets._list.get_child(0).text, "Yours", "no stock launch section")
+		var choices := rockets._list.find_children("*", "Button", false, false)
+		check_equal(choices.size(), 1 if populated else 0, "only personal launch choices")
+		menu.close()
+	screen._open_files()
+	library._accept()
+	check_equal(hall.desk.design.title, "Wren", "can open a personal copy of a prebuilt vessel")
+	scene.prebuilt_vessels_enabled = true
+	screen._open_payloads()
+	check(library.tabs[0].visible and library.tabs[0].button_pressed, "dock defaults to ready-made again")
+	library.hide()
+	DirAccess.remove_absolute(VesselDesign.path_of("Wren", screen.vehicle_folder))
+	DirAccess.remove_absolute(VesselDesign.path_of("Lander", screen.assembly_folder))
+
+
 func test_main_menu_after_a_crash() -> void:
 	var camera: MenuView = scene._menu_view
 	var site: Placed = scene.tower.get_parent()

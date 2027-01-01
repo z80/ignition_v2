@@ -20,7 +20,7 @@ signal closed
 var is_main := false ## The main menu, not a pause in a game.
 var can_save := func() -> String: return "" ## Why not, or nothing.
 var get_suggestion := func() -> String: return "" ## Name for a new save game.
-var in_hangar := func() -> bool: return false
+var can_return_to_pad := func() -> bool: return false
 var at_base := func() -> bool: return false ## On foot there already.
 var can_finish := func() -> bool: return false
 var can_undo := func() -> bool: return false
@@ -36,7 +36,7 @@ var _pages: Array[MenuPage] = []
 var _open: Array[MenuPage] = [] ## The last one is visible.
 var _settings := SettingsPage.new()
 var _saves := SavesPage.new()
-var _rockets := RocketsPage.new()
+var rockets := RocketsPage.new()
 var _credits := CreditsPage.new()
 var missions := MissionsPage.new()
 
@@ -68,13 +68,13 @@ func _ready() -> void:
 	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_version = MenuLook.label(self, "Version %s" % ProjectSettings.get_setting("application/config/version", "in development"), 14, MenuLook.DIM)
 	_version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
-	for page: MenuPage in [_settings, _saves, _rockets, _credits, missions]:
+	for page: MenuPage in [_settings, _saves, rockets, _credits, missions]:
 		page.left.connect(back)
 		add_child(page)
 		_pages.append(page)
 	_saves.chosen.connect(_on_save_chosen)
 	missions.chosen.connect(func(line: Dictionary) -> void: _leave_with(wants_mission.emit.bind(line)))
-	_rockets.chosen.connect(func(design: VesselDesign) -> void: _leave_with(wants_rocket.emit.bind(design)))
+	rockets.chosen.connect(func(design: VesselDesign) -> void: _leave_with(wants_rocket.emit.bind(design)))
 
 
 func _process(_delta: float) -> void:
@@ -141,13 +141,13 @@ func _make_buttons() -> void:
 		_add("Mission control", show_page.bind(missions), "All vessels, and what they do")
 		if can_undo.call():
 			_add("Back to before the launch", func() -> void: _leave_with(wants_undo.emit), "Nothing of this flight has ever happened.")
-		if in_hangar.call():
+		if can_return_to_pad.call():
 			_add("To the rocket on the launch pad", func() -> void: _leave_with(wants_rocket.emit.bind(null)), "What lies on the desk stays there.")
 		if at_base.call():
 			_add("To the hangar", func() -> void: _leave_with(wants_hangar.emit))
 		else:
 			_add("To the base", func() -> void: _leave_with(wants_base.emit), "On foot, at the door of the hangar. Everything else goes on.")
-		_add("Another rocket", show_page.bind(_rockets), "Everything else goes on.")
+		_add("Another rocket", show_page.bind(rockets), "Everything else goes on.")
 		if can_wait_for_morning.call():
 			_add("Wait for morning", func() -> void: _leave_with(wants_morning.emit))
 	_add("Settings", show_page.bind(_settings))
