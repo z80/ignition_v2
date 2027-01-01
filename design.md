@@ -1285,9 +1285,9 @@ Each cold village has a Christmas tree beside the well, with ornaments, twinklin
 - In cold villages, a nonempty cold phrase list replaces the regular list for that occasion. Cold greetings and landing remarks are supplied; other occasions keep their normal lines until cold alternatives are added.
 - Grass, flowers, bushes, broad trees and palms have a limit too (*Farthest From Equator* of a rule), so nothing green grows out of the snow except spruces.
 
-#### Village development roadmap — V complete, S planned
+#### Village development roadmap — V and S1–S8 complete, S8b active
 
-**Next: in-game inspection, then S8a.1 — detailed performance diagnostics.** Clustered settlements are the playtest default. Review visible flaws before optimizing. Large-town frame pacing and packaged startup remain open.
+**Next: S8b.1 — startup timing and reproducible inspection cases.** Clustered settlements remain the playtest default. S8b replaces the retired S8a optimization plan. Prioritize safe loading, visible terrain fixes, landscape-adapted settlements and regional production. Keep startup and generation speed work in S8b; proceed directly to S9 release checks after planet-wide validation.
 
 ##### Phase V — Village population
 
@@ -1543,9 +1543,9 @@ Streaming, low-flight discovery, lighting, rain response and impact protection a
 | Winter, 150 homes | Ordinary | 125 | 16.72 | 18.78 |
 | Winter, 150 homes | Fox | 94 | 18.72 | 24.83 |
 
-All 64 route probes succeeded in each case. The worst gathering p95 across these runs fell from 36.61 to 24.83 ms, still over the 16.67 ms target. One winter fox arrival frame reached 100.62 ms. Before release, reduce arrival and active-crowd costs, repeat the stress profile, and verify the cache in the exported build. Do not delete or migrate original saves.
+All 64 route probes succeeded in each case. The worst gathering p95 across these runs fell from 36.61 to 24.83 ms, still over the 16.67 ms target. One winter fox arrival frame reached 100.62 ms. These measurements remain a historical baseline, not a required optimization pass. Verify the exported catalogue in S9. Do not delete or migrate original saves.
 
-**Terrain fallback.** Keep retry budgets bounded, configurable and deterministic. Preserve the requested category as long as possible:
+**S6–S8 terrain fallback (current baseline; S8b.9 will replace this order).** Keep retry budgets bounded, configurable and deterministic. Preserve the requested category as long as possible:
 
 1. Try the requested layout at local elevations. Resolve plot failures with orientation, local pads or relocation before rotating or rearranging whole clusters.
 2. Reroute difficult connections along contours or use switchbacks. A failed straight road does not invalidate the site.
@@ -1575,43 +1575,80 @@ Record requested and placed categories, cluster counts, terrain treatments, rero
 - [x] **S7 — Population scaling.** Verified housing-based scaling, stable home neighbourhoods, local and cross-town trips, satellite visibility and the distance-based detail budget in the cached inspection world.
 - [x] **S8 — Whole-settlement regression and readiness assessment.** Functional checks passed. Enabled for normal playtesting, not yet cleared for release.
 
-##### S8a — Large-town performance and packaged-build verification (planned)
+##### S8b — Settlement quality, terrain-first planning and regional production (active plan)
 
-Preserve settlement density, housing, roster sizes, vessel attraction and close-up character detail. Start with measurements. Use S8a.1 to decide which optimizations to implement, record any skipped work and repeat the same cases after each change. Packaged verification and final regression are required regardless of which optimizations prove useful.
+**Design decision.** Choose a location and a settlement brief, not a finished village. The brief describes the desired residential category, homes, economic role and land demand. Let the land determine the actual neighbourhood count, shapes, orientations, elevations, street network and division of homes. A village may follow a valley, curve around water, spread over terraces or grow around a compact centre. A flat plain should not force a circular layout either.
 
-- [ ] **S8a.1 — Detailed diagnostics.** Repeat the S8 largest-town runs with the same seeds, camera paths, settings and hardware. Separate first arrival from steady walking and vessel gatherings. Measure resource loading, main-thread instantiation, animation and skeletons, hair springs, near/far fur, terrain query counts and cost, avoidance, routing, speech and reactions, and building, prop and industry streaming. Use controlled one-subsystem-at-a-time comparisons. Record CPU and GPU times, frame percentiles, arrival spikes, memory and resident counts by detail level.
-- [ ] **S8a.2 — Distance-based resident detail.** Trial the tiers below with configurable thresholds and hysteresis. Keep distant streets visibly populated without simulating everyone at full detail. Preserve identity, outfit, home, route and destination across transitions. Prioritize conversations, tumbles, recovery and direct gameplay interactions. Keep the existing 64-person full-detail budget as a starting point, not a roster cap.
-- [ ] **S8a.3 — Movement and navigation.** Interpolate cached elevations along validated pedestrian routes. Keep exact terrain queries near the player, off-route, during gatherings outside prepared paths, after impacts and on modified ground. Extend the obstacle grid to person-to-person avoidance. Cache common routes between cluster entrances, junctions and the centre, computing the first and last legs per walker. Invalidate affected data when terrain or connectivity changes.
-- [ ] **S8a.4 — Arrival and streaming.** Trial the approach schedule below. Replace the fixed four-walkers-per-frame staging rule with an initial 1–2 ms main-thread budget. Request resources in the background, poll completion before retrieval and instantiate on the main thread. Discard obsolete requests safely on flybys or target changes. Measure a bounded recently used model cache on repeat visits. Never expose a partial or mixed roster.
-- [ ] **S8a.5 — Terrain indexing (conditional).** Only if S8a.1 shows material cost, add finer spatial lookup for pads, roads, cluster footprints and industrial access. Compare query time and memory against the current region/zone lookup. Verify identical heights, collision contacts and protection boundaries.
-- [ ] **S8a.6 — Standalone Windows release.** Export with the release extension and run without the editor or a development cache. Confirm the bundled catalogue is the actual source, with 853 settlements, 1,769 clusters and 858 facilities for the S6a default world. Check summer/winter models, fox selection and hard switch, discoveries, navigation, landed craft and resident restoration across executable restarts. Test missing, stale and damaged catalogues: require-mode must fail clearly, while generation-enabled modes must recover without touching saves.
-- [ ] **S8a.7 — Final regression and rollout decision.** Repeat S8 and the instrumented profiles, including ordinary and fox towns in both climates, day/night, winter weather, large gatherings and approaches on foot, by propeller aircraft, supersonic jet and spacecraft. Report cold and warm arrivals separately. Compare each scenario against the proposed targets and document remaining failures for release review.
+**World premise.** A peaceful, highly automated civilization has widespread energy, agriculture and advanced industry. Aerospace is its new collective project. Only the player's base researches, tests, assembles or manufactures aircraft, rockets, spacecraft and aerospace propulsion. Exclude those functions, assets and specializations from every procedural district, including secondary industries and fallback variants. Keep civilian machinery, electronics and robotics available planet-wide. Convey a plausible economy visually; no production, demand or freight simulation is required.
 
-**Resident detail trials.** Distances are starting values, not fixed cutoffs. Keep the same logical resident at every tier.
+**Implementation order.** Step IDs retain the earlier discussion labels. Work top to bottom below, not in numerical order: S8b.1–5 → S8b.7 visual review → S8b.6a and I1 rules → S8b.8–9 terrain planner → S8b.6b–f and I2–I9 districts → S8b.10–12 validation → S9 release review. Inspect a playable bake at each integration milestone. All new dimensions and area tolerances below are configurable trial values, not measured results.
 
-| Camera distance | Proposed treatment |
-|---|---|
-| Under 35 m | Full appearance, animation, hair physics, interaction and avoidance |
-| 35–100 m | Full appearance with less frequent physics and behaviour updates |
-| 100–250 m | Simplified animation, distant fur and no dynamic hair simulation |
-| 250–700 m | Lightweight visible representation with occasional position updates |
-| Beyond 700 m | Logical simulation only |
+**Preserve throughout.** Keep 3× density, the five weighted residential classes, the existing 60% industrial selection setting, authored locations and facilities, fox controls, home identities and attraction to the vessel. Give agriculture and industrial subtypes independent seeded choices; agriculture does not consume an industrial slot or displace a selected factory. Keep the main plaza and discovery identity unique per settlement. Do not reduce population, density or industrialization to hide performance or placement problems.
 
-**Streaming trials.** Start settlement metadata and industrial preparation at 12–16 km, building and prop requests at 6–9 km, outfit requests at 2–4 km and incremental resident creation at 1–2 km. Aim for visible residents by 700 m. Check readiness at high closing speeds rather than assuming a fixed distance always gives enough time.
+###### First playable fixes — before changing settlement distribution
 
-**Proposed acceptance targets.** Use the S8 reference setup (1080p Forward+, RTX 4070) and record build type. Measure cached catalogue preparation separately from full startup. These are goals, not achieved results.
+- [ ] **S8b.1 — Separate loading from generation.** Time catalogue read/decode, initial terrain queries, visible tiles, collision, buildings, residents and first playable frame separately from offline baking. Capture cold and warm New Game and restore runs, at the base and in a large town. Record the first frame showing actors relative to local ground readiness. Reproduce the doorway, rear-window trench, raised bank and tiny garden cases with seed, site, house type, camera and terrain detail level.
+- [ ] **S8b.2 — Safe arrival.** Prioritize the spawn area's ground and collision. Show a loading transition before blocking work; keep the UI responsive and hold actors, input and physics until the correct local surface is visible and usable. Check whether the existing whole-view readiness signal waits for distant terrain; use a local readiness test if needed. Show named stages, percentages only for measurable work, and a clear error on failure. Test starting, restoring and relocating without an ocean-only frame, falling or waiting for the entire planet.
+- [ ] **S8b.3 — Protect actual entrances.** Match the full step footprint of every model, including recessed and offset doors. Start with a level landing 2.5–3 m wide and 2–3 m deep, with the ground just below the exposed step. Protect it from subsequent road, yard and neighbour edits. Check corners and cross-slope, not just the path centre. Compare the final rendered triangles and collision with the planned surface at walking distance and across detail changes; correct mesh resolution where necessary.
+- [ ] **S8b.4 — Grade yards together.** Keep buildings upright. Trial 4–7 m front, 5–10 m rear and 3–5 m side yards. Shape a shared, gently inclined terrace along each street rather than summing independent house pads. Start with 5–10 m transitions on gentle ground, 10–20 m on moderate ground and 20–35 m for large height differences. Reserve the full influence area. Resolve overlaps jointly, preserve door and road levels, drainage and foundation support. Target at most 0.3–0.5 m of visible foundation on ordinary lots; move a poor lot before accepting a deep cut.
+- [ ] **S8b.5 — Exceptional retaining walls.** Prefer a planted slope. Where unavoidable, place retaining faces at the outer yard edge, not beside windows. Fit tops, ends and bases to the final ground and match collision. Reject blocked windows, exposed strips, artificial cliffs, buried steps and unsupported corners on both uphill and downhill lots.
+- [ ] **S8b.7 — First visual review.** Revisit the same houses on foot and from low flight in the real streamed world, not just preview grids. Include uphill, downhill, cross-slope, tight neighbours and a five-cluster town. Compare before/after views, contact probes and access grades. Repeat after S8b.9 and S8b.12. Do not wait for new industrial assets to deliver these fixes.
 
-| Metric | Target |
-|---|---:|
-| Median frame time | ≤ 13 ms |
-| Frame p95 | ≤ 16.67 ms |
-| Frame p99 | ≤ 22 ms |
-| Maximum settlement arrival frame | ≤ 33.33 ms |
-| Cached catalogue preparation | ≤ 1 s |
-| Population or density reductions | None |
-| Broken pedestrian links, missing models or save/load regressions | None |
+###### Define land demand before drawing the layout
 
-**S9 — Release rollout (proposed, separate decision).** After S8a.7 review, decide whether to retain clustered settlements as the standard world for release. Preserve existing save isolation.
+- [ ] **S8b.6a — Climate and agricultural demand.** Use persistent local climate, including elevation and permanent snow in both hemispheres, not temporary weather or the clothing override. Snow takes precedence over latitude. Sample the actual farm parcel, not just the village centre. Use the same productive-area budget for an agricultural role in every climate. Keep kitchen gardens optional and separate. Test climate boundaries and a snowy equatorial highland.
+- [ ] **S8b.I1 — Economic roles.** Choose a primary role and optional compatible secondary roles, separately from residential size. Include residential, agricultural, mixed, industrial and energy settlements. Weight food processing near farms, machinery near materials suppliers, and automation near electronics. Allow a small automated town to serve a large factory. Use the same economic rules for fox and ordinary villages. Record requested roles, area and power requirements before placement.
+
+| Persistent climate | Permitted cultivation | Power and production |
+|---|---|---|
+| Equatorial / warm | Large open fields, optional gardens or glasshouses | Solar, wind and nuclear; all civilian industries |
+| Temperate | Open fields and commercial glasshouses | Solar where suitable, wind and nuclear; all civilian industries |
+| Cold | Powered glasshouses or insulated growing halls; no outdoor crops or gardens | Wind and nuclear; heating and lighting required; retain industry |
+| Snowy / polar | Closed, insulated and artificially lit growing halls only | Nuclear heat and electricity, wind supplementary; retain industry |
+
+###### Terrain-first planner — replace equal shares and prescribed satellite rings
+
+- [ ] **S8b.8 — Map capacity at the picked location.** Keep the existing global scatter and authored anchors. Survey a bounded surrounding area once, at coarse resolution first. Refine promising patches using natural elevations, contours, slope, roughness, water, snow, existing roads, reservations and protected areas. Do not reject a whole valley because a ridge crosses the survey. Estimate buildable street frontage, usable plots after yards, farm area and separately levelled industrial pads. Link patches by feasible road corridors. Expose an inspection overlay of capacity, obstacles and route costs before altering terrain.
+- [ ] **S8b.9a — Allocate neighbourhoods.** Choose a connected centre and reserve road corridors plus prospective farm, power and production land. Allocate homes by usable frontage and capacity, not equal shares. Treat requested cluster count and span as preferences within configured bounds. For example, 100 homes could occupy patches of 38, 24, 11, 8 and 19 homes. Let broad land support a dense centre and narrow shelves support smaller satellites. Compare the same brief on a plain, valley, ridge and coast.
+- [ ] **S8b.9b — Grow streets and lots.** Trace streets along contours, shorten or branch them at obstacles and place lots along actual frontage. Reuse the existing foundation, route and surface checks on the resulting geometry. Budget yards, independent elevations and connections before filling remaining lots. Validate all doors, junctions, building support, industrial accesses and pedestrian connectivity after the final combined grading pass.
+- [ ] **S8b.9c — Local fallback before relocation.** Reorient or shift the failed lot → reshape its street or terrace → reroute links → redistribute homes among connected patches, splitting or merging neighbourhoods → expand the local survey within its budget → trim homes within category. Only then try another nearby procedural anchor, downgrade if permitted, or reject. Never move or downgrade an authored centre. Retry failed industrial modules separately; split or relocate their pads, then record unmet demand rather than deleting housing or silently substituting a tiny facility. Log each decision and cap every search.
+- [ ] **S8b.9d — Playable integration.** Bake a comparison world with placeholder district footprints before detailed assets. Update bounds, spatial queries, terrain masks, roads, navigation, discovery, collision, impact protection and streaming for irregular footprints beyond the old cluster radius. Compare requested and placed homes, occupied area, connected routes, category mix, centre moves and rejections against S8. Verify that optional changes to a building's appearance do not reshuffle housing.
+
+###### Agricultural and industrial districts — build and inspect in increments
+
+**Scale rule.** Compare cultivated outdoor area with the combined ground footprint of productive growing bays, excluding roads, unused reserved land, storage and power plants. For the same agricultural brief, trial a target within 20% of the requested productive area in every climate, not equal crop yield. A greenhouse district may need *more* total land than open fields. Split across nearby shelves before reducing capacity. Report any shortfall. Trial dimensions describe typical footprints, not one required flat rectangle.
+
+| Development | Initial scale | What should be recognizable from the air |
+|---|---|---|
+| Open agriculture | 80 by 150 m to 150 by 300 m per field | Groups of contour-following parcels, crop colours, access tracks |
+| Commercial or polar growing complex | 100 by 150 m to 250 by 400 m; combine sites for extensive farms | Repeated glass roofs or insulated halls, heat connections and service lanes |
+| Food processing | 150 by 200 m | Silos, conveyors, packing halls and cold storage |
+| General manufacturing / machinery | 200 by 300 m to 250 by 350 m | Workshops, assembly lines, equipment storage and cranes |
+| Heavy machinery / metallurgy | 350 by 500 m to 400 by 600 m | Tall assembly bays, gantries, test yards, furnaces and material handling |
+| Electronics / robotics | 150 by 250 m and up | Clean production halls, ventilation banks and automated handling |
+
+- [ ] **S8b.I2 — Shared construction kit.** Build seeded modules for halls, greenhouse bays, roofs, doors, loading docks, tanks, cranes, vents, pipes and storage. Give each footprint, clearance, access points, collision and distant silhouettes. Vary arrangement and equipment, not just colour. Keep existing authored works intact.
+- [ ] **S8b.I7 — Multi-elevation district layout.** Replace the single industrial circle with connected pad groups. Fit halls on individual platforms at different elevations, leaving natural relief between them. Reserve service access and safe separations. Extend the baked facility representation beyond its existing fixed kinds, sizes and count limits. Test a district spanning several shelves without flattening the valley.
+- [ ] **S8b.6b — Outdoor fields.** Paint large, irregular, terrain-following parcels outside and between neighbourhoods without levelling them. Vary crop state, row direction and grassy margins. Respect waterways, roads, buildings and protected land. Suppress conflicting vegetation. Do not repeat a tiny field behind every house.
+- [ ] **S8b.6c / S8b.6d — Greenhouse variants.** First build commercial translucent multi-bay glasshouses; then insulated polar halls with service doors, vents, artificial lighting and snow-ready roofs. Compare warm and cold versions of the same land demand from flight and at ground level.
+- [ ] **S8b.6e — Agricultural area balancing.** Group productive modules along service roads, measure occupied productive area and add adjacent modules or secondary parcels until the budget is met or the search cap is reached. Validate that roads and support buildings cannot inflate the reported farm area.
+- [ ] **S8b.I8 / S8b.6f — Energy, heating and lighting.** Assign climate-compatible power and a verifiable heat source to each heated complex. A snowy agricultural district must resolve a local or reachable regional nuclear supplier, never wind alone. Reserve supply and feasible connections before accepting the farm. If unavailable, retry supply or move the farm; never fall back to outdoor crops. Show heat pipes, power connections and night lighting without simulating a utility economy.
+- [ ] **S8b.I3–I6 — Production variants.** Deliver and inspect in order: **I3** food processing and storage beside fields or greenhouse districts; **I4** general manufacturing and machinery including agricultural equipment; **I5** heavy machinery and metallurgy; **I6** electronics and robotics. Check each from altitude without labels. No aerospace variant outside the base.
+- [ ] **S8b.I9–I10 — District integration and review.** Connect loading areas, storage, power and production by service roads, pipes and conveyors where appropriate. Check clearance, ground contact, day/night identity and distant visibility. Demonstrate a warm farm with processing, a nuclear-heated snowy farm and a multi-level heavy industrial valley. Review at least one example with a small residential population and a large industrial footprint.
+
+###### Generation cost, larger settlements and acceptance
+
+- [ ] **S8b.10 — Measure and improve generation speed.** Compare offline survey, retries, road fitting, surface checks and bake size separately from catalogue loading and time to playable ground. Reuse survey samples, index overlapping reservations and limit fine checks to promising sites where measurements justify it. Repeat identical seeds before and after; do not assume terrain-first is faster. Address a demonstrated spawn bottleneck earlier in S8b.2 if needed.
+- [ ] **S8b.11 — Larger settlements experiment.** First compare physical span at unchanged home count. Then optionally trial 150–220 and 220–350 homes on high-capacity sites. Check cluster, building, cache and roster limits first. Report occupied area, residents, routes, terrain edits and arrival cost; do not change the default category mix or crowd limits without review.
+- [ ] **S8b.12 — Planet-wide acceptance.** Compare seeds 21, 42 and 83 at 3× with the S8 control. Report category and cluster distributions, homes, farm coverage by climate, industrial selection versus placement, unmet area, power links, rejected sites and timings. Require deterministic repeat bakes, no aerospace outside the base, no cold outdoor crops, no unpowered polar farms, no broken approaches or overlap with protected areas. Check ordinary and fox villages, both hemispheres, ground and flight views, save/restore and large-town arrival. Investigate any material loss of housing or industry before promoting the bake.
+
+**Bake and save policy for every step.** Keep generation offline. Version the catalogue and include changed geometry, rules and settings in its key whenever they affect the layout. Verify fresh versus cached plans and ship a matching bake for each playtest. Preserve layout-key save isolation, fail clearly on a missing or stale required catalogue and never regenerate synchronously during startup. Record counts and fingerprints for each approved bake; the S8 reference totals are not permanent quotas.
+
+##### S9 — Release verification and rollout decision
+
+- [ ] **S9.1 — Standalone Windows build.** After S8b.12, run the release export without the editor or a development cache. Verify the bundled catalogue against the approved bake's counts and fingerprint. Test missing, stale and damaged catalogues: require-mode must fail clearly and recovery tools must leave saves untouched.
+- [ ] **S9.2 — Gameplay regression.** Check first arrival and restore across restarts, ordinary and fox populations in both climates, day/night and winter weather, approaches on foot and by air, resident gatherings, navigation, discoveries and landed craft. Verify that buildings, factories, farms and pedestrian routes match the approved world.
+- [ ] **S9.3 — Release decision.** Review S8b.12 and the standalone checks, record unresolved defects and decide whether to retain clustered settlements as the release default. Preserve save isolation.
 
 #### Terrain cost per chunk
 
