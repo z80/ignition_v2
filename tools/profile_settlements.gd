@@ -208,7 +208,13 @@ func _run() -> void:
 		rule.industry = float(tile % 2)
 		plans = home.terrain.plan_settlements(home.radius_km, 12, {"inspection": true, "linear": tile >= 2})
 	elif clustered:
-		plans = home.terrain.plan_settlements(home.radius_km, 10000, {"inspection": true, "summary": true})
+		var mode := "require" if "cached" in args else "off"
+		plans = home.terrain.plan_settlements(home.radius_km, 10000, {"inspection": true, "summary": true, "cache": mode})
+		row.cache = home.terrain.settlement_cache_info().status
+		if plans.is_empty():
+			push_error("No settlement catalogue: " + row.cache)
+			quit(1)
+			return
 	var entries := home.terrain.get_villages(home.radius_km)
 	var middle := Time.get_ticks_usec()
 	var works := home.terrain.get_works(home.radius_km)

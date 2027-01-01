@@ -969,7 +969,7 @@ Each cold village has a Christmas tree beside the well, with ornaments, twinklin
 
 #### Village development roadmap — V complete, S planned
 
-**Next: S7 — population scaling.** S1a–S6 are complete in the settlement planner. Keep existing layouts active in normal games. Resolve the S6 startup cost before rollout. Phase V is complete with V8 intentionally skipped. Keep the V7 defaults and compare against V9 and S1f when expanding settlements.
+**Next: S7 — population scaling.** S1a–S6a are complete in the settlement planner. The default clustered world is pre-generated. Keep existing layouts active in normal games until population and save integration are ready. Phase V is complete with V8 intentionally skipped. Keep the V7 defaults and compare against V9 and S1f when expanding settlements.
 
 ##### Phase V — Village population
 
@@ -1200,6 +1200,10 @@ Counts are summed across three seeds except the first column of site totals. S6 
 
 Medians of the three runs. Do not infer a performance improvement from the flyover: nearby loads differ and p95 still exceeds 16.67 ms. The large synchronous generation cost is a rollout blocker. Profile terrain sampling, surface validation and placement retries, then evaluate pre-generation or a versioned cache and repeat the same benchmark. Keep this work separate from changes to density or industry probability.
 
+**S6a — Pre-generation and caching.** The default home planet (seed 21, 3×, 60% industry) ships as a versioned, compressed native plan. Complete batches use a matching bundled plan first, then a local cache. Partial batches bypass storage because the other reservations can change industrial placement. The key covers the effective terrain layers, scatter rules, fixed sites, paths, radius, ordered candidate list and planner settings. The generator revision must change with algorithm, footprint or data format changes. Resident names, outfits and player saves are not part of this data. Cache misses still require a synchronous first generation. See the build guide for bake, verify and benchmark commands.
+
+The default asset is 27,706,051 bytes. A clean bake and reload matched plans, catalogue and works: 853 sites, 1,769 clusters and 858 facilities. Three fresh Godot flyover processes loaded the catalogue plus facilities in 420.48, 402.99 and 403.56 ms (median 0.404 s), versus 66.07 s for the same seed and density in S6. This measures catalogue preparation, not full startup. Flyover p95 was 18.89–24.45 ms; caching does not solve frame pacing. All 17 targeted Godot tests passed, including local cache round-trip, key changes, damaged data and recovery. Windows export inclusion is configured, not yet verified in a packaged build.
+
 **Terrain fallback.** Keep retry budgets bounded, configurable and deterministic. Preserve the requested category as long as possible:
 
 1. Try the requested layout at local elevations. Resolve plot failures with orientation, local pads or relocation before rotating or rearranging whole clusters.
@@ -1226,6 +1230,7 @@ Record requested and placed categories, cluster counts, terrain treatments, rero
 - [x] **S4 — Grade-aware streets and connections.** Verified local grades, junction continuity, switchback and obstruction cases, connected door paths and a rooted network of satellite links. S5 rechecks the blended profiles.
 - [x] **S5 — Terrain blending and terraces.** Combined cluster, plot, road and square edits. Verified support, approach and road grades, drainage near the well, contact queries, field masks, vegetation and impact protection.
 - [x] **S6 — Suitability, fallback and validation.** Tested terrain scenarios, layout alternatives, independent industrial access and failure isolation. Repeated S1f and recorded the synchronous generation cost as a rollout blocker.
+- [x] **S6a — Pre-generation and caching.** Baked and verified the default world, tested cache invalidation and recovery, and repeated three cached flyovers.
 - [ ] **S7 — Population scaling.** Extend V7 population scaling to the combined residential clusters, excluding industrial sites and empty gaps, and assign home neighbourhoods. Try 80% of ordinary activity locally and occasional trips to the centre or another cluster. Check that outlying streets stay populated and use V9 measurements to limit full-detail simulation.
 - [ ] **S8 — Whole-settlement regression.** Verify approach from every cluster, on foot and by air. Revisit centre-based discovery, visibility, landing and gathering distances. Confirm a single discovery and map destination, connected routes, stable new-format saves and acceptable performance at the largest size.
 

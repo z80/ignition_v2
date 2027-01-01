@@ -1,4 +1,6 @@
 #include "terrain_def.hpp"
+#include "settlement_cache.hpp"
+#include <godot_cpp/classes/os.hpp>
 
 #include <algorithm>
 
@@ -281,7 +283,7 @@ void IgnTerrainDef::set_list(Array &list, const Array &value) {
 			part->connect("changed", changed);
 		}
 	}
-	emit_changed();
+	part_changed();
 }
 
 ign::Terrain IgnTerrainDef::natural_layers(double radius) const {
@@ -624,6 +626,8 @@ Dictionary IgnTerrainDef::plan_cluster(double radius_km, double latitude, double
 
 Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dictionary &options) {
 	Array out;
+	cache_info = Dictionary();
+	cache_info["status"] = "invalid";
 	if (!(radius_km > 0.0) || !std::isfinite(radius_km) || max_sites <= 0) {
 		return out;
 	}
@@ -646,16 +650,64 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 	std::vector<ign::Terrain::SettlementAttempt> trace;
 	const auto terrain = to_core(radius_km * 1000.0, summary ? &trace : nullptr, &sites);
 	std::vector<ign::SettlementLayout> reserved;
+	const bool full = sites.size() <= size_t(max_sites);
 	sites.resize(std::min(sites.size(), static_cast<size_t>(max_sites)));
-	for (const auto &site : sites) {
-		reserved.push_back(terrain.plan_settlement(site, settings, reserved));
+	// Partial batches change industrial reservations and must not populate the world cache.
+	const String mode = options.get("cache", "auto");
+	const bool editor = OS::get_singleton()->has_feature("editor");
+	const bool bake = mode == "bake";
+	if (mode != "auto" && mode != "off" && mode != "refresh" && mode != "require" && !bake) {
+		return out;
+	}
+	if (bake && (!editor || !full || sites.empty())) {
+		return out;
+	}
+	const bool caching = full && !sites.empty() && mode != "off";
+	if (!caching && mode == "require") {
+		cache_info["status"] = "miss";
+		return out;
+	}
+	const auto key = caching ? settlement_cache::key(terrain, settings, sites) : PackedByteArray();
+	const String folder = editor ? "res://.godot/settlements/" : "user://settlements/";
+	const String path = bake ? String(settlement_cache::bundled) : folder + key.hex_encode() + String(".ignsettlements");
+	cache_info["status"] = "bypass";
+	if (caching) {
+		cache_info["key"] = key.hex_encode();
+		cache_info["path"] = path;
+		if (!bake && mode != "refresh") {
+			if (settlement_cache::read(settlement_cache::bundled, key, sites.size(), reserved)) {
+				cache_info["status"] = "bundled";
+				cache_info["path"] = settlement_cache::bundled;
+			} else if (settlement_cache::read(path, key, sites.size(), reserved)) {
+				cache_info["status"] = "local";
+			}
+		}
+		if (reserved.empty() && mode == "require") {
+			cache_info["status"] = "miss";
+			return out;
+		}
+	}
+	if (reserved.empty()) {
+		for (const auto &site : sites) {
+			reserved.push_back(terrain.plan_settlement(site, settings, reserved));
+		}
+		for (size_t i = 0; i < sites.size(); ++i) {
+			terrain.plan_industry(sites[i], reserved[i], settings, reserved);
+			if (bake && sites[i].settlement->fixed && reserved[i].clusters.empty()) {
+				cache_info["status"] = "fixed_site_failed";
+				return out;
+			}
+		}
+		if (caching) {
+			const bool saved = settlement_cache::write(path, key, reserved);
+			cache_info["status"] = saved ? (bake ? "baked" : "generated") : "write_failed";
+		}
 	}
 	Array catalogue;
 	for (size_t i = 0; i < sites.size(); ++i) {
 		const auto &site = sites[i];
 		const auto &request = *site.settlement;
 		auto &layout = reserved[i];
-		terrain.plan_industry(site, layout, settings, reserved);
 		Dictionary entry;
 		if (summary && i == 0) {
 			entry["scatter_attempts"] = static_cast<int>(trace.size());
@@ -769,6 +821,7 @@ void IgnTerrainDef::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_placed", "radius_km"), &IgnTerrainDef::get_placed);
 	ClassDB::bind_method(D_METHOD("get_villages", "radius_km"), &IgnTerrainDef::get_villages);
 	ClassDB::bind_method(D_METHOD("trace_settlements", "radius_km"), &IgnTerrainDef::trace_settlements);
+	ClassDB::bind_method(D_METHOD("settlement_cache_info"), &IgnTerrainDef::settlement_cache_info);
 	ClassDB::bind_method(D_METHOD("plan_settlements", "radius_km", "max_sites", "options"),
 			&IgnTerrainDef::plan_settlements, DEFVAL(8), DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("survey_settlement", "radius_km", "latitude", "longitude", "patch_radius_m", "water_level_m"),

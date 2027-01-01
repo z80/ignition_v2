@@ -268,6 +268,65 @@ func test_settlement_cluster_placement() -> void:
 		check(not site.placed and site.clusters.is_empty(), "infeasible fixed sites fail without moving")
 
 
+func test_settlement_cache() -> void:
+	# Use a tiny isolated world and never modify a cache belonging to another run.
+	var terrain := IgnTerrainDef.new()
+	var layer := IgnTerrainLayer.new()
+	layer.shape = 3
+	layer.height = 75.0
+	terrain.layers = [layer]
+	var rule := IgnTerrainScatter.new()
+	rule.kind = 8
+	rule.seed = int(Time.get_ticks_usec() % 1000000000)
+	rule.smallest = 170.0
+	rule.largest = 260.0
+	rule.village_attempt_limit = 6
+	rule.industry = 1.0
+	terrain.scatters = [rule]
+	var require := {"cache": "require"}
+	check(terrain.plan_settlements(200.0, 100, require).is_empty(), "new key is absent")
+	var initial := terrain.settlement_cache_info()
+	if initial.status != "miss" or FileAccess.file_exists(initial.path):
+		check(false, "expected an unused test key")
+		return
+	var plans := terrain.plan_settlements(200.0, 100, {"inspection": true})
+	check_equal(terrain.settlement_cache_info().status, "generated", "local cache created")
+	check_equal(plans.size(), 6, "complete candidate set")
+	var works := terrain.get_works(200.0)
+	check(not works.is_empty(), "industrial data included")
+	check(terrain.plan_settlements(200.0, 100, require) == plans, "exact road, plot and facility round trip")
+	check_equal(terrain.settlement_cache_info().status, "local", "native cache hit")
+	check(terrain.plan_settlements(200.0, 2, require).is_empty(), "partial batch cannot reuse whole-world reservations")
+	check(terrain.plan_settlements(200.0, 100, {"cache": "require", "linear": true}).is_empty(), "layout settings affect key")
+	check(terrain.plan_settlements(199.0, 100, require).is_empty(), "planet size affects key")
+	rule.seed += 1
+	check(terrain.plan_settlements(200.0, 100, require).is_empty(), "seed affects key")
+	rule.seed -= 1
+	layer.height += 1.0
+	check(terrain.plan_settlements(200.0, 100, require).is_empty(), "layer change affects key")
+	layer.height -= 1.0
+	var path: String = initial.path
+	var bytes := FileAccess.get_file_as_bytes(path)
+	if bytes.size() <= 76:
+		check(false, "cache payload missing")
+		return
+	for offset in [4, 10, bytes.size() - 1]:
+		var damaged := bytes.duplicate()
+		damaged[offset] ^= 1
+		var file := FileAccess.open(path, FileAccess.WRITE)
+		file.store_buffer(damaged)
+		file.close()
+		check(terrain.plan_settlements(200.0, 100, require).is_empty(), "bad version, key or payload rejected")
+	var truncated := FileAccess.open(path, FileAccess.WRITE)
+	truncated.store_buffer(bytes.slice(0, 20))
+	truncated.close()
+	check(terrain.plan_settlements(200.0, 100, {"inspection": true}) == plans, "regenerate after truncation")
+	check_equal(terrain.settlement_cache_info().status, "generated", "replaced broken file")
+	check(terrain.plan_settlements(200.0, 100, require) == plans, "replacement is usable")
+	check(terrain.get_works(200.0) == works, "reconstructed industrial assets unchanged")
+	check_equal(DirAccess.remove_absolute(path), OK, "clean up disposable test cache")
+
+
 func test_settlement_industry_access() -> void:
 	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
 	var terrain := home.terrain.duplicate() as IgnTerrainDef

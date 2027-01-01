@@ -277,6 +277,22 @@ foreach ($tile in 0..3) {
 
 The aerial inspection uses the first twelve candidate sites and forces industry off/on. The benchmark instead uses all candidates and the playable 60% industry setting.
 
+### Pre-generation and settlement cache (S6a)
+
+After changing the default world, rebuild the extension and regenerate the bundled asset from the repository root. Bump `revision` in `extension/src/settlement_cache.cpp` first when the generation algorithms, geometry assumptions or binary format change. Changing authored terrain values or search options invalidates the key automatically.
+
+```powershell
+uv run scons -j 6
+$godot = Get-Content godot.local
+& $godot --headless --path game --script ../tools/village/bake_settlements.gd
+& $godot --headless --path game --script ../tools/village/bake_settlements.gd -- verify
+& $godot --path game --windowed --resolution 800x450 --disable-vsync --audio-driver Dummy --script ../tools/profile_settlements.gd -- 21 3 s6 cached
+```
+
+Keep `game/bodies/home_settlements.ignsettlements` with the matching source and include it in exports. The bake requires the editor binary and writes a temporary file, verifies it, then renames it. `verify` requires the bundled asset, never a local fallback. The `cached` benchmark requires a hit; omit `cached` for a genuine uncached S6 run.
+
+`plan_settlements` uses `cache: "auto"` for complete batches. Local entries are keyed by effective generator inputs and stored under `res://.godot/settlements/` in the editor or `user://settlements/` in an exported game. A missing or invalid entry is regenerated. A failed write still permits use of freshly generated plans. Use `off` for uncached generation, `require` to return an empty result on a miss, or `refresh` to rebuild a local entry. `bake` is reserved for the default-world maintenance script. `settlement_cache_info()` reports the last status, key and path where applicable. Old local files are disposable. The cache is separate from game saves. The inspection flag still controls whether the new terrain is installed on the in-memory resource.
+
 ### Village performance (V9)
 
 Run from the repository root with the normal graphics driver, not headless. Keep the window visible and avoid other heavy work. The profiler uses a 1080p viewport, independent of the window size. It uses the test save folder. It does not change the playable population defaults.
