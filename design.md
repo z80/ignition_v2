@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 79**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 80**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -3563,6 +3563,65 @@ With a hangar the game sits close to KSP, so the difference must come from elsew
 1. **Better physics:** true pull of all bodies, burns during time warp, predictions that match the flight.
 2. **Planning that explains itself:** the views in section 6.10. This is what KSP players install mods for.
 3. **Voxel planets** with caves, overhangs and digging.
+
+#### Hangar H1–H10 — a workbench and reusable designs (agreed plan, not yet implemented)
+
+**First use case.** Take the lower half off a rocket, put it aside, fit another tank and put the lower half back. Today the player has one hand: choosing a catalogue part discards what was in it. The same workbench should let the player keep a favourite booster for another rocket or bring in a complete lander without replacing the ship on the desk.
+
+**Keep the workspace separate from the vehicle.** The hangar owns the active design, the assemblies on the workbench and the current edit. Each assembly is a connected `VesselDesign`, even if it has no command part. Only the active design contributes to cost, mass, balance, performance, staging and launch. Saving a vehicle does not save the bench inside it. Leaving and returning to the hangar restores the workspace. An old game starts with an empty bench.
+
+**Essential — build H1–H4 first.**
+
+- [ ] **H1 — Put things aside.** Click in clear space to park the held assembly in the hall, or drop it on a collapsible workbench panel. The panel shows a thumbnail for each parked assembly, including those hidden behind the vehicle. Pick up, move, copy or delete an assembly from there. Keep its internal attachments, orientation, configured parts, symmetry links and stage order. A refused fit is not a request to park. Right-click cancels a pickup and returns the assembly to its source. Undo and redo cover both the vehicle and the bench. Changing tools or leaving must not silently discard a detached section.
+- [ ] **H2 — Save and merge subassemblies.** Save a selected branch or parked assembly under its own name, without requiring a pilot, engine or command part. Bring a saved vehicle or subassembly into the hand or onto the bench. Highlight the chosen free attachment point on the incoming assembly and cycle through compatible alternatives. Turn the branch around that point, preview the fit and apply the usual collision and symmetry checks. Keep the host's name, notes, destination and view. Imports are independent copies, not links to a file. Never duplicate crew or accidentally link symmetry groups from different designs.
+- [ ] **H3 — Vehicle library and descriptions.** Separate *Ready-made*, *My vehicles* and *Subassemblies*. Select a row to see a vehicle preview, multiline notes, last modification date where available and calculated figures such as mass, seats and stage performance. Read the notes before opening or merging. Keep authored text separate from live figures. Add an optional description to the design, retained through editing, duplication, undo and file round trips. Older designs open with empty notes. Offer *Save As*, *Rename*, *Duplicate* and *Delete*, mark unsaved changes and confirm overwrites or loss of work. Edit a copy of a ready-made design, never the original.
+- [ ] **H4 — Flight notes for all 12 ready-made vehicles.** Give each its own briefing: intended mission, equipment and companion craft, sequence of operations, reserves or limitations, and what to watch when modifying it. Use the actual design and tested flights for any quoted figures. Distinguish reference-flight results from promises about an edited vehicle.
+
+**Three different library actions (H2–H3):**
+
+| Action | What happens to the vehicle on the desk |
+|---|---|
+| **Open** | Replace the active design after protecting unsaved work. Leave parked assemblies alone. |
+| **Merge** | Keep the active design. Fit the incoming assembly as ordinary parts, for example a complete booster on a side decoupler. No docking port is required. |
+| **Dock a ship** | Keep the port-to-port operation from section 6.17. A docked lander remains a distinct ship with its own staging and can leave in flight. Explain when either side lacks a free port. |
+
+Reuse `VesselDesign.copy_branch()`, `rooted_at()` and `put_in()` for ordinary construction; keep `as_payload()` for docking. For a merge, use automatic staging when the host already uses it. If the player arranged stages by hand, show any proposed changes and require a choice before replacing that order. Cancelling must restore both designs unchanged. H7 expands this into a stage-by-stage preview.
+
+**Briefing subjects (H4).**
+
+| Vehicle | What the player should learn before launch |
+|---|---|
+| Sparrow | First orbit, when to stage, how to deorbit and recover the capsule. |
+| Heron | Direct lunar flight, descent on legs and the fuel needed to come home without an orbital carrier. |
+| Swift | Rendezvous, matching velocities, aligning the ports and approaching slowly. |
+| Albatross | Carry Wren to lunar orbit, transfer crew, recover the lander crew and return in the carrier. |
+| Wren | Start from the carrier, undock and move clear, descend, take off into the carrier's orbital plane and reserve fuel to redock. |
+| Stork | Plan the Mars departure, meet Robin in orbit and keep a return reserve when supplying the lander. |
+| Robin | Launch separately, shed the launcher, dock and refuel, then enter, land and return to Mars orbit. |
+| Skylark | Take off, trim, fly a circuit and land a propeller aircraft without reaction wheels. |
+| Peregrine | Manage jet power and reheat, then use the airbrakes and braking parachute on approach and rollout. |
+| Peregrine Mk II | Compare the chin intake with the original side scoops and explain what changes in flight. |
+| Raven | Explain the propulsion layout, handling and recovery procedure for this airframe. |
+| Raven Mk II | Identify the changes from Raven and their practical effect on power, handling and approach. |
+
+**High priority — edit an existing vehicle without rebuilding it.**
+
+- [ ] **H5 — Insert and replace.** Hover a part over an occupied stack joint to preview opening the joint, inserting the part and moving the far section to its new attachment. Start with unambiguous stack connections. *Replace* keeps compatible descendants and moves them to the new sockets. Show any obstruction or unmatched attachment before committing; offer to park incompatible branches rather than discard them. One undo restores the whole edit.
+- [ ] **H6 — Choose the root and edit symmetry.** Choose which side of a joint stays put when splitting a vessel. Keep the crew-root and separation rules for flight. Highlight linked parts, unlink one member for individual editing, change the radial count or make a symmetric group from an existing branch. Check mirrored wings and their children as well as radial boosters.
+- [ ] **H7 — Preview staging.** Hover over a stage to highlight ignition and separation, fade discarded parts and show what remains controllable, its mass and performance. For merges, compare automatic integration with keeping the player's sequence for review. Keep docked ships' stage lists distinct.
+- [ ] **H8 — Compare before committing.** For a valid ghost placement, compare current and proposed mass, cost, \(\Delta v\) and launch thrust-to-weight. For aircraft include balance, stability, trim authority and endurance at the same wind-tunnel settings. Use `RocketFacts` and the existing aircraft calculations without changing the design or its undo history.
+
+**Medium priority — manage larger projects.**
+
+- [ ] **H9 — Construction tree.** Show branches, symmetry groups and docked ships in a collapsible tree. Select and focus a buried part from the tree; highlight the whole branch that a pickup would remove.
+- [ ] **H10 — Variants, search and recovery.** Search names and descriptions, filter by tags, optionally record which design a variant came from and offer recovery of the last unfinished workspace without overwriting a saved design.
+
+**Acceptance checks.** Extend the hangar tests alongside each step. Keep the existing random editing and ready-made vehicle checks.
+
+1. Split a rocket, park the lower half, add a tank and reattach it. Undo and redo through the split. Repeat across leaving the hangar and reloading a game with the section parked. Verify that parked parts never appear in the launch or its figures.
+2. Save a commandless booster, merge it twice and change one copy. Check independent names and symmetry groups, the chosen socket, manual staging and the unchanged library original. Dock Wren separately and verify crew, stage lists and undocking in flight.
+3. Open an old design, add multiline notes, save a variant and reopen both. Check all 12 briefings in the library before opening a vehicle. Confirm that editing a copy leaves the ready-made entry untouched.
+4. Exercise both upright and horizontal views. Cancel a blocked insertion, replace a part with children and resize a symmetry group. Check that nothing disappears, preview figures agree with the committed design and undo restores the prior attachments and stages.
 
 ### 9.4 Fun before accuracy
 
