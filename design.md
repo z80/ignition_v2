@@ -884,6 +884,77 @@ Each cold village has a Christmas tree beside the well, with ornaments, twinklin
 - Half of what they say there while waving is about the cold.
 - Grass, flowers, bushes, broad trees and palms have a limit too (*Farthest From Equator* of a rule), so nothing green grows out of the snow except spruces.
 
+#### Village development roadmap — V then S (planned)
+
+**Start with V1.** Complete Phase V on the existing village layouts before changing settlement geometry in Phase S. The 14-person cast and performance measurements above describe the current game, not the targets below. Check off each step after its acceptance check passes; record any revised targets and measurements here.
+
+##### Phase V — Village population
+
+**Goal.** Make streets feel inhabited and give each village a recognisable cast. Keep the existing pre-generation pipeline: build and inspect complete models before shipping, not a runtime character editor. Retain existing villagers within the totals. Leave named astronauts and launch-site spectators separate. The hairstyle previews in section 6.11 are design references, not extra villagers.
+
+| Available resident pool | Women | Men | Total identities |
+|---|---:|---:|---:|
+| Ordinary | 75 | 50 | 125 |
+| Fox | 75 | 19 | 94 |
+| Total | 150 | 69 | 219 |
+
+These are roster targets, **not simultaneous crowds**. Each identity has a summer outfit and at least one winter outfit. Alternative coats do not count as additional people. Start with about 32 people outdoors by day in a standard village, configurable independently of the roster size. Retain the nearest-village simulation model initially.
+
+**Appearance.** In each pool, start with three distinct women per hairstyle variation. Make that number configurable. The 25 variations include the original straight layered hair, waves, curls, single braid and ponytail, plus H2–H9: twin ponytails (2), rear braids (1), front braids (2), loose hair over both shoulders (2), side braids (4), side sweeps (4), half-up (3) and twin buns (2). Vary face, complexion, eyes, hair colour, glasses, build, clothing, palette and gait. Avoid near-duplicates and overusing the same look within one village.
+
+**Names.** Use first-name lists larger than the active population, independent of appearance. Assign names without duplicates within a settlement, using its seed and underlying climate, not the *Winter Everywhere* clothing override. The following are starting weights across villages, not quotas for each small group. They apply to people, not settlement names.
+
+| Population | First-name pools and initial weights |
+|---|---|
+| Ordinary, temperate | English 20%, American 15%, German 20%, Slavic 20%, French 10%, other European 10%, Nordic 5% |
+| Ordinary, cold | Nordic (including Scandinavian) 65%, Slavic 15%, German 10%, other European including English, plus American, 10% combined |
+| Fox, both climates | Japanese 100% |
+
+**Separation and persistence.** Keep stable internal IDs distinct from display names. Use the village seed to select a repeatable subset without replacement, preserving the same people and their outfit choices on return. Keep the current fox enable switch, seed and separate summer/winter village counts. Fox residents appear only in designated villages, never at the base or in ordinary villages. No differences in behaviour, discovery or map symbols should reveal a fox village in advance.
+
+**Steps and acceptance checks**
+
+- [ ] **V1 — Generation rules and names.** Define the shared hairstyle catalogue, resident IDs, outfit associations, naming pools and seed rules. Check all 25 styles are represented, names are unique locally and a repeated seed reproduces the same roster.
+- [ ] **V2 — Ordinary women.** Build the summer roster of 75 women, including existing residents. Review each style group for distinct faces, builds, outfits and hair movement.
+- [ ] **V3 — Ordinary men.** Expand to 50 men. Vary hairstyles, faces, glasses, clothing and optional facial hair. Check that the 125 ordinary identities are distinct and all summer models load.
+- [ ] **V4 — Ordinary winter outfits.** Give every ordinary resident a matching winter model. Women wear full fur or fur-trimmed coats with long hair; knitted hats have full trim and pompoms. Men wear winter parkas. Check hats, collars, boots and hair in motion and verify seasonal identity matching.
+- [ ] **V5 — Fox residents.** Build both seasons for 75 women and 19 men. Use Japanese names, varied ear and tail palettes, trousers and fluffy leg warmers in both seasons. Retain the three female winter coat groups. Check ears, hats, tails, hair and footwear together and verify no fox models enter ordinary rosters.
+- [ ] **V6 — Parade inspection.** Filter by population, season, hairstyle, sex and outfit. Make each generated variant reachable and compare outfits for the same identity. Check roster coverage against the generator without loading the entire catalogue at once.
+- [ ] **V7 — Village selection and population limits.** Replace the fixed 14-person cap and index-based model assignment. Select a stable local cast and expose daytime population controls. Check different seeds, repeat visits, climate switches and fox settings; prevent duplicate identities, mixed populations and visible outfit changes on arrival.
+- [ ] **V8 — Street activity.** Try 35% strolling, 20% near the well or square, 15% near homes and gardens, 15% in small social groups and 15% near shops, mills or other landmarks. Start with 30–40% indoors at night. Only some residents gather at a landing. Check that streets remain active, paths stay clear and greetings and player-initiated conversations still work.
+- [ ] **V9 — Profiling and regression.** Compare the current 14-person baseline with 32 residents and larger test crowds in all four population/climate combinations. Measure frame time, memory, arrival stalls and navigation cost, especially for fur and animated hair. Test day/night, landings, conversations and repeat visits. Record a practical active-population limit before Phase S.
+
+##### Phase S — Settlement expansion
+
+**Decision: Option C, hybrid settlements.** One central residential cluster contains the main square, well and shops. Add smaller satellite neighbourhoods with houses, gardens and local streets, connected by roads and pedestrian routes. Leave natural gaps between neighbourhoods so the residential silhouette varies from the air, even without an industrial landmark. Start within a shared terrain footprint; support individually prepared patches where separation or terrain requires them.
+
+**One logical village.** All clusters share one settlement ID, seed, name, climate, ordinary/fox classification, population pool, discovery record and navigation destination at the centre. Use one connected pedestrian network. Industry remains optional and separate from residential areas. Ordinary and fox settlements follow the same layout and size rules.
+
+**Fresh-game boundary.** Phase S does not require compatibility with pre-S saves. Locations, seeds, identifiers, terrain and layouts may change. Do not implement legacy migration or delete old save files. Start a new game for the new world. Within the new format, generation must remain deterministic and saves must restore residents, discoveries, destinations and landed craft consistently.
+
+**Initial targets, subject to terrain and profiling.** Cluster counts include the centre. The population column describes daytime activity, not a requirement to simulate every distant resident at full detail.
+
+| Settlement | Clusters | Residential buildings | Daytime residents | Initial share |
+|---|---:|---:|---:|---:|
+| Hamlet | 1 small | 5–10 | 8–14 | 20% |
+| Small village | 1 | 12–22 | 16–24 | 30% |
+| Standard village | 1–2 | 25–40 | 28–40 | 30% |
+| Large village | 2–4 | 45–75 | 40–60 | 15% |
+| Small town | 4–7 | 75–150 | 60–90 | 5% |
+
+**Steps and acceptance checks**
+
+- [ ] **S1 — Categories and probabilities.** Define configurable size classes, share weights and deterministic selection. Check the distribution across seeds and distinguish requested sizes from what the terrain can accommodate.
+- [ ] **S2 — Reusable cluster generator.** Separate residential cluster planning from whole-settlement planning. Check that a single cluster can form a complete hamlet and that satellites do not duplicate the central well or main square.
+- [ ] **S3 — Place the centre and satellites.** Choose offsets and orientations with sufficient room for streets and gardens. Reject overlaps and unsuitable sites, falling back deterministically to fewer clusters if necessary.
+- [ ] **S4 — Connections.** Join clusters with roads and pedestrian paths. Check that every neighbourhood can reach the centre and other neighbourhoods, including after a route is blocked.
+- [ ] **S5 — Terrain integration.** Use the same plan for building placement, levelling, vegetation clearance, fields, roads and collision protection. Check slopes, buried or floating buildings, paths through obstacles and crater clearance across the entire footprint.
+- [ ] **S6 — Layouts and industry.** Try linear, radial, coastal and valley-following arrangements. Connect optional industrial outskirts without crowding housing. Compare aerial views with industry disabled as well as enabled.
+- [ ] **S7 — Population scaling.** Scale local population by settlement size and assign home neighbourhoods. Try 80% of ordinary activity locally and occasional trips to the centre or another cluster. Check that outlying streets stay populated and use V9 measurements to limit full-detail simulation.
+- [ ] **S8 — Whole-settlement regression.** Verify approach from every cluster, on foot and by air. Revisit centre-based discovery, visibility, landing and gathering distances. Confirm a single discovery and map destination, connected routes, stable new-format saves and acceptable performance at the largest size.
+
+#### Terrain cost per chunk
+
 Calculated example, craters of 20 m to 40 km covering 3 % of the ground in each size class:
 
 | Planet radius | Craters on the planet | Craters affecting one 64 m chunk |
