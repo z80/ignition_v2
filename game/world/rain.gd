@@ -5,6 +5,7 @@ extends MultiMeshInstance3D
 @export var world: IgnWorldView
 var surfaces := preload("res://world/surface_weather.gd").new()
 @onready var _villages := get_node_or_null("../Villages") as Villages
+var storms := preload("res://world/thunderstorm.gd").new()
 var active := true
 var intensity := 0.0
 
@@ -25,6 +26,7 @@ func _ready() -> void:
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	custom_aabb = AABB(-Vector3.ONE * CELL, Vector3.ONE * (2.0 * CELL))
 	hide()
+	world.add_child(storms)
 	_sound.bus = Sound.EFFECTS
 	add_child(_sound)
 	Settings.changed.connect(_setting)
@@ -40,6 +42,7 @@ func _setting(section: String, key: String) -> void:
 	if _quality < 2:
 		world.set_showers(false)
 	if _quality == 0:
+		storms.stop()
 		surfaces.clear(world, _villages, _material)
 		_clear()
 		multimesh = null
@@ -56,6 +59,7 @@ func _clear() -> void:
 
 func _exit_tree() -> void:
 	if is_instance_valid(world):
+		storms.stop()
 		surfaces.clear(world, _villages, _material)
 		world.set_showers(false)
 	_clear()
@@ -105,12 +109,14 @@ func _process(delta: float) -> void:
 	var outside := active and camera != null and world.get_reference() in [&"home", &"earth"]
 	world.set_showers(outside and _quality == 2)
 	if not outside or world.get_height_of(camera.global_position) > 10000.0:
+		storms.stop()
 		surfaces.clear(world, _villages, _material)
 		_clear()
 		return
 	var eye := camera.global_position
 	var state := world.get_weather(eye)
 	surfaces.update(world, _villages, eye, state, _quality == 2, _material)
+	storms.update(eye, state.get("storm", 0.0), surfaces.sheltered)
 	var total: float = state.get("precipitation", 0.0)
 	if total < 0.003:
 		_clear()

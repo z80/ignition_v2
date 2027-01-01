@@ -158,6 +158,7 @@ void volume_crossing(Air air, int index, vec3 ray, float end, inout vec3 light, 
 			* (0.33 + 0.67 * max(sun_up, 0.0)) / AIR_PI;
 	vec3 haze, through;
 	air_look(air, sunlight, scattered, v.up_height.w, v.up_height.xyz, ray, v.to_sun.xyz, distance, 4, haze, through);
+	tint = storm_light(tint, index, radial, ray * distance, coverage);
 	light = mix(light, haze + through * tint, coverage);
 	pass *= 1.0 - coverage;
 }

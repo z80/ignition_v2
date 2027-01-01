@@ -1366,6 +1366,7 @@ func _on_state_changed(changed: Vessel) -> void:
 
 func _process(delta: float) -> void:
 	$Rain.active = is_playing and not _map.visible and not hangar.is_open()
+	$Rain.storms.accelerated = pilot.active and is_instance_valid(vessel) and vessel.is_followed and vessel.warp > 1.0
 	if is_playing:
 		played += delta
 		_update_clock()

@@ -32,7 +32,9 @@ layout(set = 0, binding = 4, std140) uniform Values {
 	vec4 layer_glare; // How much a bright sky hides the stars behind it.
 	Cloud layers[3];
 	vec4 mist; // Half-thickness, signed eye offset (km), mist layer index, layer count.
-	vec4 precipitation; // Local rain, snow, enable distant showers, unused.
+	vec4 precipitation; // Local rain, snow, enable distant showers, local storm strength.
+	vec4 flash; // Discharge in view space (km) and instantaneous pulse.
+	vec4 impact; // Ground end of the channel, same frame.
 	vec4 moisture[3]; // View to rotating moisture frame; w: source half heights.
 } v;
 
@@ -165,6 +167,28 @@ vec4 cloud_mist(Air air, vec3 direction, float end, out float replace_sheet) {
 	return vec4(tint, 1.0 - exp(-optical_depth));
 }
 
+// Darken dense banks, not the entire frame. High can see the wet side of a
+// distant cell even from outside it. No additional samples with weather off.
+vec3 storm_light(vec3 light, int index, vec3 normal, vec3 hit, float density) {
+	if (index == 2) {
+		return light;
+	}
+	float charge = v.precipitation.w;
+	if (v.precipitation.z > 0.0 && index == 1 && density > 0.0) {
+		vec3 p = vec3(dot(v.moisture[0].xyz, normal), dot(v.moisture[1].xyz, normal), dot(v.moisture[2].xyz, normal));
+		vec3 region = p * (v.lengths.x / (4.0 * v.layers[0].y.w));
+		float humidity = noise(region + random_way(ivec3(int(v.layers[0].z.w), 9, 2)) * 31.0);
+		float warm = 1.0 - smoothstep(0.67, 0.75, abs(p.y));
+		charge = max(charge, warm * density * smoothstep(0.50, 0.67, humidity));
+	}
+	light *= mix(vec3(1.0), vec3(0.34, 0.40, 0.49), charge * density);
+	if (v.flash.w > 0.0) {
+		vec3 delta = hit - v.flash.xyz;
+		light += vec3(0.42, 0.52, 0.83) * v.flash.w * exp(-0.65 * dot(delta, delta));
+	}
+	return light;
+}
+
 #include "cloud_volume.gdshaderinc"
 #include "showers.gdshaderinc"
 
@@ -202,6 +226,7 @@ vec4 sheet_light(Air air, int index, vec3 direction, float t) {
 	}
 	vec3 haze, through;
 	air_look(air, sunlight, scattered, v.up_height.w, v.up_height.xyz, direction, v.to_sun.xyz, t, 8, haze, through);
+	cloud = storm_light(cloud, index, normal, direction * t, thickness);
 	return vec4(haze + through * cloud, 1.0) * alpha;
 }
 
@@ -398,6 +423,23 @@ void main() {
 		vec3 snow_light = sky * 0.86 + sun * vec3(0.19, 0.21, 0.24) * max(elevation, 0.0) / AIR_PI;
 		light = mix(light, mix(haze, snow_light, frozen), opacity);
 		pass *= 1.0 - opacity;
+	}
+	// A localized halo in the suspended water. Stop at opaque geometry so a
+	// mountain, a roof or the side of a vessel can mask the discharge.
+	if (v.flash.w > 0.0) {
+		vec3 dir = ray / ray_length;
+		float along = dot(dir, v.flash.xyz);
+		vec3 offset = dir * along - v.flash.xyz;
+		float glow = exp(-0.72 * dot(offset, offset)) * smoothstep(0.0, 0.65, along);
+		glow *= smoothstep(-0.45, 0.1, end - along) * smoothstep(0.0, 0.4, end);
+		light += vec3(0.10, 0.13, 0.22) * (glow * v.flash.w);
+		// Brief scattered light at the ground contact, clipped to the first
+		// surface and dimmed by intervening clouds and precipitation.
+		if (end < 18.0) {
+			vec3 delta = dir * end - v.impact.xyz;
+			float pool = exp(-2.8 * dot(delta, delta));
+			light += pass * vec3(0.11, 0.14, 0.22) * (pool * v.flash.w);
+		}
 	}
 	light *= v.light.rgb;
 

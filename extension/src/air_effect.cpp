@@ -123,6 +123,14 @@ void IgnAirEffect::set_precipitation(double liquid, double frozen) {
 	snow = godot::CLAMP(frozen, 0.0, 1.0 - rain);
 }
 
+void IgnAirEffect::set_storm(double strength, const Vector3 &source, const Vector3 &impact, double flash) {
+	const std::lock_guard<std::mutex> lock(mutex);
+	storm = godot::CLAMP(strength, 0.0, 1.0);
+	flash_source = source;
+	flash_impact = impact;
+	pulse = godot::CLAMP(flash, 0.0, 1.0);
+}
+
 void IgnAirEffect::set_planets(std::vector<AirForDrawing> value) {
 	const std::lock_guard<std::mutex> lock(mutex);
 	planets = std::move(value);
@@ -261,7 +269,11 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 			}
 			four(half, offset, mist, p.layer_count);
 			// Composite the local shower once, on the nearest atmosphere only.
-			four(nearest ? rain : 0.0, nearest ? snow : 0.0, showers ? 1.0 : 0.0, 0.0);
+			four(nearest ? rain : 0.0, nearest ? snow : 0.0, showers ? 1.0 : 0.0, nearest ? storm : 0.0);
+			const Vector3 flash = to_view.xform(flash_source - camera.origin) * 0.001;
+			four(flash.x, flash.y, flash.z, nearest ? pulse : 0.0);
+			const Vector3 impact = to_view.xform(flash_impact - camera.origin) * 0.001;
+			four(impact.x, impact.y, impact.z, 0.0);
 			const Basis moisture = showers ? p.to_moisture * to_view.transposed() : Basis();
 			for (int row = 0; row < 3; ++row) {
 				four(moisture[row].x, moisture[row].y, moisture[row].z, row < 2 ? p.layers[row].half_km : 0.0);
@@ -294,6 +306,7 @@ void IgnAirEffect::_render_callback(int32_t type, RenderData *data) {
 }
 
 void IgnAirEffect::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_storm", "strength", "source", "impact", "pulse"), &IgnAirEffect::set_storm);
 	ClassDB::bind_method(D_METHOD("set_precipitation", "liquid", "frozen"), &IgnAirEffect::set_precipitation);
 	ClassDB::bind_method(D_METHOD("set_rain", "intensity"), &IgnAirEffect::set_rain);
 	ClassDB::bind_method(D_METHOD("set_steps", "steps"), &IgnAirEffect::set_steps);

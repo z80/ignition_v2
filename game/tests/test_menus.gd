@@ -265,6 +265,33 @@ func test_wet_pavement_restores_dry_materials() -> void:
 	check_equal(concrete.get_surface_override_material(0), null, "pad override cleared")
 
 
+func test_lightning_comfort_setting() -> void:
+	var storm = scene.get_node("Rain").storms
+	world.place(&"home", 7.215, -177.36, 2.0)
+	var event := world.get_lightning(Vector3.ZERO, 211)
+	check(not event.is_empty(), "known storm")
+	if event.is_empty():
+		return
+	Settings.set_value("graphics", "precipitation", 1)
+	for t in [-0.06, 0.07]:
+		world.time_days = (event.time + t) / 86400.0
+		storm.update(Vector3.ZERO, 0.0, false)
+	check(storm._bolt.visible, "visible on Simple")
+	Settings.set_value("access", "lightning", false)
+	check(not storm._bolt.visible and storm._pending.size() == 1, "switch off the flash, not thunder")
+	Settings.set_value("graphics", "precipitation", 0)
+	check(storm._pending.is_empty(), "Off cancels thunder immediately")
+	Graphics.set_preset(2)
+	Settings.load_file()
+	Settings.set_value("graphics", "precipitation", 2)
+	check(not Settings.get_value("access", "lightning"), "flash preference saved independently")
+	for t in [-0.06, 0.07]:
+		world.time_days = (event.time + t) / 86400.0
+		storm.update(Vector3.ZERO, 0.0, false)
+	check(not storm._bolt.visible and storm._pending.size() == 1, "no new flash after disabling")
+	storm.stop()
+
+
 func test_rain_settings_survive_restart() -> void:
 	var rain = scene.get_node("Rain")
 	check(not rain.is_processing() and not rain.visible, "rain starts Off")

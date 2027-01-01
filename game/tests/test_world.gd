@@ -257,6 +257,93 @@ func test_rain_shelter_columns() -> void:
 	check(not surfaces.sheltered and surfaces.response == Vector4.ZERO, "Off clears all effects")
 
 
+func test_lightning_field() -> void:
+	world.place(&"home", 7.215, -177.36, 2.0)
+	var event := world.get_lightning(Vector3.ZERO, 273)
+	check(not event.is_empty(), "storm across the valley")
+	if event.is_empty():
+		return
+	world.time_days = event.time / 86400.0
+	var point: Vector3 = world.get_planet_transform() * event.ground
+	var target := world.get_weather(point)
+	check_equal(world.get_weather(Vector3.ZERO).rain, 0.0, "dry observer")
+	check(target.storm > 0.75 and target.rain > 0.45, "channel reaches an active rain column")
+	check_near(event.height + world.get_height_of(point), 3400.0, 0.2, "channel starts in the middle bank")
+	var offset := Vector3(110, 60, 64)
+	world.move_origin(offset)
+	world.cloud_quality = 0
+	world.set_turning_with_ground(false)
+	check_equal(world.get_lightning(-offset, 273), event, "same strike after origin and frame changes")
+	world.place(&"home", 60.858674185, -160.62499294, 3.0)
+	world.time_days = 21708.0 / 86400.0
+	check_equal(world.get_weather(Vector3.ZERO).storm, 0.0, "pure snow has no charge")
+	for id in [&"moon", &"rust"]:
+		world.place(id, 0.0, 0.0, 1.7)
+		check(world.get_lightning(Vector3.ZERO, 273).is_empty(), "no terrestrial discharges on " + String(id))
+	world.body = &"earth"
+	world.system = REAL
+	world.place(&"earth", 0.0, 12.0, 2.0)
+	var real := world.get_lightning(Vector3.ZERO, 729)
+	check(not real.is_empty(), "real-size Earth storm")
+	if not real.is_empty():
+		world.time_days = real.time / 86400.0
+		var foot: Vector3 = world.get_planet_transform() * real.ground
+		check_near(world.get_height_of(foot) + real.height, 4600.0, 1.0, "real Earth cloud height")
+	check(world.get_lightning(Vector3.UP * 60000.0, 729).is_empty(), "no events in orbit")
+
+
+func test_thunder_timing_and_warp() -> void:
+	world.place(&"home", 7.215, -177.36, 2.0)
+	var storm := preload("res://world/thunderstorm.gd").new()
+	world.add_child(storm)
+	var event := world.get_lightning(Vector3.ZERO, 211)
+	check(not event.is_empty(), "nearby seeded discharge")
+	if event.is_empty():
+		return
+	var ground: Vector3 = world.get_planet_transform() * event.ground
+	var distance := ground.length()
+	check(distance > 1500.0 and distance < 1800.0, "known strike range")
+	for speed in [0.0, 100.0]:
+		storm.stop()
+		var delay: float = distance / (343.0 + speed)
+		# Approach the strike in small steps; a jump of the clock is a reset.
+		var elapsed := -0.10
+		while elapsed < delay - 0.01:
+			world.time_days = (event.time + elapsed) / 86400.0
+			storm.update(ground.normalized() * maxf(elapsed, 0.0) * speed, 0.0, false)
+			elapsed += 0.25
+		check_equal(storm._pending.size(), 1, "sound has not arrived early")
+		check(not storm._bolt.visible, "lightning faded before thunder")
+		var listener: Vector3 = ground.normalized() * (delay + 0.01) * speed
+		world.time_days = (event.time + delay + 0.01) / 86400.0
+		storm.update(listener, 0.0, false)
+		check(storm._pending.is_empty() and not storm._voices.is_empty(), "thunder reaches moving listener")
+		storm.stop()
+	for jump in ["rewind", "jump", "world warp", "flight warp"]:
+		storm.stop()
+		for t in [-0.05, 0.06]:
+			world.time_days = (event.time + t) / 86400.0
+			storm.update(Vector3.ZERO, 0.0, false)
+		check(storm._bolt.visible and storm._pending.size() == 1, "strike before " + jump)
+		storm.update(Vector3.ZERO, 0.0, false)
+		check_equal(storm._pending.size(), 1, "paused clock doesn't duplicate an event")
+		match jump:
+			"rewind":
+				world.time_days -= 2.0 / 86400.0
+			"jump":
+				world.time_days += 1.0
+			"world warp":
+				world.time_warp = 10.0
+			"flight warp":
+				storm.accelerated = true
+		storm.update(Vector3.ZERO, 0.0, false)
+		check(storm._pending.is_empty() and not storm._bolt.visible, "no stale event after " + jump)
+		world.time_warp = 0.0
+		storm.accelerated = false
+	storm.stop()
+	await tree.create_timer(0.3).timeout
+
+
 func test_day_and_night() -> void:
 	world.place(&"home", 0.0, 0.0, 1.7)
 	var highest := -90.0

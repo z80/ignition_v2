@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 57**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 58**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -548,7 +548,7 @@ Earth has moving cloud layers with local mist and optional cloud shadows (W1–W
 
 **Flames and smoke** have no depth. The air effect would treat them as if they were as far away as the sky behind them, and hide them. A second small effect, `IgnAirBefore`, therefore keeps the picture from before they are drawn, and they are added again after the air. Both belong into the compositor of a scene.
 
-#### W. Weather and clouds on Earth (W1–W6.5 implemented; W6.6–7 proposed)
+#### W. Weather and clouds on Earth (W1–W6.6 implemented; W6.7 proposed)
 
 **First aim:** give the clear sky some life. From the launch pad, see patches of blue between moving white clouds. After launch, look back down at the same cloud banks over the coast. From the Moon, see the larger formations on the sunlit side of Earth. Keep the navigation map clear.
 
@@ -608,7 +608,7 @@ Earth has moving cloud layers with local mist and optional cloud shadows (W1–W
 | **W3. Moving shadows (done)** | Sample the same coverage towards the sun from land and sea. Reduce direct light, not skylight. Check that nearby vessels, people and buildings agree with the ground. |
 | **W4. Volumetric trial (done)** | High adds nearby self-shaded banks. Compared aircraft and rocket passes with W1.5 and W2; retain as opt-in. |
 | **W5. Cost and defaults (done)** | Share half-resolution lighting, skip empty volume slices, stop at opacity and choose preset defaults from measurements. |
-| W6. Local weather | Weather, local precipitation and distant showers are implemented on both Earths. Wet surfaces and local shelter are in place. Storms remain a proposal. |
+| W6. Local weather | Weather, local precipitation and distant showers are implemented on both Earths. Wet surfaces, shelter and thunderstorms are in place. |
 
 **Picture → Clouds** (`graphics/clouds`, section 6.13). Off skips clouds and mist. Simple draws one layer with local mist. Medium adds banks, cirrus and richer lighting. High adds nearby volumetric clouds. Low selects Off, Medium selects Simple and High selects Medium. Volumetric High clouds are opt-in. The choice takes effect immediately and persists across restarts.
 
@@ -676,7 +676,7 @@ The sampled views met the three trial budgets on this card. These are whole-view
 | **W6.3 Snow (done)** | Slower, drifting flakes and a smooth mixed phase near freezing. No persistent accumulation. |
 | **W6.4 Distant showers (done)** | Localized curtains visible from outside a shower, including from aircraft. |
 | **W6.5 Surfaces and shelter (done)** | Wet materials, splashes, water ripples and occlusion under roofs and overhangs. |
-| W6.6 Storms | Darker cloud banks, lightning and delayed thunder. |
+| **W6.6 Storms (done)** | Darker cloud banks, lightning and delayed thunder. |
 | W6.7 Cost and defaults | Compare image quality and cost on different GPUs, including heavy showers and fast flight. |
 
 **W6.1.** Use the existing Earth seeds, rotations and simulation clock, not time since loading. A slowly varying moisture field prevents every dense cloud producing rain. A low deck alone can drizzle; a middle bank can rain harder and overlapping banks can give heavy rain. Cirrus never precipitates. Fade each contribution independently through its source layer. Use latitude and height above sea level to estimate the liquid fraction, not the vessel thermal model. W6.3 renders the frozen fraction as snow.
@@ -723,6 +723,16 @@ Drops and flakes share one draw and one limit: 6,000 instances on Simple, 18,000
 ![Runway and view out of the hangar in dry and rainy conditions](docs/images/shelter_w65.jpg)
 
 ![High precipitation: splash droplets and expanding rain rings](docs/images/wet_surfaces_w65.webp)
+
+**W6.6 — Thunderstorms (implemented).** With *Picture → Precipitation* on Simple or High, intense rain under a dense middle bank can produce lightning on either Earth. Drizzle alone and pure snow do not. The observer can be outside the shower. Dense storm clouds darken, and High also shades distant moist banks. *Game → Comfort → Lightning flashes* hides the bolt and its illumination without muting thunder. Precipitation Off disables the entire effect. It does not damage people or vessels, apply forces, change the flight clock or write events into saves.
+
+- A seeded 3.2 km lattice in rotating planet coordinates provides candidate columns. Test the local weather at the onset, including the temperature at the actual ground or sea surface. Select at most one nearby strike within 14 km per 12-second window, with a varying onset. This is an observer-local selection, not a global electrical simulation.
+- The channel starts at the middle bank and branches towards the terrain or water. A single 0.48 s pulse illuminates nearby cloud and the contact area. The channel depth-tests against geometry. It fades out at altitude, and events stop at 10 km. No full-screen strobe or permanent ground marks.
+- Thunder propagates from the strike at an assumed 343 m/s. Recheck the distance in the rotating frame until the sound reaches the listener. A small pool of spatial voices on the Effects bus plays a synthesized crack and rolling decay, quieter with distance and under shelter. Time warp, a clock discontinuity, a large camera jump, leaving the world view or turning precipitation off cancels pending events. Pausing does not accumulate new events.
+
+**W6.6 checks.** From the launch-site coordinates on small Earth, slot 211 gives a strike about 1.62 km away. With 0.05 s sampling, the Effects bus received thunder at 4.75 s for a stationary listener and 3.70 s for one approaching at 100 m/s. Repeated with flashes disabled. Verified a dry observer, a cold snow column, the real Earth, other bodies, a change of origin and a time jump. For the dusk view below, approach 23,092.79 s at normal speed near the launch site and look southeast. The pictures are separate frames, not a flashing animation.
+
+![Lightning before and during the discharge at three times of day](docs/images/thunderstorms_w66.jpg)
 
 ### 6.6 Terrain: a sphere plus SDF objects
 
@@ -2730,7 +2740,7 @@ Learned so far:
 
 **Done when:** the camera moves from the ground to orbit to the moon without jitter, holes or visible switching, the terrain budget is met, and **you like how it looks**.
 
-**Weather on Earth** (section 6.5): W1 through W5 are complete. Volumetric clouds remain optional. W6.1–5 add a weather field, opt-in rain and snow, distant precipitation curtains, wet surfaces and shelter. Storms are next (W6.6). Lower-end GPU measurements and later effects are follow-ups, not conditions for M1.
+**Weather on Earth** (section 6.5): W1 through W5 are complete. Volumetric clouds remain optional. W6.1–6 add a weather field, opt-in rain and snow, distant precipitation curtains, wet surfaces, shelter and thunderstorms. Next is W6.7: measuring costs and reviewing defaults. Lower-end GPU measurements and later effects are follow-ups, not conditions for M1.
 
 ### M2. First flight
 

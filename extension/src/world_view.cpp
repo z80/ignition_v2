@@ -820,7 +820,10 @@ IgnWorldView::Weather IgnWorldView::weather_at(const ign::Vec3 &at, double time)
 	const float amount = wet * (0.30f * drizzle + 0.70f * shower);
 	// Latitude and altitude proxy in degrees C, deliberately separate from vessel heating.
 	const float temperature = 26.0f - 48.0f * up.y * up.y - 6.5f * float(height);
-	return { temperature, moisture, amount, amount * Math::smoothstep(-1.0f, 2.0f, temperature) };
+	const float liquid = amount * Math::smoothstep(-1.0f, 2.0f, temperature);
+	// Drizzle alone never reaches this threshold. Snow alone is not electrified.
+	const float storm = Math::smoothstep(0.32f, 0.62f, liquid) * Math::smoothstep(0.38f, 0.82f, shower);
+	return { temperature, moisture, amount, liquid, storm };
 }
 
 Dictionary IgnWorldView::get_weather(const Vector3 &point) const {
@@ -835,8 +838,69 @@ Dictionary IgnWorldView::get_weather(const Vector3 &point) const {
 	result["precipitation"] = sample.amount;
 	result["rain"] = sample.rain;
 	result["snow"] = sample.amount - sample.rain;
+	result["storm"] = sample.storm;
 	// Wrap before converting to float, otherwise drops jump by half a metre on real Earth.
 	result["cell_position"] = Vector3(std::fmod(at.x, 32.0), std::fmod(at.y, 32.0), std::fmod(at.z, 32.0));
+	return result;
+}
+
+// Each 12 s window has a seeded onset and a sparse lattice of possible strikes
+// in planet axes. Project only lattice points in a thin shell onto the planet.
+// A moving observer selects the nearest qualifying discharge, not its location.
+Dictionary IgnWorldView::get_lightning(const Vector3 &point, int64_t slot) const {
+	Dictionary result;
+	if (!has_weather()) {
+		return result;
+	}
+	const Drawn &body_view = bodies[reference];
+	const double radius = body_view.air.air.radius;
+	const double bank = body_view.atmosphere->get_cloud_bank_km() * 1000.0;
+	const ign::Vec3 observer = to_planet(point);
+	if (bank <= 0.0 || observer.length() - radius > 10000.0) {
+		return result;
+	}
+	const uint32_t seed = uint32_t(body_view.atmosphere->get_cloud_seed());
+	const uint32_t window = uint32_t(slot);
+	const double onset = double(slot) * 12.0 + 6.0 + 4.0 * cloud_gradient(window, seed, 79).x;
+	constexpr double cell = 3200.0;
+	const Vector3i centre(to_godot(observer / cell).floor());
+	double nearest = 14000.0;
+	for (int x = centre.x - 5; x <= centre.x + 5; ++x) {
+		for (int y = centre.y - 5; y <= centre.y + 5; ++y) {
+			for (int z = centre.z - 5; z <= centre.z + 5; ++z) {
+				const Vector3 jitter = cloud_gradient(x + window * 31u, y + seed, z - window * 17u);
+				const ign::Vec3 candidate = (ign::Vec3(x + 0.5, y + 0.5, z + 0.5) + to_core(jitter) * 0.48) * cell;
+				if (std::abs(candidate.length() - radius) > 0.5 * cell) {
+					continue;
+				}
+				const ign::Vec3 up = candidate.normalized();
+				const ign::Vec3 on_sphere = up * radius;
+				if ((on_sphere - observer).length() > nearest + bank) {
+					continue;
+				}
+				const float threshold = 0.5f + 0.5f * cloud_gradient(x + seed, y - window, z + 7u).y;
+				if (weather_at(on_sphere, onset).storm <= threshold) {
+					continue;
+				}
+				const double ground = ground_height(reference, up);
+				const ign::Vec3 strike = up * (radius + ground);
+				const double distance = (strike - observer).length();
+				if (distance >= nearest || bank - ground < 400.0) {
+					continue;
+				}
+				const Weather local = weather_at(strike, onset);
+				if (local.storm <= threshold) {
+					continue;
+				}
+				nearest = distance;
+				result["time"] = onset;
+				result["ground"] = to_godot(strike);
+				result["height"] = bank - ground;
+				result["strength"] = local.storm;
+				result["seed"] = int64_t(uint32_t(x) * 73856093u ^ uint32_t(y) * 19349663u ^ uint32_t(z) * 83492791u ^ window);
+			}
+		}
+	}
 	return result;
 }
 
@@ -1462,6 +1526,7 @@ void IgnWorldView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_surface_weather", "point"), &IgnWorldView::get_surface_weather);
 	ClassDB::bind_method(D_METHOD("set_surface_weather", "response", "cover", "to_cover"), &IgnWorldView::set_surface_weather);
 	ClassDB::bind_method(D_METHOD("has_overhangs_near", "point", "reach"), &IgnWorldView::has_overhangs_near);
+	ClassDB::bind_method(D_METHOD("get_lightning", "point", "slot"), &IgnWorldView::get_lightning);
 	ClassDB::bind_method(D_METHOD("get_weather", "point"), &IgnWorldView::get_weather);
 	ClassDB::bind_method(D_METHOD("get_time_seconds"), &IgnWorldView::get_time_seconds);
 	ClassDB::bind_method(D_METHOD("get_place_transform", "latitude", "longitude", "height", "heading"), &IgnWorldView::get_place_transform);

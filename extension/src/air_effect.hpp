@@ -62,6 +62,7 @@ public:
 	// Farthest planet first.
 	void set_planets(std::vector<AirForDrawing> value);
 	void set_precipitation(double liquid, double frozen);
+	void set_storm(double strength, const godot::Vector3 &source, const godot::Vector3 &impact, double pulse);
 	void set_rain(double intensity) { set_precipitation(intensity, 0.0); }
 
 	void set_steps(int value) { steps = godot::CLAMP(value, 4, 128); }
@@ -83,6 +84,8 @@ private:
 	int steps = 32;
 	double glare = 800.0;
 	double rain = 0.0, snow = 0.0;
+	double storm = 0.0, pulse = 0.0;
+	godot::Vector3 flash_source, flash_impact;
 
 	godot::Ref<godot::RDShaderFile> shader_file;
 	godot::RID shader, pipeline, smooth_sampler, exact_sampler;

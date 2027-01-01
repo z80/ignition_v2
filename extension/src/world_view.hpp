@@ -109,6 +109,7 @@ public:
 	godot::Vector3 get_ground(const godot::Vector3 &point) const;
 	// Local weather, or an empty dictionary on bodies without weather.
 	godot::Dictionary get_weather(const godot::Vector3 &point) const;
+	godot::Dictionary get_lightning(const godot::Vector3 &point, int64_t slot) const;
 	godot::Vector2 get_surface_weather(const godot::Vector3 &point) const;
 	bool has_overhangs_near(const godot::Vector3 &point, double reach) const;
 	void set_surface_weather(const godot::Vector4 &response, const godot::Ref<godot::Texture2D> &cover, const godot::Transform3D &to_cover);
@@ -184,7 +185,7 @@ private:
 	};
 
 	struct Weather {
-		float temperature, moisture, amount, rain;
+		float temperature, moisture, amount, rain, storm;
 	};
 	bool has_weather() const;
 	Weather weather_at(const ign::Vec3 &at, double time) const;
