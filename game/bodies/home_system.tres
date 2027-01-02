@@ -1,8 +1,8 @@
 [gd_resource type="IgnSystemDef" format=4 uid="uid://cqahp4y4p416e"]
 
 [ext_resource type="IgnCaveSettings" path="res://bodies/caves/volcanic_lava_tube.tres" id="lava_tube"]
-[ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/outcrop_fragments.tres" id="rock_fragments"]
 [ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/phobos_talus.tres" id="phobos_talus"]
+[ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/outcrop_fragments.tres" id="rock_fragments"]
 [ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/bare_boulders.tres" id="thing_bare_boulders"]
 [ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/bare_pebbles.tres" id="thing_bare_pebbles"]
 [ext_resource type="IgnSurfaceRule" path="res://world/nature/rules/bare_stones.tres" id="thing_bare_stones"]
@@ -32,9 +32,7 @@ cloud_height_km = 1.6
 cloud_thickness_km = 0.5
 cloud_seed = 17
 cloud_bank_km = 3.4
-cloud_bank_speed = 15.0
 cloud_cirrus_km = 7.5
-cloud_cirrus_speed = 28.0
 gas = Vector3(9.5, 22, 54)
 haze = Vector3(7, 7, 7)
 haze_absorption = Vector3(5, 5, 5)
@@ -104,12 +102,6 @@ highest_ground = 1100.0
 farthest_from_equator = 72.0
 industry = 0.6
 village_density_multiplier = 3.0
-village_attempt_limit = 4500
-hamlet_weight = 8.0
-small_village_weight = 7.0
-standard_village_weight = 6.0
-large_village_weight = 5.0
-small_town_weight = 4.0
 
 [sub_resource type="IgnTerrainScatter" id="home_caves"]
 kind = 5
@@ -171,7 +163,6 @@ seed = 3
 
 [sub_resource type="IgnTerrainStamp" id="home_village"]
 kind = 8
-settlement_category = 2
 latitude = 7.10822
 longitude = -177.27267
 size = 190.0
@@ -224,11 +215,11 @@ seed = 5
 
 [sub_resource type="IgnTerrainStamp" id="bay_village"]
 kind = 8
-settlement_category = 3
 latitude = 6.45583
 longitude = -176.5659
 size = 180.0
 height = 0.0
+settlement_category = 3
 turn = 100.0
 seed = 16
 
@@ -923,6 +914,48 @@ wavelength = 84.0
 finest = 1.0
 seed = 312
 
+[sub_resource type="IgnTerrainPath" id="claw_north"]
+roughness = 0.8
+seed = 316
+points = PackedVector4Array(16, -26, 90, 0, 14, -13, 135, 80, 12, -5, 72, 24, 10, 0, 120, 74, 4, 18, 94, 36, -2, 36, 110, 0, -5, 45, 95, 0, -9, 57, 130, 70, -13, 78, 80, 0)
+resource_name = "Claw Marks • north"
+
+[sub_resource type="IgnTerrainPath" id="claw_upper"]
+roughness = 0.67
+seed = 317
+points = PackedVector4Array(10, -23, 100, 0, 7, -10, 165, 104, 4, 0, 160, 95, -2, 18, 172, 109, -8, 36, 155, 102, -14, 57, 138, 82, -18, 78, 150, 87, -20, 96, 75, 0)
+resource_name = "Claw Marks • upper"
+
+[sub_resource type="IgnTerrainPath" id="claw_middle"]
+seed = 318
+points = PackedVector4Array(3, -23, 110, 0, 0, -10, 130, 79, -3, 0, 164, 105, -9, 18, 176, 114, -15, 36, 165, 106, -21, 57, 165, 100, -24, 78, 124, 66, -25, 92, 90, 0)
+resource_name = "Claw Marks • middle"
+
+[sub_resource type="IgnTerrainPath" id="claw_lower"]
+roughness = 0.82
+seed = 319
+points = PackedVector4Array(-4, -22, 80, 0, -7, -10, 110, 52, -10, 0, 136, 80, -14, 12, 90, 0, -16, 18, 90, 0, -20, 31, 85, 42, -23, 42, 105, 0, -27, 57, 130, 72, -30, 79, 85, 0)
+resource_name = "Claw Marks • lower"
+
+[sub_resource type="IgnTerrainPath" id="claw_south"]
+roughness = 0.78
+seed = 320
+points = PackedVector4Array(-10, -24, 90, 0, -13, -10, 140, 87, -16, 0, 125, 75, -20.5, 13, 115, 50, -21, 18, 132, 84, -27, 36, 110, 62, -31, 52, 85, 0)
+resource_name = "Claw Marks • south"
+
+[sub_resource type="IgnTerrainPath" id="phobos_chasm"]
+roughness = 0.42
+seed = 318
+points = PackedVector4Array(-11.4, 25, 135, 0, -12.25, 27.5, 211, 143, -12.95, 29.5, 255, 176, -13.65, 31.6, 267, 183, -14, 33, 225, 148, -14.75, 35, 135, 0)
+resource_name = "The Chasm • widened middle fracture"
+
+[sub_resource type="IgnTerrainPath" id="phobos_slide"]
+profile = 2
+roughness = 0.8
+seed = 541
+points = PackedVector4Array(-16.2, 30.2, 43, 0, -15.2, 30.45, 72, 21, -14.3, 30.85, 98, 43, -13.65, 31.32, 87, 27, -13.35, 31.95, 48, 0)
+resource_name = "The Chasm • south bank collapse"
+
 [sub_resource type="IgnTerrainScatter" id="phobos_craters"]
 smallest = 5.0
 largest = 830.0
@@ -932,18 +965,17 @@ roughness = 0.32
 seed = 313
 
 [sub_resource type="IgnTerrainStamp" id="stickney"]
-resource_name = "Stickney"
 kind = 13
 latitude = -6.0
 longitude = -52.0
 size = 2000.0
 height = 1140.0
+protected_site = true
 roughness = 0.7
 seed = 314
-protected_site = true
+resource_name = "Stickney"
 
 [sub_resource type="IgnTerrainStamp" id="stickney_inner"]
-resource_name = "Stickney • inner impact"
 kind = 2
 latitude = -8.0
 longitude = -58.0
@@ -951,18 +983,18 @@ size = 300.0
 height = 105.0
 roughness = 0.25
 seed = 315
+resource_name = "Stickney • inner impact"
 
 [sub_resource type="IgnTerrainStamp" id="rubble_sea"]
-resource_name = "Rubble Sea"
 kind = 3
 latitude = 25.0
 longitude = -52.0
 size = 260.0
-protected_site = true
 keeps_free = true
+protected_site = true
+resource_name = "Rubble Sea"
 
 [sub_resource type="IgnTerrainStamp" id="claw_impact"]
-resource_name = "Claw Marks • broken bank"
 kind = 2
 latitude = -15.0
 longitude = 14.0
@@ -970,9 +1002,9 @@ size = 235.0
 height = 86.0
 roughness = 0.5
 seed = 321
+resource_name = "Claw Marks • broken bank"
 
 [sub_resource type="IgnTerrainStamp" id="claw_satellite"]
-resource_name = "Claw Marks • satellite pit"
 kind = 2
 latitude = -12.5
 longitude = 11.0
@@ -980,39 +1012,9 @@ size = 103.0
 height = 44.0
 roughness = 0.32
 seed = 322
-
-[sub_resource type="IgnTerrainPath" id="claw_north"]
-resource_name = "Claw Marks • north"
-roughness = 0.8
-seed = 316
-points = PackedVector4Array(16, -26, 90, 0, 14, -13, 135, 80, 12, -5, 72, 24, 10, 0, 120, 74, 4, 18, 94, 36, -2, 36, 110, 0, -5, 45, 95, 0, -9, 57, 130, 70, -13, 78, 80, 0)
-
-[sub_resource type="IgnTerrainPath" id="claw_upper"]
-resource_name = "Claw Marks • upper"
-roughness = 0.67
-seed = 317
-points = PackedVector4Array(10, -23, 100, 0, 7, -10, 165, 104, 4, 0, 160, 95, -2, 18, 172, 109, -8, 36, 155, 102, -14, 57, 138, 82, -18, 78, 150, 87, -20, 96, 75, 0)
-
-[sub_resource type="IgnTerrainPath" id="claw_middle"]
-resource_name = "Claw Marks • middle"
-roughness = 0.65
-seed = 318
-points = PackedVector4Array(3, -23, 110, 0, 0, -10, 130, 79, -3, 0, 164, 105, -9, 18, 176, 114, -15, 36, 165, 106, -21, 57, 165, 100, -24, 78, 124, 66, -25, 92, 90, 0)
-
-[sub_resource type="IgnTerrainPath" id="claw_lower"]
-resource_name = "Claw Marks • lower"
-roughness = 0.82
-seed = 319
-points = PackedVector4Array(-4, -22, 80, 0, -7, -10, 110, 52, -10, 0, 136, 80, -14, 12, 90, 0, -16, 18, 90, 0, -20, 31, 85, 42, -23, 42, 105, 0, -27, 57, 130, 72, -30, 79, 85, 0)
-
-[sub_resource type="IgnTerrainPath" id="claw_south"]
-resource_name = "Claw Marks • south"
-roughness = 0.78
-seed = 320
-points = PackedVector4Array(-10, -24, 90, 0, -13, -10, 140, 87, -16, 0, 125, 75, -20.5, 13, 115, 50, -21, 18, 132, 84, -27, 36, 110, 62, -31, 52, 85, 0)
+resource_name = "Claw Marks • satellite pit"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_outcrop"]
-resource_name = "Outcrop • Phobos"
 kind = 15
 latitude = 8.0
 longitude = 72.0
@@ -1026,22 +1028,9 @@ fracture = 0.9
 weathering = 0.13
 burial = 0.26
 debris_density = 0.92
-
-[sub_resource type="IgnTerrainPath" id="phobos_chasm"]
-resource_name = "The Chasm • widened middle fracture"
-roughness = 0.42
-seed = 318
-points = PackedVector4Array(-11.4, 25, 135, 0, -12.25, 27.5, 211, 143, -12.95, 29.5, 255, 176, -13.65, 31.6, 267, 183, -14, 33, 225, 148, -14.75, 35, 135, 0)
-
-[sub_resource type="IgnTerrainPath" id="phobos_slide"]
-resource_name = "The Chasm • south bank collapse"
-profile = 2
-roughness = 0.8
-seed = 541
-points = PackedVector4Array(-16.2, 30.2, 43, 0, -15.2, 30.45, 72, 21, -14.3, 30.85, 98, 43, -13.65, 31.32, 87, 27, -13.35, 31.95, 48, 0)
+resource_name = "Outcrop • Phobos"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_monolith"]
-resource_name = "The Monolith"
 kind = 15
 latitude = 29.2
 longitude = -68.6
@@ -1055,9 +1044,9 @@ fracture = 0.94
 weathering = 0.17
 burial = 0.25
 debris_density = 0.29
+resource_name = "The Monolith"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_skerry"]
-resource_name = "Monolith • toe"
 kind = 15
 latitude = 28.29
 longitude = -69.84
@@ -1071,9 +1060,9 @@ fracture = 0.71
 weathering = 0.17
 burial = 0.37
 debris_density = 0.42
+resource_name = "Monolith • toe"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_flake"]
-resource_name = "Monolith • spall"
 kind = 15
 latitude = 30.15
 longitude = -67.88
@@ -1087,9 +1076,9 @@ fracture = 0.71
 weathering = 0.17
 burial = 0.45
 debris_density = 0.24
+resource_name = "Monolith • spall"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_shelf"]
-resource_name = "The Broken Shelf"
 kind = 15
 latitude = -2.0
 longitude = -44.0
@@ -1103,9 +1092,9 @@ fracture = 0.94
 weathering = 0.17
 burial = 0.61
 debris_density = 0.85
+resource_name = "The Broken Shelf"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_bank"]
-resource_name = "The Chasm • exposed bank"
 kind = 15
 latitude = -11.78
 longitude = 30.04
@@ -1119,9 +1108,9 @@ fracture = 0.94
 weathering = 0.17
 burial = 0.37
 debris_density = 0.59
+resource_name = "The Chasm • exposed bank"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_spur"]
-resource_name = "The Chasm • spur"
 kind = 15
 latitude = -12.54
 longitude = 31.64
@@ -1135,9 +1124,9 @@ fracture = 0.71
 weathering = 0.17
 burial = 0.31
 debris_density = 0.42
+resource_name = "The Chasm • spur"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_slip"]
-resource_name = "The Chasm • slump"
 kind = 15
 latitude = -14.3
 longitude = 30.79
@@ -1151,9 +1140,9 @@ fracture = 0.71
 weathering = 0.17
 burial = 0.38
 debris_density = 0.68
+resource_name = "The Chasm • slump"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_scree"]
-resource_name = "The Chasm • slide toe"
 kind = 15
 latitude = -13.56
 longitude = 31.4
@@ -1165,11 +1154,11 @@ seed = 654
 breadth = 0.72
 fracture = 0.71
 weathering = 0.17
-burial = 0.40
+burial = 0.4
 debris_density = 0.65
+resource_name = "The Chasm • slide toe"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_scree_b"]
-resource_name = "The Chasm • slide fragment"
 kind = 15
 latitude = -13.1
 longitude = 31.63
@@ -1183,9 +1172,9 @@ fracture = 0.71
 weathering = 0.17
 burial = 0.36
 debris_density = 0.7
+resource_name = "The Chasm • slide fragment"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_west_1"]
-resource_name = "Stickney • west fall 1"
 kind = 15
 latitude = -1.8
 longitude = -61.6
@@ -1197,11 +1186,10 @@ seed = 710
 breadth = 0.62
 fracture = 0.71
 weathering = 0.17
-burial = 0.32
 debris_density = 0.76
+resource_name = "Stickney • west fall 1"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_west_2"]
-resource_name = "Stickney • west fall 2"
 kind = 15
 latitude = -2.54
 longitude = -61.31
@@ -1215,9 +1203,9 @@ fracture = 0.71
 weathering = 0.17
 burial = 0.35
 debris_density = 0.76
+resource_name = "Stickney • west fall 2"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_west_3"]
-resource_name = "Stickney • west fall 3"
 kind = 15
 latitude = -1.31
 longitude = -61.09
@@ -1231,9 +1219,9 @@ fracture = 0.71
 weathering = 0.17
 burial = 0.38
 debris_density = 0.76
+resource_name = "Stickney • west fall 3"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_west_4"]
-resource_name = "Stickney • west fall 4"
 kind = 15
 latitude = -1.84
 longitude = -60.86
@@ -1247,9 +1235,9 @@ fracture = 0.71
 weathering = 0.17
 burial = 0.41
 debris_density = 0.76
+resource_name = "Stickney • west fall 4"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_west_5"]
-resource_name = "Stickney • west fall 5"
 kind = 15
 latitude = -2.57
 longitude = -60.73
@@ -1261,11 +1249,10 @@ seed = 714
 breadth = 0.85
 fracture = 0.71
 weathering = 0.17
-burial = 0.32
 debris_density = 0.76
+resource_name = "Stickney • west fall 5"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_west_6"]
-resource_name = "Stickney • west fall 6"
 kind = 15
 latitude = -1.94
 longitude = -60.42
@@ -1279,9 +1266,9 @@ fracture = 0.71
 weathering = 0.17
 burial = 0.35
 debris_density = 0.76
+resource_name = "Stickney • west fall 6"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_west_7"]
-resource_name = "Stickney • west fall 7"
 kind = 15
 latitude = -1.05
 longitude = -62.45
@@ -1295,9 +1282,9 @@ fracture = 0.71
 weathering = 0.17
 burial = 0.38
 debris_density = 0.76
+resource_name = "Stickney • west fall 7"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_south_1"]
-resource_name = "Stickney • south fall 1"
 kind = 15
 latitude = -12.18
 longitude = -45.92
@@ -1309,11 +1296,10 @@ seed = 730
 breadth = 0.62
 fracture = 0.71
 weathering = 0.17
-burial = 0.32
 debris_density = 0.76
+resource_name = "Stickney • south fall 1"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_south_2"]
-resource_name = "Stickney • south fall 2"
 kind = 15
 latitude = -12.47
 longitude = -46.61
@@ -1327,9 +1313,9 @@ fracture = 0.71
 weathering = 0.17
 burial = 0.35
 debris_density = 0.76
+resource_name = "Stickney • south fall 2"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_south_3"]
-resource_name = "Stickney • south fall 3"
 kind = 15
 latitude = -11.62
 longitude = -46.35
@@ -1343,9 +1329,9 @@ fracture = 0.71
 weathering = 0.17
 burial = 0.38
 debris_density = 0.76
+resource_name = "Stickney • south fall 3"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_south_4"]
-resource_name = "Stickney • south fall 4"
 kind = 15
 latitude = -11.05
 longitude = -45.22
@@ -1359,9 +1345,9 @@ fracture = 0.71
 weathering = 0.17
 burial = 0.41
 debris_density = 0.76
+resource_name = "Stickney • south fall 4"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_south_5"]
-resource_name = "Stickney • south fall 5"
 kind = 15
 latitude = -11.21
 longitude = -45.85
@@ -1373,11 +1359,10 @@ seed = 734
 breadth = 0.85
 fracture = 0.71
 weathering = 0.17
-burial = 0.32
 debris_density = 0.76
+resource_name = "Stickney • south fall 5"
 
 [sub_resource type="IgnTerrainStamp" id="phobos_south_6"]
-resource_name = "Stickney • south fall 6"
 kind = 15
 latitude = -10.78
 longitude = -46.12
@@ -1391,24 +1376,24 @@ fracture = 0.71
 weathering = 0.17
 burial = 0.35
 debris_density = 0.76
+resource_name = "Stickney • south fall 6"
 
 [sub_resource type="IgnTerrainDef" id="phobos_terrain"]
-rock_reserves = PackedVector3Array(-5, -52, 395, 2, -52, 395, 9, -52, 395, 16, -52, 395, 23, -52, 395)
+layers = Array[IgnTerrainLayer]([SubResource("phobos_highlands"), SubResource("phobos_rubble")])
+scatters = Array[IgnTerrainScatter]([SubResource("phobos_craters")])
+stamps = Array[IgnTerrainStamp]([SubResource("stickney"), SubResource("stickney_inner"), SubResource("rubble_sea"), SubResource("claw_impact"), SubResource("claw_satellite"), SubResource("phobos_outcrop"), SubResource("phobos_monolith"), SubResource("phobos_skerry"), SubResource("phobos_flake"), SubResource("phobos_shelf"), SubResource("phobos_bank"), SubResource("phobos_spur"), SubResource("phobos_slip"), SubResource("phobos_scree"), SubResource("phobos_scree_b"), SubResource("phobos_west_1"), SubResource("phobos_west_2"), SubResource("phobos_west_3"), SubResource("phobos_west_4"), SubResource("phobos_west_5"), SubResource("phobos_west_6"), SubResource("phobos_west_7"), SubResource("phobos_south_1"), SubResource("phobos_south_2"), SubResource("phobos_south_3"), SubResource("phobos_south_4"), SubResource("phobos_south_5"), SubResource("phobos_south_6")])
+paths = Array[IgnTerrainPath]([SubResource("claw_north"), SubResource("claw_upper"), SubResource("claw_middle"), SubResource("claw_lower"), SubResource("claw_south"), SubResource("phobos_chasm"), SubResource("phobos_slide")])
+things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_boulders"), ExtResource("thing_bare_pebbles"), ExtResource("rock_fragments"), ExtResource("phobos_talus")])
 shape_axes_m = Vector3(5820, 3830, 4560)
 shape_distortion_m = 620.0
 shape_seed = 137
 shape_faces = PackedVector4Array(14, 12, 4730, 330, -34, -26, 4150, 260, 48, 148, 3960, 420, -20, 107, 3700, 380, 9, -128, 4030, 290, 74, -40, 3500, 300)
-layers = Array[IgnTerrainLayer]([SubResource("phobos_highlands"), SubResource("phobos_rubble")])
-stamps = Array[IgnTerrainStamp]([SubResource("stickney"), SubResource("stickney_inner"), SubResource("rubble_sea"), SubResource("claw_impact"), SubResource("claw_satellite"), SubResource("phobos_outcrop"), SubResource("phobos_monolith"), SubResource("phobos_skerry"), SubResource("phobos_flake"), SubResource("phobos_shelf"), SubResource("phobos_bank"), SubResource("phobos_spur"), SubResource("phobos_slip"), SubResource("phobos_scree"), SubResource("phobos_scree_b"), SubResource("phobos_west_1"), SubResource("phobos_west_2"), SubResource("phobos_west_3"), SubResource("phobos_west_4"), SubResource("phobos_west_5"), SubResource("phobos_west_6"), SubResource("phobos_west_7"), SubResource("phobos_south_1"), SubResource("phobos_south_2"), SubResource("phobos_south_3"), SubResource("phobos_south_4"), SubResource("phobos_south_5"), SubResource("phobos_south_6")])
-paths = Array[IgnTerrainPath]([SubResource("claw_north"), SubResource("claw_upper"), SubResource("claw_middle"), SubResource("claw_lower"), SubResource("claw_south"), SubResource("phobos_chasm"), SubResource("phobos_slide")])
-scatters = Array[IgnTerrainScatter]([SubResource("phobos_craters")])
-things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_boulders"), ExtResource("thing_bare_pebbles"), ExtResource("rock_fragments"), ExtResource("phobos_talus")])
+rock_reserves = PackedVector3Array(-5, -52, 395, 2, -52, 395, 9, -52, 395, 16, -52, 395, 23, -52, 395)
 ground_color = Color(0.23, 0.215, 0.215, 1)
 dry_color = Color(0.305, 0.235, 0.205, 1)
-rock_color = Color(0.325, 0.305, 0.30, 1)
+rock_color = Color(0.325, 0.305, 0.3, 1)
 ground_material = 5
 dry_material = 4
-rock_material = 6
 
 [sub_resource type="IgnBodyDef" id="phobos"]
 id = &"phobos"
@@ -1445,62 +1430,60 @@ height = 0.14
 seed = 323
 
 [sub_resource type="IgnTerrainStamp" id="ivory_plains"]
-resource_name = "Ivory Plains"
 kind = 14
 latitude = 30.0
 longitude = 106.0
 size = 900.0
 height = 12.0
-roughness = 0.6
-seed = 324
 protected_site = true
 dust_finish = 1
+roughness = 0.6
+seed = 324
+resource_name = "Ivory Plains"
 
 [sub_resource type="IgnTerrainStamp" id="ivory_landing"]
-resource_name = "Ivory Plains • landing"
 kind = 3
 latitude = 30.0
 longitude = 106.0
 size = 195.0
 raise = -12.0
 keeps_free = true
+resource_name = "Ivory Plains • landing"
 
 [sub_resource type="IgnTerrainStamp" id="swift"]
-resource_name = "Swift"
 kind = 14
 latitude = 9.0
 longitude = 114.0
 size = 525.0
 height = 74.0
+protected_site = true
 roughness = 0.48
 seed = 325
-protected_site = true
+resource_name = "Swift"
 
 [sub_resource type="IgnTerrainStamp" id="voltaire"]
-resource_name = "Voltaire"
 kind = 2
 latitude = -23.0
 longitude = 82.0
 size = 575.0
 height = 242.0
-roughness = 0.24
-seed = 326
 protected_site = true
 dust_finish = 2
+roughness = 0.24
+seed = 326
+resource_name = "Voltaire"
 
 [sub_resource type="IgnTerrainStamp" id="ivory_overlook"]
-resource_name = "Ivory Overlook"
-kind = 0
 latitude = 27.0
 longitude = 137.0
 size = 875.0
 height = 236.0
+protected_site = true
 roughness = 0.04
 seed = 327
-protected_site = true
+resource_name = "Ivory Overlook"
 
 [sub_resource type="IgnTerrainStamp" id="deimos_outcrop"]
-resource_name = "Outcrop • Deimos"
 kind = 15
 latitude = 5.0
 longitude = 130.0
@@ -1514,301 +1497,301 @@ fracture = 0.28
 weathering = 0.88
 burial = 0.67
 debris_density = 0.21
+resource_name = "Outcrop • Deimos"
 
 [sub_resource type="IgnTerrainStamp" id="deimos_buried"]
-resource_name = "The Buried Crater"
 kind = 14
 latitude = -20.0
 longitude = 5.0
 size = 210.0
 height = 10.0
+protected_site = true
 roughness = 0.84
 seed = 872
-protected_site = true
+resource_name = "The Buried Crater"
 
 [sub_resource type="IgnTerrainStamp" id="deimos_giant"]
-resource_name = "The Sleeping Giant"
 kind = 15
 latitude = 29.6
 longitude = 89.9
 size = 112.0
 height = 104.0
 turn = 78.0
+roughness = 0.75
 seed = 832
 breadth = 0.36
-burial = 0.68
-weathering = 0.76
 fracture = 0.42
+weathering = 0.76
+burial = 0.68
 debris_density = 0.055
-roughness = 0.75
+resource_name = "The Sleeping Giant"
 
 [sub_resource type="IgnTerrainStamp" id="deimos_islet"]
-resource_name = "Dark Islands • main"
 kind = 15
 latitude = 24.1
 longitude = 116.85
 size = 44.0
 height = 48.0
 turn = -51.0
+roughness = 0.63
 seed = 843
 breadth = 0.57
-burial = 0.58
-weathering = 0.67
 fracture = 0.46
+weathering = 0.67
+burial = 0.58
 debris_density = 0.09
-roughness = 0.63
+resource_name = "Dark Islands • main"
 
 [sub_resource type="IgnTerrainStamp" id="deimos_shoal"]
-resource_name = "Dark Islands • shoal"
 kind = 15
 latitude = 27.22
 longitude = 119.0
 size = 32.0
 height = 27.0
 turn = 71.0
+roughness = 0.45
 seed = 848
 breadth = 0.36
-burial = 0.62
-weathering = 0.85
 fracture = 0.23
+weathering = 0.85
+burial = 0.62
 debris_density = 0.06
-roughness = 0.45
+resource_name = "Dark Islands • shoal"
 
 [sub_resource type="IgnTerrainStamp" id="deimos_cape"]
-resource_name = "Dark Islands • cape"
 kind = 15
 latitude = 22.42
 longitude = 113.47
 size = 18.0
 height = 19.0
 turn = -9.0
+roughness = 0.58
 seed = 852
 breadth = 0.79
-burial = 0.68
-weathering = 0.68
 fracture = 0.36
+weathering = 0.68
+burial = 0.68
 debris_density = 0.12
-roughness = 0.58
+resource_name = "Dark Islands • cape"
 
 [sub_resource type="IgnTerrainStamp" id="deimos_reef"]
-resource_name = "Dark Islands • reef"
 kind = 15
 latitude = 19.5
 longitude = 116.1
 size = 28.0
 height = 24.0
 turn = 32.0
+roughness = 0.63
 seed = 855
 breadth = 0.47
-burial = 0.73
-weathering = 0.79
 fracture = 0.25
+weathering = 0.79
+burial = 0.73
 debris_density = 0.05
-roughness = 0.63
+resource_name = "Dark Islands • reef"
 
 [sub_resource type="IgnTerrainStamp" id="deimos_fall_1"]
-resource_name = "Voltaire Falls • fragment 1"
 kind = 15
 latitude = -16.7414
 longitude = 77.3103
 size = 13.0
 height = 15.0
 turn = -22.0
+roughness = 0.61
 seed = 861
 breadth = 0.57
-burial = 0.48
-weathering = 0.47
 fracture = 0.61
+weathering = 0.47
+burial = 0.48
 debris_density = 0.87
-roughness = 0.61
+resource_name = "Voltaire Falls • fragment 1"
 
 [sub_resource type="IgnTerrainStamp" id="deimos_fall_2"]
-resource_name = "Voltaire Falls • fragment 2"
 kind = 15
 latitude = -17.667
 longitude = 78.1479
 size = 8.0
 height = 10.0
 turn = 53.0
+roughness = 0.61
 seed = 862
 breadth = 0.68
-burial = 0.54
-weathering = 0.47
 fracture = 0.61
+weathering = 0.47
+burial = 0.54
 debris_density = 0.87
-roughness = 0.61
+resource_name = "Voltaire Falls • fragment 2"
 
 [sub_resource type="IgnTerrainStamp" id="deimos_fall_3"]
-resource_name = "Voltaire Falls • fragment 3"
 kind = 15
 latitude = -18.9759
 longitude = 78.7861
 size = 10.0
 height = 13.0
 turn = 87.0
+roughness = 0.61
 seed = 863
 breadth = 0.79
-burial = 0.6
-weathering = 0.47
 fracture = 0.61
+weathering = 0.47
+burial = 0.6
 debris_density = 0.87
-roughness = 0.61
+resource_name = "Voltaire Falls • fragment 3"
 
 [sub_resource type="IgnTerrainStamp" id="deimos_fall_4"]
-resource_name = "Voltaire Falls • fragment 4"
 kind = 15
 latitude = -19.459
 longitude = 79.2805
 size = 4.0
 height = 5.0
 turn = 18.0
+roughness = 0.61
 seed = 864
 breadth = 0.57
-burial = 0.48
-weathering = 0.47
 fracture = 0.61
+weathering = 0.47
+burial = 0.48
 debris_density = 0.87
-roughness = 0.61
+resource_name = "Voltaire Falls • fragment 4"
 
 [sub_resource type="IgnTerrainStamp" id="deimos_fall_5"]
-resource_name = "Voltaire Falls • fragment 5"
 kind = 15
 latitude = -18.683
 longitude = 74.7048
 size = 8.0
 height = 9.0
 turn = -41.0
+roughness = 0.61
 seed = 865
 breadth = 0.68
-burial = 0.54
-weathering = 0.47
 fracture = 0.61
+weathering = 0.47
+burial = 0.54
 debris_density = 0.87
-roughness = 0.61
+resource_name = "Voltaire Falls • fragment 5"
 
 [sub_resource type="IgnTerrainStamp" id="deimos_fall_6"]
-resource_name = "Voltaire Falls • fragment 6"
 kind = 15
 latitude = -19.453
 longitude = 75.565
 size = 11.0
 height = 13.0
 turn = 16.0
+roughness = 0.61
 seed = 866
 breadth = 0.79
-burial = 0.6
-weathering = 0.47
 fracture = 0.61
+weathering = 0.47
+burial = 0.6
 debris_density = 0.87
-roughness = 0.61
+resource_name = "Voltaire Falls • fragment 6"
 
 [sub_resource type="IgnTerrainStamp" id="deimos_fall_7"]
-resource_name = "Voltaire Falls • fragment 7"
 kind = 15
 latitude = -19.62
 longitude = 76.5823
 size = 6.0
 height = 8.0
 turn = 120.0
+roughness = 0.61
 seed = 867
 breadth = 0.57
-burial = 0.48
-weathering = 0.47
 fracture = 0.61
+weathering = 0.47
+burial = 0.48
 debris_density = 0.87
-roughness = 0.61
+resource_name = "Voltaire Falls • fragment 7"
 
 [sub_resource type="IgnTerrainStamp" id="deimos_fall_8"]
-resource_name = "Voltaire Falls • fragment 8"
 kind = 15
 latitude = -17.8213
 longitude = 78.7557
 size = 3.0
 height = 3.0
 turn = 11.0
+roughness = 0.47
 seed = 868
 breadth = 0.76
-burial = 0.45
-weathering = 0.54
 fracture = 0.53
+weathering = 0.54
+burial = 0.45
 debris_density = 0.72
-roughness = 0.47
+resource_name = "Voltaire Falls • fragment 8"
 
 [sub_resource type="IgnTerrainStamp" id="deimos_fall_9"]
-resource_name = "Voltaire Falls • fragment 9"
 kind = 15
 latitude = -19.9104
 longitude = 76.0398
 size = 4.0
 height = 5.0
 turn = -65.0
+roughness = 0.63
 seed = 869
 breadth = 0.61
-burial = 0.52
-weathering = 0.42
 fracture = 0.47
+weathering = 0.42
+burial = 0.52
 debris_density = 0.95
-roughness = 0.63
+resource_name = "Voltaire Falls • fragment 9"
 
 [sub_resource type="IgnTerrainStamp" id="deimos_relic_1"]
-resource_name = "Buried Crater • remnant 1"
 kind = 15
 latitude = -17.9224
 longitude = 8.7126
 size = 57.0
 height = 22.0
 turn = 119.0
+roughness = 0.56
 seed = 873
 breadth = 0.29
-burial = 0.73
-weathering = 0.91
 fracture = 0.22
+weathering = 0.91
+burial = 0.73
 debris_density = 0.04
-roughness = 0.56
+resource_name = "Buried Crater • remnant 1"
 
 [sub_resource type="IgnTerrainStamp" id="deimos_relic_2"]
-resource_name = "Buried Crater • remnant 2"
 kind = 15
 latitude = -16.1344
 longitude = 5.9278
 size = 23.0
 height = 14.0
 turn = -6.0
+roughness = 0.56
 seed = 874
 breadth = 0.34
-burial = 0.73
-weathering = 0.91
 fracture = 0.22
+weathering = 0.91
+burial = 0.73
 debris_density = 0.04
-roughness = 0.56
+resource_name = "Buried Crater • remnant 2"
 
 [sub_resource type="IgnTerrainStamp" id="deimos_relic_3"]
-resource_name = "Buried Crater • remnant 3"
 kind = 15
 latitude = -21.8927
 longitude = 1.0748
 size = 41.0
-height = 20.0
 turn = 125.0
+roughness = 0.56
 seed = 875
 breadth = 0.39
-burial = 0.73
-weathering = 0.91
 fracture = 0.22
+weathering = 0.91
+burial = 0.73
 debris_density = 0.04
-roughness = 0.56
+resource_name = "Buried Crater • remnant 3"
 
 [sub_resource type="IgnTerrainDef" id="deimos_terrain"]
-rock_reserves = PackedVector3Array(30, 106, 265, 34, 113, 235, 38, 120, 235, 41, 127, 235, 41, 133, 235, 41, 138, 235, 34, 138, 235, 27, 137, 235)
+layers = Array[IgnTerrainLayer]([SubResource("deimos_hills"), SubResource("deimos_dust")])
+scatters = Array[IgnTerrainScatter]([SubResource("deimos_craters")])
+stamps = Array[IgnTerrainStamp]([SubResource("ivory_plains"), SubResource("ivory_landing"), SubResource("swift"), SubResource("voltaire"), SubResource("ivory_overlook"), SubResource("deimos_outcrop"), SubResource("deimos_buried"), SubResource("deimos_giant"), SubResource("deimos_islet"), SubResource("deimos_shoal"), SubResource("deimos_cape"), SubResource("deimos_reef"), SubResource("deimos_fall_1"), SubResource("deimos_fall_2"), SubResource("deimos_fall_3"), SubResource("deimos_fall_4"), SubResource("deimos_fall_5"), SubResource("deimos_fall_6"), SubResource("deimos_fall_7"), SubResource("deimos_fall_8"), SubResource("deimos_fall_9"), SubResource("deimos_relic_1"), SubResource("deimos_relic_2"), SubResource("deimos_relic_3")])
+things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_pebbles"), ExtResource("rock_fragments")])
 shape_axes_m = Vector3(3120, 2190, 2600)
 shape_longitude = 60.0
 shape_distortion_m = 245.0
 shape_seed = 231
 shape_faces = PackedVector4Array(23, 106, 2210, 710, -14, 10, 2150, 650, 0, -119, 2520, 660, -64, 160, 2000, 530)
-layers = Array[IgnTerrainLayer]([SubResource("deimos_hills"), SubResource("deimos_dust")])
-stamps = Array[IgnTerrainStamp]([SubResource("ivory_plains"), SubResource("ivory_landing"), SubResource("swift"), SubResource("voltaire"), SubResource("ivory_overlook"), SubResource("deimos_outcrop"), SubResource("deimos_buried"), SubResource("deimos_giant"), SubResource("deimos_islet"), SubResource("deimos_shoal"), SubResource("deimos_cape"), SubResource("deimos_reef"), SubResource("deimos_fall_1"), SubResource("deimos_fall_2"), SubResource("deimos_fall_3"), SubResource("deimos_fall_4"), SubResource("deimos_fall_5"), SubResource("deimos_fall_6"), SubResource("deimos_fall_7"), SubResource("deimos_fall_8"), SubResource("deimos_fall_9"), SubResource("deimos_relic_1"), SubResource("deimos_relic_2"), SubResource("deimos_relic_3")])
-scatters = Array[IgnTerrainScatter]([SubResource("deimos_craters")])
-things = Array[IgnSurfaceRule]([ExtResource("thing_bare_stones"), ExtResource("thing_bare_pebbles"), ExtResource("rock_fragments")])
+rock_reserves = PackedVector3Array(30, 106, 265, 34, 113, 235, 38, 120, 235, 41, 127, 235, 41, 133, 235, 41, 138, 235, 34, 138, 235, 27, 137, 235)
 ground_color = Color(0.49, 0.439, 0.389, 1)
 dry_color = Color(0.56, 0.483, 0.401, 1)
 rock_color = Color(0.355, 0.317, 0.316, 1)

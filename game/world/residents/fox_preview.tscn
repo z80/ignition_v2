@@ -31,3 +31,24 @@ layout_mode = 2
 
 [node name="Overview" parent="HUD/Bar" index="5"]
 layout_mode = 2
+
+[node name="Filters" parent="HUD" index="1"]
+anchors_preset = 10
+
+[node name="Population" parent="HUD/Filters" index="0"]
+layout_mode = 2
+
+[node name="Sex" parent="HUD/Filters" index="1"]
+layout_mode = 2
+
+[node name="Season" parent="HUD/Filters" index="2"]
+layout_mode = 2
+
+[node name="Hair" parent="HUD/Filters" index="3"]
+layout_mode = 2
+
+[node name="Outfit" parent="HUD/Filters" index="4"]
+layout_mode = 2
+
+[node name="Reset" parent="HUD/Filters" index="5"]
+layout_mode = 2
