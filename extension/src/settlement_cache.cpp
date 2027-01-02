@@ -12,7 +12,7 @@ using namespace godot;
 using namespace ign;
 namespace {
 // Bump for changes to layout algorithms, terrain evaluation, asset footprints or format.
-constexpr uint32_t revision = 3;
+constexpr uint32_t revision = 4;
 constexpr uint32_t magic = 0x534e4749; // IGNS
 constexpr uint32_t max_bytes = 256u << 20;
 constexpr uint32_t header = 4 + 4 + 32 + 4 + 32;
@@ -102,7 +102,10 @@ struct Archive {
 		valid = valid && w.points.size() >= 2 && w.half_width > 0;
 	}
 	void field(ResidentialPlot &p) { fields(p.base, p.street, p.shift, p.cut, p.fill, p.peak_grade, p.pad, p.ramp); }
-	void field(ResidentialCluster::Wall &w) { fields(w.a, w.b, w.bottom, w.top); }
+	void field(ResidentialCluster::Wall &w) {
+		fields(w.a, w.b, w.half_gap, w.south, w.north);
+		valid = valid && w.a.x < w.b.x && w.a.y == w.b.y && w.half_gap >= w.clearance + w.half_width;
+	}
 	void field(SettlementRoad::Sample &p) { fields(p.direction, p.elevation); }
 	void field(SettlementRoad &r) {
 		fields(r.length, r.peak_grade, r.half_width, r.from, r.to, r.bends);

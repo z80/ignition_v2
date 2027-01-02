@@ -499,6 +499,21 @@ double ResidentialCluster::plot_height(const Village::Point &point, double groun
 		const double plaza = central ? smooth(5.0, 9.0, std::hypot(point.x, point.y)) : 1.0;
 		ground = mix(ground, weighted / total, coverage * street * plaza);
 	}
+	// Confine the abrupt part of the grade to the solid masonry. Preserve a
+	// shoulder at each house and feather the ends back into the planted slope.
+	for (const auto &wall : walls) {
+		const double edge = std::min(point.x - wall.a.x, wall.b.x - point.x);
+		const double y = point.y - wall.a.y;
+		if (edge <= 0.0 || std::abs(y) >= wall.half_gap) {
+			continue;
+		}
+		const double delta = wall.north - wall.south;
+		const double step = std::copysign(std::min(wall.max_step, std::abs(delta) * 0.64), delta);
+		const double along = std::clamp((std::abs(y) - wall.half_width) / (wall.half_gap - wall.half_width - wall.apron), 0.0, 1.0);
+		const double shoulder = 0.5 + std::copysign(0.5 * along, y);
+		const double bank = wall.south + (delta - step) * shoulder + step * smooth(-0.38, 0.38, y);
+		ground = mix(ground, bank, smooth(0.0, 1.5, edge) * smooth(0.5, 1.2, wall.half_gap - std::abs(y)));
+	}
 	// Pin the walking routes after grading, not once per overlapping yard.
 	for (size_t i = 0; i < plots.size(); ++i) {
 		const auto &h = plan.houses[i];
@@ -814,6 +829,10 @@ SettlementLayout Terrain::plan_settlement(const TerrainStamp &site, const Settle
 			auto trial = *candidate;
 			trial.turn = turns[k];
 			if (fit_plots(trial, settings.plots)) {
+				if (!prepare_terraces(trial)) {
+					++stats.surface_failures;
+					continue;
+				}
 				fitted = true;
 				if (connect_cluster(result, std::move(trial), site, settings, reserved)) {
 					return true;
@@ -869,9 +888,6 @@ SettlementLayout Terrain::plan_settlement(const TerrainStamp &site, const Settle
 				}
 			}
 			if (int(result.clusters.size()) == count) {
-				for (auto &cluster : result.clusters) {
-					prepare_terraces(cluster);
-				}
 				if (!with_settlements({ result })->check_surface(result, settings)) {
 					++stats.surface_failures;
 					continue;

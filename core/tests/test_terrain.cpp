@@ -1191,6 +1191,40 @@ TEST_CASE("settlement roads reroute around protected land and never commit a dis
 	CHECK_FALSE(t.connect_cluster(empty, broken, site, settings));
 }
 
+TEST_CASE("settlement retaining banks use both yards or request a different layout") {
+	Terrain t;
+	ResidentialCluster c;
+	c.plan.built = 50.0;
+	c.plan.houses = { { { 15, 9 }, 0.0 }, { { 15, 23 }, pi } };
+	c.plan.ways = { { { { 15, 6 }, { 15, 0 } } }, { { { 15, 26 }, { 15, 32 } } } };
+	c.plots.resize(2);
+	c.blend_width = 30.0;
+	c.plots[0].base = 20.0;
+	c.plots[1].base = 22.0;
+	REQUIRE(t.prepare_terraces(c));
+	CHECK(c.walls.empty());
+	for (double sign : { 1.0, -1.0 }) {
+		c.plots[1].base = 20.0 + sign * 4.0;
+		REQUIRE(t.prepare_terraces(c));
+		REQUIRE(c.walls.size() == 1);
+		const auto &wall = c.walls.front();
+		CHECK(wall.a.y == 16.0);
+		CHECK(wall.b.y == 16.0);
+		const auto level = [&](double y) { return c.plot_height({ 15, y }, 20.0); };
+		CHECK(level(13.5) == doctest::Approx(c.plots[0].base));
+		CHECK(level(18.5) == doctest::Approx(c.plots[1].base));
+		CHECK(sign * (level(16.6) - level(15.4)) == doctest::Approx(wall.max_step));
+		for (const auto &f : c.plan.fields) {
+			CHECK(std::abs(f.at.y - wall.a.y) > f.half_y + wall.half_width);
+		}
+	}
+	c.plots[1].base = 27.0;
+	CHECK_FALSE(t.prepare_terraces(c)); // Would require a cliff outside the stone.
+	c.plots[1].base = 23.5;
+	c.plan.houses[1].at.y -= 1.0;
+	CHECK_FALSE(t.prepare_terraces(c)); // Not enough space in front of both windows.
+}
+
 TEST_CASE("settlement surface shares terraced ground, paths, planting and impact protection") {
 	Terrain t;
 	TerrainLayer hill;
@@ -1209,9 +1243,11 @@ TEST_CASE("settlement surface shares terraced ground, paths, planting and impact
 	REQUIRE(t.fit_plots(central));
 	REQUIRE(t.connect_cluster(layout, central, {}, settings));
 	auto &c = layout.clusters.front();
-	t.prepare_terraces(c);
-	// A gently graded rear yard no longer needs the old wall 0.97 m from a window.
-	CHECK(c.walls.empty());
+	REQUIRE(t.prepare_terraces(c));
+	// One shared retaining face for the steep pair only, not one per house.
+	REQUIRE(c.walls.size() == 1);
+	const auto &wall = c.walls.front();
+	CHECK(wall.half_gap - wall.half_width >= 3.0);
 	REQUIRE_FALSE(c.plan.fields.empty());
 	const auto blended = t.with_settlements({ layout });
 	REQUIRE(blended->check_surface(layout, settings));
@@ -1242,7 +1278,10 @@ TEST_CASE("settlement surface shares terraced ground, paths, planting and impact
 			}
 			// Protect the window apron even where the two rows are 5 m apart vertically.
 			const double max_change = outer || step <= 5 ? 0.05 : 0.30;
-			CHECK(std::abs(level - previous) < max_change);
+			// Only the hidden part of the bank, inside solid stone, may be steeper.
+			if (rear.x < wall.a.x || rear.x > wall.b.x || std::abs(rear.y - wall.a.y) > wall.half_width + 0.25) {
+				CHECK(std::abs(level - previous) < max_change);
+			}
 			CHECK(t.cluster_height(reversed, rear) == doctest::Approx(level));
 			previous = level;
 		}

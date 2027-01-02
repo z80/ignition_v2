@@ -25,6 +25,8 @@ const NAMES: Array[String] = [
 	"Windowsill", "Tank's Corner", "Strutton", "Cape Cabbage", "Reentry-on-Sea", "Weather Hold", "Ignition Row", "Quiet Pad",
 	"Bolt Hole", "Coasting", "Apsis Magna", "Apsis Parva", "Node Hollow", "Telemetry", "Ascot Ascent", "Little Drift"]
 
+static var _stone: StandardMaterial3D
+
 var title := ""
 var plan := {}
 var built := 100.0 ## m. Radius of the part with houses.
@@ -123,25 +125,82 @@ func _build_houses() -> void:
 		_add_group(_model(HOUSES[kind]), by_kind[kind], LOOK)
 
 
-## Render and collide with the same terrace face. Original village plans have no walls.
+## One repeating, staggered ashlar pattern for all districts. No gameplay RNG.
+static func _masonry() -> StandardMaterial3D:
+	if _stone:
+		return _stone
+	var tile := Image.create(256, 256, true, Image.FORMAT_RGB8)
+	tile.fill(Color("585750"))
+	var tones := [Color("998f7e"), Color("a69d8c"), Color("928d83"), Color("a19988"), Color("aca18e")]
+	for row in 8:
+		for col in 5:
+			var x := col * 64 - 32 * (row % 2)
+			var tone: Color = tones[(row * 3 + (col % 4) * 2 + floori(row / 3.0)) % tones.size()]
+			var block := Rect2i(x + 1, row * 32 + 1, 62, 30)
+			tile.fill_rect(block, tone.darkened(0.18))
+			tile.fill_rect(block.grow(-1), tone)
+	tile.generate_mipmaps()
+	_stone = StandardMaterial3D.new()
+	_stone.albedo_texture = ImageTexture.create_from_image(tile)
+	_stone.roughness = 1.0
+	_stone.vertex_color_use_as_albedo = true
+	return _stone
+
+
+static func _stone_quad(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, cap := false) -> void:
+	var normal := (b - a).cross(c - a).normalized()
+	surface.set_color(Color.WHITE if cap else Color(0.82, 0.82, 0.82))
+	for p: Vector3 in [a, b, c, a, c, d]:
+		var uv := Vector2(p.z if absf(normal.x) > 0.9 else p.x, p.y)
+		if absf(normal.y) > 0.6:
+			uv = Vector2(p.x, p.z)
+		surface.set_uv(uv / 2.4)
+		surface.add_vertex(p)
+
+
+## Sample both sides in the actual placed frame, not the inclined reference plane.
+## Each end dies into the bank. One closed mesh per district is also its collision.
 func _build_retaining_walls() -> void:
-	for wall: Dictionary in plan.get("walls", []):
-		var middle: Vector2 = (wall.a + wall.b) * 0.5
-		var line: Vector2 = wall.b - wall.a
-		var level: float = (wall.bottom + wall.top) * 0.5 - plan.elevation_m
-		var place := Transform3D(Basis(Vector3.UP, -line.angle()), Vector3(middle.x, level, middle.y))
-		var size := Vector3(line.length() + 0.01, wall.top - wall.bottom, 0.38)
-		_add_box(size, place)
-		var block := BoxMesh.new()
-		block.size = size
-		var stone := StandardMaterial3D.new()
-		stone.albedo_color = Color("898277")
-		stone.roughness = 1.0
-		block.material = stone
-		var face := MeshInstance3D.new()
-		face.mesh = block
-		face.transform = place
-		add_child(face)
+	if plan.get("walls", []).is_empty():
+		return
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	surface.set_smooth_group(-1)
+	for wall: Dictionary in plan.walls:
+		var a: Vector2 = wall.a
+		var b: Vector2 = wall.b
+		var width: float = wall.half_width
+		var sections := ceili((b.x - a.x) / 0.35)
+		var previous := PackedVector3Array()
+		for k in range(sections + 1):
+			var x := lerpf(a.x, b.x, float(k) / sections)
+			var left := get_ground(x, a.y - width)
+			var right := get_ground(x, a.y + width)
+			var bottom := minf(left, right) - 0.45
+			var taper := smoothstep(0.0, 1.5, minf(x - a.x, b.x - x))
+			var top := lerpf(bottom + 0.24, maxf(left, right) + 0.09, taper)
+			var section := PackedVector3Array([
+				Vector3(x, bottom, a.y - width), Vector3(x, top - 0.15, a.y - width),
+				Vector3(x, top, a.y - width + 0.05), Vector3(x, top, a.y + width - 0.05),
+				Vector3(x, top - 0.15, a.y + width), Vector3(x, bottom, a.y + width)])
+			if k == 0:
+				_stone_quad(surface, section[0], section[1], section[4], section[5])
+				_stone_quad(surface, section[1], section[2], section[3], section[4], true)
+			else:
+				for i in 6:
+					var j := (i + 1) % 6
+					_stone_quad(surface, previous[i], section[i], section[j], previous[j], i in [1, 2, 3])
+			if k == sections:
+				_stone_quad(surface, section[5], section[4], section[1], section[0])
+				_stone_quad(surface, section[4], section[3], section[2], section[1], true)
+			previous = section
+	surface.generate_normals()
+	var face := MeshInstance3D.new()
+	face.name = "RetainingStone"
+	face.mesh = surface.commit()
+	face.material_override = _masonry()
+	_add_shape(face.mesh.create_trimesh_shape(), Transform3D.IDENTITY)
+	add_child(face)
 
 
 func _build_things() -> void:

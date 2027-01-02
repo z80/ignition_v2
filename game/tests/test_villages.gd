@@ -1064,13 +1064,7 @@ func _district_with_house(house_seed: int) -> Dictionary:
 	return {}
 
 
-func test_streamed_yard() -> void:
-	if _start_clustered() < 0:
-		return
-	var fixture := _district_with_house(2895913701)
-	if fixture.is_empty():
-		check(false, "steep corner house fixture")
-		return
+func _visit_district(fixture: Dictionary) -> Village:
 	player.leave()
 	scene._walk_at({"body": "home", "latitude": fixture.latitude, "longitude": fixture.longitude, "heading": 0.0})
 	scene._wait_for_sun(Vector2(30, 65))
@@ -1078,13 +1072,80 @@ func test_streamed_yard() -> void:
 	var village := villages.find_near(Vector3.ZERO, 30)
 	if not village:
 		check(false, "yard neighbourhood streamed")
-		return
+		return null
 	for satellite in village.satellites:
 		if satellite.global_position.length() < 30:
 			village = satellite
 	player.leave()
 	people.count = 0
 	scene._screen.hide()
+	return village
+
+
+func test_streamed_retaining_wall() -> void:
+	if _start_clustered() < 0:
+		return
+	var fixture := _district_with_house(1663016605)
+	if fixture.is_empty() or fixture.walls.is_empty():
+		check(false, "steep back-to-back houses with a retained bank")
+		return
+	var village := await _visit_district(fixture)
+	if not village:
+		return
+	var face := village.get_node_or_null("RetainingStone") as MeshInstance3D
+	if not face:
+		check(false, "retaining mesh built")
+		return
+	var triangles := face.mesh.get_faces()
+	var matched := false
+	for owner_id in village._body.get_shape_owners():
+		var shape := village._body.shape_owner_get_shape(owner_id, 0) as ConcavePolygonShape3D
+		if shape and shape.get_faces() == triangles:
+			matched = true
+			break
+	check(matched, "retaining collision matches rendered triangles")
+	var wall: Dictionary = fixture.walls[0]
+	var at: Vector2 = (wall.a + wall.b) * 0.5
+	var direction: float = wall.uphill_z
+	var toe := village.get_ground(at.x, at.y - direction * wall.half_width)
+	var crest := village.get_ground(at.x, at.y + direction * wall.half_width)
+	check(crest - toe > 0.65 and crest - toe < 2.56, "capped bank between yards")
+	for end: Vector2 in [wall.a, wall.b]:
+		var foot := village.get_ground(end.x, end.y - direction * wall.half_width)
+		var highest := -INF
+		for p in triangles:
+			if absf(p.x - end.x) < 0.001 and absf(p.z - end.y) <= wall.half_width + 0.001:
+				highest = maxf(highest, p.y)
+		check(is_finite(highest) and highest < foot, "wall returns below ground")
+	var camera := Camera3D.new()
+	camera.far = 100000.0
+	scene.add_child(camera)
+	camera.make_current()
+	camera.global_position = village.to_global(Vector3(at.x + 8.0, toe + 4.6, at.y - direction * 3.4))
+	camera.look_at(village.to_global(Vector3(at.x, toe + 1.45, at.y)), village.global_basis.y)
+	world.keep_solid_near(camera, 24.0)
+	await tree.process_frame
+	await tree.process_frame
+	await _wait(func() -> bool: return world.is_solid_near(camera) and world.is_terrain_ready(), 4200)
+	check(world.is_terrain_ready(), "retained terrain streamed")
+	print("Retaining wall: ", fixture.latitude, ", ", fixture.longitude, " rise: ", crest - toe)
+	if DisplayServer.get_name() != "headless" and OS.has_environment("IGN_CAPTURE_WALL"):
+		await RenderingServer.frame_post_draw
+		var picture := tree.root.get_texture().get_image()
+		picture.save_jpg(ProjectSettings.globalize_path("res://../docs/images/settlement_s8b5.jpg"), 0.96)
+	world.keep_solid_near(camera, 0.0)
+
+
+func test_streamed_yard() -> void:
+	if _start_clustered() < 0:
+		return
+	var fixture := _district_with_house(2895913701)
+	if fixture.is_empty():
+		check(false, "steep corner house fixture")
+		return
+	var village := await _visit_district(fixture)
+	if not village:
+		return
 	var camera := Camera3D.new()
 	camera.far = 100000.0
 	scene.add_child(camera)

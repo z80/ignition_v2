@@ -250,32 +250,47 @@ bool Terrain::settlement_overlap(Vec3 up, double reach, bool small) const {
 	return false;
 }
 
-void Terrain::prepare_terraces(ResidentialCluster &c) const {
+bool Terrain::prepare_terraces(ResidentialCluster &c) const {
+	using Wall = ResidentialCluster::Wall;
 	c.walls.clear();
 	c.plan.fields.clear();
+	// Cluster lots are aligned along X. Visit each opposing pair once, from
+	// south to north, regardless of which house has the higher threshold.
+	if (c.plots.size() != c.plan.houses.size()) {
+		return false;
+	}
 	for (size_t i = 0; i < c.plots.size(); ++i) {
-		const auto &h = c.plan.houses[i];
-		const auto &plot = c.plots[i];
+		const auto &a = c.plan.houses[i];
+		if (std::cos(a.turn) < 0.99) {
+			continue;
+		}
+		for (size_t j = 0; j < c.plots.size(); ++j) {
+			const auto &b = c.plan.houses[j];
+			const double start = a.at.y + a.half_y, end = b.at.y - b.half_y;
+			const double gap = end - start;
+			if (std::cos(b.turn) > -0.99 || std::abs(a.at.x - b.at.x) > 0.01 || gap <= 0 || gap > 22.0) {
+				continue;
+			}
+			const double south = c.plots[i].base, north = c.plots[j].base;
+			const double rise = std::abs(north - south);
+			if (rise <= 0.42 * gap) {
+				continue; // A continuous planted bank fits.
+			}
+			// Leave a usable yard on BOTH sides. Retry a cramped layout rather
+			// than pushing masonry against a window or making a taller cliff.
+			if (gap * 0.5 < Wall::clearance + Wall::half_width || rise > Wall::max_step + 0.50 * (gap - 2 * (Wall::half_width + Wall::apron))) {
+				return false;
+			}
+			const double y = (start + end) * 0.5;
+			const double extent = std::min(a.half_x, b.half_x) + 1.5;
+			c.walls.push_back({ { a.at.x - extent, y }, { a.at.x + extent, y }, gap * 0.5, south, north });
+		}
+	}
+	for (const auto &h : c.plan.houses) {
 		const double cs = std::cos(h.turn), sn = std::sin(h.turn);
 		const auto behind = [&](double x, double y) -> Point {
 			return { h.at.x + x * cs - y * sn, h.at.y + x * sn + y * cs };
 		};
-		// A narrow stone retaining face just outside the rear shoulder. Segment it
-		// to follow the elevation of the neighbouring ground without blocking doors.
-		if (plot.pad) {
-			const double extent = h.half_x + 0.8;
-			const int pieces = static_cast<int>(std::ceil(extent));
-			for (int j = 0; j < pieces; ++j) {
-				const double x = extent * (2.0 * j / pieces - 1.0), dx = 2 * extent / pieces;
-				const auto outer = behind(x + dx / 2, h.half_y + 1.35);
-				const double level = cluster_height(c, outer);
-				if (std::abs(level - plot.base) < 0.85 || c.plan.distance_to_way(outer) < 1.0) {
-					continue;
-				}
-				const double y = h.half_y + 0.97;
-				c.walls.push_back({ behind(x, y), behind(x + dx, y), std::min(level, plot.base) - 0.30, std::max(level, plot.base) + 0.13 });
-			}
-		}
 		// Small kitchen gardens in unused strips behind lots. Do not tile gaps
 		// between clusters or paint crops across roads or adjoining foundations.
 		Village::Field field;
@@ -286,11 +301,16 @@ void Terrain::prepare_terraces(ResidentialCluster &c) const {
 		field.tone = 0.5 * (h.seed % 3);
 		const double r = std::hypot(field.half_x, field.half_y);
 		double tone;
-		if (std::hypot(field.at.x, field.at.y) + r < c.plan.built && c.plan.distance_to_way(field.at) > r + 1 &&
+		const bool retained = std::any_of(c.walls.begin(), c.walls.end(), [&](const auto &wall) {
+			return field.at.x + field.half_x >= wall.a.x && field.at.x - field.half_x <= wall.b.x &&
+					std::abs(field.at.y - wall.a.y) < field.half_y + wall.half_width + 1.0;
+		});
+		if (!retained && std::hypot(field.at.x, field.at.y) + r < c.plan.built && c.plan.distance_to_way(field.at) > r + 1 &&
 				c.plan.distance_to_house(field.at) > r + 1 && c.plan.inside_field(field.at, tone) < -r - 1) {
 			c.plan.fields.push_back(field);
 		}
 	}
+	return true;
 }
 
 bool Terrain::check_surface(const SettlementLayout &layout, const SettlementSearch &settings) const {
@@ -325,6 +345,22 @@ bool Terrain::check_surface(const SettlementLayout &layout, const SettlementSear
 			return false;
 		}
 		const auto height = [&](Point p) { return ground(c.direction(p, radius)); };
+		// Recheck the final edit, including road shoulders. The high and low
+		// toes must remain in the intended order along the exposed face.
+		for (const auto &wall : c.walls) {
+			const double sign = wall.north > wall.south ? 1.0 : -1.0;
+			const int sections = static_cast<int>(std::ceil((wall.b.x - wall.a.x) / 0.5));
+			for (int k = 0; k <= sections; ++k) {
+				const Point p{ wall.a.x + (wall.b.x - wall.a.x) * k / sections, wall.a.y };
+				const double toe = height({ p.x, p.y - sign * wall.half_width });
+				const double crest = height({ p.x, p.y + sign * wall.half_width });
+				if (c.plan.distance_to_house(p) < wall.clearance + wall.half_width - 1e-6 ||
+						c.plan.distance_to_way(p) < wall.half_width + 1.0 || !std::isfinite(toe + crest) || toe < dry ||
+						crest - toe > wall.max_step + 0.05 || (std::min(p.x - wall.a.x, wall.b.x - p.x) >= 1.5 && crest - toe < 0.65)) {
+					return false;
+				}
+			}
+		}
 		if (c.central) {
 			const double well = height({});
 			for (int i = 0; i < 12; ++i) {
@@ -368,7 +404,7 @@ bool Terrain::check_surface(const SettlementLayout &layout, const SettlementSear
 						const double u = x + ix * w * 0.5, v = z + iz * d * 0.5;
 						const double level = height({ h.at.x + u * std::cos(h.turn) + v * std::sin(h.turn),
 								h.at.y + u * std::sin(h.turn) - v * std::cos(h.turn) });
-						if (!std::isfinite(level) || level < dry || level < plot.base - h.foundation_depth() + limits.support_margin ||
+						if (!std::isfinite(level) || level < dry || level < plot.base - std::min(0.30, h.foundation_depth() - limits.support_margin) ||
 								level > plot.base + limits.max_burial + 1e-6) {
 							return false;
 						}

@@ -611,8 +611,8 @@ static Dictionary cluster_dictionary(const ign::ResidentialCluster &data) {
 		Dictionary face;
 		face["a"] = Vector2(wall.a.x, -wall.a.y);
 		face["b"] = Vector2(wall.b.x, -wall.b.y);
-		face["bottom"] = wall.bottom;
-		face["top"] = wall.top;
+		face["half_width"] = wall.half_width;
+		face["uphill_z"] = wall.north > wall.south ? -1.0 : 1.0;
 		walls.push_back(face);
 	}
 	for (const auto &field : data.plan.fields) {
@@ -660,7 +660,9 @@ Dictionary IgnTerrainDef::plan_cluster(double radius_km, double latitude, double
 				return {};
 			}
 			cluster = preview.clusters.front();
-			terrain.prepare_terraces(*cluster);
+			if (!terrain.prepare_terraces(*cluster)) {
+				return {};
+			}
 			preview.clusters.front() = *cluster;
 			surface = terrain.with_settlements({ preview });
 			out = cluster_dictionary(*cluster);

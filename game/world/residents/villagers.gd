@@ -694,7 +694,7 @@ func _build_neighbourhoods(entry: Dictionary) -> void:
 			_walls.append({"at": transform * house.at, "turn": house.turn - angle, "half": half, "reach": half.length()})
 		for wall: Dictionary in part.walls:
 			var line: Vector2 = wall.b - wall.a
-			var half := Vector2(line.length() * 0.5 + 0.3, 0.5)
+			var half := Vector2(line.length() * 0.5 + 0.3, wall.half_width + 0.3)
 			_walls.append({"at": transform * ((wall.a + wall.b) * 0.5), "turn": -line.angle() - angle, "half": half, "reach": half.length()})
 		for thing: Dictionary in part.things:
 			var room: float = {&"well": 1.5, &"bench": 0.95, &"lamp": 0.35}.get(Village.THINGS[thing.kind], 0.0)

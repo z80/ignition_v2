@@ -165,7 +165,9 @@ struct SettlementRoad {
 struct ResidentialCluster {
 	struct Wall {
 		Village::Point a, b;
-		double bottom, top;
+		// One shared bank along a contour lane. Levels are ordered by local Y, not by height.
+		static constexpr double half_width = 0.60, clearance = 3.0, apron = 1.5, max_step = 2.5;
+		double half_gap, south, north;
 	};
 	std::vector<Wall> walls;
 	Vec3 centre; // Unit direction on the planet.
@@ -263,7 +265,7 @@ public:
 	std::shared_ptr<const Terrain> with_dug(std::vector<TerrainStamp> craters) const;
 	// A separate immutable terrain for a batch of connected, fitted proposals.
 	std::shared_ptr<const Terrain> with_settlements(const std::vector<SettlementLayout> &layouts) const;
-	void prepare_terraces(ResidentialCluster &cluster) const;
+	bool prepare_terraces(ResidentialCluster &cluster) const;
 	bool check_surface(const SettlementLayout &layout, const SettlementSearch &settings) const;
 	// How black the ground is here, 0 to 1.
 	struct Region;
