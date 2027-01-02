@@ -883,6 +883,105 @@ static Dictionary demand_dictionary(const ign::SettlementDemand &d) {
 	return out;
 }
 
+// Group small fitted rows into logical neighbourhoods. Keep the street graph
+// in the plaza frame so shared vertices are bit-identical across district edges.
+static void adaptive_catalogue(Dictionary &entry, const ign::SettlementLayout &layout, double radius) {
+	using namespace ign;
+	ResidentialCluster plaza;
+	plaza.centre = layout.origin;
+	const auto point = [&](int id) -> Village::Point {
+		return { 32.0 * (id % layout.width - layout.width / 2), 32.0 * (id / layout.width - layout.width / 2) };
+	};
+	const auto project = [&](Vec3 up) {
+		const auto p = plaza.local(up, radius);
+		// A door and its lane make different spherical round trips. Round
+		// before conversion to float so their shared point has one graph key.
+		return Vector2(std::round(p.x * 1000) * 0.001, -std::round(p.y * 1000) * 0.001);
+	};
+	Array walking, parts;
+	PackedInt32Array owners, uses;
+	PackedVector2Array footprint;
+	std::vector<std::vector<int>> rows(layout.centres.size());
+	int index = 0;
+	double extent = 0;
+	for (const auto &cell : layout.cells) {
+		const auto p = point(cell.index);
+		footprint.push_back(Vector2(p.x, -p.y));
+		uses.push_back(cell.use);
+		extent = std::max(extent, std::hypot(p.x, p.y) + 24);
+		if (cell.use == SettlementAllocation::Housing) {
+			rows[cell.district].push_back(index++);
+		}
+	}
+	const auto walk = [&](const SettlementRoad &road, int district) {
+		PackedVector2Array points;
+		for (size_t i = 0; i < road.samples.size(); ++i) {
+			// Never simplify a frontage: intermediate samples include door junctions.
+			if (district >= 0 || i % 4 == 0 || i + 1 == road.samples.size()) {
+				points.push_back(project(road.samples[i].direction));
+			}
+		}
+		walking.push_back(points);
+		owners.push_back(district);
+	};
+	for (const auto &r : layout.links) {
+		walk(r, -1);
+	}
+	for (size_t k = 0; k < rows.size(); ++k) {
+		ResidentialCluster part;
+		part.centre = plaza.direction(point(layout.centres[k]), radius);
+		part.plan.built = 16;
+		part.plan.square = 0;
+		part.plane.elevation = k == 0 ? layout.plaza_height : layout.clusters[rows[k].front()].plane.elevation;
+		std::vector<Village::Way> doors;
+		for (int number : rows[k]) {
+			const auto &row = layout.clusters[number];
+			const auto local = [&](Village::Point p) { return part.local(row.direction(p, radius), radius); };
+			for (const auto &r : row.streets) {
+				walk(r, int(k));
+			}
+			Village::Way lane = row.plan.ways.front();
+			for (auto &p : lane.points) {
+				p = local(p);
+			}
+			part.plan.ways.push_back(lane);
+			for (size_t j = 0; j < row.plan.houses.size(); ++j) {
+				auto h = row.plan.houses[j];
+				const auto right = local({ h.at.x + 1, h.at.y });
+				h.at = local(h.at);
+				h.turn = std::atan2(right.y - h.at.y, right.x - h.at.x);
+				part.plan.built = std::max(part.plan.built, std::hypot(h.at.x, h.at.y) + 12);
+				part.plan.houses.push_back(h);
+				part.plots.push_back(row.plots[j]);
+				auto door = row.plan.ways[j + 1];
+				PackedVector2Array path;
+				for (auto &p : door.points) {
+					path.push_back(project(row.direction(p, radius)));
+					p = local(p);
+				}
+				path.set(0, path[0].move_toward(path[1], 1.6));
+				walking.push_back(path);
+				owners.push_back(-1);
+				doors.push_back(door);
+			}
+		}
+		part.plan.ways.insert(part.plan.ways.end(), doors.begin(), doors.end());
+		Dictionary district = cluster_dictionary(part);
+		district["central"] = k == 0;
+		parts.push_back(district);
+	}
+	entry["clusters"] = parts;
+	entry["footprint"] = footprint;
+	entry["uses"] = uses;
+	entry["walking"] = walking;
+	entry["owners"] = owners;
+	entry["extent_m"] = extent;
+	entry["height"] = layout.plaza_height;
+	entry["heading"] = 0.0;
+	entry["size"] = extent;
+	entry["houses"] = layout.homes;
+}
+
 Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dictionary &options) {
 	Array out;
 	cache_info = Dictionary();
@@ -926,18 +1025,23 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 		cache_info["status"] = "miss";
 		return out;
 	}
-	const auto key = caching ? settlement_cache::key(terrain, settings, sites) : PackedByteArray();
+	const bool comparison = options.get("terrain_first", false);
+	if (comparison && (!caching || (!bake && mode != "require"))) {
+		return out;
+	}
+	const String bundle = comparison ? settlement_cache::comparison : settlement_cache::bundled;
+	const auto key = caching ? settlement_cache::key(terrain, settings, sites, comparison) : PackedByteArray();
 	const String folder = editor ? "res://.godot/settlements/" : "user://settlements/";
-	const String path = bake ? String(settlement_cache::bundled) : folder + key.hex_encode() + String(".ignsettlements");
+	const String path = bake ? bundle : folder + key.hex_encode() + String(".ignsettlements");
 	cache_info["status"] = "bypass";
 	if (caching) {
 		cache_info["key"] = key.hex_encode();
 		cache_info["path"] = path;
 		if (!bake && mode != "refresh") {
 			const auto read_start = Time::get_singleton()->get_ticks_usec();
-			if (settlement_cache::read(settlement_cache::bundled, key, sites.size(), reserved)) {
+			if (settlement_cache::read(bundle, key, sites.size(), reserved)) {
 				cache_info["status"] = "bundled";
-				cache_info["path"] = settlement_cache::bundled;
+				cache_info["path"] = bundle;
 			} else if (settlement_cache::read(path, key, sites.size(), reserved)) {
 				cache_info["status"] = "local";
 			}
@@ -947,6 +1051,13 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 			cache_info["status"] = "miss";
 			return out;
 		}
+	}
+	if (reserved.empty() && comparison) {
+		if (!settlement_cache::build_comparison(terrain, settings, sites, reserved) || !settlement_cache::write(path, key, reserved)) {
+			cache_info["status"] = "comparison_failed";
+			return out;
+		}
+		cache_info["status"] = "baked";
 	}
 	if (reserved.empty()) {
 		const auto demands = terrain.plan_demands(sites);
@@ -1051,7 +1162,24 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 		stats["industry_ground"] = layout.attempts.industry_ground;
 		stats["industry_route"] = layout.attempts.industry_route;
 		entry["attempts"] = stats;
-		entry["cluster_count"] = static_cast<int>(layout.clusters.size());
+		entry["cluster_count"] = int(layout.width ? layout.centres.size() : layout.clusters.size());
+		if (comparison) {
+			entry["terrain_first"] = layout.width > 0;
+		}
+		if (bool(options.get("metrics", false))) {
+			// Land reservations, not roof area. S8 reserved round neighbourhoods.
+			double area = layout.cells.size() * 1024.0;
+			if (!layout.width) {
+				for (const auto &part : layout.clusters) {
+					area += 3.141592653589793 * part.plan.built * part.plan.built;
+				}
+				for (const auto &works : layout.facilities) {
+					area += 3.141592653589793 * works.site.size * works.site.size;
+				}
+			}
+			entry["occupied_m2"] = area;
+			entry["routes"] = int(layout.links.size() + layout.facilities.size());
+		}
 		entry["facilities"] = static_cast<int>(layout.facilities.size());
 		int bends = 0;
 		for (const auto &link : layout.links) {
@@ -1074,7 +1202,7 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 			entry["industry"] = industry;
 		}
 		Array clusters;
-		if (preview || !summary) {
+		if (!layout.width && (preview || !summary)) {
 			for (const auto &cluster : layout.clusters) {
 				Dictionary plan = cluster_dictionary(cluster);
 				if (summary) {
@@ -1088,9 +1216,19 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 		}
 		if (!layout.clusters.empty()) {
 			const auto &centre = layout.clusters.front();
-			entry["latitude"] = std::asin(centre.centre.y) / degree;
-			entry["longitude"] = std::atan2(-centre.centre.z, centre.centre.x) / degree;
-			if (preview) {
+			const auto up = layout.width ? layout.origin : centre.centre;
+			entry["latitude"] = std::asin(up.y) / degree;
+			entry["longitude"] = std::atan2(-up.z, up.x) / degree;
+			if (layout.width && (preview || !summary)) {
+				Dictionary live = entry.duplicate();
+				adaptive_catalogue(live, layout, terrain.radius);
+				if (!summary) {
+					entry = live;
+				}
+				if (preview) {
+					catalogue.push_back(live);
+				}
+			} else if (preview) {
 				Dictionary live = entry.duplicate();
 				live["clusters"] = clusters;
 				if (summary) {

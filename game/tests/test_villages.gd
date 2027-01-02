@@ -1130,7 +1130,7 @@ func _check_cast(fox: bool, winter: bool) -> void:
 	check_equal(names.size(), expected.size(), "no duplicate names")
 
 
-func _start_clustered() -> int:
+func _start_clustered(terrain_first := false) -> int:
 	scene.free()
 	scene = preload("res://world/first_flight.tscn").instantiate()
 	world = scene.get_node("World")
@@ -1139,16 +1139,143 @@ func _start_clustered() -> int:
 	villages = scene.villages
 	people = scene.villagers
 	var original_folder := Saves.folder
-	var loaded: bool = scene.prepare_clustered_world()
+	var loaded: bool = scene.prepare_clustered_world(terrain_first)
 	tree.root.add_child(scene)
 	check(loaded and Saves.folder.begins_with(original_folder + "/clustered/"), "isolated clustered save folder")
 	check(DirAccess.dir_exists_absolute(Saves.folder), "folder available before first autosave")
 	if not loaded:
 		return -1
 	scene.new_game()
-	var town := villages.entries.find_custom(func(entry: Dictionary) -> bool: return entry.seed == 416514628)
-	check(town >= 0, "cached seven-cluster town")
+	var fixture := 3090523990 if terrain_first else 416514628
+	var town := villages.entries.find_custom(func(entry: Dictionary) -> bool: return entry.seed == fixture)
+	check(town >= 0, "cached control town")
 	return town
+
+
+# Projected points are the exact Vector2 keys used by Villagers._street_node.
+func _connected_routes(paths: Array) -> bool:
+	var junctions := {}
+	for i in paths.size():
+		for point: Vector2 in paths[i]:
+			junctions.get_or_add(point, []).append(i)
+	var visited := {}
+	var queue := [0]
+	while not queue.is_empty():
+		var i: int = queue.pop_back()
+		if visited.has(i):
+			continue
+		visited[i] = true
+		for point: Vector2 in paths[i]:
+			if junctions.has(point):
+				queue.append_array(junctions[point])
+				junctions.erase(point)
+	return visited.size() == paths.size()
+
+
+func test_terrain_first_routes() -> void:
+	if _start_clustered(true) < 0:
+		return
+	var adapted := 0
+	var broken := []
+	var routes := 0
+	for town: Dictionary in villages.entries:
+		if not town.has("walking"):
+			continue
+		adapted += 1
+		routes += town.walking.size()
+		if not _connected_routes(town.walking):
+			broken.append(town.seed)
+	print("Terrain-first towns ", adapted, ", routes ", routes, ", disconnected ", broken.size(), " ", broken.slice(0, 6))
+	check(adapted > 0 and broken.is_empty(), "each adaptive town has a single walking network")
+
+
+func test_terrain_first_playable() -> void:
+	var number := _start_clustered(true)
+	if number < 0:
+		return
+	var entry: Dictionary = villages.entries[number]
+	check(entry.has("footprint") and entry.homes == 101, "terrain-first control town")
+	if not entry.has("footprint"):
+		return
+	player.leave()
+	scene._walk_at({"body": "home", "latitude": entry.latitude, "longitude": entry.longitude, "heading": 0.0})
+	scene._wait_for_sun(Vector2(30, 65))
+	await _wait(func() -> bool: return villages.near.has(number) and people._village_number == number and people.population_ready(), 3000)
+	check(people._village_number == number and people.population_ready(), "residents stream into town")
+	if not villages.near.has(number):
+		check(false, "town streamed")
+		return
+	var centre: Village = villages.near[number]
+	check_equal(centre.satellites.size(), 4, "all neighbourhoods loaded")
+	var outer := Vector2.ZERO
+	for at: Vector2 in centre.footprint:
+		if at.length_squared() > outer.length_squared():
+			outer = at
+	var edge := centre.to_global(Vector3(outer.x, centre.get_ground(outer.x, outer.y), outer.y))
+	check_equal(villages.below(edge, 1.0).count(number), 1, "outer parcel discovers one town")
+	check(villages.get_free_radius(&"home", world.get_place(edge)) <= 0.0, "outer parcel protected")
+	check(centre.district_obstacles.size() > 0, "productive land has obstacles")
+	check_equal(centre._body.get_shape_owners().size(), centre.plan.houses.size() + centre.district_obstacles.size(), "solid buildings and placeholders")
+	var homes := 0
+	var peak := 0.0
+	for node: Village in [centre] + centre.satellites:
+		var original := hash(node.plan.houses)
+		node.set_rain_film(1.0)
+		check_equal(hash(node.plan.houses), original, "appearance does not alter lots or placement")
+		node.set_rain_film(0.0)
+		for i in node.plan.houses.size():
+			var house: Dictionary = node.plan.houses[i]
+			var door: Vector2 = node.plan.ways[node.plan.street_count + i][0]
+			var landing := Transform3D(house.place.basis, Vector3(door.x, house.place.origin.y, door.y))
+			for side in [-1.5, 0.0, 1.5]:
+				var p := landing * Vector3(side, 0.0, 1.37)
+				peak = maxf(peak, absf(node.get_ground(p.x, p.z) - p.y))
+			homes += 1
+	check_equal(homes, entry.homes, "all homes built")
+	check(peak < 0.01, "level door treads")
+	var graph := people._streets
+	var reached := {}
+	var queue := [0]
+	while not queue.is_empty():
+		var id: int = queue.pop_back()
+		if reached.has(id):
+			continue
+		reached[id] = true
+		for neighbour in graph.get_point_connections(id):
+			queue.append(neighbour)
+	print("S8b.9d: ", homes, " homes, tread error m ", peak, ", ", centre.district_obstacles.size(),
+		" solid placeholders, connected nodes ", reached.size(), "/", graph.get_point_count(), ", outer lot m ", outer.length())
+	check_equal(reached.size(), graph.get_point_count(), "all roads, approaches and gates connected")
+	check_equal(people._local_nodes.size(), 5, "resident districts")
+	if DisplayServer.get_name() == "headless" or not OS.has_environment("IGN_CAPTURE_ADAPTIVE"):
+		return
+	player.leave()
+	scene._screen.hide()
+	var camera := Camera3D.new()
+	camera.far = 100000.0
+	scene.add_child(camera)
+	camera.make_current()
+	var sheet: Image
+	people.count = 0
+	var views := [Vector3(0, 455, 195), Vector3(80, 90, 125)]
+	for i in views.size():
+		var start := Time.get_ticks_msec()
+		camera.global_position = centre.to_global(views[i])
+		world.keep_solid_near(camera, 0.0)
+		camera.look_at(centre.global_position, centre.global_basis.y)
+		for frame in 8:
+			await tree.process_frame
+		await _wait(func() -> bool: return world.is_terrain_ready(), 4200)
+		print("S8b.9d flight ", i, " ready ", world.is_terrain_ready(), " ms ", Time.get_ticks_msec() - start)
+		check(world.is_terrain_ready(), "terrain for capture %d" % i)
+		await RenderingServer.frame_post_draw
+		var shot := tree.root.get_texture().get_image()
+		var size := shot.get_size()
+		if i == 0:
+			sheet = Image.create(size.x, size.y * 2, false, shot.get_format())
+		sheet.blit_rect(shot, Rect2i(Vector2i.ZERO, size), Vector2i(0, i * size.y))
+	var path := "res://../docs/images/settlement_s8b9d.jpg"
+	check_equal(sheet.save_jpg(ProjectSettings.globalize_path(path), 0.96), OK, "save town comparison")
 
 
 func _check_arrival(reason: String) -> void:

@@ -6,7 +6,8 @@ func _initialize() -> void:
 	var system: IgnSystemDef = load("res://bodies/home_system.tres")
 	var home: IgnBodyDef = system.bodies.filter(func(b: IgnBodyDef) -> bool: return b.id == &"home")[0]
 	var verify := "verify" in OS.get_cmdline_user_args()
-	var options := {"cache": "require" if verify else "bake", "inspection": true, "summary": true}
+	var comparison := "terrain-first" in OS.get_cmdline_user_args()
+	var options := {"cache": "require" if verify else "bake", "inspection": not comparison, "summary": true, "terrain_first": comparison, "metrics": comparison}
 	var start := Time.get_ticks_usec()
 	var plans := home.terrain.plan_settlements(home.radius_km, 100000, options)
 	var info := home.terrain.settlement_cache_info()
@@ -15,6 +16,22 @@ func _initialize() -> void:
 	if plans.is_empty() or info.status != ("bundled" if verify else "baked"):
 		push_error("No matching baked world. Check the settings, storage and generator revision.")
 		quit(1)
+		return
+	if comparison:
+		var control := home.terrain.plan_settlements(home.radius_km, 100000, {"cache": "require", "summary": true, "metrics": true})
+		if control.size() != plans.size() or plans.any(func(p: Dictionary) -> bool: return p.settlement_fixed and not p.placed):
+			push_error("Comparison control missing or fixed site rejected")
+			quit(1)
+			return
+		if not verify:
+			options.cache = "require"
+			if plans != home.terrain.plan_settlements(home.radius_km, 100000, options):
+				push_error("Comparison catalogue round trip failed")
+				quit(1)
+				return
+		_report("S8", control)
+		_report("Terrain-first", plans)
+		quit(0)
 		return
 	var sites := home.terrain.get_villages(home.radius_km)
 	var works := home.terrain.get_works(home.radius_km)
@@ -36,3 +53,21 @@ func _initialize() -> void:
 			return
 		print("S6a fresh and cached plans, catalogue and works match")
 	quit(0)
+
+
+func _report(label: String, plans: Array) -> void:
+	var total := {"requests": 0, "homes": 0, "placed": 0, "adaptive": 0, "rejected": 0, "moved": 0, "routes": 0, "ha": 0.0}
+	var mix := {}
+	for site: Dictionary in plans:
+		total.requests += site.requested_homes
+		if not site.placed:
+			total.rejected += 1
+			continue
+		total.placed += 1
+		total.homes += site.homes
+		total.adaptive += int(site.get("terrain_first", false))
+		total.moved += int(site.centre_shift_m > 0.01)
+		total.routes += site.routes
+		total.ha += site.occupied_m2 / 10000.0
+		mix[site.category] = mix.get(site.category, 0) + 1
+	print(label, " ", total, " mix ", mix, " fingerprint ", hash(plans))

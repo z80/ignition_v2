@@ -706,6 +706,9 @@ func _build_neighbourhoods(entry: Dictionary) -> void:
 		for k in range(first_post, _posts.size()):
 			var post := _posts[k]
 			_index_obstacle(_post_cells, Vector2(post.x, post.y), post.z, post)
+		if entry.has("walking"):
+			_local_nodes.append(PackedInt32Array())
+			continue
 		var local := PackedInt32Array()
 		var ends := PackedInt32Array()
 		for w in part.ways.size():
@@ -729,6 +732,20 @@ func _build_neighbourhoods(entry: Dictionary) -> void:
 					previous = number
 		_local_nodes.append(local)
 		ports.append(ends)
+	if entry.has("walking"):
+		# Frontages, approaches, and external gates share the same projected
+		# junction points. Do not snap them to legacy cluster perimeter ports.
+		for i in entry.walking.size():
+			var owner_index: int = entry.owners[i]
+			var prior := -1
+			for point: Vector2 in entry.walking[i]:
+				prior = _street_node(point, prior, junctions)
+				if owner_index >= 0:
+					_local_nodes[owner_index].append(prior)
+		for obstacle: Dictionary in village.district_obstacles:
+			_walls.append(obstacle)
+			_index_obstacle(_wall_cells, obstacle.at, obstacle.reach, obstacle)
+		return
 	for link: Dictionary in entry.links:
 		var points: PackedFloat64Array = link.lat_lon_height
 		var previous := -1

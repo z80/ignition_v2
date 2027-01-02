@@ -111,6 +111,12 @@ func below(point: Vector3, reach: float) -> PackedInt32Array:
 	var projected := local.normalized() * _radius
 	var chord := 2.0 * _radius * sin(minf(PI, reach / _radius) * 0.5)
 	for k in _districts.size():
+		if entries[k].has("footprint"):
+			if projected.distance_to(_middles[k]) <= chord + entries[k].extent_m:
+				var position_on_ground := world.get_place(point)
+				if Village.footprint_distance(entries[k].footprint, _get_place_in(entries[k], position_on_ground)) <= chord:
+					result.append(k)
+			continue
 		for centre in _districts[k]:
 			if projected.distance_squared_to(centre) <= chord * chord:
 				result.append(k)
@@ -188,7 +194,9 @@ func _find_next(eye: Vector3, list: Dictionary, middles: PackedVector3Array, fro
 	var least := from
 	for k in middles.size():
 		var away := eye.distance_to(middles[k])
-		if residential and _districts[k].size() > 1:
+		if residential and entries[k].has("extent_m"):
+			away -= entries[k].extent_m
+		elif residential and _districts[k].size() > 1:
 			for centre in _districts[k]:
 				away = minf(away, eye.distance_to(centre))
 		if list.has(k):
@@ -222,6 +230,11 @@ func get_free_radius(body: StringName, place: Vector2) -> float:
 	if body != BODY:
 		return out
 	for k in entries.size():
+		if entries[k].has("footprint"):
+			var offset := _get_place_in(entries[k], place)
+			if offset.length() < entries[k].extent_m + 150.0:
+				out = minf(out, Village.footprint_distance(entries[k].footprint, offset) - 2.0)
+			continue
 		if entries[k].has("clusters"):
 			for part: Dictionary in entries[k].clusters:
 				var offset := _get_place_in(part, place)
@@ -247,6 +260,14 @@ func get_free_radius(body: StringName, place: Vector2) -> float:
 
 ## From latitude and longitude to x and z of a village or works, m.
 func _get_place_in(entry: Dictionary, place: Vector2) -> Vector2:
+	if entry.has("footprint"):
+		var up := _get_up(entry)
+		var east := Vector3.UP.cross(up).normalized()
+		var at := _get_up({"latitude": place.x, "longitude": place.y})
+		var dot := up.dot(at)
+		if dot <= 0.0:
+			return Vector2.INF
+		return Vector2(at.dot(east), -at.dot(up.cross(east))) * (_radius / dot)
 	var way := place - Vector2(entry["latitude"], entry["longitude"])
 	var level := Vector2(wrapf(way.y, -180.0, 180.0) * cos(deg_to_rad(place.x)), -way.x) * PI / 180.0 * _radius # East and south.
 	var heading: float = entry.heading if entry.has("heading") else -float(entry.turn_degrees)

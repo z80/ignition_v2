@@ -6,6 +6,8 @@
 #include <godot_cpp/classes/os.hpp>
 #include <algorithm>
 #include <cstring>
+#include <atomic>
+#include <thread>
 
 namespace settlement_cache {
 using namespace godot;
@@ -155,10 +157,23 @@ struct Archive {
 		valid = valid && d.productive_m2 >= 0 && d.factory_m2 >= 0 && d.energy_m2 >= 0 && d.electricity_kw >= 0 && d.heat_kw >= 0 &&
 				(d.productive_m2 == 0 || (std::abs(d.parcel_centre.length_squared() - 1.0) < 1e-8 && d.parcel_width > 0 && d.parcel_length > 0));
 	}
+	void field(SettlementLayout::Cell &cell) {
+		fields(cell.index, cell.use, cell.district);
+		valid = valid && cell.use >= SettlementAllocation::Plaza && cell.use <= SettlementAllocation::Power;
+	}
 	void field(SettlementLayout &v) {
 		field(v.demand);
-		int category = v.category;
+		int category = int(v.category) + (v.width ? 100 : 0);
 		fields(category, v.homes, v.moved_satellites, v.centre_shift, v.span);
+		const bool adaptive = category >= 100;
+		if (adaptive) {
+			category -= 100;
+			fields(v.origin, v.plaza_height, v.width);
+			list(v.centres, 7);
+			list(v.cells, 1681);
+			valid = valid && (v.width == 33 || v.width == 41) && !v.centres.empty() && !v.cells.empty() &&
+					std::abs(v.origin.length_squared() - 1) < 1e-8;
+		}
 		if (!valid || category < 0 || category > SettlementWeights::Count) {
 			valid = false;
 			return;
@@ -167,9 +182,34 @@ struct Archive {
 		auto &d = v.attempts;
 		fields(d.patches, d.clearance, d.wet, d.slope, d.rough, d.footprint, d.foundation, d.street_failures,
 				d.link_failures, d.route_trials, d.surface_failures, d.industry_requested, d.industry_space, d.industry_ground, d.industry_route);
-		list(v.clusters, 7);
-		list(v.links, 6);
+		list(v.clusters, adaptive ? 150 : 7);
+		list(v.links, adaptive ? 2500 : 6);
 		list(v.facilities, 3);
+		if (adaptive) {
+			int homes = 0, rows = 0, previous = -1;
+			for (const auto &cell : v.cells) {
+				valid = valid && cell.index > previous && cell.index < v.width * v.width && cell.district >= -1 &&
+						cell.district < int(v.centres.size());
+				previous = cell.index;
+				if (cell.use == SettlementAllocation::Housing) {
+					valid = valid && cell.district >= 0;
+					++rows;
+				}
+			}
+			for (int id : v.centres) {
+				valid = valid && id >= 0 && id < v.width * v.width;
+			}
+			for (auto &c : v.clusters) {
+				c.frontage = true;
+				homes += int(c.plan.houses.size());
+			}
+			for (const auto &r : v.links) {
+				valid = valid && r.from >= 0 && r.to >= 0 && r.from < v.width * v.width && r.to < v.width * v.width;
+			}
+			valid = valid && !v.links.empty() && rows == int(v.clusters.size()) && homes == v.homes && homes > 0 &&
+					category < SettlementWeights::Count && v.facilities.empty();
+			return;
+		}
 		const int count = static_cast<int>(v.clusters.size());
 		valid = valid && (category == SettlementWeights::Count) == (count == 0) && int(v.links.size()) == std::max(0, count - 1);
 		int homes = 0;
@@ -194,7 +234,7 @@ struct Archive {
 };
 } // namespace
 
-PackedByteArray key(const Terrain &terrain, const SettlementSearch &options, const std::vector<TerrainStamp> &sites) {
+PackedByteArray key(const Terrain &terrain, const SettlementSearch &options, const std::vector<TerrainStamp> &sites, bool terrain_first) {
 	Archive a;
 	const auto put = [&](auto... values) { a.fields(values...); };
 	const auto mask = [&](const TerrainMask &m) { put(m.axis, m.inner_cos, m.outer_cos, m.outside, m.irregularity); };
@@ -216,6 +256,9 @@ PackedByteArray key(const Terrain &terrain, const SettlementSearch &options, con
 	};
 	const auto &o = options;
 	const auto &p = o.plots;
+	if (terrain_first) {
+		put(uint32_t(0x53394401)); // S8b.9d comparison layout version.
+	}
 	put(revision, terrain.radius, terrain.snow_height, o.linear, o.industry_attempts, o.centre_retries, o.satellite_attempts, o.orientations,
 			o.allow_downgrade, o.gap, o.max_rms, o.route_attempts, o.mountain_roads, o.road_earthwork,
 			p.support_margin, p.max_burial, p.max_cut, p.max_fill, p.max_path_grade, p.water_level, p.dry_margin);
@@ -250,6 +293,85 @@ PackedByteArray key(const Terrain &terrain, const SettlementSearch &options, con
 		stamp(s);
 	}
 	return a.valid ? digest(a.packed()) : PackedByteArray();
+}
+
+// Proposal work reads only the baseline. Commit in catalogue order so the
+// worker count cannot change which proposal wins a shared strip of land.
+bool build_comparison(const Terrain &terrain, const SettlementSearch &settings,
+		const std::vector<TerrainStamp> &sites, Plans &plans) {
+	Plans control;
+	if (!read(bundled, key(terrain, settings, sites), sites.size(), control)) {
+		return false;
+	}
+	plans.resize(sites.size());
+	std::atomic<size_t> next{ 0 };
+	auto propose = [&]() {
+		while (true) {
+			const size_t i = next++;
+			if (i >= sites.size()) {
+				break;
+			}
+			const auto &site = sites[i];
+			auto r = terrain.resolve_settlement(site, control[i].demand, settings, control, &control[i]);
+			if (!r.accepted) {
+				continue;
+			}
+			auto &layout = plans[i];
+			layout = std::move(r.streets.layout);
+			layout.demand = control[i].demand;
+			layout.origin = r.map.origin;
+			layout.width = r.map.width;
+			layout.plaza_height = r.map.patches[r.map.anchor].height;
+			layout.category = r.request.category;
+			layout.span = r.plan.span;
+			layout.centre_shift = r.shift;
+			for (const auto &d : r.plan.districts) {
+				layout.centres.push_back(d.centre);
+			}
+			for (int k = 0; k < int(r.plan.cells.size()); ++k) {
+				const auto &cell = r.plan.cells[k];
+				if (cell.use != SettlementAllocation::Vacant) {
+					layout.cells.push_back({ k, int(cell.use), cell.district });
+				}
+			}
+		}
+	};
+	std::vector<std::thread> workers;
+	for (unsigned k = 0; k < std::clamp(std::thread::hardware_concurrency() / 2, 1u, 6u); ++k) {
+		workers.emplace_back(propose);
+	}
+	for (auto &worker : workers) {
+		worker.join();
+	}
+	std::vector<std::vector<Vec3>> occupied(plans.size());
+	for (size_t i = 0; i < sites.size(); ++i) {
+		auto &layout = plans[i];
+		ResidentialCluster frame;
+		frame.centre = layout.origin;
+		for (const auto &cell : layout.cells) {
+			const int w = layout.width;
+			occupied[i].push_back(frame.direction({ 32.0 * (cell.index % w - w / 2),
+					32.0 * (cell.index / w - w / 2) }, terrain.radius));
+		}
+		bool conflict = false;
+		for (size_t j = 0; j < i && !conflict && layout.width; ++j) {
+			if (!plans[j].width || (layout.origin - plans[j].origin).length() * terrain.radius > 2000) {
+				continue;
+			}
+			for (const auto &a : occupied[i]) {
+				if (std::any_of(occupied[j].begin(), occupied[j].end(), [&](Vec3 b) {
+					return (a - b).length() * terrain.radius < 46.0 + settings.gap;
+				})) {
+					conflict = true;
+					break;
+				}
+			}
+		}
+		if (!layout.width || conflict) {
+			layout = std::move(control[i]);
+		}
+	}
+	return true;
 }
 
 bool read(const String &path, const PackedByteArray &key, size_t count, Plans &plans) {

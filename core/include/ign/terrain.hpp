@@ -275,6 +275,16 @@ void retry_services(const SettlementCapacity &map, const SettlementRequest &requ
 		const SettlementDemand &demand, SettlementAllocation &plan, bool relocate);
 
 struct SettlementLayout {
+	// Only terrain-first comparisons have cells. Frontages and links remain
+	// the exact fitted geometry; district IDs are logical, not patch indices.
+	struct Cell {
+		int index, use, district;
+	};
+	Vec3 origin;
+	int width = 0;
+	double plaza_height = 0;
+	std::vector<Cell> cells;
+	std::vector<int> centres;
 	SettlementDemand demand;
 	struct Facility {
 		TerrainStamp site;
@@ -410,7 +420,7 @@ public:
 		};
 		std::vector<Placed> placed;
 		std::vector<size_t> segments;
-		std::vector<size_t> neighbourhoods, corridors;
+		std::vector<size_t> neighbourhoods, corridors, districts;
 		double detail = 0.0; // Forms smaller than twice this are left out.
 	};
 	struct Underground {
