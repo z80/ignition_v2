@@ -1191,6 +1191,133 @@ TEST_CASE("settlement roads reroute around protected land and never commit a dis
 	CHECK_FALSE(t.connect_cluster(empty, broken, site, settings));
 }
 
+TEST_CASE("settlement allocation adapts the same brief to plain, valley, ridge and coast") {
+	using Plan = SettlementAllocation;
+	using Map = SettlementCapacity;
+	const SettlementRequest request{ SettlementWeights::SmallTown, 100, 5, 700, false, true };
+	SettlementDemand demand;
+	demand.cultivation = SettlementDemand::Outdoor;
+	demand.productive_m2 = 30000;
+	demand.factory_m2 = 30000;
+	demand.energy_m2 = 20000;
+	TerrainStamp site;
+	site.kind = TerrainStamp::Kind::Village;
+	site.direction = { 1, 0, 0 };
+	site.settlement = request;
+	for (int kind = 0; kind < 4; ++kind) {
+		Terrain terrain;
+		TerrainLayer base;
+		base.shape = TerrainLayer::Shape::Level;
+		base.height = 120;
+		terrain.layers.push_back(base);
+		// Long shelves either side of the anchor, with steep flanks or sea.
+		for (int sign : { 1, -1 }) {
+			if (!kind || (kind == 3 && sign < 0)) {
+				continue;
+			}
+			auto flank = base;
+			flank.mask.axis = { 0, double(sign), 0 };
+			flank.mask.outer_cos = (kind == 1 ? 115 : kind == 2 ? 78 : 52) / terrain.radius;
+			flank.mask.inner_cos = flank.mask.outer_cos + 100 / terrain.radius;
+			flank.mask.outside = 0.0;
+			flank.height = kind == 1 ? 90 : kind == 2 ? -90 : -150;
+			terrain.layers.push_back(flank);
+		}
+		terrain.finish();
+		const auto map = terrain.survey_capacity(site);
+		const auto plan = allocate_neighbourhoods(map, request, demand);
+		const auto again = allocate_neighbourhoods(map, request, demand);
+		std::string split;
+		for (const auto &d : plan.districts) {
+			split += std::to_string(d.homes) + " ";
+			CHECK(d.frontage >= 16 * d.homes);
+		}
+		MESSAGE("terrain " << kind << " homes " << split << " span " << plan.span << " areas " << plan.farm_m2 << ", " << plan.factory_m2 << ", " << plan.power_m2);
+		CHECK(plan.fits);
+		CHECK(plan.homes == request.homes);
+		CHECK(plan.span >= 600);
+		CHECK(plan.span <= 1000);
+		CHECK(plan.districts.size() >= 4);
+		CHECK(plan.districts.size() <= 7);
+		REQUIRE(plan.cells.size() == map.patches.size());
+		REQUIRE(plan.cells.size() == again.cells.size());
+		CHECK(plan.cells[map.anchor].use == Plan::Plaza);
+		int homes = 0, farms = 0, factory = 0, energy = 0;
+		for (int i = 0; i < int(plan.cells.size()); ++i) {
+			const auto &c = plan.cells[i];
+			const auto &p = map.patches[i];
+			CHECK(c.use == again.cells[i].use);
+			CHECK(c.access == again.cells[i].access);
+			CHECK(c.homes == again.cells[i].homes);
+			if (c.use == Plan::Vacant) {
+				continue;
+			}
+			CHECK(p.route_cost >= 0);
+			if (c.use == Plan::Housing) {
+				CHECK(c.homes <= p.plots);
+				CHECK(c.homes > 0);
+				homes += c.homes;
+			} else if (c.use == Plan::Factory) {
+				factory += p.pad_m2;
+			} else if (c.use == Plan::Power) {
+				energy += p.pad_m2;
+			} else if (c.use == Plan::Farm) {
+				farms += p.farm_m2;
+			}
+			int j = i;
+			for (size_t k = 0; k < plan.cells.size() && j != map.anchor; ++k) {
+				j = plan.cells[j].access;
+				REQUIRE(j >= 0);
+			}
+			CHECK(j == map.anchor);
+		}
+		CHECK(homes == plan.homes);
+		CHECK(farms == plan.farm_m2);
+		CHECK(factory == plan.factory_m2);
+		CHECK(energy == plan.power_m2);
+		CHECK(plan.missing_farm_m2 == std::max(0, demand.productive_m2 - farms));
+		CHECK(plan.missing_factory_m2 == std::max(0, demand.factory_m2 - factory));
+		CHECK(plan.missing_power_m2 == std::max(0, demand.energy_m2 - energy));
+	}
+}
+
+TEST_CASE("settlement allocation respects category bounds and unavailable land") {
+	Terrain t;
+	TerrainLayer plain;
+	plain.shape = TerrainLayer::Shape::Level;
+	plain.height = 80;
+	t.layers.push_back(plain);
+	t.finish();
+	TerrainStamp site;
+	site.kind = TerrainStamp::Kind::Village;
+	site.direction = { 1, 0, 0 };
+	auto map = t.survey_capacity(site);
+	for (int category = 0; category < SettlementWeights::Count; ++category) {
+		const auto r = SettlementWeights::ranges[category];
+		for (int homes : { r.min_homes, r.max_homes }) {
+			const SettlementRequest request{ SettlementWeights::Category(category), homes, r.max_clusters, r.max_span, true, false };
+			const auto plan = allocate_neighbourhoods(map, request, {});
+			INFO("category " << category << " homes " << homes << " placed " << plan.homes << " span " << plan.span);
+			CHECK(plan.fits);
+			CHECK(plan.homes == homes);
+		}
+	}
+	SettlementDemand demand;
+	demand.cultivation = SettlementDemand::Outdoor;
+	demand.productive_m2 = 30000;
+	for (auto &p : map.patches) {
+		p.climate = FarmClimate::Cold;
+	}
+	const auto brief = fixed_settlement(16, SettlementWeights::LargeVillage);
+	const auto cold = allocate_neighbourhoods(map, brief, demand);
+	CHECK(cold.missing_farm_m2 == demand.productive_m2);
+	map.anchor = -1;
+	const auto blocked = allocate_neighbourhoods(map, brief, demand);
+	CHECK_FALSE(blocked.fits);
+	CHECK(blocked.missing_homes == brief.homes);
+	CHECK(blocked.cells.empty());
+}
+
 TEST_CASE("settlement capacity surveys a plain once and detours around neighbours") {
 	using Map = SettlementCapacity;
 	Terrain t;

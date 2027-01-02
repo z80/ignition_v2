@@ -688,6 +688,41 @@ Dictionary IgnTerrainDef::plan_cluster(double radius_km, double latitude, double
 	return out;
 }
 
+static Dictionary allocation_dictionary(const ign::SettlementAllocation &plan) {
+	Dictionary out;
+	out["fits_housing"] = plan.fits;
+	out["homes"] = plan.homes;
+	out["missing_homes"] = plan.missing_homes;
+	out["span_m"] = plan.span;
+	out["farm_m2"] = plan.farm_m2;
+	out["factory_m2"] = plan.factory_m2;
+	out["power_m2"] = plan.power_m2;
+	out["missing_farm_m2"] = plan.missing_farm_m2;
+	out["missing_factory_m2"] = plan.missing_factory_m2;
+	out["missing_power_m2"] = plan.missing_power_m2;
+	out["coldest_farm"] = int(plan.coldest_farm);
+	Array districts, cells;
+	for (const auto &d : plan.districts) {
+		Dictionary row;
+		row["centre"] = d.centre;
+		row["homes"] = d.homes;
+		row["frontage_m"] = d.frontage;
+		districts.push_back(row);
+	}
+	static constexpr const char *uses[] = { "vacant", "plaza", "corridor", "housing", "farm", "factory", "power" };
+	for (const auto &p : plan.cells) {
+		Dictionary cell;
+		cell["use"] = uses[p.use];
+		cell["district"] = p.district;
+		cell["homes"] = p.homes;
+		cell["access"] = p.access;
+		cells.push_back(cell);
+	}
+	out["districts"] = districts;
+	out["cells"] = cells;
+	return out;
+}
+
 static Dictionary capacity_dictionary(const ign::SettlementCapacity &map) {
 	Dictionary out;
 	out["side"] = map.side;
@@ -882,7 +917,10 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 		entry["industry_selected"] = request.industry_selected;
 		entry["demand"] = demand_dictionary(layout.demand);
 		if (survey_seed == static_cast<int64_t>(site.seed)) {
-			entry["capacity"] = capacity_dictionary(terrain.survey_capacity(site, settings, reserved, &layout));
+			const auto map = terrain.survey_capacity(site, settings, reserved, &layout);
+			Dictionary report = capacity_dictionary(map);
+			report["allocation"] = allocation_dictionary(ign::allocate_neighbourhoods(map, request, layout.demand));
+			entry["capacity"] = report;
 		}
 		entry["placed"] = !layout.clusters.empty();
 		entry["category"] = layout.clusters.empty() ? "" : ign::SettlementWeights::names[layout.category];

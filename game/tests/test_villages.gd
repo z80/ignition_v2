@@ -286,6 +286,22 @@ func test_settlement_capacity() -> void:
 		check(survey.pad_m2 > 0 and survey.farm_m2 > 0, "alternative district uses")
 		for route: Dictionary in survey.links:
 			check(route.grade <= 0.150001 and route.cost >= route.length_m, "graded survey link")
+		var plan: Dictionary = survey.allocation
+		check(plan.fits_housing and plan.homes == record.requested_homes, "control town fits all homes")
+		check_equal(plan.districts.size(), 5, "five terrain-led neighbourhoods")
+		var allocated := 0
+		for district: Dictionary in plan.districts:
+			allocated += district.homes
+			check(district.frontage_m >= district.homes * 16, "sufficient frontage")
+		check_equal(allocated, plan.homes, "district counts are unique")
+		for i in plan.cells.size():
+			var cell: Dictionary = plan.cells[i]
+			if cell.use == "housing":
+				check(cell.homes <= survey.patches[i].plots, "lot capacity")
+				check(plan.cells[cell.access].use in ["plaza", "corridor"], "road frontage")
+			if cell.use in ["factory", "power"]:
+				check(survey.patches[i].pad_m2 > 0, "levelable production land")
+		check_equal(plan.missing_power_m2, maxi(0, record.demand.energy_m2 - plan.power_m2), "power shortfall recorded")
 		record.erase("capacity")
 	check_equal(count, 1, "one capacity survey")
 	check(baseline == reports, "survey leaves catalogue and demand unchanged")

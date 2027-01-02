@@ -245,6 +245,30 @@ struct SettlementCapacity {
 	int plots = 0, frontage = 0, farm_m2 = 0, pad_m2 = 0; // Reachable only.
 };
 
+// S8b.9a planning cells refer to the source survey by index. No terrain edits.
+struct SettlementAllocation {
+	enum Use { Vacant, Plaza, Corridor, Housing, Farm, Factory, Power };
+	struct Cell {
+		Use use = Vacant;
+		int district = -1, homes = 0;
+		int access = -1; // Next cell towards the plaza, along a surveyed edge.
+	};
+	struct District {
+		int centre, homes = 0, frontage = 0;
+	};
+	std::vector<Cell> cells;
+	std::vector<District> districts;
+	int homes = 0, missing_homes = 0;
+	double span = 0; // Residential extent, including the plaza and residential roads only.
+	bool fits = false; // Complete housing within category bounds, not a construction guarantee.
+	int farm_m2 = 0, factory_m2 = 0, power_m2 = 0;
+	int missing_farm_m2 = 0, missing_factory_m2 = 0, missing_power_m2 = 0;
+	FarmClimate coldest_farm = FarmClimate::Warm;
+};
+
+SettlementAllocation allocate_neighbourhoods(const SettlementCapacity &map,
+		const SettlementRequest &request, const SettlementDemand &demand);
+
 struct SettlementLayout {
 	SettlementDemand demand;
 	struct Facility {

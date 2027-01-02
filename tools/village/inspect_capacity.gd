@@ -23,6 +23,7 @@ var font := ThemeDB.fallback_font
 var report: Dictionary
 var data: Dictionary
 var side: int
+var allocation_view := false
 var lowest := INF
 var highest := -INF
 var peak := 0.0
@@ -35,6 +36,7 @@ func _initialize() -> void:
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var key := CONTROL if args.is_empty() else int(args[0])
+	allocation_view = "allocation" in args
 	var system: IgnSystemDef = load("res://bodies/home_system.tres")
 	var home: IgnBodyDef = system.bodies.filter(func(b: IgnBodyDef) -> bool: return b.id == &"home")[0]
 	var options := {"cache": "require", "summary": true, "capacity_seed": key}
@@ -59,7 +61,7 @@ func _run() -> void:
 		" links ", data.links.size(), " components ", data.components, " frontage ", data.frontage_m,
 		" plots ", data.plots, " farm ", data.farm_m2, " pads ", data.pad_m2, " anchor ", data.anchor)
 	var view := SubViewport.new()
-	view.size = SIZE
+	view.size = Vector2i(1320, 902) if allocation_view else SIZE
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(view)
 	view.add_child(canvas)
@@ -68,6 +70,8 @@ func _run() -> void:
 	await process_frame
 	await RenderingServer.frame_post_draw
 	var output := "res://../docs/images/settlement_capacity_%d.png" % key
+	if allocation_view:
+		output = "res://../docs/images/settlement_allocation_%d.png" % key
 	var result := view.get_texture().get_image().save_png(ProjectSettings.globalize_path(output))
 	quit(0 if result == OK else 1)
 
@@ -81,6 +85,9 @@ func pos(i: int, panel: int) -> Vector2:
 
 
 func _draw() -> void:
+	if allocation_view:
+		_draw_allocation()
+		return
 	canvas.draw_rect(Rect2(Vector2.ZERO, SIZE), DARK)
 	label(44, 49, "Settlement capacity   /   %d" % report.seed, 32)
 	label(44, 83, "Requested anchor   %.5f°, %.5f°      •      North up      •      %d m cells      •      %d m across" % [
@@ -158,3 +165,67 @@ func _contour(ids: Array) -> void:
 				hits.append(pos(ids[k], 0).lerp(pos(ids[j], 0), t) + Vector2.ONE * (CELL * 0.5))
 		if hits.size() == 2:
 			canvas.draw_line(hits[0], hits[1], Color(0.05, 0.12, 0.14, 0.55), 1.1, true)
+
+
+func _draw_allocation() -> void:
+	var plan: Dictionary = data.allocation
+	var palette := [Color("f1c968"), Color("79c7fa"), Color("70ddbb"), Color("f69885"), Color("cbb1ff"), Color("e598bf"), Color("b6de64")]
+	var uses := {"farm": Color("8eb954"), "factory": Color("cc7756"), "power": Color("5d92c8")}
+	canvas.draw_rect(Rect2(0, 0, 1320, 902), DARK)
+	label(40, 54, "Neighbourhood reservations", 33)
+	label(40, 91, "Site %d    /    North up    /    %d m grid    /    Planning view only" % [report.seed, data.pitch_m], 19, MUTED)
+	var unit := 22
+	var origin := Vector2(42, 126)
+	var points := PackedVector2Array()
+	for i in data.patches.size():
+		var p: Dictionary = data.patches[i]
+		var at := origin + Vector2(i % side, side - 1 - floori(float(i) / side)) * unit
+		points.append(at + Vector2.ONE * 11)
+		var color := Color("244951").lerp(Color("546b64"), (float(p.height_m) - lowest) / maxf(highest - lowest, 1.0))
+		if p.cost < 0:
+			color = WATER if p.mask & 1 else ISOLATED
+		canvas.draw_rect(Rect2(at, Vector2.ONE * 21), color)
+	for i in plan.cells.size():
+		var c: Dictionary = plan.cells[i]
+		var pt := points[i]
+		if c.use == "housing":
+			canvas.draw_rect(Rect2(pt - Vector2.ONE * 9, Vector2.ONE * 18), palette[c.district])
+			label(pt.x - 4, pt.y + 5, str(c.homes), 13, DARK)
+		elif uses.has(c.use):
+			canvas.draw_rect(Rect2(pt - Vector2.ONE * 10, Vector2.ONE * 20), uses[c.use])
+		elif c.use == "corridor" and c.access >= 0:
+			canvas.draw_line(pt, points[c.access], INK, 6, true)
+			canvas.draw_circle(pt, 3, INK)
+	label(818, 152, "%d of %d homes" % [plan.homes, report.requested_homes], 29)
+	label(818, 191, "Residential span   %.0f m   /   target %d m" % [plan.span_m, report.requested_span_m], 18, MUTED)
+	label(818, 227, "District", 17, MUTED)
+	label(1035, 227, "Homes", 17, MUTED)
+	label(1144, 227, "Frontage", 17, MUTED)
+	for i in plan.districts.size():
+		var d: Dictionary = plan.districts[i]
+		var point := points[d.centre]
+		canvas.draw_circle(point, 13, DARK)
+		canvas.draw_circle(point, 10, palette[i])
+		label(point.x - 5, point.y + 5, str(i + 1), 15, DARK)
+		var y: int = 266 + i * 39
+		label(818, y, "%d   %s" % [i + 1, "Town centre" if i == 0 else "Neighbourhood"], 18, palette[i])
+		label(1051, y, str(d.homes))
+		label(1144, y, "%d m" % d.frontage_m)
+	label(818, 558, "District land   /   hectares", 24)
+	label(818, 600, "Use", 17, MUTED)
+	label(965, 600, "Requested", 17, MUTED)
+	label(1090, 600, "Held", 17, MUTED)
+	label(1180, 600, "Shortfall", 17, MUTED)
+	var k := 0
+	for use: String in uses:
+		var y := 641 + k * 40
+		var key := use + "_m2"
+		var demand_key := {"farm":"productive_m2", "factory":"factory_m2", "power":"energy_m2"}
+		label(818, y, use.capitalize(), 19, uses[use].lightened(0.16))
+		label(965, y, "%.2f" % (report.demand[demand_key[use]] / 10000.0))
+		label(1090, y, "%.2f" % (plan[key] / 10000.0))
+		label(1180, y, "%.2f" % (plan["missing_" + key] / 10000.0))
+		k += 1
+	label(818, 793, "White lines: reserved road corridors", 18)
+	label(818, 826, "Square labels: homes per frontage cell", 18, MUTED)
+	print("Allocation ", plan.fits_housing, " ", plan.districts, " demand ", report.demand)
