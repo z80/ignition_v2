@@ -66,6 +66,10 @@ func setup(new_world: IgnWorldView) -> void:
 			_home = k
 		var up := _get_up(entries[k])
 		_middles.append(up * _radius)
+		for satellite: Dictionary in entries[k].get("landmarks", []):
+			satellite.up = _get_up(satellite)
+			var far: float = up.distance_to(satellite.up) * _radius + (satellite.half as Vector2).length() + satellite.blend
+			entries[k].extent_m = maxf(entries[k].extent_m, far)
 		var centres := PackedVector3Array()
 		for part: Dictionary in entries[k].get("clusters", [entries[k]]):
 			var local_up := _get_up(part)
@@ -114,7 +118,7 @@ func below(point: Vector3, reach: float) -> PackedInt32Array:
 		if entries[k].has("footprint"):
 			if projected.distance_to(_middles[k]) <= chord + entries[k].extent_m:
 				var position_on_ground := world.get_place(point)
-				if Village.footprint_distance(entries[k].footprint, _get_place_in(entries[k], position_on_ground)) <= chord:
+				if Village.footprint_distance(entries[k].footprint, _get_place_in(entries[k], position_on_ground)) <= chord or _landmark_gap(entries[k], projected / _radius) <= chord:
 					result.append(k)
 			continue
 		for centre in _districts[k]:
@@ -169,6 +173,8 @@ func prepare_arrival(eye: Vector3) -> void:
 		if place is Village:
 			for satellite in place.satellites:
 				satellite.put_right()
+			for landmark in place.outlying:
+				landmark.put_right()
 
 
 ## At most one is built at a time.
@@ -234,6 +240,7 @@ func get_free_radius(body: StringName, place: Vector2) -> float:
 			var offset := _get_place_in(entries[k], place)
 			if offset.length() < entries[k].extent_m + 150.0:
 				out = minf(out, Village.footprint_distance(entries[k].footprint, offset) - 2.0)
+				out = minf(out, _landmark_gap(entries[k], _get_up({"latitude": place.x, "longitude": place.y})) - 2.0)
 			continue
 		if entries[k].has("clusters"):
 			for part: Dictionary in entries[k].clusters:
@@ -256,6 +263,20 @@ func get_free_radius(body: StringName, place: Vector2) -> float:
 		if here.length() < float(entry["size"]) + 150.0:
 			out = minf(out, Works.get_free_radius(entry, here))
 	return out
+
+
+func _landmark_gap(entry: Dictionary, direction: Vector3) -> float:
+	var result := INF
+	for site: Dictionary in entry.landmarks:
+		var up: Vector3 = site.up
+		if site.kind == 4:
+			result = minf(result, up.distance_to(direction) * _radius - site.half.x)
+			continue
+		var east := Vector3.UP.cross(up).normalized()
+		var p := Vector2(direction.dot(east), -direction.dot(up.cross(east))) * (_radius / up.dot(direction))
+		var edge: Vector2 = p.rotated(-deg_to_rad(site.heading)).abs() - site.half
+		result = minf(result, edge.max(Vector2.ZERO).length() - site.blend)
+	return result
 
 
 ## From latitude and longitude to x and z of a village or works, m.

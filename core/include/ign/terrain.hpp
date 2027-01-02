@@ -303,15 +303,19 @@ struct SettlementLayout {
 	std::vector<Pad> pads;
 	std::vector<SettlementRoad> service;
 	int unused_pads = 0;
-	// One dedicated agricultural supplier. Routes index links, then service.
-	struct Supply {
-		int source = -1, kind = -1, halls = 0;
-		int power_kw = 0, heat_kw = 0, available_kw = 0, thermal_kw = 0;
-		double longest = 0;
-		std::vector<int> routes;
+	// Detached sites use exact local frames. A trail is a paint mask, not
+	// an extra residential street or a reason to reject the settlement.
+	struct Landmark {
+		enum Kind { Hall, Glasshouse, PolarHall, Mill, Original };
+		int kind = Hall, variant = 0, units = 0;
+		uint32_t seed = 0;
+		Vec3 centre;
+		double turn = 0, level = 0, half_x = 0, half_y = 0, blend = 0, edit = 0;
+		std::vector<Vec3> trail;
 	};
-	Supply supply;
-	bool verify_supply();
+	std::vector<Landmark> landmarks;
+	int buffered = 0;
+	bool clear_site(int index, int use, const SettlementAllocation &plan) const;
 	// One level of 3 bays, 4 rows and 2 benches per row, in both kits.
 	static constexpr double bed_area = 3 * 4 * 2 * 1.29 * 8.5;
 	static constexpr int farm_trials = 16;
@@ -447,7 +451,7 @@ public:
 		};
 		std::vector<Placed> placed;
 		std::vector<size_t> segments;
-		std::vector<size_t> neighbourhoods, corridors, districts;
+		std::vector<size_t> neighbourhoods, corridors, districts, landmarks;
 		double detail = 0.0; // Forms smaller than twice this are left out.
 	};
 	struct Underground {
@@ -506,7 +510,8 @@ public:
 	SettlementResolution resolve_settlement(const TerrainStamp &site, const SettlementDemand &demand,
 			const SettlementSearch &settings = {}, const std::vector<SettlementLayout> &reserved = {},
 			const SettlementLayout *exclude = nullptr) const;
-	void supply_farms(SettlementLayout &layout, const SettlementCapacity &map, const SettlementSearch &settings = {}) const;
+	void plan_landmarks(std::vector<SettlementLayout> &layouts, const std::vector<TerrainStamp> &sites,
+			const SettlementSearch &settings = {}) const;
 	double cultivated_area(const SettlementLayout &layout) const;
 	bool add_farm_roads(SettlementLayout &layout, const SettlementCapacity &map, const SettlementAllocation &before,
 			const SettlementAllocation &after, const SettlementSearch &settings, int &failed) const;

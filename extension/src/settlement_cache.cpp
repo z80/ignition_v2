@@ -223,11 +223,7 @@ struct Archive {
 			// If a gate extension fails, another lane may still reach its cell.
 			const bool gate = use[a] < SettlementAllocation::Farm;
 			const auto *start = gate ? ends[b] : ends[a];
-			const bool farm_hub = use[a] == SettlementAllocation::Farm && use[b] == SettlementAllocation::Power &&
-					std::any_of(v.pads.begin(), v.pads.end(), [&](const auto &p) {
-						return p.cell == b && p.kind >= SettlementLayout::Pad::Nuclear;
-					});
-			if (!start || (!gate && (root[a] < 0 || (use[a] != use[b] && !farm_hub))) ||
+			if (!start || (!gate && (root[a] < 0 || use[a] != use[b])) ||
 					(start->direction - r.samples.front().direction).length() > 1e-10 ||
 					std::abs(start->elevation - r.samples.front().elevation) > 1e-6) {
 				std::fprintf(stderr, "Unmatched service junction %d to %d (gate %d)\n", a, b, int(gate));
@@ -247,6 +243,17 @@ struct Archive {
 		}
 		return v.unused_pads >= 0 && v.unused_pads <= n;
 	}
+	void field(SettlementLayout::Landmark &p) {
+		fields(p.kind, p.variant, p.units, p.seed, p.centre, p.turn, p.level, p.half_x, p.half_y, p.blend, p.edit);
+		list(p.trail, 1024);
+		valid = valid && p.kind >= 0 && p.kind <= SettlementLayout::Landmark::Original &&
+				p.variant >= 0 && p.variant <= Works::Wind && p.units >= 0 && p.units <= 100 &&
+				std::abs(p.centre.length_squared() - 1) < 1e-8 && p.half_x > 0 && p.half_y > 0 &&
+				p.blend >= 0 && p.blend <= 120 && p.edit <= 30.001;
+		for (auto up : p.trail) {
+			valid = valid && std::abs(up.length_squared() - 1) < 1e-8;
+		}
+	}
 	void field(SettlementLayout &v) {
 		field(v.demand);
 		int category = int(v.category) + (v.width ? 100 : 0);
@@ -259,7 +266,8 @@ struct Archive {
 			list(v.cells, 1681);
 			list(v.pads, 1681);
 			service_profiles(v.service);
-			fields(v.unused_pads, v.planted_m2, v.initial_m2, v.farm_passes);
+			fields(v.unused_pads, v.planted_m2, v.initial_m2, v.farm_passes, v.buffered);
+			list(v.landmarks, 12);
 			valid = valid && v.initial_m2 >= 0 && v.planted_m2 >= 0 && v.farm_passes >= 0 &&
 					v.farm_passes <= SettlementLayout::farm_trials && v.planted_m2 <= v.demand.productive_m2 * 1.2;
 			valid = valid && (v.width == 33 || v.width == 41) && !v.centres.empty() && !v.cells.empty() &&
@@ -298,8 +306,17 @@ struct Archive {
 				valid = valid && r.from >= 0 && r.to >= 0 && r.from < v.width * v.width && r.to < v.width * v.width;
 			}
 			valid = valid && !v.links.empty() && rows == int(v.clusters.size()) && homes == v.homes && homes > 0 &&
-					category < SettlementWeights::Count && v.facilities.empty() && compound_valid(v) && v.verify_supply() &&
-					(!v.demand.lighting_required() || std::abs(v.planted_m2 - v.supply.halls * SettlementLayout::bed_area) < 0.001);
+					category < SettlementWeights::Count && v.facilities.empty() && compound_valid(v);
+			if (v.demand.lighting_required()) {
+				int units = 0;
+				for (const auto &pad : v.pads) {
+					units += pad.kind == SettlementLayout::Pad::Glass || pad.kind == SettlementLayout::Pad::Polar;
+				}
+				for (const auto &site : v.landmarks) {
+					units += site.units;
+				}
+				valid = valid && std::abs(v.planted_m2 - units * SettlementLayout::bed_area) < 0.001;
+			}
 			return;
 		}
 		const int count = static_cast<int>(v.clusters.size());
@@ -349,7 +366,7 @@ PackedByteArray key(const Terrain &terrain, const SettlementSearch &options, con
 	const auto &o = options;
 	const auto &p = o.plots;
 	if (terrain_first) {
-		put(uint32_t(0x53493801)); // S8b.I8: local supplier pads and verified connections.
+		put(uint32_t(0x53111802)); // S8b.I11-I18: buffered districts, shared grid and landmarks.
 	}
 	put(revision, terrain.radius, terrain.snow_height, o.linear, o.industry_attempts, o.centre_retries, o.satellite_attempts, o.orientations,
 			o.allow_downgrade, o.gap, o.max_rms, o.route_attempts, o.mountain_roads, o.road_earthwork,
@@ -505,12 +522,13 @@ bool build_comparison(const Terrain &terrain, const SettlementSearch &settings,
 			}
 		}
 		terrain.balance_farm(layout, map, std::move(plan), sites[i].seed, settings);
-		terrain.supply_farms(layout, map, settings);
+		// Shared regional power: never replace crops with a captive generator.
 		occupied[i].clear();
 		for (const auto &cell : layout.cells) {
 			occupied[i].push_back(position(cell.index));
 		}
 	}
+	terrain.plan_landmarks(plans, sites, settings);
 	return true;
 }
 

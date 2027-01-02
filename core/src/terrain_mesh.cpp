@@ -253,7 +253,7 @@ TerrainMesh build_terrain_mesh(const Terrain &terrain, const Vec3 &center, doubl
 	out.positions.reserve(positions.size() * 3);
 	out.normals.reserve(positions.size() * 3);
 	out.heights.reserve(positions.size());
-	const bool burnt = !region.districts.empty() || !region.neighbourhoods.empty() || !region.corridors.empty() || std::any_of(region.placed.begin(), region.placed.end(), [](const Terrain::Region::Placed &p) {
+	const bool burnt = !region.landmarks.empty() || !region.districts.empty() || !region.neighbourhoods.empty() || !region.corridors.empty() || std::any_of(region.placed.begin(), region.placed.end(), [](const Terrain::Region::Placed &p) {
 		using Kind = TerrainStamp::Kind;
 		const Kind k = p.stamp.kind;
 		return p.stamp.soot > 0.0 || k == Kind::Volcano || k == Kind::ShieldVolcano || k == Kind::Village || k == Kind::Track || k == Kind::Works;

@@ -147,60 +147,156 @@ static func terminal(pad: Dictionary) -> Vector2i:
 	return Vector2i((end * 100).round())
 
 
-# Shared electrical ducting follows the existing lane graph. Do not debit
-# a dedicated greenhouse station or imply an electrical capacity contract.
+# The underground grid is implicit; keep only the truck access audit.
 static func distribution(entry: Dictionary, recipes: Dictionary) -> Dictionary:
-	var network := {"roads": [], "served": 0, "sources": {}, "access": 0}
-	if recipes.is_empty():
-		return network
-	var graph := {}
-	var terminals := {}
+	var ends := {}
 	for i in entry.walking.size():
 		if entry.owners[i] >= 0:
-			break # The remaining frontage and door walks are not truck lanes.
+			break
 		var path: PackedVector2Array = entry.walking[i]
-		var a := Vector2i((path[0] * 100).round())
-		var b := Vector2i((path[-1] * 100).round())
-		terminals[b] = true
-		graph.get_or_add(a, []).append([b, i])
-		graph.get_or_add(b, []).append([a, i])
-	var queue: Array[Vector2i] = []
-	var parent := {}
-	var roots := {}
+		ends[Vector2i((path[-1] * 100).round())] = true
+	var access := 0
 	for pad: Dictionary in entry.platforms:
-		var end := terminal(pad)
-		if recipes.has(pad.cell):
-			network.access += int(terminals.has(end))
-		elif pad.kind in [&"exchange", &"array"] and terminals.has(end):
-			queue.append(end)
-			parent[end] = []
-			roots[end] = pad.cell
-	var cursor := 0
-	while cursor < queue.size():
-		var node := queue[cursor]
-		cursor += 1
-		for edge: Array in graph[node]:
-			if not parent.has(edge[0]):
-				parent[edge[0]] = [node, edge[1]]
-				roots[edge[0]] = roots[node]
-				queue.append(edge[0])
-	var routed := {}
-	for pad: Dictionary in entry.platforms:
-		if not recipes.has(pad.cell):
+		if recipes.has(pad.cell) and ends.has(terminal(pad)):
+			access += 1
+	return {"access": access}
+
+
+# I16. A single envelope per rectangular terrace. Greenhouse units are
+# productive bench sets, not copies of the small building or its roads.
+static func large(site: Dictionary, product: String):
+	var key := "large:%d:%d:%d:%s" % [site.kind, site.half.x, site.units, product if site.kind == 0 else "grow"]
+	if not _library.has(key):
+		var kit = new()
+		kit._main.begin(Mesh.PRIMITIVE_TRIANGLES)
+		kit._trim.begin(Mesh.PRIMITIVE_TRIANGLES)
+		kit._lights = SurfaceTool.new()
+		kit._lights.begin(Mesh.PRIMITIVE_TRIANGLES)
+		if site.kind == 0:
+			kit._large_factory(site.half, product)
+		else:
+			kit._growing_range(site.units, site.kind == 2)
+		kit._finish()
+		_library[key] = kit
+	return _library[key]
+
+
+func _large_factory(half: Vector2, product: String) -> void:
+	var heavy := product in ["heavy_machinery", "metallurgy"]
+	var precision := product in ["electronics", "robotics"]
+	var food := product == "food_processing"
+	var w := minf(half.x - 9, 58)
+	var d := half.y - 14
+	var h := 23.0 if heavy else (13.0 if precision else 15.0)
+	var accent := Color("457955") if food else (TEAL if precision else (GOLD if heavy else TILE))
+	var roof := LIGHT if precision else (Color("844735") if product == "metallurgy" else BLUE)
+	_part(&"main_plant", Vector3(0, 0, d))
+	_block(0, 0, 2*w, 2*d, h, LIGHT if precision else WALL)
+	_piece(Vector3(0,h-0.55,0), Vector3(2*w+0.4,1.1,2*d+0.4), accent)
+	for side: int in [-1,1]:
+		_piece(Vector3(side*w,h-2.6,0), Vector3(0.22,2.3,2*d), GLASS)
+		_piece(Vector3(0,h-2.6,side*d), Vector3(2*w,2.3,0.22), GLASS)
+		for j in range(-int(d)+2, int(d), 8):
+			_line(Vector3(side*w,h/2,j), Vector3(0.55,h,0.35), STEEL)
+		for x in range(-int(w)+2, int(w), 7):
+			_fixture(Vector3(x,h-2.6,side*(d+0.14)), Vector3(5.4,1.12,0.09))
+	var bays := maxi(2, roundi(w / (15.0 if heavy else 10.0)))
+	var pitch := 2*w / bays
+	for i in bays:
+		var x := -w + (i+0.5)*pitch
+		_roof(x,0,pitch,2*d+0.6,h,0.45 if precision else 3.6,roof)
+		if precision:
+			for z in range(-int(d)+6, int(d)-3, 10):
+				_vent(x,h+0.45,z)
+			_piece(Vector3(x+4,h+1.25,0),Vector3(3,1.8,2*d-4),TEAL)
+		else:
+			_piece(Vector3(x,h+3.8,0), Vector3(2.8,1.1,2*d-5), GLASS)
+			_piece(Vector3(x,h+4.4,0), Vector3(3,0.22,2*d-4), SILVER)
+		_door(x,d,true,accent)
+		_dock(x,d,9)
+	_door(0 if bays % 2 == 0 else pitch/2, d, false, accent)
+	if heavy:
+		for side: int in [-1,1]:
+			var x := side*(w+4)
+			if product == "metallurgy":
+				_piece(Vector3(x,22,-d+8),Vector3(5,48,5),STEEL,&"drum")
+				for j in 3:
+					_piece(Vector3(x,44-j*4,-d+8),Vector3(5.12,1.8,5.12),TILE,&"drum")
+			else:
+				_piece(Vector3(x,9,0),Vector3(1.5,1.5,2*d),GOLD)
+				for z in range(-int(d)+3,int(d),12):
+					_piece(Vector3(x,3.9,z),Vector3(1.2,10.2,1.2),STEEL)
+	elif food:
+		for z in range(-int(d)+5,int(d)-2,9):
+			_piece(Vector3(w+4,9,z), Vector3(6.7,22,6.7),SILVER,&"drum")
+			_piece(Vector3(w+4,21,z), Vector3(7,2,7),accent,&"cone")
+	elif product == "machinery":
+		for side: int in [-1,1]:
+			_piece(Vector3(side*(w+3),5,0), Vector3(3.5,0.65,2*d), GOLD)
+			for z in range(-int(d)+3,int(d),10):
+				_piece(Vector3(side*(w+3),1.7,z), Vector3(0.7,7,0.7),STEEL)
+	if product == "robotics":
+		for j: int in [-1,1]:
+			_piece(Vector3(j*(w+3),4,0),Vector3(4.2,9,2*d-8),BLUE)
+			_piece(Vector3(j*(w+3),8.6,0),Vector3(4.5,0.45,2*d-7),GOLD)
+
+
+func _growing_range(units: int, polar: bool) -> void:
+	var columns := 4 if units == 24 else 3
+	var rows := int(units / columns)
+	var w := 12.0 * columns
+	var d := 11.0 * rows
+	var height := 7.2 if polar else 5.5
+	_part(&"range", Vector3(0,0,d))
+	_block(0,0,2*w,2*d,height if polar else 0.15, LIGHT if polar else STONE)
+	if not polar:
+		_glazing = SurfaceTool.new()
+		_glazing.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for side: int in [-1,1]:
+		var x := side*w
+		if not polar:
+			_panel(Vector3(x,0,-d),Vector3(x,0,d),Vector3(x,height,d),Vector3(x,height,-d),Vector3.RIGHT*side)
+		_piece(Vector3(x,height,0),Vector3(0.26,0.34,2*d),TEAL)
+		for j in range(-int(d),int(d)+1, 4):
+			_line(Vector3(x,height/2,j),Vector3(0.22,height,0.16),STEEL)
+			if polar and j < d-2:
+				_fixture(Vector3(x+side*0.12,5.2,j+2),Vector3(0.12,1.1,3.45))
+	for i in columns*3:
+		var x := -w+4+i*8
+		if polar:
+			if i % 3 == 1:
+				_roof(x,0,24,2*d+0.6,height,4.5,Color("d3e1ec"))
+				_piece(Vector3(x,height+4.55,0), Vector3(2.6,0.86,2*d),BLUE)
+				for z in range(-int(d)+8,int(d),18):
+					_vent(x,height+4.98,z)
+			for side: int in [-1,1]:
+				_fixture(Vector3(x,5.4,side*(d+0.08)), Vector3(6.35,1.05,0.18))
+				_line(Vector3(x-4,3.5,side*d), Vector3(0.22,7,0.3), STEEL)
 			continue
-		var node := terminal(pad)
-		if not parent.has(node):
-			continue
-		network.served += 1
-		network.sources[roots[node]] = true
-		while not parent[node].is_empty():
-			var edge: Array = parent[node]
-			if routed.has(edge[1]):
-				break
-			routed[edge[1]] = true
-			network.roads.append(entry.walking[edge[1]])
-			node = edge[0]
-	return network
+		var peak := height + 2.2
+		_piece(Vector3(x,peak,0),Vector3(0.22,0.23,2*d),LIGHT)
+		_piece(Vector3(x-4,height,0),Vector3(0.32,0.27,2*d),TEAL)
+		for side: int in [-1,1]:
+			var z := side*d
+			var a := Vector3(x-4,height,z)
+			var b := Vector3(x+4,height,z)
+			_panel(Vector3(x-4,0,z),Vector3(x+4,0,z),b,a,Vector3.BACK*side)
+			_pane(a,b,Vector3(x,peak,z),Vector3.BACK*side)
+			_piece(Vector3(x-4,height/2,z),Vector3(0.24,height,0.26),LIGHT)
+			var slope := Basis(Vector3.BACK,-side*atan2(2.2,4))
+			_panel(Vector3(x,peak,-d),Vector3(x+side*4,height,-d),Vector3(x+side*4,height,d),Vector3(x,peak,d),slope.y)
+			for j in range(-int(d),int(d)+1,4):
+				_line(Vector3(x+side*2,height+1.1,j),Vector3(4.62,0.15,0.15),LIGHT,slope)
+			_fixture(Vector3(x+side*2,4.0,0), Vector3(0.14,0.14,2*d-2))
+		for row in rows:
+			for half: int in [-1,1]:
+				var z := -d+11+row*22+half*4.95
+				for bed in 4:
+					var at := Vector3(x+(bed-1.5)*1.84,0.73,z)
+					_line(at,Vector3(1.29,1.25,8.5),CROPS[(row+bed+i)%4])
+	_door(0,d,true,TEAL)
+	_door(6,d,false,TEAL)
+	_piece(Vector3(0,4.6,d+1),Vector3(8,0.25,2.2),STEEL)
 
 
 static func prototype(kind: StringName):
@@ -245,6 +341,10 @@ func _build(kind: StringName) -> void:
 		&"process": _tank_battery()
 		&"exchange", &"workshop", &"high_bay", &"dispatch": _hall(kind)
 		_: assert(false, "Unknown district recipe")
+	_finish()
+
+
+func _finish() -> void:
 	for part in parts:
 		var box: AABB = part.bounds
 		part.footprint = Rect2(box.position.x, box.position.z, box.size.x, box.size.z)

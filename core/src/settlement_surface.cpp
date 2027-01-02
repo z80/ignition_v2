@@ -205,6 +205,7 @@ struct Corridor {
 	Vec3 centre;
 	double reach, width;
 	std::vector<SettlementRoad::Sample> points;
+	bool trail = false;
 };
 
 struct Contact {
@@ -266,6 +267,11 @@ double Terrain::cultivated_area(const SettlementLayout &layout) const {
 				uses[p.cell] = Plan::Vacant; // Never credit the same ground twice.
 			}
 		}
+		for (const auto &site : layout.landmarks) {
+			if (site.kind == (kind == Pad::Polar ? SettlementLayout::Landmark::PolarHall : SettlementLayout::Landmark::Glasshouse)) {
+				fitted += site.units;
+			}
+		}
 		return fitted * SettlementLayout::bed_area;
 	}
 	if (layout.demand.cultivation != SettlementDemand::Outdoor) {
@@ -295,6 +301,15 @@ double Terrain::cultivated_area(const SettlementLayout &layout) const {
 }
 
 struct Terrain::SettlementSurface {
+	struct Terrace {
+		ResidentialCluster frame;
+		double half_x, half_y, level, blend, reach;
+		double outside(Vec3 up, double radius) const {
+			const auto p = frame.local(up, radius);
+			return std::hypot(std::max(0.0, std::abs(p.x) - half_x), std::max(0.0, std::abs(p.y) - half_y));
+		}
+	};
+	std::vector<Terrace> terraces;
 	struct District {
 		ResidentialCluster frame;
 		int width;
@@ -368,7 +383,7 @@ struct Terrain::SettlementSurface {
 		auto it = grid.find(key(cell(at.x), cell(at.y), cell(at.z)));
 		return it == grid.end() ? empty : it->second;
 	}
-	void add(const SettlementRoad &road, double radius) {
+	void add(const SettlementRoad &road, double radius, bool trail = false) {
 		for (size_t start = 0; start + 1 < road.samples.size(); start += 16) {
 			const size_t last = std::min(start + 16, road.samples.size() - 1);
 			const Vec3 centre = road.samples[(start + last) / 2].direction;
@@ -377,7 +392,7 @@ struct Terrain::SettlementSurface {
 				extent = std::max(extent, (road.samples[i].direction - centre).length() * radius);
 			}
 			roads.push_back({ centre, extent + road.half_width + verge + 0.1, road.half_width,
-					{ road.samples.begin() + start, road.samples.begin() + last + 1 } });
+					{ road.samples.begin() + start, road.samples.begin() + last + 1 }, trail });
 		}
 	}
 };
@@ -387,6 +402,43 @@ std::shared_ptr<const Terrain> Terrain::with_settlements(const std::vector<Settl
 	auto surface = std::make_shared<SettlementSurface>();
 	terrain->prepared.resize(fixed_count());
 	for (const auto &layout : layouts) {
+		// Keep remote trails in separate spatial zones. They must not enlarge
+		// the terrain query bounds of every house and local service road.
+		for (const auto &p : layout.landmarks) {
+			if (p.kind == SettlementLayout::Landmark::Original) {
+				TerrainStamp stamp;
+				stamp.kind = TerrainStamp::Kind::Works;
+				stamp.direction = p.centre;
+				stamp.variant = p.variant;
+				stamp.size = p.half_x;
+				stamp.turn = p.turn;
+				stamp.seed = p.seed;
+				stamp.height = 0;
+				stamp.protected_site = true;
+				terrain->stamps.push_back(stamp);
+				terrain->prepared.push_back(prepare(stamp));
+			} else {
+				ResidentialCluster frame;
+				frame.centre = p.centre;
+				frame.turn = p.turn;
+				surface->terraces.push_back({std::move(frame), p.half_x, p.half_y, p.level, p.blend,
+						std::hypot(p.half_x, p.half_y) + p.blend});
+				terrain->high_before = std::max(terrain->high_before, p.level);
+				terrain->low_before = std::min(terrain->low_before, p.level);
+			}
+			if (p.trail.size() > 1) {
+				SettlementRoad path;
+				path.half_width = p.kind == SettlementLayout::Landmark::Mill ? 1.0 : 2.2;
+				for (auto up : p.trail) {
+					path.samples.push_back({up, p.level});
+				}
+				const size_t start = surface->roads.size();
+				surface->add(path, radius, true);
+				const auto mid = p.trail[p.trail.size()/2];
+				surface->zones.push_back({mid, (mid - p.trail.front()).length() * radius + 12, 0, 0,
+						start, surface->roads.size(), -1});
+			}
+		}
 		const auto first_cluster = surface->clusters.size(), first_road = surface->roads.size();
 		for (const auto &cluster : layout.clusters) {
 			surface->clusters.push_back(cluster);
@@ -473,6 +525,12 @@ std::shared_ptr<const Terrain> Terrain::with_settlements(const std::vector<Settl
 }
 
 void Terrain::collect_settlements(Region &region, Vec3 position, double reach) const {
+	for (size_t i = 0; i < settlements->terraces.size(); ++i) {
+		const auto &p = settlements->terraces[i];
+		if ((p.frame.centre * radius - position).length_squared() <= (reach + p.reach) * (reach + p.reach)) {
+			region.landmarks.push_back(i);
+		}
+	}
 	for (const auto &zone : settlements->zones) {
 		if ((zone.centre * radius - position).length_squared() > (zone.reach + reach) * (zone.reach + reach)) {
 			continue;
@@ -496,6 +554,10 @@ void Terrain::collect_settlements(Region &region, Vec3 position, double reach) c
 }
 
 double Terrain::settlement_height(const Region &region, Vec3 up, double ground) const {
+	for (size_t i : region.landmarks) {
+		const auto &p = settlements->terraces[i];
+		ground += (p.level - ground) * fade(p.outside(up, radius), 0, p.blend);
+	}
 	for (size_t i : region.districts) {
 		double level = ground;
 		const double weight = settlements->districts[i].bench(up, radius, level);
@@ -526,7 +588,7 @@ double Terrain::settlement_height(const Region &region, Vec3 up, double ground) 
 	double sum = 0.0, weights = 0.0, influence = 0.0;
 	for (size_t i : bucket ? bucket->corridors : region.corridors) {
 		const auto &road = settlements->roads[i];
-		if ((up - road.centre).length() * radius > road.reach) {
+		if (road.trail || (up - road.centre).length() * radius > road.reach) {
 			continue;
 		}
 		const auto hit = nearest(road, up, radius);
@@ -544,6 +606,14 @@ double Terrain::settlement_height(const Region &region, Vec3 up, double ground) 
 }
 
 void Terrain::settlement_use(const Region &region, Vec3 up, Used &use) const {
+	for (size_t i : region.landmarks) {
+		const auto &p = settlements->terraces[i];
+		const double mask = fade(p.outside(up, radius), 0, 3);
+		use.garden = std::max(use.garden, mask);
+		if (p.half_x > 10) {
+			use.path = std::max(use.path, 0.85 * mask);
+		}
+	}
 	const double soft = std::max(0.3, 1.6 * region.detail);
 	const auto *bucket = region.corridors.size() > 24 && !settlements->grid.empty() ? &settlements->near(up * radius) : nullptr;
 	for (size_t i : region.districts) {
@@ -592,6 +662,12 @@ void Terrain::settlement_use(const Region &region, Vec3 up, Used &use) const {
 bool Terrain::settlement_overlap(Vec3 up, double reach, bool small) const {
 	Region nearby;
 	collect_settlements(nearby, up * radius, reach);
+	for (size_t i : nearby.landmarks) {
+		const auto &p = settlements->terraces[i];
+		if (p.outside(up, radius) <= reach + (small ? 0.5 : p.blend)) {
+			return true;
+		}
+	}
 	for (size_t i : nearby.districts) {
 		const auto &d = settlements->districts[i];
 		const int kind = d.use(up, radius);

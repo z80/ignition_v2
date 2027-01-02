@@ -35,11 +35,30 @@ Pad platform(int i, int lane, int gate, int use, const SettlementDemand &d, uint
 }
 } // namespace
 
+bool SettlementLayout::clear_site(int index, int use, const SettlementAllocation &plan) const {
+	if (use == Plan::Farm && !demand.lighting_required()) {
+		return true;
+	}
+	const bool heavy = (use == Plan::Factory && demand.factory_m2 >= 175000) || (use == Plan::Power && demand.nuclear);
+	const int band = heavy ? 3 : 1;
+	for (int y = -band; y <= band; ++y) {
+		for (int x = -band; x <= band; ++x) {
+			const int other = index + y * width + x;
+			if (other >= 0 && other < int(plan.cells.size()) && index % width + x >= 0 && index % width + x < width &&
+					(!heavy || x*x + y*y < 16) && plan.cells[other].use == Plan::Housing) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 void Terrain::fit_compounds(SettlementLayout &layout, const SettlementCapacity &map,
 		const SettlementAllocation &plan, uint32_t seed, const SettlementSearch &settings) const {
 	layout.pads.clear();
 	layout.service.clear();
 	layout.unused_pads = 0;
+	layout.buffered = 0;
 	const int w = map.width, n = w * w;
 	if (w != layout.width || int(plan.cells.size()) != n || int(map.patches.size()) != n) {
 		return;
@@ -152,6 +171,11 @@ void Terrain::fit_compounds(SettlementLayout &layout, const SettlementCapacity &
 	}
 	for (int i = 0; i < n; ++i) {
 		if (!eligible(i) || gate[i] >= 0) {
+			continue;
+		}
+		// Retain lane access through the verge, but no pad earthworks there.
+		if (!layout.clear_site(i, plan.cells[i].use, plan)) {
+			++layout.buffered;
 			continue;
 		}
 		const auto &p = map.patches[i];

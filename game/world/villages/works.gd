@@ -12,7 +12,6 @@ const TOP := 65.5 ## Where the sunlight of all mirrors meets.
 const MIRRORS := Vector2(38.0, 154.0) ## m from the tower: the first and the last ring.
 const PUFFS := 70 ## Clouds above each cooling tower.
 const COOLING: Array[Vector2] = [Vector2(-50.0, -80.0), Vector2(30.0, -84.0)] ## x, z.
-const PYLONS := 4
 
 var kind := Kind.FACTORY
 
@@ -44,9 +43,9 @@ func _ready() -> void:
 		Kind.FACTORY:
 			_steps = [_build_factory]
 		Kind.SOLAR:
-			_steps = [_build_solar, _build_mirrors, _build_wires]
+			_steps = [_build_solar, _build_mirrors]
 		Kind.NUCLEAR:
-			_steps = [_build_nuclear, _build_cooling, _build_fence, _build_wires]
+			_steps = [_build_nuclear, _build_cooling]
 		Kind.WIND:
 			_steps = [_build_turbines]
 	_steps.append(func() -> void: _add_lights(_red, RED_LIGHT))
@@ -268,71 +267,6 @@ func _make_steam(at: Vector3) -> GPUParticles3D:
 	return out
 
 
-func _build_fence() -> void:
-	var room: Rect2 = (_entry["slabs"][0] as Rect2).grow(-1.0)
-	var entries := []
-	for k in int(room.size.x / 5.0) + 1:
-		for z: float in [room.position.y, room.end.y]:
-			entries.append([_at(minf(room.position.x + 2.5 + k * 5.0, room.end.x - 2.5), z), Color()])
-	for k in int(room.size.y / 5.0) + 1:
-		for x: float in [room.position.x, room.end.x]:
-			var z := minf(room.position.y + 2.5 + k * 5.0, room.end.y - 2.5)
-			if x < 0.0 or absf(z) > 7.5: # The gate.
-				entries.append([_at(x, z, 90.0), Color()])
-	_add_group(_model(&"barrier"), entries, LOOK)
-	for z: float in [room.position.y, room.end.y]:
-		_add_box(Vector3(room.size.x, 2.6, 0.12), _at(room.get_center().x, z, 0.0, 1.3))
-	_add_box(Vector3(0.12, 2.6, room.size.y), _at(room.position.x, room.get_center().y, 0.0, 1.3))
-	for side: Array in [[room.position.y, -7.5], [7.5, room.end.y]]:
-		_add_box(Vector3(0.12, 2.6, side[1] - side[0]), _at(room.end.x, (side[0] + side[1]) * 0.5, 0.0, 1.3))
-
-
-## A power line beside the road, towards the village.
-func _build_wires() -> void:
-	var from := Vector2(84.0, 44.0)
-	var begin := Vector2(float(_entry["size"]) * 0.90, 26.0)
-	var stops: Array[Vector2] = []
-	if kind == Kind.NUCLEAR:
-		stops.append(from)
-	for k in PYLONS:
-		stops.append(begin + Vector2(62.0 * k, 4.0 * k))
-	var places := []
-	for k in stops.size():
-		var way := stops[mini(k + 1, stops.size() - 1)] - stops[maxi(k - 1, 0)]
-		var y := get_ground(stops[k].x, stops[k].y)
-		if y < -40.0 or world.get_height_of(to_global(Vector3(stops[k].x, y, stops[k].y))) < 0.5:
-			break # Not into the sea.
-		places.append([Transform3D(Basis(Vector3.UP, atan2(way.x, way.y)), Vector3(stops[k].x, y, stops[k].y)), Color()])
-	if places.size() < 2:
-		return
-	_add_many(&"pylon", places)
-	# The wires hang through.
-	var tool := SurfaceTool.new()
-	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for k in places.size() - 1:
-		for hook: Vector3 in [Vector3(-4.4, 14.9, 0.0), Vector3(4.4, 14.9, 0.0), Vector3(-3.2, 19.3, 0.0), Vector3(3.2, 19.3, 0.0)]:
-			var a: Vector3 = places[k][0] * hook
-			var b: Vector3 = places[k + 1][0] * hook
-			var before := a
-			for i in range(1, 13):
-				var t := i / 12.0
-				var next := a.lerp(b, t) + Vector3.DOWN * 2.6 * 4.0 * t * (1.0 - t)
-				for side: Vector3 in [Vector3.UP * 0.035, (b - a).cross(Vector3.UP).normalized() * 0.035]:
-					for p: Vector3 in [before - side, next - side, next + side, before - side, next + side, before + side]:
-						tool.set_normal(Vector3.UP)
-						tool.add_vertex(p)
-				before = next
-	var wires := MeshInstance3D.new()
-	wires.mesh = tool.commit()
-	var look := StandardMaterial3D.new()
-	look.albedo_color = Color(0.08, 0.08, 0.09)
-	look.cull_mode = BaseMaterial3D.CULL_DISABLED
-	wires.material_override = look
-	wires.visibility_range_end = 700.0
-	wires.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(wires)
-
-
 func _build_turbines() -> void:
 	var wind := get_wind()
 	var masts := []
@@ -356,6 +290,7 @@ func _build_turbines() -> void:
 		rotor.transform = axis
 		rotor.rotate_object_local(Vector3.BACK, _chance.randf() * TAU)
 		add_child(rotor)
+		_add_rotating_solid(rotor)
 		_rotors.append(rotor)
 		_speed.append(_chance.randf_range(0.95, 1.2))
 	if not masts.is_empty():

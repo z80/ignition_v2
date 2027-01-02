@@ -1,264 +1,376 @@
-// Farm-only peak allocations. These are game balance settings, not a grid
-// simulation. A requested generator or an unbuilt reservation supplies nothing.
+// Offline, after residential acceptance. No landmark failure can reject a town.
 #include "ign/terrain.hpp"
+#include "ign/noise.hpp"
 
 #include <algorithm>
-#include <queue>
-#include <functional>
+#include <unordered_map>
 
 namespace ign {
 namespace {
-using Pad = SettlementLayout::Pad;
+using Site = SettlementLayout::Landmark;
 using Plan = SettlementAllocation;
-bool grower(int kind) { return kind == Pad::Glass || kind == Pad::Polar; }
+using Pad = SettlementLayout::Pad;
+using Point = Village::Point;
 
-bool clear_of_homes(const SettlementLayout &layout, int cell) {
-	const int w = layout.width;
-	for (const auto &c : layout.cells) {
-		if (c.use == Plan::Housing && std::hypot(cell % w - c.index % w, cell / w - c.index / w) < 4) {
-			return false;
-		}
+// Conservative 3-D reservations avoid seams at poles and at the dateline.
+struct Space {
+	struct Obstacle { Vec3 at; double radius; int owner; bool home; };
+	std::unordered_map<uint64_t, std::vector<Obstacle>> bins;
+	static int cell(double v) { return int(std::floor(v / 256)); }
+	static uint64_t key(int x, int y, int z) {
+		constexpr uint64_t mask = (1u << 21) - 1;
+		return ((x & mask) << 42) | ((y & mask) << 21) | (z & mask);
 	}
-	return true;
+	template <class F> bool visit(Vec3 at, double r, F callback) {
+		for (int x = cell(at.x-r); x <= cell(at.x+r); ++x) {
+			for (int y = cell(at.y-r); y <= cell(at.y+r); ++y) {
+				for (int z = cell(at.z-r); z <= cell(at.z+r); ++z) {
+					if (callback(key(x,y,z))) {
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+	void hold(Vec3 at, double r, int owner = -1, bool home = false) {
+		visit(at, r, [&](uint64_t k) {
+			bins[k].push_back({at, r, owner, home});
+			return false;
+		});
+	}
+	bool blocked(Vec3 at, double r, double strip = 0, int ignore = -2) {
+		return visit(at, r + strip, [&](uint64_t k) {
+			const auto it = bins.find(k);
+			if (it == bins.end()) {
+				return false;
+			}
+			for (const auto &o : it->second) {
+				const double gap = o.radius + r + (o.home ? strip : 0);
+				if (o.owner != ignore && (o.at-at).length_squared() < gap*gap) {
+					return true;
+				}
+			}
+			return false;
+		});
+	}
+};
+
+Point offset(int cell, int width) {
+	return { 32.0 * (cell % width - width/2), 32.0 * (cell / width - width/2) };
+}
+
+double bearing(Vec3 up, Vec3 target) {
+	const auto east = Vec3(0,1,0).cross(up).normalized();
+	return std::atan2(target.dot(up.cross(east)), target.dot(east));
 }
 } // namespace
 
-// Reconstruct on cache load as well as bake. Gate endpoints sit halfway
-// between cells: use a separate node so a missing half-road cannot connect.
-bool SettlementLayout::verify_supply() {
-	supply = {};
-	const int n = width * width;
-	Supply result;
-	for (const auto &pad : pads) {
-		if (grower(pad.kind)) {
-			if (!demand.lighting_required() || (pad.kind == Pad::Polar) != (demand.cultivation == SettlementDemand::Insulated)) {
-				return false;
-			}
-			++result.halls;
-		} else if (pad.kind >= Pad::Nuclear) {
-			if (result.source >= 0 || pad.kind >= Pad::Count || pad.cell < 0 || pad.cell >= n) {
-				return false;
-			}
-			result.source = pad.cell;
-			result.kind = pad.kind;
-		}
-	}
-	if (!result.halls) {
-		return result.source < 0;
-	}
-	if (result.source < 0 || (demand.nuclear_required() && result.kind != Pad::Nuclear) ||
-			(result.kind == Pad::SolarHeat && std::max(demand.climate, demand.parcel_climate) >= FarmClimate::Cold) ||
-			(result.kind == Pad::Nuclear && !clear_of_homes(*this, result.source))) {
-		return false;
-	}
-	const double area = result.halls * bed_area;
-	result.heat_kw = int(std::ceil(area * (demand.nuclear_required() ? 0.18 : 0.10)));
-	result.power_kw = int(std::ceil(area * 0.10));
-	// Renewable hubs include storage and electric heat pumps (trial COP 3).
-	if (result.kind != Pad::Nuclear) {
-		result.power_kw += (result.heat_kw + 2) / 3;
-	}
-	result.available_kw = result.kind == Pad::Nuclear ? 10000 : 6500;
-	result.thermal_kw = result.kind == Pad::Nuclear ? 12000 : 5000;
-	if (result.power_kw > result.available_kw || result.heat_kw > result.thermal_kw) {
-		return false;
-	}
-	std::vector<int> use(n);
-	for (const auto &c : cells) {
-		use[c.index] = c.use;
-	}
-	struct Edge { int to, id; double run; };
-	std::vector<std::vector<Edge>> graph(2*n);
-	std::vector<SettlementRoad::Sample> junction(2*n);
-	std::vector<bool> marked(2*n);
-	if (use[result.source] != Plan::Power) {
-		return false;
-	}
-	const auto meets = [&](int i, const SettlementRoad::Sample &p) {
-		if (!marked[i]) {
-			junction[i] = p;
-			marked[i] = true;
-		}
-		return (junction[i].direction - p.direction).length() < 1e-9 && std::abs(junction[i].elevation - p.elevation) < 0.002;
-	};
-	const int split = int(links.size()), count = split + int(service.size());
-	for (int i = 0; i < count; ++i) {
-		const auto &r = i < split ? links[i] : service[i-split];
-		int a = r.from, b = r.to;
-		if (a < 0 || b < 0 || a >= n || b >= n || use[a] == Plan::Housing || use[b] == Plan::Housing ||
-				r.samples.size() < 2 || r.length <= 0 || r.peak_grade > 0.150001) {
-			continue;
-		}
-		if (i < split && use[b] >= Plan::Farm) {
-			b += n;
-		} else if (i >= split && use[a] < Plan::Farm) {
-			a = n + b;
-		}
-		if (!meets(a, r.samples.front()) || !meets(b, r.samples.back())) {
-			continue;
-		}
-		graph[a].push_back({ b, i, r.length });
-		graph[b].push_back({ a, i, r.length });
-	}
-	using Visit = std::pair<double, int>;
-	std::priority_queue<Visit, std::vector<Visit>, std::greater<Visit>> queue;
-	std::vector<double> distance(2*n, 1e30);
-	std::vector<int> prev(2*n, -1), edge(2*n, -1);
-	distance[result.source] = 0;
-	queue.push({ 0, result.source });
-	while (!queue.empty()) {
-		const auto [d, i] = queue.top();
-		queue.pop();
-		if (d > distance[i]) {
-			continue;
-		}
-		for (auto e : graph[i]) {
-			if (d + e.run < distance[e.to]) {
-				distance[e.to] = d + e.run;
-				prev[e.to] = i;
-				edge[e.to] = e.id;
-				queue.push({ distance[e.to], e.to });
-			}
-		}
-	}
-	std::vector<bool> used(count);
-	for (const auto &pad : pads) {
-		if (!grower(pad.kind)) {
-			continue;
-		}
-		if (pad.cell < 0 || pad.cell >= n || use[pad.cell] != Plan::Farm || distance[pad.cell] > 4000) {
-			return false;
-		}
-		result.longest = std::max(result.longest, distance[pad.cell]);
-		for (int j = pad.cell; j != result.source && !used[edge[j]]; j = prev[j]) {
-			used[edge[j]] = true;
-			result.routes.push_back(edge[j]);
-		}
-	}
-	supply = std::move(result);
-	return true;
-}
-
-// Try an existing energy platform, then an extra graded pad off a farm
-// lane. Only as a last resort trade one growing hall for its own utility.
-void Terrain::supply_farms(SettlementLayout &layout, const SettlementCapacity &map,
+void Terrain::plan_landmarks(std::vector<SettlementLayout> &layouts, const std::vector<TerrainStamp> &sites,
 		const SettlementSearch &settings) const {
-	const auto &d = layout.demand;
-	if (!d.lighting_required() || layout.planted_m2 <= 0) {
-		return;
-	}
-	const int w = layout.width, n = w*w;
-	std::vector<int> use(n), occupied(n);
-	for (const auto &c : layout.cells) {
-		use[c.index] = c.use;
-	}
-	for (const auto &p : layout.pads) {
-		occupied[p.cell] = 1;
-	}
-	const auto source_kind = [&](int i) {
-		if (d.nuclear_required() || (d.nuclear && clear_of_homes(layout, i))) {
-			return Pad::Nuclear;
-		}
-		return d.solar && std::max({ d.climate, d.parcel_climate, map.patches[i].climate }) < FarmClimate::Cold ?
-				Pad::SolarHeat : Pad::WindHeat;
-	};
-	const auto allowed = [&](int i) {
-		return !d.nuclear_required() || clear_of_homes(layout, i);
-	};
-	for (auto &p : layout.pads) {
-		if (use[p.cell] != Plan::Power || !allowed(p.cell)) {
-			continue;
-		}
-		const int previous = p.kind;
-		p.kind = source_kind(p.cell);
-		if (layout.verify_supply()) {
-			return;
-		}
-		p.kind = previous;
-	}
-	ResidentialCluster frame;
-	frame.centre = layout.origin;
+	Space space;
 	const double dry = settings.plots.water_level + settings.plots.dry_margin;
-	const size_t original = layout.service.size();
-	for (size_t k = 0; k < original; ++k) {
-		const int lane = layout.service[k].to;
-		if (use[lane] != Plan::Farm || occupied[lane]) {
+	for (size_t i = 0; i < layouts.size(); ++i) {
+		const auto &layout = layouts[i];
+		ResidentialCluster frame;
+		frame.centre = layout.origin;
+		for (const auto &c : layout.cells) {
+			space.hold(frame.direction(offset(c.index, layout.width), radius) * radius, 23, int(i), c.use == Plan::Housing);
+		}
+		if (!layout.width) {
+			for (const auto &c : layout.clusters) {
+				space.hold(c.centre * radius, c.plan.built + c.blend_width, -1, true);
+			}
+			for (const auto &f : layout.facilities) {
+				space.hold(f.site.direction * radius, f.site.size + 8);
+				for (const auto &p : f.access.samples) {
+					space.hold(p.direction * radius, 6);
+				}
+			}
+			for (const auto &road : layout.links) {
+				for (const auto &p : road.samples) {
+					space.hold(p.direction * radius, 6);
+				}
+			}
+		}
+	}
+	for (const auto &site : prepared) {
+		if (site.stamp.kind != TerrainStamp::Kind::Village) {
+			space.hold(site.stamp.direction * radius, site.reach + (site.stamp.keeps_free ? 2500 : 2));
+		}
+	}
+	for (const auto &r : rock_reserves) {
+		space.hold(r.direction * radius, r.radius);
+	}
+	for (size_t i = 0; i < layouts.size(); ++i) {
+		auto &layout = layouts[i];
+		if (!layout.width || !sites[i].settlement) {
 			continue;
 		}
-		const auto start = layout.service[k].samples.back();
-		for (int delta : { 1, -1, w, -w }) {
-			const int i = lane + delta;
-			if (i < 0 || i >= n || std::abs(i%w - lane%w) > 1 || use[i] != Plan::Vacant || !allowed(i)) {
-				continue;
+		const int w = layout.width;
+		const uint32_t seed = sites[i].seed;
+		const auto &d = layout.demand;
+		ResidentialCluster frame;
+		frame.centre = layout.origin;
+		std::vector<Vec3> homes, ports;
+		std::vector<int> use(w*w);
+		for (const auto &cell : layout.cells) {
+			use[cell.index] = cell.use;
+			const auto up = frame.direction(offset(cell.index, w), radius);
+			if (cell.use == Plan::Housing) {
+				homes.push_back(up);
+			} else if (cell.use == Plan::Corridor || cell.use == Plan::Plaza) {
+				ports.push_back(up);
 			}
-			const auto &p = map.patches[i];
-			if (p.mask || !p.pad_m2 || p.route_cost < 0 || p.pad_level < dry) {
-				continue;
+		}
+		std::vector<bool> lanes(w*w);
+		for (const auto &r : layout.service) {
+			if (r.half_width > 2.1) {
+				lanes[r.to] = true;
+				ports.push_back(r.samples.back().direction);
 			}
-			const auto end = frame.direction({ 32.0 * (i%w - w/2) + 13.8 * (lane%w - i%w),
-					32.0 * (i/w - w/2) + 13.8 * (lane/w - i/w) }, radius);
-			SettlementRoad spur;
-			spur.from = lane;
-			spur.to = i;
-			spur.half_width = 2.0;
-			spur.samples.push_back(start);
-			for (int j = 1; j < 6; ++j) {
-				const double f = double(j) / 6;
-				const auto up = (start.direction * (1-f) + end * f).normalized();
-				const double level = layers_height(up, 0);
-				if (level < dry) {
+		}
+		if (homes.empty() || ports.empty()) {
+			continue;
+		}
+		const auto gap = [&](Vec3 a, Vec3 b) { return (a-b).length() * radius; };
+		auto place = [&](int kind, int variant, int units, double hx, double hy, double minimum, double maximum, int serial) {
+			const bool original = kind == Site::Original, mill = kind == Site::Mill;
+			const bool farm = kind == Site::Glasshouse || kind == Site::PolarHall;
+			const double strip = mill ? 0 : farm ? 16 : 32;
+			Site result;
+			result.kind = kind;
+			result.variant = variant;
+			result.units = units;
+			result.seed = hash3(kind, variant, serial + 188, seed);
+			result.half_x = hx;
+			result.half_y = hy;
+			Random rng(result.seed);
+			const int attempts = mill ? 96 : original ? 112 : 64;
+			const double footprint = original ? hx : std::hypot(hx,hy);
+			for (int k = 0; k < attempts; ++k) {
+				const double angle = tau * rng.next();
+				const double dx = std::cos(angle), dy = std::sin(angle);
+				double edge = 0;
+				for (auto up : homes) {
+					const auto p = frame.local(up, radius);
+					edge = std::max(edge, p.x*dx + p.y*dy);
+				}
+				const double reach = edge + footprint + 23 + minimum + (maximum-minimum) * rng.next() * (k < attempts*3/4 ? 1 : 1.7);
+				auto up = frame.direction({dx*reach,dy*reach}, radius);
+				// Look along the productive district edge first, then on open satellite land.
+				if (!original && !mill && k < 20 && !layout.pads.empty()) {
+					const auto &p = layout.pads[size_t(rng.next()*layout.pads.size())];
+					if (use[p.cell] != (farm ? Plan::Farm : Plan::Factory)) {
+						continue;
+					}
+					const auto c = offset(p.cell, w);
+					up = frame.direction({c.x + dx*(footprint+82), c.y + dy*(footprint+82)}, radius);
+				}
+				if (space.blocked(up*radius, footprint + (original ? 8 : mill ? 8 : 30), strip)) {
+					continue;
+				}
+				const double residential = gap(up,*std::min_element(homes.begin(), homes.end(), [&](Vec3 a, Vec3 b) { return gap(up,a) < gap(up,b); }));
+				if (mill && residential > 250) {
+					continue;
+				}
+				if (!mill && !farm && d.factory_m2 >= 175000 && residential < footprint + 128) {
+					continue;
+				}
+				const auto port = *std::min_element(ports.begin(), ports.end(), [&](Vec3 a, Vec3 b) { return gap(up,a) < gap(up,b); });
+				result.centre = up;
+				result.turn = bearing(up,port) + (original ? 0 : pi/2);
+				result.level = layers_height(up,0);
+				result.edit = 0;
+				result.blend = 0;
+				if (result.level <= dry) {
+					continue;
+				}
+				if (original) {
+					const bool wind = variant == Works::Wind;
+					if (!is_level(up,hx,wind ? 0.35 : 0.085,dry) || (variant == Works::Solar &&
+							parcel_climate(up, 0, 2*hx, 2*hx) >= FarmClimate::Cold)) {
+						continue;
+					}
+				} else {
+					ResidentialCluster pad;
+					pad.centre = up;
+					const auto h = [&](double x, double y) { return layers_height(pad.direction({x,y},radius),0); };
+					const double contour = std::atan2(h(0,20)-h(0,-20), h(20,0)-h(-20,0)) + pi/2;
+					double best = 1e30, turn = result.turn;
+					for (double trial : { turn, turn + pi/2, contour, contour + pi/2 }) {
+						pad.turn = trial;
+						double low = 1e30, high = -1e30, sum = 0;
+						const int nx = int(std::ceil(hx/6)), ny = int(std::ceil(hy/6));
+						for (int x = -nx; x <= nx; ++x) {
+							for (int y = -ny; y <= ny; ++y) {
+								const double value = h(x*hx/nx, y*hy/ny);
+								low = std::min(low,value);
+								high = std::max(high,value);
+								sum += value;
+							}
+						}
+						const double datum = 0.5 * (sum / ((2*nx+1)*(2*ny+1)) + 0.5*(low+high));
+						const double edit = std::max(high-datum,datum-low);
+						const double blend = mill ? 8 : std::clamp(5.0 * edit, 30.0, 120.0);
+						if (low <= dry || edit > (mill ? 1.6 : k < 48 ? 20.0 : 30.0) || edit >= best ||
+								space.blocked(up*radius, footprint + blend, strip)) {
+							continue;
+						}
+						best = edit;
+						result.level = datum;
+						result.edit = edit;
+						result.blend = blend;
+						result.turn = trial;
+						if (mill) {
+							break;
+						}
+					}
+					if (best == 1e30) {
+						continue;
+					}
+					pad.turn = result.turn;
+					if (pad.local(port,radius).y > 0) {
+						result.turn += pi;
+					}
+					if (farm && parcel_climate(up,result.turn,hx*2,hy*2) == FarmClimate::Snowy && !d.nuclear_required()) {
+						continue;
+					}
+				}
+				const double envelope = footprint + result.blend + 2;
+				if (near_path(up*radius,envelope)) {
+					continue;
+				}
+				bool wet = false;
+				for (int j = 0; j < 24; ++j) {
+					const double phi = tau*j/24;
+					const auto rim = up;
+					const auto axis = up.any_perpendicular();
+					const auto check = (rim*radius + (axis*std::cos(phi)+up.cross(axis)*std::sin(phi))*envelope).normalized();
+					wet |= layers_height(check,0) <= dry;
+				}
+				if (wet) {
+					continue;
+				}
+				// Paint a narrow, terrain-following trail; never cut a new shelf
+				// through a field or another settlement to force a connection.
+				ResidentialCluster local;
+				local.centre = up;
+				local.turn = result.turn;
+				const auto entry = local.direction(original ? Point{hx*0.96,0} : Point{0,-(mill ? 3.2 : hy-8)},radius);
+				std::vector<Vec3> exits = ports;
+				const auto limit = std::min<size_t>(exits.size(), 12);
+				std::partial_sort(exits.begin(), exits.begin()+limit, exits.end(), [&](Vec3 a, Vec3 b) {
+					return gap(a,entry) < gap(b,entry);
+				});
+				for (size_t trial = 0; trial < limit && result.trail.empty(); ++trial) {
+					const auto start = exits[trial];
+					const int steps = std::max(2,int(std::ceil(gap(start,entry)/5)));
+					double last = layers_height(start,0);
+					for (int j = 0; j <= steps; ++j) {
+						const double f = double(j)/steps;
+						const auto at = (start*(1-f)+entry*f).normalized();
+						const auto p = frame.local(at,radius);
+						const int x = int(std::round(p.x/32))+w/2, y = int(std::round(p.y/32))+w/2;
+						const int u = x >= 0 && y >= 0 && x < w && y < w ? use[y*w+x] : 0;
+						const double height = layers_height(at,0);
+						if (height < dry || std::abs(height-last) > 1.55 || space.blocked(at*radius,2,0,int(i)) ||
+								(u >= Plan::Housing && !lanes[y*w+x]) || near_path(at*radius,2)) {
+							result.trail.clear();
+							break;
+						}
+						result.trail.push_back(at);
+						last = height;
+					}
+				}
+				if (mill && result.trail.empty()) {
+					continue;
+				}
+				space.hold(up*radius,envelope);
+				for (const auto &p : result.trail) {
+					space.hold(p*radius,3);
+				}
+				layout.landmarks.push_back(std::move(result));
+				return true;
+			}
+			return false;
+		};
+		Random choice(hash3(18,11,3,seed));
+		const double chance = d.cultivation == SettlementDemand::Outdoor ? 0.75 :
+			d.production == SettlementDemand::Food ? 0.65 : d.climate == FarmClimate::Snowy ? 0.15 :
+			d.climate == FarmClimate::Cold ? 0.25 : d.production == SettlementDemand::NoFactory ? 0.35 : 0.2;
+		if (choice.next() < chance) {
+			place(Site::Mill,0,0,7,7,30,180,0);
+			if (layout.homes > 60 && d.productive_m2 && choice.next() < 0.3) {
+				place(Site::Mill,0,0,7,7,30,180,1);
+			}
+		}
+		if (sites[i].settlement->fixed) {
+			continue;
+		}
+		const auto works = [&](int variant, double lo, double hi) {
+			const double r = Works::size_of(variant);
+			return place(Site::Original,variant,0,r,r,lo,hi,0);
+		};
+		if (d.production != SettlementDemand::NoFactory) {
+			works(Works::Factory,200,800);
+		}
+		if (d.solar && choice.next() < 0.70) {
+			works(Works::Solar,300,1500);
+		}
+		if (d.nuclear || (d.nuclear_required() && choice.next() < 0.4)) {
+			works(Works::Nuclear,500,2000);
+		}
+		if (d.wind) {
+			works(Works::Wind,300,2000);
+		}
+		if (d.factory_m2) {
+			const bool heavy = d.factory_m2 >= 175000;
+			if (!heavy || !place(Site::Hall,0,0,80,112,120,650,0)) {
+				if (!place(Site::Hall,0,0,48,80,60,450,1)) {
+					place(Site::Hall,0,0,32,48,45,300,2);
+				}
+			}
+		}
+		if (d.lighting_required()) {
+			const int kind = d.cultivation == SettlementDemand::Insulated ? Site::PolarHall : Site::Glasshouse;
+			const int target = int(std::ceil(d.productive_m2 / SettlementLayout::bed_area));
+			int fitted = int(std::round(layout.planted_m2 / SettlementLayout::bed_area));
+			int relocated = 0;
+			for (int k = 0; k < 3; ++k) {
+				const int room = target - fitted;
+				if (k && room < 6) {
 					break;
 				}
-				spur.samples.push_back({ up, level });
+				const int units = k == 0 || room >= 24 ? 24 : room >= 12 ? 12 : 6;
+				if (!place(kind,0,units, units == 24 ? 64 : 48, units == 24 ? 96 : units == 12 ? 64 : 48,60,490,k)) {
+					continue;
+				}
+				relocated += std::max(0,units-room);
+				fitted = std::min(target,fitted+units);
 			}
-			spur.samples.push_back({ end, p.pad_level });
-			if (spur.samples.size() != 7 || !spur.fit_profile(radius, 0.15, settings.road_earthwork, dry)) {
-				continue;
-			}
-			int gate = lane;
-			for (auto it = layout.service.rbegin(); it != layout.service.rend(); ++it) {
-				if (it->to == gate && use[it->from] == Plan::Farm) {
-					gate = it->from;
+			// Retire only terminal driveways. A shared lane is never removed
+			// while another platform can still depend on it.
+			std::vector<bool> removed(w*w);
+			for (auto it = layout.pads.rbegin(); it != layout.pads.rend() && relocated > 0; ++it) {
+				if (it->kind == Pad::Glass || it->kind == Pad::Polar) {
+					removed[it->cell] = true;
+					--relocated;
 				}
 			}
-			layout.service.push_back(std::move(spur));
-			layout.pads.push_back({ i, lane, gate, source_kind(i), p.pad_level, 12, 12 });
-			layout.cells.push_back({ i, Plan::Power, -1 });
-			if (layout.verify_supply()) {
-				std::sort(layout.cells.begin(), layout.cells.end(), [](auto a, auto b) { return a.index < b.index; });
-				return;
-			}
-			layout.cells.pop_back();
-			layout.pads.pop_back();
-			layout.service.pop_back();
-		}
-	}
-	for (auto &pad : layout.pads) {
-		if (!grower(pad.kind) || !allowed(pad.cell) || layout.planted_m2 <= SettlementLayout::bed_area) {
-			continue;
-		}
-		auto &cell = *std::find_if(layout.cells.begin(), layout.cells.end(), [&](auto c) { return c.index == pad.cell; });
-		const auto previous = pad.kind;
-		cell.use = Plan::Power;
-		pad.kind = source_kind(pad.cell);
-		if (layout.verify_supply()) {
+			auto &pads = layout.pads;
+			pads.erase(std::remove_if(pads.begin(),pads.end(),[&](auto p){ return removed[p.cell]; }),pads.end());
+			auto &roads = layout.service;
+			roads.erase(std::remove_if(roads.begin(),roads.end(),[&](const auto &r){ return removed[r.to]; }),roads.end());
 			layout.planted_m2 = cultivated_area(layout);
-			return;
 		}
-		pad.kind = previous;
-		cell.use = Plan::Farm;
+		// Optional local plant buildings use existing energy pads, never fields.
+		for (auto &p : layout.pads) {
+			if (use[p.cell] == Plan::Power && p.kind == Pad::Utility) {
+				p.kind = d.nuclear ? Pad::Nuclear : d.solar ? Pad::SolarHeat : Pad::WindHeat;
+				break;
+			}
+		}
 	}
-	// Never publish an unheated fallback or turn polar reservations into crops.
-	std::vector<bool> abandoned(n);
-	for (const auto &p : layout.pads) {
-		abandoned[p.cell] = grower(p.kind);
-		layout.unused_pads += int(abandoned[p.cell]);
-	}
-	auto &pads = layout.pads;
-	pads.erase(std::remove_if(pads.begin(), pads.end(), [&](auto p) { return abandoned[p.cell]; }), pads.end());
-	auto &roads = layout.service;
-	roads.erase(std::remove_if(roads.begin(), roads.end(), [&](const auto &r) { return abandoned[r.to]; }), roads.end());
-	layout.planted_m2 = 0;
-	layout.supply = {};
 }
 } // namespace ign

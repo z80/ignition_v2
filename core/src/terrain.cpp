@@ -1785,7 +1785,7 @@ double Terrain::value(const Region &region, const Vec3 &p) const {
 			} break;
 		}
 	}
-	if (!region.neighbourhoods.empty() || !region.corridors.empty() || !region.districts.empty()) {
+	if (!region.neighbourhoods.empty() || !region.corridors.empty() || !region.districts.empty() || !region.landmarks.empty()) {
 		f = r - radius - settlement_height(region, direction, r - radius - f);
 	}
 	return f;

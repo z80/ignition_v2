@@ -77,6 +77,17 @@ func _add_shape(shape: Shape3D, place: Transform3D) -> void:
 	_body.shape_owner_add_shape(owner_, shape)
 
 
+# A blade has its actual swept position, not a solid invisible disc. The
+# collision follows the animated local transform and the moving planet frame.
+func _add_rotating_solid(rotor: MeshInstance3D) -> void:
+	var moving := AnimatableBody3D.new()
+	moving.sync_to_physics = false
+	var collision := CollisionShape3D.new()
+	collision.shape = _solid(rotor.mesh)
+	moving.add_child(collision)
+	rotor.add_child(moving)
+
+
 func _add_box(size: Vector3, place: Transform3D) -> void:
 	var box := BoxShape3D.new()
 	box.size = size

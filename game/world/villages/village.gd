@@ -34,15 +34,13 @@ var production := ""
 var distribution := {}
 var transfers: Array[Dictionary] = []
 var transfer_shapes := 0
-var distribution_terminals := 0
-var post_bases := PackedVector3Array()
-var _lane_index := {}
 var _pairs: Array[Vector2i] = []
 var _aprons: SurfaceTool
 var _industrial_lamps: Array[StandardMaterial3D] = []
-var supply := {}
-var connected_terminals := 0
-var _feed: Array[PackedVector2Array] = []
+var detached := {}
+var landmarks: Array = []
+var outlying: Array[Settlement] = []
+var regional_grid := false
 var district_modules: Array[Dictionary] = []
 var footprint := PackedVector2Array()
 var district_obstacles: Array[Dictionary] = []
@@ -53,7 +51,7 @@ var is_cold := false
 var satellites: Array[Village] = [] ## Same logical settlement, in cluster order after the centre.
 
 var _grow_lights: Array[StandardMaterial3D] = []
-var _sails: Node3D
+var _sails: MeshInstance3D
 var _lamps: Array[OmniLight3D] = []
 var _speed := 0.5
 
@@ -71,11 +69,8 @@ func setup(new_world: IgnWorldView, new_body: StringName, entry: Dictionary, new
 		distribution = Kit.distribution(entry, production_recipes)
 		if not production_recipes.is_empty():
 			_pairs = Kit.transfer_pairs(entry, production_recipes)
-		supply = entry.supply
-		if not entry.utility_routes.is_empty():
-			_index_lanes(entry.walking)
-		for index in entry.utility_routes:
-			_feed.append(entry.walking[index])
+		regional_grid = entry.regional_grid
+		landmarks = entry.landmarks
 	if entry.has("clusters"):
 		plan = entry.clusters[0].duplicate(true)
 		for i in range(1, entry.clusters.size()):
@@ -116,14 +111,16 @@ func nearest_centre_distance(point: Vector3) -> float:
 
 func _ready() -> void:
 	super()
+	if not detached.is_empty():
+		_build_detached()
+		return
 	_build_houses()
 	_build_retaining_walls()
 	if not footprint.is_empty():
 		_build_districts()
 		if not production_recipes.is_empty():
 			_build_industry()
-		if not _feed.is_empty():
-			_build_feed()
+		_build_landmarks()
 	_steps = [_build_things, _build_lights]
 	if is_cold and plan.square > 0.0:
 		_steps.append(_build_winter)
@@ -140,8 +137,9 @@ func shine(dark: float, light: float) -> void:
 	for glow in _industrial_lamps:
 		glow.emission_energy_multiplier = 11.0 * smoothstep(0.02, 0.46, dark) * light
 	for diffuser in _grow_lights:
-		var powered: bool = supply.source >= 0 and connected_terminals == int(supply.halls) + 1
-		diffuser.emission_energy_multiplier = lerpf(0.16, 5.0, smoothstep(0.05, 0.8, dark)) * light if powered else 0.0
+		diffuser.emission_energy_multiplier = lerpf(0.16, 5.0, smoothstep(0.05, 0.8, dark)) * light if regional_grid else 0.0
+	for landmark in outlying:
+		landmark.shine(dark, light)
 	for lamp in _lamps:
 		lamp.visible = dark > 0.12
 		lamp.light_energy = 2.2 * smoothstep(0.1, 0.5, dark) * light
@@ -149,6 +147,57 @@ func shine(dark: float, light: float) -> void:
 
 ## S8b.I7: empty reservations and lane cells stay clear. A baked platform
 ## owns its assembly, heading, loading apron and service-tree root.
+# Each detached building has a separate gravity frame. The original Works
+# are streamed by Villages from the native works list, never duplicated here.
+func _build_landmarks() -> void:
+	for site: Dictionary in landmarks:
+		if site.kind == 4:
+			continue
+		var node := Village.new()
+		node._begin(world, body, site)
+		node.top_level = true
+		node.visible_to = 18000.0
+		node.production = production
+		node.regional_grid = regional_grid
+		node.detached = site
+		add_child(node)
+		outlying.append(node)
+		if site.kind == 3:
+			var p := to_local(node.global_position)
+			district_obstacles.append({"at": Vector2(p.x,p.z), "turn": 0.0, "half": Vector2(4,4), "reach": 5.7})
+
+
+func _build_detached() -> void:
+	if detached.kind == 3:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = detached.seed
+		_add_one(&"mill", Transform3D.IDENTITY, rng)
+		_sails = MeshInstance3D.new()
+		_sails.mesh = _model(&"sails")
+		_sails.position = HUB
+		_sails.rotate_object_local(Vector3.BACK, rng.randf() * TAU)
+		_speed = rng.randf_range(0.35, 0.6)
+		add_child(_sails)
+		_add_rotating_solid(_sails)
+		return
+	var module: Kit = Kit.large(detached, production)
+	var base := Transform3D(Basis.IDENTITY, Vector3.UP * 0.06)
+	_add_shape(module.solid, base)
+	_batch(module.shell, [base], 0.0)
+	_batch(module.detail, [base], 1600.0)
+	var lamps := _batch(module.lamps, [base], 0.0)
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color = Color("e7c492")
+	glow.emission_enabled = true
+	glow.emission = Color("ffcc94")
+	lamps.material_override = glow
+	lamps.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if detached.kind == 0:
+		_industrial_lamps.append(glow)
+	else:
+		_grow_lights.append(glow)
+
+
 func _build_districts() -> void:
 	var groups := {}
 	for pad: Dictionary in platforms:
@@ -183,15 +232,6 @@ func _build_districts() -> void:
 			lamps.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-## Use the shared road samples from the verified tree, including the two
-## halves of each gate. Separate the pipes vertically so elbows meet exactly.
-const PIPE_HEIGHT := 6.3
-const HOT := Color("c8602a")
-const RETURN := Color("40889a")
-const TRAY := Color("293b49")
-const SUPPORT := Color("879296")
-
-
 func _run(groups: Dictionary, a: Vector3, b: Vector3, width: float, color: Color) -> void:
 	var axis := b - a
 	if axis.length_squared() < 0.00001:
@@ -201,19 +241,12 @@ func _run(groups: Dictionary, a: Vector3, b: Vector3, width: float, color: Color
 	groups.get_or_add(color, []).append(Transform3D(basis_, (a + b) * 0.5))
 
 
-func _bundle(groups: Dictionary, a: Vector3, b: Vector3) -> void:
-	_run(groups, a, b, 0.28, HOT)
-	_run(groups, a + Vector3.UP * 0.39, b + Vector3.UP * 0.39, 0.25, RETURN)
-	_run(groups, a + Vector3.UP * 0.87, b + Vector3.UP * 0.87, 0.14, TRAY)
-
-
 ## I9. Use the measured road and pad heights in this village frame. The
 ## separate factory ducts never draw on the greenhouse heat reservation.
 const APRON := Color("71787a")
 const MARK := Color("f0c25a")
 const BELT := Color("344654")
 const CLADDING := Color("aebfc4")
-const DUCT := Color("49565c")
 const WORK_LIGHT := Color("fff4d2")
 const BEACON := Color("ff6432")
 const ROAD_HEADROOM := 4.5
@@ -343,42 +376,6 @@ func _build_industry() -> void:
 	_aprons = null
 	for pair in _pairs:
 		_transfer(groups, modules[pair.x], modules[pair.y])
-	# Flush armoured cable covers over buried feeders. Shared stretches are
-	# drawn once. Do not put posts down the middle of service lanes.
-	var covers := {}
-	var ends := {}
-	for route: PackedVector2Array in distribution.roads:
-		var prev := Vector3.ZERO
-		for j in route.size():
-			var p := route[j]
-			if not covers.has(p):
-				covers[p] = Vector3(p.x, get_ground(p.x, p.y) + 0.044, p.y)
-			var here: Vector3 = covers[p]
-			if j == route.size() - 1:
-				ends[Vector2i((p * 100).round())] = here
-			if j > 0:
-				_girder(groups, prev, here, 0.43, 0.065, DUCT)
-			if j == 0 or j == route.size() - 1:
-				_run(groups, here, here + Vector3.UP * 0.035, 0.60, MARK)
-			prev = here
-	# A short buried branch continues under each apron to the building.
-	# Keep the inspection lid level with the terrain and outside the doorway.
-	for asset: Dictionary in district_modules:
-		if not modules.has(asset.cell) and not distribution.sources.has(asset.cell):
-			continue
-		var point: Vector3 = asset.access
-		var key := Vector2i((Vector2(point.x, point.z) * 100).round())
-		if not ends.has(key):
-			continue
-		var place: Transform3D = asset.place
-		var at: Vector3 = ends[key]
-		var box := place * Vector3(1.25, 0, 12.45)
-		box.y = get_ground(box.x, box.z) + 0.08
-		_girder(groups, at, box, 0.37, 0.05, DUCT)
-		_girder(groups, box - place.basis.x * 0.4, box + place.basis.x * 0.4, 0.66, 0.05, DUCT)
-		_girder(groups, box + Vector3.UP * 0.038 - place.basis.x * 0.26,
-			box + Vector3.UP * 0.038 + place.basis.x * 0.26, 0.09, 0.025, MARK)
-		distribution_terminals += 1
 	for color: Color in groups:
 		var shape := BoxMesh.new()
 		var paint := StandardMaterial3D.new()
@@ -392,126 +389,6 @@ func _build_industry() -> void:
 		var batch := _batch(shape, groups[color], 0.0 if color in [BELT, CLADDING] or glow else 1650.0)
 		if glow:
 			batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-
-# Index short stretches of every walk, including driveways and side roads.
-# Never put a physical post across a junction just because its own road is clear.
-func _index_lanes(paths: Array) -> void:
-	for path: PackedVector2Array in paths:
-		for j in range(1, path.size()):
-			var a := path[j - 1]
-			var b := path[j]
-			var lo := Vector2i(((a.min(b) - Vector2.ONE * 3.1) / 16).floor())
-			var hi := Vector2i(((a.max(b) + Vector2.ONE * 3.1) / 16).floor())
-			var segment := Vector4(a.x, a.y, b.x, b.y)
-			for x in range(lo.x, hi.x + 1):
-				for y in range(lo.y, hi.y + 1):
-					_lane_index.get_or_add(Vector2i(x, y), []).append(segment)
-
-
-func _post_clear(foot: Vector2) -> bool:
-	for line: Vector4 in _lane_index.get(Vector2i((foot / 16).floor()), []):
-		var other := Geometry2D.get_closest_point_to_segment(foot, Vector2(line.x, line.y), Vector2(line.z, line.w))
-		if foot.distance_squared_to(other) < 3.1 * 3.1:
-			return false
-	for wall in district_obstacles:
-		var delta: Vector2 = foot - wall.at
-		if delta.length_squared() > (wall.reach + 0.4) * (wall.reach + 0.4):
-			continue
-		var gap: Vector2 = delta.rotated(wall.turn).abs() - wall.half
-		if gap.x < 0.4 and gap.y < 0.4:
-			return false
-	return true
-
-
-func _support(groups: Dictionary, route: PackedVector2Array, joints: Dictionary) -> void:
-	# Try the middle, then both adjoining quarters, on either verge.
-	for fraction: float in [0.5, 0.35, 0.65]:
-		var t := fraction * (route.size() - 1)
-		var j := mini(floori(t), route.size() - 2)
-		var a := route[j]
-		var b := route[j + 1]
-		var p := a.lerp(b, t - j)
-		var top: Vector3 = joints[a].lerp(joints[b], t - j)
-		var side := (b - a).normalized().orthogonal()
-		for offset: float in [3.55, -3.55, 4.2, -4.2]:
-			var foot := p + side * offset
-			if not _post_clear(foot):
-				continue
-			var seat := top - Vector3.UP * 0.23
-			var arm := Vector3(foot.x, seat.y, foot.y)
-			var base := Vector3(foot.x, get_ground(foot.x, foot.y) - 0.45, foot.y)
-			var height := arm.y - base.y
-			if height < 2.0:
-				continue
-			_run(groups, base, arm, 0.27, SUPPORT)
-			_run(groups, arm, seat, 0.26, SUPPORT)
-			_run(groups, arm - Vector3.UP * 0.95, arm.lerp(seat, 0.46), 0.13, SUPPORT)
-			_run(groups, seat, top + Vector3.UP * 0.94, 0.13, SUPPORT)
-			_add_box(Vector3(0.27, height, 0.27), Transform3D(Basis.IDENTITY, (base + arm) / 2))
-			district_obstacles.append({"at": foot, "turn": 0.0, "half": Vector2(0.52, 0.52), "reach": 0.75})
-			post_bases.append(base)
-			return
-
-
-func _build_feed() -> void:
-	var groups := {}
-	var joints := {}
-	var endpoints := {}
-	for route: PackedVector2Array in _feed:
-		var prior := Vector3.ZERO
-		for j in route.size():
-			var p := route[j]
-			if not joints.has(p):
-				joints[p] = Vector3(p.x, get_ground(p.x, p.y) + PIPE_HEIGHT, p.y)
-			var here: Vector3 = joints[p]
-			if j == route.size() - 1:
-				endpoints[Vector2i((p * 100).round())] = here
-			if j > 0:
-				_bundle(groups, prior, here)
-			prior = here
-		_support(groups, route, joints)
-	_lane_index.clear()
-	for module: Dictionary in district_modules:
-		if module.kind not in [&"glass", &"polar"] and module.cell != supply.source:
-			continue
-		var access: Vector3 = module.access
-		var key := Vector2i((Vector2(access.x, access.z) * 100).round())
-		if not endpoints.has(key):
-			continue
-		var port: Vector3 = endpoints[key]
-		var facade := 10.96 if module.kind in [&"glass", &"polar"] else 8.76
-		var socket: Vector3 = module.place * Vector3(3.5, 3.15, facade)
-		var elbow: Vector3 = Vector3(socket.x, port.y, socket.z) + module.place.basis.z * 1.05
-		_bundle(groups, port, elbow)
-		for offset in [0.0, 0.39, 0.87]:
-			var color := HOT if offset == 0.0 else (RETURN if offset < 0.5 else TRAY)
-			var width := 0.14 if color == TRAY else 0.26
-			var upper: Vector3 = elbow + Vector3.UP * offset
-			var lower: Vector3 = socket + module.place.basis.z * (1.05 + offset)
-			var corner: Vector3 = Vector3(lower.x, upper.y, lower.z)
-			_run(groups, upper, corner, width, color)
-			_run(groups, corner, lower, width, color)
-			_run(groups, lower, socket + Vector3.UP * offset, width, color)
-		connected_terminals += 1
-	for color: Color in groups:
-		var shape: PrimitiveMesh
-		if color == HOT or color == RETURN:
-			var drum := CylinderMesh.new()
-			drum.radial_segments = 8
-			drum.rings = 0
-			drum.height = 1.0
-			shape = drum
-			for i in groups[color].size():
-				var transform_: Transform3D = groups[color][i]
-				transform_.basis = transform_.basis * Basis(Vector3.RIGHT, PI / 2)
-				groups[color][i] = transform_
-		else:
-			shape = BoxMesh.new()
-		var paint := StandardMaterial3D.new()
-		paint.albedo_color = color
-		shape.material = paint
-		_batch(shape, groups[color], 2100.0)
 
 
 func _batch(mesh: Mesh, places: Array, distance: float) -> MultiMeshInstance3D:
@@ -560,6 +437,7 @@ func _build_houses() -> void:
 			_sails.rotate_object_local(Vector3.BACK, chance.randf() * TAU)
 			_speed = chance.randf_range(0.35, 0.6)
 			add_child(_sails)
+			_add_rotating_solid(_sails)
 	for kind: int in by_kind:
 		_add_group(_model(HOUSES[kind]), by_kind[kind], LOOK)
 

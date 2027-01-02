@@ -974,6 +974,20 @@ func test_works_are_solid_and_stay() -> void:
 	for i in 3:
 		await tree.physics_frame
 	var space := world.get_world_3d().direct_space_state
+	# Approach across every side of the open works, away from equipment
+	# and the former gate. Test at walking height, above the slab.
+	for kind in [Works.Kind.FACTORY, Works.Kind.NUCLEAR]:
+		var works_site: Works = kinds[kind]
+		var apron: Rect2 = works_site._entry.slabs[0]
+		for normal: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+			# The factory yard has a lamp at (8, 42), in the 16 m approach.
+			var along := 26.0 if kind == Works.Kind.FACTORY else 16.0
+			var offset := normal * apron.size * 0.5 + normal.orthogonal() * along
+			var edge := apron.get_center() + offset
+			var at := Vector3(edge.x, works_site._top + 1.25, edge.y)
+			var across := Vector3(normal.x, 0.0, normal.y) * 2.5
+			var approach := PhysicsRayQueryParameters3D.create(works_site.to_global(at + across), works_site.to_global(at - across))
+			check(space.intersect_ray(approach).is_empty(), "open perimeter %d on %s" % [kind, normal])
 	# From above on the hall, the solar tower, a cooling tower's wall, and on a nacelle.
 	var mast: Vector2 = kinds[Works.Kind.WIND]._entry["masts"][0]
 	for spot: Array in [[Works.Kind.FACTORY, Vector2(-34.0, -22.0), 8.0], [Works.Kind.SOLAR, Vector2(0.0, 0.0), 60.0], [Works.Kind.SOLAR, Vector2(-17.5, 11.0), 8.0],
@@ -1172,6 +1186,171 @@ func _connected_routes(paths: Array) -> bool:
 	return visited.size() == paths.size()
 
 
+func test_landmark_rollout() -> void:
+	if _start_clustered(true) < 0:
+		return
+	var examples := {}
+	var totals := {}
+	var works_by_seed := {}
+	var works_count := [0, 0, 0, 0]
+	for i in villages.works.size():
+		var plant: Dictionary = villages.works[i]
+		works_by_seed[plant.seed] = i
+		works_count[plant.kind] += 1
+	var buffered := 0
+	var homes := 0
+	var trails := 0
+	var plants := 0
+	for number in villages.entries.size():
+		var town: Dictionary = villages.entries[number]
+		homes += town.homes
+		if not town.has("footprint"):
+			continue
+		var housing := {}
+		var uses := {}
+		for i in town.uses.size():
+			var point: Vector2 = town.footprint[i]
+			uses[point] = town.uses[i]
+			if town.uses[i] == 3:
+				housing[point] = true
+		buffered += town.buffered
+		for pad: Dictionary in town.platforms:
+			var heavy: bool = (uses[pad.at] == 5 and town.demand.factory_m2 >= 175000) or (uses[pad.at] == 6 and town.demand.nuclear)
+			var limit := 3 if heavy else 1
+			var clear := true
+			for x in range(-limit, limit + 1):
+				for y in range(-limit, limit + 1):
+					if x*x + y*y < 16 and housing.has(pad.at + Vector2(x,y) * 32):
+						clear = false
+			check(clear, "full buffer for %s at %s" % [town.seed, pad.at])
+		for item: Dictionary in town.landmarks:
+			var kind: int = item.kind + (item.variant if item.kind == 4 else 0)
+			totals[kind] = totals.get(kind, 0) + 1
+			trails += int(item.trail > 1)
+			if kind >= 4:
+				check(works_by_seed.has(item.seed), "full-sized works registered")
+				plants += 1
+			elif kind == 3:
+				check(item.trail > 1, "mill has a path")
+			else:
+				check(item.blend >= 30 and item.blend <= 120 and item.edit <= 30, "bounded broad terrace")
+				var model: Village.Kit = Village.Kit.large(item, town.demand.production)
+				check(Rect2(-item.half, 2*item.half).encloses(model.clearance), "large shell fits platform")
+			var spot: Vector3 = world.get_planet_transform() * (item.up * (villages._radius + item.height + 300))
+			check_equal(villages.below(spot, 10).count(number), 1, "satellite discovers its owner")
+			var score: float = (200 if item.trail > 1 else 0) + minf(town.homes, 60) - absf(item.latitude) * 0.75
+			if kind == 0 and town.demand.production == "heavy_machinery":
+				score += 100
+			if kind == 3 and town.planted_m2 > 0:
+				score += 100
+			if not examples.has(kind) or score > examples[kind].score:
+				examples[kind] = {"number": number, "site": item, "score": score}
+	print("I18 ", totals, " works ", works_count, " paths ", trails, " buffer ", buffered, " homes ", homes)
+	check_equal(totals.size(), 8, "all landmark families")
+	check_equal(homes, 32573, "residential baseline")
+	check(plants > 0 and buffered > 0, "landmarks and setback applied")
+	if DisplayServer.get_name() == "headless" or not OS.has_environment("IGN_CAPTURE_LANDMARKS"):
+		return
+	player.leave()
+	people.count = 0
+	scene._screen.hide()
+	var sheet: Image
+	var approach_sheet: Image
+	var sequence := [3, 0, 1, 2, 4, 5, 6, 7]
+	for index in sequence.size():
+		var kind: int = sequence[index]
+		var number: int = examples[kind].number
+		var item: Dictionary = examples[kind].site
+		var entry: Dictionary = villages.entries[number]
+		scene._walk_at({"body": "home", "latitude": item.latitude, "longitude": item.longitude, "heading": 0.0})
+		scene._wait_for_sun(Vector2(24, 52))
+		var works_id: int = works_by_seed.get(item.seed, -1)
+		await _wait(func() -> bool: return villages.near.has(number) and (kind < 4 or villages.near_works.has(works_id)), 3000)
+		if not villages.near.has(number) or (kind >= 4 and not villages.near_works.has(works_id)):
+			check(false, "satellite streamed")
+			return
+		var owner: Village = villages.near[number]
+		var node: Settlement
+		if kind >= 4:
+			node = villages.near_works[works_id]
+		else:
+			for building: Village in owner.outlying:
+				if building.detached.seed == item.seed:
+					node = building
+		if not node:
+			check(false, "landmark loaded")
+			return
+		await _wait(func() -> bool: return node._steps.is_empty(), 600)
+		node.put_right()
+		player.leave()
+		scene._screen.hide()
+		var camera := Camera3D.new()
+		camera.far = 100000.0
+		scene.add_child(camera)
+		camera.make_current()
+		var eye: Vector3 = Vector3(0.98, 0.78, 1.65) * item.half.y
+		var target := Vector3(0, 4, 0)
+		match kind:
+			3:
+				eye = Vector3(15, 12, 25)
+				target.y = 7
+			4: eye = Vector3(124,72,132)
+			5: eye = Vector3(205,142,223)
+			6: eye = Vector3(146,116,194)
+			7: eye = Vector3(238,145,375)
+		camera.global_position = node.to_global(eye)
+		camera.look_at(node.to_global(target),node.global_basis.y)
+		world.keep_solid_near(camera, 0.0)
+		var rotor: Node3D
+		if kind == 3:
+			rotor = (node as Village)._sails
+		elif kind == 7:
+			var wind := node as Works
+			check_equal(wind._rotors.size(), 5, "five turbines")
+			rotor = wind._rotors.front()
+		var before := rotor.basis if rotor else Basis.IDENTITY
+		for frame in 12:
+			await tree.process_frame
+		await _wait(func() -> bool: return world.is_terrain_ready(), 6800)
+		check(world.is_terrain_ready() and node.visible, "visible landmark")
+		if rotor:
+			check(not rotor.basis.is_equal_approx(before) and rotor.get_child(0) is AnimatableBody3D, "moving blade collision")
+		if kind < 3:
+			check(absf(node.get_ground(item.half.x-2,item.half.y-2)) < 0.25, "level industrial corner")
+		check(villages.get_free_radius(&"home", Vector2(item.latitude,item.longitude)) <= 0, "protected footprint")
+		print("Landmark ", kind, " town ", entry.seed, " seed ", item.seed, " edit ", item.edit, " trail ", item.trail)
+		await RenderingServer.frame_post_draw
+		var shot := tree.root.get_texture().get_image()
+		var size := shot.get_size()
+		if not sheet:
+			sheet = Image.create(size.x * 2, size.y * 4, false, shot.get_format())
+		sheet.blit_rect(shot, Rect2i(Vector2i.ZERO, size), Vector2i(index % 2, index >> 1)*size)
+		# Compare long approaches to the large original plants with low passes
+		# over the thermal array and an evening view of the combined range.
+		var panel := [6, 7, 5, 2].find(kind)
+		if panel >= 0:
+			var approach: Vector3 = [Vector3(0, 9000, 450), Vector3(80, 360, 3000),
+				Vector3(55, 85, 155), Vector3(85, 52, 145)][panel]
+			if panel == 3:
+				scene._wait_for_sun(Vector2(-5, -2))
+			camera.global_position = node.to_global(approach)
+			camera.look_at(node.to_global(target), node.global_basis.y)
+			for frame in 14:
+				await tree.process_frame
+			await _wait(func() -> bool: return world.is_terrain_ready(), 6800)
+			check(is_instance_valid(node) and node.visible and world.is_terrain_ready(), "approach stays loaded")
+			if panel == 3:
+				check((node as Village)._grow_lights[0].emission_energy_multiplier > 0.5, "regional lighting at dusk")
+			await RenderingServer.frame_post_draw
+			var view := tree.root.get_texture().get_image()
+			if not approach_sheet:
+				approach_sheet = Image.create(size.x * 2, size.y * 2, false, shot.get_format())
+			approach_sheet.blit_rect(view, Rect2i(Vector2i.ZERO, size), Vector2i(panel % 2, panel >> 1)*size)
+		camera.free()
+	check_equal(approach_sheet.save_jpg(ProjectSettings.globalize_path("res://../docs/images/settlement_s8b_approaches.jpg"), 0.96), OK, "approaches")
+	check_equal(sheet.save_jpg(ProjectSettings.globalize_path("res://../docs/images/settlement_s8b_i18.jpg"), 0.96), OK, "flight inspection")
+
+
 func test_terrain_first_routes() -> void:
 	if _start_clustered(true) < 0:
 		return
@@ -1187,6 +1366,8 @@ func test_terrain_first_routes() -> void:
 		check(town.planted_m2 <= 1.2 * wanted, "no surplus beyond tolerance")
 		check(is_equal_approx(town.crop_shortfall_m2, maxf(0, wanted - town.planted_m2)), "net farm shortfall")
 		var beds := 0
+		for landmark: Dictionary in town.landmarks:
+			beds += landmark.units * 24
 		var occupied := {}
 		var fits := true
 		for pad: Dictionary in town.platforms:
@@ -1319,31 +1500,11 @@ func test_greenhouse_climates() -> void:
 	for town: Dictionary in villages.entries:
 		if not town.has("platforms"):
 			continue
-		var booking: Dictionary = town.supply
-		if booking.halls > 0:
-			var feeds := []
-			var ends := {}
-			for index in town.utility_routes:
-				var path: PackedVector2Array = town.walking[index]
-				feeds.append(path)
-				ends[Vector2i((path[-1] * 100).round())] = true
-			check(not feeds.is_empty() and _connected_routes(feeds), "one continuous utility tree")
-			check(booking.power_kw <= booking.capacity_kw and booking.heat_kw <= booking.thermal_kw, "dedicated peak supply")
-			check(booking.longest_m > 0 and booking.longest_m <= 4000, "bounded road route")
-			if town.demand.nuclear_required:
-				check_equal(booking.kind, "nuclear", "snowy farm has nuclear supply")
-			var served := 0
-			var found := false
-			for pad: Dictionary in town.platforms:
-				if pad.cell == booking.source:
-					found = String(pad.kind) == booking.kind
-				elif totals.has(pad.kind):
-					served += 1
-				else:
-					continue
-				var end: Vector2 = pad.at + Vector2.DOWN.rotated(-pad.turn) * 13.8
-				check(ends.has(Vector2i((end * 100).round())), "utility reaches physical terminal")
-			check(found and served == booking.halls, "fitted supplier and all hall terminals")
+		check(town.regional_grid and not town.has("utility_routes"), "implicit underground grid")
+		for item: Dictionary in town.landmarks:
+			if item.units:
+				check_equal(item.kind, 2 if town.demand.cultivation == "insulated" else 1, "climate appropriate range")
+				totals[&"glass" if item.kind == 1 else &"polar"] += item.units
 		for pad: Dictionary in town.platforms:
 			if not totals.has(pad.kind):
 				continue
@@ -1381,17 +1542,17 @@ func test_greenhouse_climates() -> void:
 			check(false, "covered farm streamed")
 			return
 		var site: Village = villages.near[number]
-		var station := Transform3D.IDENTITY
-		check_equal(site.connected_terminals, entry.supply.halls + 1, "visible branches reach all endpoints")
+		var consolidated := 0
+		for landmark: Dictionary in entry.landmarks:
+			consolidated += landmark.units
+		check(site.regional_grid, "served by shared grid")
 		var farms: Array[Transform3D] = []
 		var middle := Vector3.ZERO
 		for asset: Dictionary in site.district_modules:
-			if asset.cell == entry.supply.source:
-				station = asset.place
 			if asset.kind == kind:
 				farms.append(asset.place)
 				middle += asset.place.origin
-		check_equal(farms.size(), 57, "equal fitted greenhouse count")
+		check_equal(farms.size() + consolidated, 57, "equal fitted growing capacity")
 		check(absf(entry.planted_m2 - 15000) < 1.0, "matched productive bed area")
 		if farms.is_empty() or site._grow_lights.is_empty():
 			check(false, "lit greenhouse district")
@@ -1401,10 +1562,6 @@ func test_greenhouse_climates() -> void:
 		for place in farms:
 			if place.origin.distance_to(middle) < focus.origin.distance_to(middle):
 				focus = place
-		site.connected_terminals -= 1
-		site.shine(1, 0.16)
-		check_equal(site._grow_lights[0].emission_energy_multiplier, 0.0, "broken feed turns lamps off")
-		site.connected_terminals += 1
 		site.shine(0, 1)
 		var day := site._grow_lights[0].emission_energy_multiplier
 		site.shine(1, 0.16)
@@ -1429,7 +1586,7 @@ func test_greenhouse_climates() -> void:
 		scene.add_child(camera)
 		camera.make_current()
 		var views := [
-			[station * Vector3(19, 21, 30), station * Vector3(0, 5, 0)],
+			[middle + Vector3(70, 220, 130), middle],
 			[focus * Vector3(12, 2, 25), focus * Vector3(0, 3.5, 8)],
 			[focus * Vector3(-16, 10, 25), focus * Vector3(0, 3, 2)]]
 		for row in views.size():
@@ -1473,7 +1630,7 @@ func test_integrated_districts() -> void:
 		return
 	var total := 0
 	var access := 0
-	var wired := 0
+	var regional := 0
 	var suppliers := []
 	var processors := []
 	var candidates := 0
@@ -1491,9 +1648,9 @@ func test_integrated_districts() -> void:
 			processors.append(Villages._get_up(town))
 		var net := Village.Kit.distribution(town, recipes)
 		check_equal(net.access, recipes.size(), "access to every factory loading end")
-		check(net.served == 0 or not net.sources.is_empty(), "real power terminals")
+		check(town.regional_grid, "industrial service on shared grid")
 		access += net.access
-		wired += net.served
+		regional += 1
 		total += recipes.size()
 		candidates += Village.Kit.transfer_pairs(town, recipes).size()
 	var within := 0
@@ -1502,7 +1659,7 @@ func test_integrated_districts() -> void:
 			if p.distance_to(f) * villages._radius <= 30000:
 				within += 1
 				break
-	print("I9 access ", access, "/", total, " power runs ", wired, " bridge candidates ", candidates,
+	print("I9 access ", access, "/", total, " grid districts ", regional, " bridge candidates ", candidates,
 		" farms within 30 km ", within, "/", processors.size(), " unbuilt ", no_lots)
 	var capture := DisplayServer.get_name() != "headless" and OS.has_environment("IGN_CAPTURE_INTEGRATION")
 	var sheet: Image
@@ -1529,14 +1686,13 @@ func test_integrated_districts() -> void:
 		var high := -INF
 		var count := 0
 		var dock_error := 0.0
-		var clearance := INF
 		var index := {}
 		var roadside := Transform3D.IDENTITY
 		var near_dock := INF
 		for asset: Dictionary in site.district_modules:
 			var place: Transform3D = asset.place
 			index[asset.cell] = asset
-			if asset.cell == site.supply.source:
+			if asset.kind == &"nuclear":
 				source = place
 			if not (asset.kind == &"polar" if row == 1 else site.production_recipes.has(asset.cell)):
 				continue
@@ -1555,24 +1711,13 @@ func test_integrated_districts() -> void:
 		check(count > 0, "review district contains the intended buildings")
 		focus /= maxi(1, count)
 		check(dock_error < 0.1, "dock edge at platform grade")
-		check_equal(site.distribution_terminals, site.distribution.served + site.distribution.sources.size(), "inspection covers reach every end")
+		check_equal(site.distribution.access, site.production_recipes.size(), "loading lane access")
 		if row == 0:
 			check(entry.planted_m2 > 0 and entry.demand.parcel_climate == "warm" and entry.demand.production == "food_processing", "warm processing district")
 		if row == 2:
 			check(entry.homes <= 24 and high - low > 40 and count > 50, "small town, multi-elevation heavy works")
 		if row == 1:
-			check(entry.supply.kind == "nuclear" and entry.demand.nuclear_required and site.connected_terminals == count + 1, "verified nuclear supply")
-		if not site._feed.is_empty():
-			for base in site.post_bases:
-				check(absf(site.get_ground(base.x, base.z) - base.y - 0.45) < 0.01, "grounded supports")
-			for route in site._feed:
-				for i in range(1, route.size()):
-					var a := route[i-1]
-					var b := route[i]
-					var m := (a+b)*0.5
-					var h := (site.get_ground(a.x,a.y) + site.get_ground(b.x,b.y))*0.5
-					clearance = minf(clearance, h + Village.PIPE_HEIGHT - 0.14 - site.get_ground(m.x,m.y))
-			check(clearance >= Village.ROAD_HEADROOM, "pipe centreline clearance")
+			check(site.regional_grid and entry.demand.nuclear_required and count > 0, "regional nuclear-backed heating")
 		await tree.physics_frame
 		var space := site.get_world_3d().direct_space_state
 		var hero := first.origin
@@ -1599,8 +1744,7 @@ func test_integrated_districts() -> void:
 				roadside = item.place
 		check(near_dock < INF, "loading entrance available")
 		print("I10 ", entry.seed, " homes ", entry.homes, " buildings ", count, " spread ", high-low,
-			" transfers ", site.transfers.size(), " ducts ", site.distribution_terminals, " supports ", site.post_bases.size(),
-			"/", site._feed.size(), " pipe clearance ", clearance, " dock error ", dock_error, " focus ", focus, " hero ", hero)
+			" transfers ", site.transfers.size(), " dock error ", dock_error, " focus ", focus, " hero ", hero)
 		if not capture:
 			continue
 		player.leave()
@@ -1874,6 +2018,8 @@ func test_terrain_first_playable() -> void:
 		var offset := Vector3.ZERO
 		if kind == &"gantry":
 			offset.z = -2.9
+		elif kind in [&"solar_heat", &"wind_heat", &"nuclear"]:
+			offset.z = 4.8
 		elif kind in [&"process", &"array"]:
 			offset.z = -3.0
 		var place: Transform3D = centre.global_transform * equipment[kind]

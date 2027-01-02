@@ -1502,72 +1502,61 @@ TEST_CASE("settlement allocation respects category bounds and unavailable land")
 	CHECK(blocked.cells.empty());
 }
 
-TEST_CASE("farm supply requires a reachable climate-compatible heat and power source") {
-	using Pad = SettlementLayout::Pad;
+TEST_CASE("residential buffers exclude corners and keep stricter heavy-industry separation") {
 	using Plan = SettlementAllocation;
-	SettlementLayout site;
-	site.width = 33;
-	site.demand.cultivation = SettlementDemand::Insulated;
-	site.demand.productive_m2 = 15000;
-	site.demand.parcel_climate = FarmClimate::Snowy;
-	site.cells = { { 0, Plan::Power, -1 }, { 1, Plan::Farm, -1 }, { 2, Plan::Farm, -1 } };
-	site.pads = { { 0, 1, 1, Pad::Nuclear, 80, 12, 12 }, { 2, 1, 1, Pad::Polar, 80, 14, 13 } };
-	for (int id : { 0, 2 }) {
-		SettlementRoad r;
-		r.from = 1;
-		r.to = id;
-		r.length = 18.2;
-		r.samples = { { { 1, 0, 0 }, 80 }, { Vec3(1, 0.0001 * (id-1), 0).normalized(), 80 } };
-		site.service.push_back(r);
+	SettlementLayout town;
+	town.width = 33;
+	Plan plan;
+	plan.cells.resize(33*33);
+	const int centre = 16*33+16;
+	plan.cells[centre].use = Plan::Housing;
+	for (int step : {1, -1, 33, -33, 32, 34, -32, -34}) {
+		CHECK_FALSE(town.clear_site(centre+step, Plan::Factory, plan));
+		CHECK_FALSE(town.clear_site(centre+step, Plan::Power, plan));
+		CHECK(town.clear_site(centre+step, Plan::Farm, plan));
 	}
-	REQUIRE(site.verify_supply());
-	CHECK(site.supply.routes.size() == 2);
-	CHECK(site.supply.halls == 1);
-	CHECK(site.supply.longest == doctest::Approx(36.4));
-	CHECK(site.supply.heat_kw == 48);
-	CHECK(site.supply.power_kw == 27);
-	auto broken = site;
-	broken.service.pop_back();
-	CHECK_FALSE(broken.verify_supply());
-	CHECK(broken.supply.source == -1);
-	broken = site;
-	broken.service[1].samples[0].elevation += 1;
-	CHECK_FALSE(broken.verify_supply());
-	broken = site;
-	broken.service[1].length = 4001;
-	CHECK_FALSE(broken.verify_supply());
-	broken = site;
-	broken.cells.push_back({ 33, Plan::Housing, -1 });
-	CHECK_FALSE(broken.verify_supply());
-	broken = site;
-	broken.pads[0].kind = Pad::WindHeat;
-	CHECK_FALSE(broken.verify_supply());
-	broken.demand.parcel_climate = FarmClimate::Cold;
-	CHECK(broken.verify_supply());
-	CHECK(broken.supply.power_kw > site.supply.power_kw);
-	broken.pads[0].kind = Pad::SolarHeat;
-	CHECK_FALSE(broken.verify_supply());
-	broken.demand.parcel_climate = FarmClimate::Warm;
-	CHECK(broken.verify_supply());
-	broken = site;
-	for (int i = 3; i < 270; ++i) {
-		broken.pads.push_back({ i, 1, 1, Pad::Polar, 80, 14, 13 });
-		broken.cells.push_back({ i, Plan::Farm, -1 });
-		auto spur = site.service.back();
-		spur.to = i;
-		broken.service.push_back(spur);
-	}
-	CHECK_FALSE(broken.verify_supply());
+	CHECK(town.clear_site(centre+2, Plan::Factory, plan));
+	town.demand.cultivation = SettlementDemand::Insulated;
+	CHECK_FALSE(town.clear_site(centre+34, Plan::Farm, plan));
+	town.demand.factory_m2 = 175000;
+	town.demand.nuclear = true;
+	CHECK_FALSE(town.clear_site(centre+3, Plan::Power, plan));
+	CHECK_FALSE(town.clear_site(centre+3, Plan::Factory, plan));
+	CHECK(town.clear_site(centre+4, Plan::Factory, plan));
+}
+
+TEST_CASE("wide rectangular shelves retain the original ground beyond their shoulder") {
 	Terrain t;
-	SettlementCapacity map;
-	map.patches.resize(33 * 33);
-	site.pads.erase(site.pads.begin());
-	site.planted_m2 = SettlementLayout::bed_area;
-	t.supply_farms(site, map);
-	CHECK(site.planted_m2 == 0);
-	CHECK(site.pads.empty());
-	CHECK(site.supply.source < 0);
-	CHECK(site.demand.cultivation == SettlementDemand::Insulated);
+	TerrainLayer land;
+	land.shape = TerrainLayer::Shape::Level;
+	land.height = 80;
+	t.layers.push_back(land);
+	t.finish();
+	SettlementLayout town;
+	SettlementLayout::Landmark site;
+	site.centre = {1,0,0};
+	site.turn = 0.73;
+	site.half_x = 48;
+	site.half_y = 80;
+	site.level = 91;
+	site.blend = 55;
+	town.landmarks.push_back(site);
+	ResidentialCluster frame;
+	frame.centre = site.centre;
+	frame.turn = site.turn;
+	const auto built = t.with_settlements({town});
+	const auto at = [&](double x, double y) { return frame.direction({x,y},t.radius); };
+	CHECK(built->ground(at(47,79)) == doctest::Approx(91));
+	CHECK(built->ground(at(75.5,0)) == doctest::Approx(85.5));
+	CHECK(built->ground(at(105,0)) == doctest::Approx(80));
+	CHECK(built->is_kept_free(at(40,40)));
+	CHECK_FALSE(built->is_kept_free(at(120,0)));
+	town.demand.cultivation = SettlementDemand::Insulated;
+	town.demand.productive_m2 = 15000;
+	town.width = 33;
+	town.landmarks[0].kind = SettlementLayout::Landmark::PolarHall;
+	town.landmarks[0].units = 12;
+	CHECK(t.cultivated_area(town) == doctest::Approx(12 * SettlementLayout::bed_area));
 }
 
 TEST_CASE("farm balances count only occupied growing beds and never service or support land") {

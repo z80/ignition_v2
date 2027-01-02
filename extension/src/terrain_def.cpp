@@ -948,11 +948,6 @@ static void adaptive_catalogue(Dictionary &entry, const ign::SettlementLayout &l
 		pads.push_back(pad);
 	}
 	entry["platforms"] = pads;
-	PackedInt32Array feeders;
-	for (int id : layout.supply.routes) {
-		feeders.push_back(id); // Same order as walking, before residential approaches.
-	}
-	entry["utility_routes"] = feeders;
 	for (size_t k = 0; k < rows.size(); ++k) {
 		ResidentialCluster part;
 		part.centre = plaza.direction(point(layout.centres[k]), radius);
@@ -1198,19 +1193,26 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 			entry["planted_m2"] = layout.planted_m2;
 			entry["crop_shortfall_m2"] = std::max(0.0, layout.demand.productive_m2 - layout.planted_m2);
 			entry["farm_passes"] = layout.farm_passes;
-			const auto &s = layout.supply;
-			Dictionary supply;
-			supply["source"] = s.source;
-			supply["kind"] = s.kind == ign::SettlementLayout::Pad::Nuclear ? "nuclear" :
-					s.kind == ign::SettlementLayout::Pad::WindHeat ? "wind_heat" :
-					s.kind == ign::SettlementLayout::Pad::SolarHeat ? "solar_heat" : "none";
-			supply["halls"] = s.halls;
-			supply["power_kw"] = s.power_kw;
-			supply["heat_kw"] = s.heat_kw;
-			supply["capacity_kw"] = s.available_kw;
-			supply["thermal_kw"] = s.thermal_kw;
-			supply["longest_m"] = s.longest;
-			entry["supply"] = supply;
+			entry["regional_grid"] = true;
+			entry["buffered"] = layout.buffered;
+			Array landmarks;
+			for (const auto &p : layout.landmarks) {
+				Dictionary item;
+				item["kind"] = p.kind;
+				item["variant"] = p.variant;
+				item["seed"] = int64_t(p.seed);
+				item["units"] = p.units;
+				item["latitude"] = std::asin(p.centre.y) / degree;
+				item["longitude"] = std::atan2(-p.centre.z,p.centre.x) / degree;
+				item["heading"] = -p.turn / degree;
+				item["height"] = p.level;
+				item["half"] = Vector2(p.half_x,p.half_y);
+				item["blend"] = p.blend;
+				item["edit"] = p.edit;
+				item["trail"] = int(p.trail.size());
+				landmarks.push_back(item);
+			}
+			entry["landmarks"] = landmarks;
 			double grade = 0;
 			for (const auto &road : layout.service) {
 				grade = std::max(grade, road.peak_grade);
