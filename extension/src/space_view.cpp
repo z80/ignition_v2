@@ -493,6 +493,25 @@ void IgnSpaceView::refresh() {
 	}
 	if (vessel.is_valid()) {
 		const ign::Prediction &path = vessel->get_prediction();
+		// Before ignition the two predictions coincide. Draw that arc only once.
+		const double ignition = vessel->first_ignition();
+		for (const ign::Leg &leg : vessel->get_coast().legs) {
+			std::vector<LinePoint> coast;
+			const Color muted(0.40f, 0.56f, 0.68f);
+			for (const ign::PathPoint &p : leg.points) {
+				ign::Vec3 place;
+				if (p.time < clock.time() - 1.0 || !leg_place(leg, p.r, p.time, place)) {
+					add_line(coast, muted);
+					coast.clear();
+					continue;
+				}
+				if (p.time < ignition) {
+					coast.clear(); // Retain just the sample before the fork.
+				}
+				coast.push_back({ to_godot(place * unit), 0.25f });
+			}
+			add_line(coast, muted);
+		}
 		const bool simple = path.legs.size() < 2 && path.at_burns.empty();
 		if (simple) {
 			add_line(vessel_line(vessel->core().flight), vessel_color);

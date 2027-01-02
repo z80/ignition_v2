@@ -8,8 +8,8 @@ extends PanelContainer
 
 const CHART := Vector2(430.0, 300.0)
 const SKY := Vector2(340.0, 340.0)
-const WIDE := 150 ## Points of the chart.
-const HIGH := 84
+const WIDE := MissionRoutes.WIDTH ## Points of the chart.
+const HIGH := MissionRoutes.HEIGHT
 const DAY := 86400.0
 const EARTH := Color(0.40, 0.72, 1.0)
 const MARS := Color(1.0, 0.52, 0.32)
@@ -19,6 +19,14 @@ var build: BuildScreen ## Only in the hangar.
 var world: IgnWorldView ## The same.
 
 var _to := &"rust"
+var _origin := &"home"
+var _observer := false
+var _preview := IgnVessel.new()
+var _mode := OptionButton.new()
+var _context: Label
+var _feedback: Label
+var _failure := ""
+var _craft: Vessel
 var _chart := {} ## See IgnVessel.get_transfer_chart().
 var _best := {} ## See IgnVessel.get_transfer().
 var _chosen := {}
@@ -44,7 +52,16 @@ func _ready() -> void:
 	var all := VBoxContainer.new()
 	all.add_theme_constant_override("separation", 8)
 	add_child(all)
-	_title = MenuLook.label(all, "", 22)
+	var head := HBoxContainer.new()
+	all.add_child(head)
+	_title = MenuLook.label(head, "", 22)
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for option in MissionRoutes.LABELS:
+		_mode.add_item(option)
+	_mode.focus_mode = Control.FOCUS_NONE
+	_mode.item_selected.connect(_recommend)
+	head.add_child(_mode)
+	_context = MenuLook.label(all, "", 15, MenuLook.DIM)
 	var both := HBoxContainer.new()
 	both.add_theme_constant_override("separation", 22)
 	all.add_child(both)
@@ -58,6 +75,8 @@ func _ready() -> void:
 	_map.gui_input.connect(_on_chart_input)
 	left.add_child(_map)
 	_facts = MenuLook.label(left, "", 15)
+	_facts.custom_minimum_size.x = CHART.x + 46.0
+	_facts.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 	var right := VBoxContainer.new()
 	both.add_child(right)
@@ -78,54 +97,95 @@ func _ready() -> void:
 	_slider.drag_started.connect(func() -> void: _plays = false)
 	line.add_child(_slider)
 
+	_feedback = MenuLook.label(all, "", 15, MenuLook.ORANGE)
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 10)
 	all.add_child(buttons)
-	_go = MenuLook.button(buttons, "Fly this one", _on_go)
-	MenuLook.button(buttons, "Show the best one", func() -> void: _choose(_best))
-	MenuLook.button(buttons, "Close", hide)
+	_go = MenuLook.button(buttons, "Accept plan", _on_go)
+	MenuLook.button(buttons, "Cancel", hide)
 	for button: Node in [_go, _play] + buttons.get_children():
 		(button as Control).focus_mode = Control.FOCUS_NONE # Space is for the next stage.
 	_slider.focus_mode = Control.FOCUS_NONE
 
 
-## `to`: another planet. Returns false if no way leads there from here.
+## Inspection is side-effect free. A stale panel cannot commit to a different ship.
 func open(to: StringName) -> bool:
-	var from := _get_from()
-	if from == to or from == &"":
-		return false
+	_failure = ""
+	_observer = not build and (not pilot or not pilot.active or not is_instance_valid(pilot.vessel))
+	_craft = null if build or _observer else pilot.vessel
+	_origin = _get_from()
+	if _origin == to or to not in [&"home", &"rust"]:
+		to = &"home" if _origin == &"rust" else &"rust"
 	_to = to
 	var core := _get_core()
-	var space := _get_world()
-	var first := _now() + FlightGuide.LEAD * 1.1
-	var height := _get_height()
-	_best = core.find_transfer(space, from, to, height, first)
-	if not _best.get("found", false):
+	var first := _now() + (600.0 if _origin == &"sun" else 1800.0)
+	_chart = MissionRoutes.chart(core, world, _origin, to, first)
+	if _chart.is_empty():
 		return false
-	_chart = core.get_transfer_chart(space, from, to, height, first, 0.0, WIDE, HIGH)
+	_best = MissionRoutes.recommend(core, world, _origin, to, _chart, MissionRoutes.Choice.CHEAPEST, INF)
+	if _best.is_empty():
+		return false
 	_make_picture()
-	var before := PackedFloat64Array([pilot.guide.departs, pilot.guide.arrives]) if build == null else build.desk.design.wish
-	var has_plan := before.size() == 2 and before[0] > first and before[1] > before[0]
-	_choose(core.get_transfer(space, from, to, height, before[0], before[1]) if has_plan else _best)
-	_title.text = "From %s to %s" % [_name_of(from), _name_of(to)]
-	_go.text = "Take this date" if build else "Fly this one"
+	var dates := PackedFloat64Array()
+	if build:
+		dates = build.desk.design.wish
+	elif _craft and _craft.destination == to:
+		dates = _craft.wish
+	_chosen = {}
+	if dates.size() == 2 and dates[0] >= first and dates[1] > dates[0]:
+		_mode.select(MissionRoutes.Choice.CUSTOM)
+		_choose(core.get_transfer(world, _origin, to, _get_height(), dates[0], dates[1]))
+	if _chosen.is_empty():
+		_recommend(MissionRoutes.Choice.FIRST)
+	_title.text = "Mission planner  ·  %s → %s" % ["Current flight" if _origin == &"sun" else _name_of(_origin), _name_of(to)]
+	_go.visible = not _observer
 	_plays = true
+	_describe()
 	show()
 	return true
 
 
-## In the hangar, for the rocket on the desk.
+func _budget() -> float:
+	if _observer:
+		return INF
+	if build:
+		return maxf(build.facts.speed_change - VesselDesign.ORBIT, 0.0)
+	return MissionRoutes.available(_craft.core)
+
+
+func _recommend(mode: int) -> void:
+	_mode.select(mode)
+	_failure = ""
+	if mode == MissionRoutes.Choice.CUSTOM:
+		return
+	# If N has solved the departure already, do not replace it with a cheaper
+	# two-body approximation that may fail the actual split-burn check.
+	if mode == MissionRoutes.Choice.FIRST and _craft and _craft.destination == _to:
+		var schedule := _craft.itinerary
+		if schedule.get("from", "") == String(_origin) and not schedule.get("explicit", false) and not schedule.has("stale") and schedule.get("departure", 0.0) > _now():
+			var live := _get_core().get_transfer(world, _origin, _to, _get_height(), schedule.departure, schedule.arrival)
+			if live.get("found", false):
+				_choose(live)
+				return
+	var route := MissionRoutes.recommend(_get_core(), world, _origin, _to, _chart, mode, _budget())
+	if route.is_empty():
+		route = MissionRoutes.recommend(_get_core(), world, _origin, _to, _chart, mode, INF)
+	_choose(route if not route.is_empty() else _best)
+
+
 func open_for(screen: BuildScreen) -> bool:
 	build = screen
-	return open(screen.desk.design.destination)
+	return open(&"rust")
 
 
 func _get_core() -> IgnVessel:
-	return build.facts.core if build else pilot.vessel.core
+	if _observer:
+		return _preview
+	return build.facts.core if build else _craft.core
 
 
 func _get_world() -> IgnWorldView:
-	return world if build else pilot.vessel.world
+	return world
 
 
 func _name_of(id: StringName) -> String:
@@ -139,20 +199,17 @@ func _name_of(id: StringName) -> String:
 func _get_from() -> StringName:
 	if build:
 		return &"home"
-	var here := StringName(pilot.vessel.instruments.get("body", "home"))
-	for def in pilot.vessel.world.system.bodies:
-		if def.id == here and def.parent_id != &"sun" and def.parent_id != &"":
+	var here := world.get_reference() if _observer else StringName(_craft.instruments.get("body", "home"))
+	if here == &"sun":
+		return &"home" if _observer else &"sun"
+	for def in world.system.bodies:
+		if def.id == here and def.parent_id != &"sun":
 			return def.parent_id
-	return here if here != &"sun" else &""
+	return here
 
 
 func _get_height() -> float:
-	if _to == &"home":
-		return 0.0
-	for def in _get_world().system.bodies:
-		if def.id == _to:
-			return FlightGuide.get_height_above(def)
-	return 0.0
+	return MissionRoutes.height(world, _to)
 
 
 func _now() -> float:
@@ -190,6 +247,7 @@ func _color_of(cost: float) -> Color:
 
 func _choose(transfer: Dictionary) -> void:
 	if transfer.get("found", false):
+		_failure = ""
 		_chosen = transfer
 		_map.queue_redraw()
 
@@ -208,21 +266,31 @@ func _on_chart_input(event: InputEvent) -> void:
 	var y := clampf(1.0 - event.position.y / CHART.y, 0.0, 1.0)
 	var departs: float = lerpf(_chart["first"], _chart["last"], x)
 	var lasts: float = lerpf(_chart["shortest"], _chart["longest"], y)
-	_choose(_get_core().get_transfer(_get_world(), _get_from(), _to, _get_height(), departs, departs + lasts))
+	_mode.select(MissionRoutes.Choice.CUSTOM)
+	_choose(_get_core().get_transfer(world, _origin, _to, _get_height(), departs, departs + lasts))
 	_map.accept_event()
 
 
 func _on_go() -> void:
+	if _observer or _go.disabled or _chosen.is_empty():
+		return
 	if build:
-		build.desk.design.wish = PackedFloat64Array([_chosen["departs"], _chosen["arrives"]])
+		build.desk.design.destination = _to
+		build.desk.design.wish = PackedFloat64Array([_chosen.departs, _chosen.arrives])
 		build.desk.crew_changed.emit()
-		build.say("The date goes along with the rocket: G or N uses it in orbit.")
+		build.say("Plan accepted. Use N or G in orbit.")
 		hide()
 		return
-	var problem := pilot.guide.fly_to_planet(pilot.vessel, _to, _chosen["departs"], _chosen["arrives"])
-	pilot.message = problem if problem != "" else "The date is set. %s flies it, %s makes the time pass." % [Actions.label(&"autopilot"), Actions.label(&"time_faster")]
-	pilot._message_left = 6.0
-	if problem == "":
+	if not is_instance_valid(_craft) or pilot.vessel != _craft or _get_from() != _origin:
+		hide()
+		return
+	_failure = MissionRoutes.validate(_craft, _to, _chosen)
+	if _failure.is_empty():
+		_failure = pilot.guide.fly_to_planet(_craft, _to, _chosen.departs, _chosen.arrives, _chosen)
+	if _failure.is_empty():
+		pilot.cancel_event()
+		pilot.message = "Plan accepted · " + _name_of(_to)
+		pilot._message_left = 5.0
 		hide()
 
 
@@ -233,11 +301,10 @@ func _process(delta: float) -> void:
 	if build:
 		position = Vector2((build.size.x - size.x) * 0.5, maxf((build.size.y - size.y) * 0.45, 10.0)) # The screen around it is scaled already.
 	else:
-		var vessel := pilot.vessel
-		if vessel == null or not is_instance_valid(vessel) or vessel.instruments.is_empty():
+		if not _observer and (not is_instance_valid(_craft) or pilot.vessel != _craft or _get_from() != _origin):
 			hide()
 			return
-		var factor := MenuLook.get_scale(get_viewport())
+		var factor := minf(MenuLook.get_scale(get_viewport()), minf((get_viewport_rect().size.x - 20.0) / size.x, (get_viewport_rect().size.y - 20.0) / size.y))
 		scale = Vector2.ONE * factor
 		position = Vector2((get_viewport().get_visible_rect().size.x - size.x * factor) * 0.5, maxf((get_viewport().get_visible_rect().size.y - size.y * factor) * 0.45, 10.0))
 	if _plays:
@@ -252,45 +319,50 @@ func _describe() -> void:
 	var wait: float = _chosen["departs"] - _now()
 	var whole := lasts / DAY
 	_day.text = "Day %d of %d, seen from above" % [roundi(_slider.value * whole), roundi(whole)]
-	if build:
-		_describe_plan(wait, whole)
-		return
-	var vessel := pilot.vessel
-	var has := 0.0
-	for stage: Dictionary in vessel.core.get_stages():
-		has += stage["speed_change"]
-	var needs: float = _chosen["leave"] + _chosen["stay"]
-	var lines := [
-		"Leaves in %d days, flies for %d days" % [roundi(wait / DAY), roundi(whole)],
-		"To leave: %d m/s.  %s" % [roundi(_chosen["leave"]), "To stay there: %d m/s" % roundi(_chosen["stay"]) if _chosen["stay"] > 0.0 else "The air of Earth does the braking"],
-		"This ship has %d m/s%s" % [roundi(has), "" if has > needs * 1.05 else ": too little"],
-	]
-	for who: String in vessel.get_people() if vessel.fleet and vessel.fleet.agency else []:
-		var dose := vessel.fleet.agency.forecast(who, vessel, lasts)
-		lines.append("Radiation on arrival, %s: %d %%%s" % [who, roundi(dose * 100.0), "" if dose < 1.0 else ". Too much outside of crew quarters"])
+	var needs := float(_chosen.leave) + float(_chosen.stay)
+	var budget := _budget()
+	var keep := MissionRoutes.reserve(_to)
+	var lines := PackedStringArray([
+		"Wait %.2f d   ·   flight %.2f d   ·   arrive day %.2f" % [maxf(wait / DAY, 0.0), whole, _chosen.arrives / DAY],
+		"To leave %.0f m/s   ·   capture %.0f m/s   ·   total %.0f m/s" % [_chosen.leave, _chosen.stay, needs]])
+	_context.text = "Estimates from parking orbit · blue costs less · click the chart for a custom date"
+	if _observer:
+		_context.text = "Preview only · no ship selected · estimates from parking orbit"
+	elif build:
+		var design := build.desk.design
+		for who in design.get_people():
+			var dose := Agency.expect(design.parts[design.find_person(who)].get_info().is_sheltered, whole)
+			lines.append("Radiation · %s: %d%%" % [who, roundi(dose * 100)])
+	else:
+		var leg := FlightGuide.encounter(_craft.path, _to)
+		var approach := "no encounter"
+		if not leg.is_empty():
+			var closest := FlightHud.length(leg.lowest) if leg.lowest > 0 else "impact"
+			approach = "entry in %s · low %s" % [FlightHud.time(maxf(leg.begins - _now(), 0)), closest]
+		_context.text = "Reference: %s   ·   target: %s   ·   %s" % [_name_of(_craft.instruments.body), _name_of(_craft.destination) if _craft.destination != &"" else "none", approach]
+		for who in _craft.get_people() if _craft.fleet and _craft.fleet.agency else []:
+			var dose := _craft.fleet.agency.forecast(who, _craft, lasts + (wait if _origin == &"sun" else 0.0))
+			lines.append("Radiation · %s: %d%%%s" % [who, roundi(dose * 100), " · unsafe" if dose >= 1.0 else ""])
+	if not _observer:
+		lines.insert(2, "Available %.0f m/s · remaining %.0f m/s · reserve %.0f m/s" % [budget, budget - needs, keep + needs * MissionRoutes.MARGIN])
 	_facts.text = "\n".join(lines)
-	var in_orbit: bool = vessel.state == Vessel.State.FLYING and vessel.instruments["body"] == String(_get_from()) and vessel.instruments["periapsis"] > vessel._top_of_air() - 500.0 and is_finite(vessel.instruments["apoapsis"])
-	_go.disabled = not in_orbit or wait < FlightGuide.LEAD
-	_go.tooltip_text = "" if in_orbit else "First reach an orbit."
-
-
-## In the hangar: can this rocket do it, and those who sit in it?
-func _describe_plan(wait: float, whole: float) -> void:
-	var design := build.desk.design
-	var left := build.facts.speed_change - VesselDesign.ORBIT
-	var needs: float = _chosen["leave"] + _chosen["stay"]
-	var home := VesselDesign.MARS - VesselDesign.ORBIT - (float(_best["leave"]) + float(_best["stay"]))
-	var lines := [
-		"Leaves in %d days, flies for %d days" % [roundi(wait / DAY), roundi(whole)],
-		"To leave: %d m/s.  To stay there: %d m/s.  Home again: about %d m/s" % [roundi(_chosen["leave"]), roundi(_chosen["stay"]), roundi(home)],
-		"All that takes %d m/s. In orbit this rocket has %d left%s" % [roundi(needs + home), roundi(maxf(left, 0.0)), "" if left > needs + home else ": too little"],
-	]
-	for who in design.get_people():
-		var dose := Agency.expect(design.parts[design.find_person(who)].get_info().is_sheltered, whole)
-		lines.append("Radiation on arrival, %s: %d %%%s" % [who, roundi(dose * 100.0), "" if dose < 1.0 else ". Too much outside of crew quarters"])
-	_facts.text = "\n".join(lines)
-	_go.disabled = wait < FlightGuide.LEAD * 1.1
-	_go.tooltip_text = "The autopilot leaves on this day"
+	var reason := ""
+	if not MissionRoutes.affordable(needs, budget, keep):
+		reason = "Unaffordable · not enough Δv for arrival and reserve."
+	elif wait < MissionRoutes.PREPARE:
+		reason = "Date expired · choose a later departure."
+	elif _craft and (_craft.state != Vessel.State.FLYING or _craft.instruments.body != _origin or (_origin != &"sun" and (not is_finite(_craft.instruments.apoapsis) or _craft.instruments.periapsis < _craft._top_of_air() - 500.0))):
+		reason = "Preview only · reach parking orbit first."
+	elif _craft and _craft.core.is_burning():
+		reason = "Finish the current burn first."
+	_go.disabled = not reason.is_empty()
+	_feedback.text = _failure if not _failure.is_empty() else reason
+	if _feedback.text.is_empty():
+		_feedback.text = "Estimates · orange cross: selected route · white circle: lowest Δv"
+		if _mode.selected == MissionRoutes.Choice.BALANCED:
+			_feedback.text = "Balanced · Δv plus 0.5 m/s per day of wait and flight"
+			if _to == &"home" and _origin != &"sun":
+				_feedback.text += " · fast Earth entries cost extra"
 
 
 # --- Pictures
@@ -352,7 +424,7 @@ func _draw_sky() -> void:
 	# Pale: where it will arrive, and where it began.
 	_sky.draw_arc(to[-1], 8.0, 0.0, TAU, 24, Color(to_color, 0.7), 1.5, true)
 	_sky.draw_arc(from[0], 7.0, 0.0, TAU, 24, Color(from_color, 0.7), 1.5, true)
-	for one: Array in [[from, from_color, "Earth" if is_out else "Mars", 6.0], [to, to_color, "Mars" if is_out else "Earth", 5.0]]:
+	for one: Array in [[from, from_color, "Coast" if _origin == &"sun" else _name_of(_origin), 6.0], [to, to_color, _name_of(_to), 5.0]]:
 		var points: PackedVector2Array = one[0]
 		var place := points[low].lerp(points[low + 1], part)
 		_sky.draw_circle(place, one[3], one[1])

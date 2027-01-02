@@ -81,6 +81,9 @@ struct Transfer {
 // `low_from`, `low_to`: radius of a round orbit at each end. `low_to` 0: straight into the air.
 // `normal`: of the orbit from which it leaves; without it, the plane is as it should be.
 Transfer transfer_at(const System &system, int from, int to, double departs, double arrives, double low_from, double low_to, const Vec3 &normal = {});
+// From an already escaping ship in the common stellar frame, not the launch planet.
+Transfer intercept_at(const System &system, const Flight &flight, int target, double departs, double arrives, double low_to);
+Plan plan_intercept(const System &system, const Flight &flight, int target, double lowest, double departs, double arrives, const Pace &pace);
 double usual_transfer(const System &system, int from, int to); // Duration of the cheapest way, s.
 // How often good moments come back, s.
 double transfer_rhythm(const System &system, int from, int to);

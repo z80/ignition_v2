@@ -32,6 +32,7 @@ var _hurried := false
 var _was_flying := false
 var _message_left := 0.0
 var _last_aim := Aim.RING
+var warp_event := {}
 var _has_stopped := false ## The clock has slowed down for what comes next, and may run again.
 
 
@@ -58,6 +59,7 @@ func take(new_vessel: Vessel) -> void:
 
 ## The vessel goes on without the player, with everything switched as it is now.
 func let_go() -> void:
+	cancel_event()
 	active = false
 	if vessel == null:
 		return
@@ -210,6 +212,7 @@ func _process(delta: float) -> void:
 		core.throttle = clampf(core.throttle + change * delta * 0.7, 0.0, 1.0)
 	_steer()
 	vessel.next_event = _get_next_event()
+	_update_event()
 
 
 ## When the clock slows down, s from now. Without the autopilot only once: whoever makes the time pass again
@@ -240,11 +243,7 @@ func _forget_missed_burn() -> void:
 		return
 	if core.get_time() < vessel.plan[0] + 45.0 + 0.5 * core.get_burn_time(core.get_burn_left(vessel.world).length()):
 		return
-	if guide.goal in [FlightGuide.Goal.TRAVEL, FlightGuide.Goal.GO_HOME, FlightGuide.Goal.MEET]:
-		vessel.set_plan(PackedFloat64Array())
-		guide.set_goal(FlightGuide.Goal.STAY)
-	else:
-		vessel.remove_burn(0)
+	discard_burn(0)
 	message = "The burn was not made, so it is off the plan. %s plans again." % Actions.label(&"next_step")
 	_message_left = 6.0
 
@@ -437,6 +436,137 @@ func _fly_by_itself(delta: float) -> void:
 	_hurried = guide.may_hurry
 
 
+## Celestial navigation never owns the docking ports or a surface flag.
+func set_destination(body: StringName) -> void:
+	if vessel.destination == body:
+		return
+	cancel_event()
+	vessel.destination = body
+	vessel.wish.clear()
+	vessel.itinerary = {"selected": true} if body != &"" else {}
+	if guide.goal in [FlightGuide.Goal.TRAVEL, FlightGuide.Goal.GO_HOME]:
+		if not vessel.core.is_burning() and vessel.burn_purpose != "Manual":
+			vessel.set_plan(PackedFloat64Array())
+		guide.set_goal(FlightGuide.Goal.STAY)
+	guide.visited = false
+	guide.target = body
+	message = "Destination: " + FlightGuide.call_body(vessel, body) if body != &"" else "Destination cleared."
+	_message_left = 4.0
+
+
+func discard_burn(index: int) -> void:
+	if index < 0 or index >= vessel.get_burn_count() or vessel.core.is_burning():
+		return
+	cancel_event()
+	if vessel.burn_purpose == "Departure" and vessel.itinerary.get("explicit", false):
+		vessel.itinerary.stale = "Departure interrupted. Choose a replacement in Mission planner."
+	# Subsequent nodes were computed from a state we will no longer reach.
+	vessel.set_plan(vessel.plan.slice(0, index * 4), vessel.burn_purpose)
+	guide.set_goal(FlightGuide.Goal.STAY)
+
+
+## Event ids are independent of list order. A change of epoch or reference invalidates a warp.
+func events() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if not active or vessel == null or vessel.state != Vessel.State.FLYING:
+		return result
+	var now := vessel.core.get_time()
+	var spent := 0.0
+	var elapsed := 0.0
+	for index in vessel.get_burn_count():
+		var k := index * 4
+		var speed := Vector3(vessel.plan[k + 1], vessel.plan[k + 2], vessel.plan[k + 3]).length()
+		if index == 0 and vessel.core.is_burning():
+			speed = vessel.core.get_burn_left(vessel.world).length()
+		spent += speed
+		var total := vessel.core.get_burn_time(spent)
+		var duration := total - elapsed
+		elapsed = total
+		var purpose := vessel.burn_purpose
+		if guide.goal == FlightGuide.Goal.MEET:
+			purpose = "Rendezvous"
+		var start := vessel.plan[k] - duration * 0.5
+		result.append({"id": "burn:%d" % index, "index": index, "at": start, "lead": 45.0,
+			"label": "%d · %s" % [index + 1, purpose], "duration": duration, "speed": speed})
+	if guide.departs > now:
+		result.append({"id": "departure", "at": guide.departs, "lead": 90.0, "label": "Departure window"})
+	if guide.review_at > now:
+		result.append({"id": "review", "at": guide.review_at, "lead": 60.0, "label": "Course review"})
+	var i := vessel.instruments
+	for name_ in ["periapsis", "apoapsis"]:
+		var wait: float = i["time_to_" + name_]
+		if is_finite(wait) and wait > 0.0:
+			result.append({"id": name_, "at": now + wait, "lead": 45.0, "label": "Current " + name_})
+	for index in range(1, vessel.path.size()):
+		var leg: Dictionary = vessel.path[index]
+		var title := FlightGuide.call_body(vessel, leg.body)
+		if leg.begins > now:
+			result.append({"id": "entry:%s:%d" % [leg.body, index], "at": leg.begins, "lead": FlightGuide.ENTRY_LEAD, "label": "Enter " + title})
+		if leg.lowest_time > now:
+			result.append({"id": "close:%s:%d" % [leg.body, index], "at": leg.lowest_time, "lead": 120.0, "label": "Closest · " + title})
+	return result
+
+
+func warp_to(event: Dictionary) -> void:
+	if not active or autopilot or vessel.state != Vessel.State.FLYING or vessel.core.throttle > 0.0 or vessel.core.is_burning():
+		message = "For event warp, switch off AP and cut thrust first."
+		_message_left = 4.0
+		return
+	if event.at - event.lead <= vessel.core.get_time():
+		message = "Already inside the preparation interval."
+		_message_left = 4.0
+		return
+	warp_event = event.duplicate()
+	warp_event.body = vessel.instruments.body
+	warp_event.plan = vessel.plan.duplicate()
+	vessel.change_warp(Vessel.WARPS.size())
+	_update_event()
+
+
+func cancel_event(reason := "") -> void:
+	if warp_event.is_empty():
+		return
+	warp_event = {}
+	if is_instance_valid(vessel):
+		vessel.stop_warp()
+	if reason != "":
+		message = reason
+		_message_left = 4.0
+
+
+func _update_event() -> void:
+	if warp_event.is_empty():
+		return
+	if vessel.warp_index == 0 or autopilot or vessel.core.throttle > 0.0 or vessel.most_warp <= 1.0:
+		cancel_event("Event warp interrupted.")
+		return
+	var now := vessel.core.get_time()
+	if vessel.plan != warp_event.plan or vessel.instruments.body != warp_event.body:
+		cancel_event("Flight plan or reference changed. Check the next event.")
+		return
+	for event in events():
+		if event.id != warp_event.id:
+			continue
+		var remaining: float = warp_event.at - now
+		if absf(event.at - warp_event.at) > maxf(5.0, remaining * 0.02):
+			break
+		var left := minf(event.at, warp_event.at) - float(event.lead) - now
+		if left <= 8.0:
+			cancel_event("Prepare for " + event.label + ".")
+		else:
+			vessel.next_event = minf(vessel.next_event, left)
+		return
+	cancel_event("That event has changed or disappeared.")
+
+
+func plan_next() -> void:
+	if not active or not is_instance_valid(vessel):
+		return
+	var problem := guide.next_step(vessel, false)
+	message = problem
+	_message_left = 6.0
+
+
 func _go_on() -> void:
 	var problem := guide.next_step(vessel)
 	message = problem
@@ -496,7 +626,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed(&"autopilot"):
 		toggle_autopilot()
 	elif event.is_action_pressed(&"next_step"):
-		_go_on() # Only plans. It does not touch the switches.
+		plan_next() # The same command as the map button.
 	elif event.is_action_pressed(&"legs"):
 		if vessel.jet_cockpit and vessel.aircraft:
 			if not vessel.toggle_wheels():
@@ -507,4 +637,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed(&"time_faster"):
 		vessel.change_warp(1)
 	elif event.is_action_pressed(&"time_slower"):
-		vessel.change_warp(-1)
+		if not warp_event.is_empty():
+			cancel_event("Event warp cancelled.")
+		else:
+			vessel.change_warp(-1)

@@ -204,8 +204,7 @@ thick walls if there are any; all other places stay empty until you fill them. W
 
 ![Places, bars, somebody else, and two halves](images/people.jpg)
 
-**Plan the flight ...** opens the planner for Mars: when to leave, how much speed that takes, and how much radiation everybody gets. The date goes
-along with the rocket.
+**Mission planner** compares departure dates, flight times, Δv and radiation exposure for the people on board. **Accept plan** sends the dates and destination along with the rocket. The hangar assumes a parking orbit. Check the route again after launch, especially after docking a lander.
 
 Stages are arranged automatically; the small arrows change the order. *Balance* shows the centre of mass
 (yellow) and where the air pushes (blue): the blue ball belongs below the yellow one.
@@ -242,7 +241,7 @@ The orange sentence at the top always says what comes next.
 | T | **ATT**: holds the attitude, or lets the vessel turn freely. [How ATT works on aircraft](#progressive-flight-controls) |
 | 1, 2, 3 | **AIM**: turns the nose along the flight, against it (for braking), or to the orange ring of the guide |
 | G | **AP**: rocket autopilot steers, throttles and drops stages |
-| N | Plans the next step: to the Moon, landing, home |
+| N | **Plan next manoeuvre**: honour the accepted dates or find the nearest feasible departure. Does not fly the ship. |
 | J | Arm or disarm fitted afterburners; active at 85% throttle and above |
 | L | Landing legs or jet cockpit wheels |
 | M | Map: path, launch pad and where you will land. Drag to turn, wheel to zoom, double click to bring something to the middle |
@@ -417,20 +416,23 @@ It takes two launches: *Stork* carries the crew and stays in orbit, *Robin* is t
 3. Press **U** and steer *Stork*. **G** does the rest: waits for the date, flies to Mars, fills the tank of *Robin*, and lands with it.
    Get out and walk. Back on board, **G** flies up to *Stork* and home.
 
-The whole trip takes about 250 days, and less than a quarter of an hour with fast time.
+**Flying by hand?** In Earth orbit, open **M**, choose Mars and click **Set as target**. **Focus** only moves the map. Selecting a ship for docking or a waypoint on the ground does not erase Mars. **N** and **Plan next manoeuvre** do the same thing: keep an accepted route or look for the first departure that leaves enough for arrival and reserve. Neither turns on autopilot, changes your aim or starts the clock. Use **G** only if you want the autopilot to fly.
 
-**The date** decides what it costs. On the map (M), *To Mars ...* opens the planner:
+**Compare dates** in **M → Mission planner**. On foot you can look without assigning a ship. In flight, check the reference body, target, approach, remaining Δv and crew exposure before committing.
 
-![The planner](images/planner.jpg)
+![Earth to Mars with Balanced selected](images/planner.jpg)
 
-Left: across is the day of departure, upwards the length of the flight. Blue is cheap; the white ring is the best one. Click another
-one to choose it. Right: the same flight seen from above; pull the slider to see where Earth, Mars and the ship are on each day.
+Across is the departure date; upwards is time in transit. Blue costs less. The white circle marks the lowest estimated Δv; the orange cross is your selection. Choose **Earliest departure** to leave soon, **Earliest arrival** to arrive soon, or **Shortest flight** to spend less time in transit even if you wait longer. **Lowest Δv** saves fuel. **Balanced** trades time for fuel. Click a point for **Custom** and move the slider to preview the trip. **Cancel** leaves the plan alone. **Accept plan** replaces it. The dates are not silently moved if you miss the window: choose a replacement.
+
+**Stopping early:** press **X** to cut thrust. You can still resume the burn. To accept the shorter burn instead, choose **End burn** on its map row. Check the new path before the next push.
+
+**After escape**, the reference changes to the Sun, but Mars remains your destination. Check the encounter and the next course review. A small correction can still make a large difference after weeks of flight. If you miss one, press **N** again. If the encounter itself is lost, try a new intercept from the current solar orbit or compare different dates in the planner. At Mars, check the capture burn and make sure the lowest point of the resulting orbit clears the atmosphere.
 
 ### From Mars orbit to Phobos or Deimos
 
 Start in a bound orbit above the atmosphere with a fuelled lander, its legs and an engine ready. The tested starting point was Robin alone in a 52 km circular equatorial Mars orbit. This is a local excursion, not an automatic detour during the Stork mission.
 
-1. Press **M**. Under **Plan for me**, select **To Phobos** or **To Deimos**. Check the incoming path, then close the map. Press **G** if the autopilot is off. It slows time before the encounter.
+1. Press **M**. Under **Local orbit**, select **To Phobos** or **To Deimos**. Check the incoming path, then close the map. Press **G** if the autopilot is off. It slows time before the encounter.
 2. **Phobos** uses direct powered descent. Be ready to brake as soon as the reference changes. **Deimos** uses a parking orbit first. If the guide is waiting there, **N** starts descent. **Back to Mars** plans an orbital departure instead.
 3. The arrival height on the map is measured above a reference sphere. On descent follow the terrain clearance, not that altitude. The guide searches locally for a landing spot; selecting a surface flag is not a precision landing command.
 4. Once at rest, **F** gets out. **K** marks or selects a place without replacing the ship you are targeting. A normal hop takes about 4–6 seconds. **Shift + Space** gives the old long jump (use Run mode with toggle controls). If equipped with a jetpack, hold Space for thrust and release to brake into a slow descent. Ordinary crews still have no jetpack.
@@ -487,8 +489,14 @@ them from all others.
 On the map (M), click the path to add a burn. Pull its arrows: green forward and backward, purple
 sideways, blue outward and inward. The farther you pull, the faster it changes. Drag the burn itself
 to another moment, or type numbers. Buttons plan the way to the Moon, home, or a round orbit. A click chooses a planet, a moon or a
-ship and shows what can be done with it. **A double click, or *Centre here*, brings it to the middle.** Tab goes between your ship and the planet around
+ship and shows what can be done with it. **A double click, or *Focus*, brings it to the middle.** Tab goes between your ship and the planet around
 which it flies. Around a ship, up is away from the ground, so that you see your path from the side; at the launch the map begins like that.
+
+The grey line is the path if you coast; the coloured line assumes the remaining burns go as planned. Before the first burn there is only one shared line. Choose a numbered burn in the list to centre it and open its arrows, even when the markers overlap. Each row shows time to ignition, Δv and duration. Removing or missing a burn removes steps that depend on it, not your destination.
+
+![Second burn selected, with its six handles and the unpowered orbit](images/mission_burns.jpg)
+
+**Warp** beside an event coasts to preparation time, with AP off and thrust cut. Estimates are not burns. On a long wait, the departure window is an estimate until the guide calculates the individual pushes. Check the list again when it changes. **Cancel warp** or **Comma** stops event warp immediately. Other crews’ warnings still take priority. Event warp never lights the engines.
 
 ![The map during a launch](images/map_launch.jpg)
 

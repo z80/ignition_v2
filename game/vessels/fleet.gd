@@ -261,8 +261,9 @@ func _say(vessel: Vessel, danger: Dictionary, now: float) -> String:
 func _miss_burns(vessel: Vessel, now: float) -> void:
 	if vessel.is_followed or vessel.own_pilot and vessel.own_pilot.autopilot:
 		return
-	while vessel.get_burn_count() > 0 and vessel.plan[0] < now - 30.0:
-		vessel.remove_burn(0)
+	if not vessel.core.is_burning() and vessel.get_burn_count() > 0 and vessel.plan[0] < now - 30.0:
+		# Later nodes assumed this burn had happened, just as on a followed vessel.
+		vessel.get_pilot().discard_burn(0)
 		news.emit("%s has missed its burn: the autopilot is off." % vessel.vessel_name)
 
 

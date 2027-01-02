@@ -178,9 +178,12 @@ public:
 	void predict(IgnWorldView *world, const godot::PackedFloat64Array &burns);
 	bool has_path() const { return !path.legs.empty(); }
 	const ign::Prediction &get_prediction() const { return path; }
+	const ign::Prediction &get_coast() const { return unpowered; }
+	double first_ignition() const { return planned.empty() ? HUGE_VAL : planned.front().time - 0.5 * planned.front().lasts; }
 	// One Dictionary for each body on the way: "body", "begins" and "ends" (s), "lowest", "lowest_time",
 	// "highest" (heights in m, -1 if there is none), "hits".
 	godot::Array get_legs(IgnWorldView *world) const;
+	godot::Array get_coast_legs(IgnWorldView *world) const;
 	// Ready-made burns: four numbers, or nothing if there is no way. Heights above the surface, m.
 	godot::PackedFloat64Array plan_round(IgnWorldView *world, bool at_highest) const;
 	godot::PackedFloat64Array plan_to_moon(IgnWorldView *world, const godot::StringName &body, double height, double hours) const;
@@ -242,7 +245,7 @@ private:
 	ign::Vec3 rest_place; // On the ground: in the axes that turn with the body.
 	ign::Quat rest_turn;
 	double hot = 0.0; // Seconds in air that is hot enough to destroy it.
-	ign::Prediction path;
+	ign::Prediction path, unpowered;
 	std::vector<ign::Burn> planned;
 	bool burning = false;
 	ign::Vec3 burn_total, pushed_before;

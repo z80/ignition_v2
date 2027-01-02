@@ -797,3 +797,341 @@ func test_a_burn_that_nobody_wants() -> void:
 	check(vessel.core.get_time() > time + 20000.0, "and goes on afterwards")
 	check_equal(vessel.get_burn_count(), 0, "the burn is off the plan")
 	check_equal(guide.goal, FlightGuide.Goal.STAY, "and the journey with it")
+
+
+## MP8. The test driver operates AIM, staging, throttle and the clock. No AP calls.
+func test_manual_mars_journey() -> void:
+	scene.design = ReadyMade.get_design(&"Stork")
+	scene.start_again()
+	var controls: Pilot = scene.pilot
+	controls.toggle_aim(Pilot.Aim.RING)
+	vessel.activate_stage()
+	vessel.core.throttle = 1.0
+	Engine.time_scale = 4.0
+	await _wait(func() -> bool: return vessel.state == Vessel.State.FLYING, 2500)
+	Engine.time_scale = 1.0
+	_hold_still()
+	var step := 0.05
+	for frame in 15000:
+		controls._process(step)
+		if controls.guide.wants_stage:
+			vessel.activate_stage()
+		vessel.core.throttle = 1.0 if controls.guide.throttle > 0.0 else 0.0
+		vessel._process(step)
+		if controls.guide.goal == FlightGuide.Goal.STAY or controls.autopilot:
+			break
+	vessel.core.throttle = 0.0
+	check(not controls.autopilot and vessel.instruments.periapsis > vessel._top_of_air(), "manual parking orbit")
+	var chart: TransferPanel = scene._map._transfer
+	var map: FlightMap = scene._map
+	controls.set_destination(&"rust")
+	var key := InputEventAction.new()
+	key.action = &"next_step"
+	key.pressed = true
+	controls._unhandled_input(key)
+	var first := controls.guide.departs
+	print("MP8 nearest day ", first / DAY, " · ", controls.message, " budget ", MissionRoutes.available(vessel.core))
+	check(first > 0.0 and not controls.autopilot, "N finds a date without flying")
+	if first <= 0.0:
+		return
+	map.toggle()
+	map._process(0.0)
+	check(chart.open(&"rust"), "in-flight planner")
+	check_near(chart._chosen.departs, first, 0.001, "N and the chart agree on the nearest usable departure")
+	chart._recommend(MissionRoutes.Choice.BALANCED)
+	chart._describe()
+	print("MP8 chosen day ", chart._chosen.departs / DAY, " flight ", (chart._chosen.arrives - chart._chosen.departs) / DAY)
+	check(controls.guide.departs == first, "preview does not commit")
+	chart._on_go()
+	check(not chart.visible and vessel.wish.size() == 2, "accept a different route: " + chart._failure)
+	if chart.visible:
+		return
+	map.toggle()
+	var accepted := vessel.wish.duplicate()
+	controls.plan_next()
+	map._panel._next.pressed.emit()
+	check(controls.guide.departs == accepted[0] and controls.guide.arrives == accepted[1], "both commands honour the selected dates")
+	var departure: Dictionary = controls.events().filter(func(e): return e.id == "departure")[0]
+	controls.warp_to(departure)
+	var error_made := false
+	var restored := false
+	var missed := false
+	var replacement := false
+	var captured := false
+	var predicted := -1.0
+	var closest := INF
+	var previous := -1.0
+	var burns := []
+	var initial_budget := MissionRoutes.available(vessel.core)
+	var checked_split := false
+	for frame in 95000:
+		if controls.autopilot or vessel.state != Vessel.State.FLYING:
+			break
+		var core := vessel.core
+		var now := core.get_time()
+		if vessel.instruments.body == "sun" and not restored:
+			var snapshot: Dictionary = JSON.parse_string(JSON.stringify(scene._write(), "", false, true))
+			scene._read(snapshot)
+			_hold_still()
+			vessel._process(0.0)
+			check(not controls.autopilot and vessel.destination == &"rust" and vessel.wish.size() == 2, "itinerary in the Sun frame after reload")
+			for k in 2:
+				check_near(vessel.wish[k], accepted[k], 0.000001, "chosen dates survive JSON reload")
+			controls._unhandled_input(key)
+			restored = true
+			continue
+		if vessel.instruments.body == "rust":
+			closest = minf(closest, vessel.instruments.height)
+			if predicted < 0.0 and not vessel.path.is_empty():
+				predicted = vessel.path[0].lowest
+			if controls.guide.goal == FlightGuide.Goal.STAY and vessel.get_burn_count() == 0 and vessel.instruments.apoapsis < 200000.0:
+				captured = true
+				break
+		controls._process(step)
+		if controls.guide.wants_stage:
+			vessel.activate_stage()
+		if vessel.get_burn_count() > 0:
+			var moment := vessel.plan[0]
+			var speed := core.get_burn_left(world).length()
+			var ignition := moment - core.get_burn_time(speed) * 0.5
+			if moment != previous:
+				previous = moment
+				print("MP8 ", vessel.burn_purpose, " day ", moment / DAY, " speed ", speed, " at ", vessel.instruments.body)
+			if not checked_split and vessel.burn_purpose == "Departure":
+				checked_split = true
+				check(vessel.get_burn_count() > 1 and not vessel.coast_path.is_empty(), "split departure and coast")
+			if restored and not missed and vessel.burn_purpose == "Correction":
+				# Coast straight through the first scheduled correction, hands off the throttle.
+				if now < moment + 60.0 and ignition - now > 60.0:
+					vessel.change_warp(10)
+				vessel._process(step)
+				continue
+			if restored and missed and not replacement and vessel.burn_purpose == "Correction":
+				map.toggle()
+				map._process(0.0)
+				map._update_events(0.25)
+				map._list.get_child(0).get_child(0).pressed.emit()
+				map._draw_burn_handles_for_test()
+				check(map._handles.size() == 6 and not vessel.coast_path.is_empty(), "editable replacement and coast comparison")
+				map.toggle()
+				replacement = true
+			if core.is_burning() and vessel.burn_purpose == "Departure" and vessel.get_burn_count() == 1 and speed < 0.8 and not error_made:
+				var cut := InputEventAction.new()
+				cut.action = &"throttle_cut"
+				cut.pressed = true
+				controls._unhandled_input(cut)
+				map.toggle()
+				map._process(0.25)
+				var end: Button = map._list.get_child(0).get_child(1)
+				check(end.text == "End burn" and not end.disabled, "accept early cutoff from the map")
+				end.pressed.emit()
+				map.toggle()
+				print("MP8 early cutoff ", speed, " m/s")
+				error_made = not core.is_burning() and vessel.plan.is_empty()
+			elif core.is_burning() or (now >= ignition and controls.guide.direction.dot(vessel.instruments.nose) > 0.985):
+				if not core.is_burning() and core.throttle == 0.0:
+					burns.append([vessel.burn_purpose, speed])
+				vessel.stop_warp()
+				var accel := maxf(vessel.instruments.gravity * vessel.instruments.thrust_to_weight, 0.1)
+				core.throttle = clampf(speed / (accel * 0.65), 0.004, 1.0)
+			elif ignition - now > 45.0:
+				vessel.change_warp(10)
+		elif restored and not missed and controls.message.contains("not made"):
+			missed = true
+			check(vessel.destination == &"rust", "a missed burn does not discard Mars")
+			map._panel._next.pressed.emit()
+			print("MP8 request replacement ", controls.message, " · ", controls.guide.text)
+		elif controls.guide.waits > 30.0 and controls.warp_event.is_empty():
+			vessel.change_warp(10)
+		vessel._process(step)
+		if frame % 10000 == 0:
+			print("MP8 step ", frame, " day ", now / DAY, " ", controls.guide.text, " · ", vessel.warp)
+		if frame % 200 == 0:
+			await tree.process_frame
+	print("MP8 burns ", burns, " corrections ", controls.guide.correction_log, " departure budget ", initial_budget, " fuel kg ", vessel.instruments.fuel, " predicted/actual m ", predicted, " / ", closest, " apsides ", vessel.instruments.periapsis, " / ", vessel.instruments.apoapsis, " margin ", MissionRoutes.available(vessel.core))
+	check(error_made and restored and missed and replacement, "manual escape error, reload, miss and recovery")
+	check(predicted > 0.0 and absf(predicted - closest) < 10000.0, "predicted approach agrees within 10 km of closest point during braking")
+	check(MissionRoutes.available(vessel.core) > MissionRoutes.HOME_RESERVE, "reserve intact")
+	check(captured and not controls.autopilot and vessel.instruments.periapsis > vessel._top_of_air(), "stable manual capture: " + controls.guide.text)
+
+
+func test_mission_route_choices() -> void:
+	var costs := PackedFloat32Array()
+	costs.resize(MissionRoutes.WIDTH * MissionRoutes.HEIGHT)
+	costs.fill(-1.0)
+	var grid := {"first": 0.0, "last": 149.0 * DAY, "shortest": DAY, "longest": 84.0 * DAY, "cost": costs}
+	costs[0] = 950.0 # Enough to leave but not to capture with reserve.
+	costs[1 + 30 * MissionRoutes.WIDTH] = 750.0
+	costs[1 + 40 * MissionRoutes.WIDTH] = 740.0 # Same departure: prefer the cheaper one.
+	costs[3 + 8 * MissionRoutes.WIDTH] = 700.0
+	costs[8 + 6 * MissionRoutes.WIDTH] = 600.0
+	costs[22 + 2 * MissionRoutes.WIDTH] = 710.0
+	var modes := MissionRoutes.Choice
+	for pair in [[modes.FIRST, 1], [modes.ARRIVAL, 3], [modes.SHORTEST, 22], [modes.CHEAPEST, 8], [modes.BALANCED, 8]]:
+		var route := MissionRoutes.rank(grid, pair[0], 1000.0, 100.0)
+		check_equal(route.column, pair[1], MissionRoutes.LABELS[pair[0]])
+		if pair[0] == modes.FIRST:
+			check_near(route.arrives, 42.0 * DAY, 0.01, "ties use cost, not arrival")
+	check(MissionRoutes.rank(grid, modes.FIRST, 600.0, 100.0).is_empty(), "no affordable route")
+
+
+func test_mission_map_and_dates() -> void:
+	scene.design = ReadyMade.get_design(&"Stork")
+	scene.start_again()
+	_put_into_orbit(vessel)
+	_hold_still()
+	var controls: Pilot = scene.pilot
+	var map: FlightMap = scene._map
+	map.toggle()
+	map._process(0.0)
+	map._target_body(&"rust", false)
+	map.center_on({"body": &"sun"})
+	check_equal(vessel.destination, &"rust", "focus is not a target")
+	var now := vessel.core.get_time()
+	vessel.add_burn(now + 320.0, Vector3(120.12345, 0, 0))
+	var coast: Array = vessel.coast_path.duplicate(true)
+	var high: float = vessel.path[0].highest
+	vessel.add_burn(now + 970.0, Vector3(14, 0, 0))
+	map._process(0.25)
+	for index in 2:
+		map._list.get_child(index).get_child(0).pressed.emit()
+		check_equal(map._panel.index, index, "list selects the right node")
+		check_equal(map._centre_burn, index, "centred on the burn")
+		map._draw_burn_handles_for_test()
+		check_equal(map._handles.size(), 6, "all six arrows")
+		for a in map._handles.size():
+			check_equal(map._find_handle(map._handles[a][0]), a, "individual hit areas")
+	map._panel._process(0.0)
+	map._panel._numbers[2].value = 0.018
+	check_near(vessel.plan[6], 0.018, 0.00001, "tiny sideways correction")
+	check_equal(FlightHud.burn_speed(0.018), "0.018 m/s", "small corrections remain readable in flight")
+	check_equal(vessel.coast_path, coast, "same coast after adding and editing nodes")
+	map._panel._remove()
+	check_equal(vessel.get_burn_count(), 1, "delete the second node")
+	vessel.set_burn(0, now + 320, Vector3(42, 1, 0))
+	check(vessel.path[0].highest != high and vessel.coast_path == coast, "only powered prediction changes")
+	var edited := vessel.plan.duplicate()
+	var switches := [controls.holds, controls.aim, controls.autopilot, vessel.warp_index, vessel.core.throttle]
+	map._panel._next.pressed.emit()
+	controls.plan_next()
+	check_equal(vessel.plan, edited, "repeat requests preserve edits")
+	check_equal([controls.holds, controls.aim, controls.autopilot, vessel.warp_index, vessel.core.throttle], switches, "planning does not operate controls")
+	controls.discard_burn(0)
+	check(vessel.coast_path.is_empty() and not vessel.path.is_empty(), "one path without nodes")
+	vessel.wish = PackedFloat64Array([now - 1.0, now + 30.0 * DAY])
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(scene._write(), "", false, true))
+	scene._read(saved)
+	_hold_still()
+	vessel._process(0.0)
+	controls.plan_next()
+	check(controls.message.contains("stale") and vessel.wish[0] < now, "missed date isn't quietly changed: " + controls.message)
+	check_equal(vessel.destination, &"rust", "Mars is remembered")
+	controls.guide.travel_to(&"rust")
+	controls.guide.departs = vessel.wish[0]
+	controls.guide.arrives = vessel.wish[1]
+	vessel.itinerary = {"explicit": true, "departure": vessel.wish[0], "arrival": vessel.wish[1]}
+	controls.guide._wait_to_leave(vessel, &"rust")
+	check(vessel.itinerary.has("stale") and vessel.itinerary.departure < now and vessel.plan.is_empty(), "do not reroll a player-selected departure")
+	controls.set_destination(&"")
+	check(vessel.wish.is_empty() and vessel.itinerary.is_empty(), "explicit clear")
+	controls.let_go()
+	check(map._transfer.open(&"rust"), "inspect without a pilot")
+	check(map._transfer._observer and not map._transfer._go.visible, "no acceptance on foot")
+	map._transfer._on_go()
+	check_equal(vessel.destination, &"", "preview is read-only")
+
+
+func test_mission_event_warp() -> void:
+	scene.design = ReadyMade.get_design(&"Heron")
+	scene.start_again()
+	_put_into_orbit(vessel)
+	_hold_still()
+	var controls: Pilot = scene.pilot
+	var time := vessel.core.get_time() + 1250.0
+	vessel.add_burn(time, Vector3(8, 0, 0))
+	controls.warp_to(controls.events()[0])
+	check(not controls.warp_event.is_empty(), "start event warp")
+	vessel.most_warp = 1.0
+	controls._process(0.05)
+	check(controls.warp_event.is_empty() and vessel.warp_index == 0, "crew warning interrupts warp")
+	vessel.most_warp = INF
+	controls.warp_to(controls.events()[0])
+	vessel.set_burn(0, time + 60.0, Vector3(10, 0, 0))
+	controls._process(0.05)
+	check(controls.warp_event.is_empty() and vessel.warp_index == 0, "cancel on edit")
+	controls.warp_to(controls.events()[0])
+	controls.cancel_event()
+	check(controls.warp_event.is_empty() and vessel.warp_index == 0, "cancel by hand")
+	var event := controls.events()[0]
+	controls.warp_to(event)
+	for frame in 600:
+		controls._process(0.05)
+		vessel._process(0.05)
+		if controls.warp_event.is_empty():
+			break
+	var lead: float = event.at - vessel.core.get_time()
+	check(lead >= 44.9 and lead < 54.0, "preparation time: %.2f s" % lead)
+	check(vessel.warp_index == 0 and not vessel.core.is_burning() and vessel.core.throttle == 0.0 and vessel.get_burn_count() == 1, "no ignition or missed node")
+
+
+func test_mission_fresh_intercept() -> void:
+	scene.design = ReadyMade.get_design(&"Stork")
+	scene.start_again()
+	_put_into_orbit(vessel, 5.7e9, 0)
+	for stage in 3:
+		vessel.activate_stage()
+	vessel.core.throttle = 0.0
+	_hold_still()
+	var controls: Pilot = scene.pilot
+	var map: FlightMap = scene._map
+	vessel.destination = &"rust"
+	vessel.itinerary = {"arrival": vessel.core.get_time() - 1.0, "started": true, "to": "rust"}
+	var previous := vessel.itinerary.duplicate(true)
+	map.toggle()
+	map._process(0.0)
+	map._panel._planet.pressed.emit()
+	check(map._transfer.visible and map._transfer._origin == &"sun" and map._transfer._to == &"rust", "inspect actual solar flight")
+	map._transfer.hide()
+	check_equal(vessel.itinerary, previous, "preview left itinerary unchanged")
+	check(FlightGuide.encounter(vessel.path, &"rust").is_empty(), "original course misses Mars")
+	map._panel._next.pressed.emit()
+	check(vessel.burn_purpose == "Intercept" and vessel.get_burn_count() == 1, "new intercept: " + controls.message)
+	check(not FlightGuide.encounter(vessel.path, &"rust").is_empty(), "new path encounters Mars")
+	check(vessel.destination == &"rust" and not controls.autopilot, "no retarget or automatic ignition")
+	var first := vessel.plan.duplicate()
+	controls.discard_burn(0)
+	controls.guide.travel_to(&"rust")
+	controls.guide.departs = vessel.core.get_time() + 1.0 # No longer time to prepare this automatic choice.
+	controls.guide.arrives = vessel.itinerary.arrival
+	controls.guide._wait_to_leave(vessel, &"rust")
+	check(not vessel.itinerary.has("stale") and vessel.plan == first, "replace an unusable automatic date with the next feasible one")
+
+
+func test_mission_ship_and_planet_targets() -> void:
+	scene.design = ReadyMade.get_design(&"Stork")
+	scene.start_again()
+	_put_into_orbit(vessel)
+	_hold_still()
+	var stork := vessel.id
+	var controls: Pilot = scene.pilot
+	var robin: Vessel = scene._spawn(ReadyMade.get_design(&"Robin"))
+	fleet.add(robin)
+	var number := robin.id
+	var now := vessel.core.get_time()
+	var dates := PackedFloat64Array([now + 62 * DAY, now + 111 * DAY])
+	vessel.wish = dates.duplicate()
+	vessel.itinerary = {"explicit": true, "departure": dates[0], "arrival": dates[1], "to": "rust"}
+	robin.destination = &"rust"
+	robin.get_pilot().set_target(vessel)
+	check(robin.get_target() == vessel and robin.destination == &"rust", "Robin can rendezvous without losing Mars")
+	controls.set_target(robin)
+	check(controls.vessel.wish == dates and vessel.destination == &"rust", "docking target independent of dates")
+	var port: Dictionary = vessel.core.get_free_ports(world)[0]
+	var other: Dictionary = robin.core.get_free_ports(world)[0]
+	vessel.dock(robin, StringName(port.name), StringName(other.name))
+	fleet.remove(robin)
+	controls.finish_docking("Robin")
+	vessel.control(number)
+	check(vessel.destination == &"rust" and vessel.wish.is_empty(), "Robin does not inherit Stork's itinerary")
+	vessel.control(stork)
+	check(vessel.wish == dates and vessel.itinerary.arrival == dates[1], "Stork keeps its dates after docking and switching")

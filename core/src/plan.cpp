@@ -750,6 +750,55 @@ Transfer transfer_at(const System &system, int from, int to, double departs, dou
 	return out;
 }
 
+Transfer intercept_at(const System &system, const Flight &flight, int target, double departs, double arrives, double low_to) {
+	Transfer out;
+	const int star = flight.reference;
+	if (star < 0 || star >= system.size() || target < 0 || target >= system.size() || system.body(target).parent != star ||
+			departs < flight.time || arrives <= departs || !std::isfinite(departs) || !std::isfinite(arrives) || flight.motion.r.length() == 0.0) {
+		return out;
+	}
+	const double mu = system.body(star).mu;
+	const Motion start = kepler_advance(flight.motion, departs - flight.time, mu);
+	const Motion finish = system.relative(target, star, arrives);
+	Vec3 v1, v2;
+	if (!lambert(start.r, finish.r, arrives - departs, mu, start.r.cross(start.v), v1, v2)) {
+		return out;
+	}
+	out.departs = departs;
+	out.arrives = arrives;
+	out.out = v1 - start.v;
+	out.in = v2 - finish.v;
+	out.leave = out.out.length();
+	out.stay = low_to > 0.0 ? from_low_orbit(system.body(target).mu, low_to, out.in.length()) : 0.0;
+	out.found = std::isfinite(out.leave + out.stay);
+	return out;
+}
+
+Plan plan_intercept(const System &system, const Flight &flight, int target, double lowest, double departs, double arrives, const Pace &pace) {
+	Plan best;
+	if (!pace || departs <= flight.time || arrives <= departs || !std::isfinite(departs) || !std::isfinite(arrives)) {
+		return best;
+	}
+	const Flight there = fly(system, flight, departs);
+	if (there.reference != flight.reference || there.time < departs) {
+		return best;
+	}
+	const Transfer route = intercept_at(system, there, target, departs, arrives, lowest);
+	if (!route.found || departs - flight.time < 0.5 * pace(route.leave) + 30.0) {
+		return best;
+	}
+	// Seed the full gravity and finite burn solver with the two-body intercept.
+	for (double side : { 1.0, -1.0 }) {
+		Vec3 change = to_burn(there, route.out);
+		if (refine(system, flight, departs, change, target, lowest, side, 200.0, 30.0, pace, arrives) &&
+				(!best.found || change.length() < best.burn.change.length())) {
+			best.found = true;
+			best.burn = { departs, change, pace(change.length()) };
+		}
+	}
+	return best;
+}
+
 double usual_transfer(const System &system, int from, int to) {
 	const int star = system.body(from).parent;
 	const double a = 0.5 * (system.body(from).orbit.semi_major_axis() + system.body(to).orbit.semi_major_axis());

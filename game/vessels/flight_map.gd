@@ -38,6 +38,15 @@ var _glide_distance := 1.0
 var _was := {} ## Where the camera was, before something else came to the middle.
 var _panel := BurnPanel.new()
 var _transfer := TransferPanel.new()
+var _inspect := Button.new()
+var _events := PanelContainer.new()
+var _list := VBoxContainer.new()
+var _route: Label
+var _legend: Label
+var _cancel: Button
+var _event_age := 0.0
+var _centre_burn := -1
+var _owner: Vessel
 var _handles := [] ## Of the chosen burn: [place on the screen, which number, sign, direction on the screen].
 var _held := -1 ## Handle under the mouse button, or MOVES.
 var _pull := Vector2.ZERO
@@ -87,19 +96,185 @@ func _ready() -> void:
 	_panel.pilot = pilot
 	add_child(_panel)
 	_transfer.pilot = pilot
+	_transfer.world = world
+	_make_events()
+	_inspect.text = "Mission planner"
+	_inspect.theme = MenuLook.get_theme()
+	_inspect.focus_mode = Control.FOCUS_NONE
+	_inspect.pressed.connect(_open_planner.bind(&""))
+	add_child(_inspect)
 	add_child(_transfer)
 	add_child(_choice)
 	_choice.centre_wanted.connect(func() -> void: center_on(_chosen))
 	_choice.closed.connect(func() -> void: _chosen = {})
-	_panel.wants_planet.connect(func(id: StringName) -> void:
-		if not _transfer.open(id):
-			pilot.message = "No way found from here."
-			pilot._message_left = 4.0)
+	_choice.body_wanted.connect(_target_body)
+	_panel.wants_planet.connect(_open_planner)
+	_panel.chosen.connect(func(index: int) -> void:
+		if index != _centre_burn:
+			_centre_burn = -1
+		_event_age = 0.0)
+
+
+func _open_planner(to: StringName) -> void:
+	_held = -1
+	if to == &"" and _has_vessel():
+		to = vessel.destination
+	_chosen = {}
+	if not _transfer.open(to):
+		pilot.message = "No route found from here."
+		pilot._message_left = 4.0
+
+
+func _target_body(body: StringName, transfer: bool) -> void:
+	if not _has_vessel():
+		return
+	_chosen = {}
+	if transfer and body in [&"home", &"rust"] and body != vessel.instruments.body and vessel.instruments.body not in [&"moon", &"phobos", &"deimos"]:
+		_open_planner(body)
+		return
+	pilot.set_destination(body)
+	if transfer:
+		pilot.plan_next()
+	_event_age = 0.0
+
+
+func _make_events() -> void:
+	_events.theme = MenuLook.get_theme()
+	_events.add_theme_stylebox_override("panel", MenuLook.box(MenuLook.DARK, 12))
+	add_child(_events)
+	var column := VBoxContainer.new()
+	_events.add_child(column)
+	_route = MenuLook.label(column, "", 17, MenuLook.ORANGE)
+	_legend = MenuLook.label(column, "", 14, MenuLook.DIM)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(321, 238)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	column.add_child(scroll)
+	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_list)
+	_cancel = MenuLook.button(column, "Cancel warp", func() -> void: pilot.cancel_event("Event warp cancelled."))
+	_cancel.focus_mode = Control.FOCUS_NONE
+
+
+func _summary(path: Array) -> String:
+	if path.is_empty():
+		return "—"
+	var first: Dictionary = path[0]
+	if path.size() > 1:
+		var next: Dictionary = path[2] if path.size() > 2 and path[1].body == "sun" else path[1]
+		return FlightGuide.call_body(vessel, next.body) + (" · impact" if next.hits else " · " + FlightHud.length(next.lowest) if next.lowest > 0 else "")
+	if first.hits:
+		return "impact"
+	return "low %s · high %s" % [FlightHud.length(first.lowest) if first.lowest >= 0 else "—", FlightHud.length(first.highest) if first.highest >= 0 else "—"]
+
+
+func _update_events(delta: float) -> void:
+	var factor := minf(MenuLook.get_scale(get_viewport()), size.y / 830.0)
+	_events.scale = Vector2.ONE * factor
+	_events.position = Vector2(10 * factor, size.y - (_events.size.y + 14) * factor)
+	_cancel.visible = not pilot.warp_event.is_empty()
+	_event_age -= delta
+	if _event_age > 0.0:
+		return
+	_event_age = 0.2
+	var target := FlightGuide.call_body(vessel, vessel.destination) if vessel.destination != &"" else "No target"
+	_route.text = "%s  →  %s" % [FlightGuide.call_body(vessel, vessel.instruments.body), target]
+	_legend.text = "Current orbit · no queued burns" if vessel.coast_path.is_empty() else "Grey · coast   " + _summary(vessel.coast_path) + "\nColour · plan   " + _summary(vessel.path)
+	var items := pilot.events()
+	var now := vessel.core.get_time()
+	var wanted := 0
+	for event in items:
+		var row: HBoxContainer
+		if wanted < _list.get_child_count():
+			row = _list.get_child(wanted)
+		else:
+			row = HBoxContainer.new()
+			_list.add_child(row)
+			var select := MenuLook.button(row, "", _select_event.bind(row))
+			select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			select.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			var jump := MenuLook.button(row, "Warp", _act_on_event.bind(row))
+			for button in [select, jump]:
+				button.focus_mode = Control.FOCUS_NONE
+				button.add_theme_font_size_override("font_size", 14)
+		row.set_meta("event", event)
+		var item: Button = row.get_child(0)
+		var warp: Button = row.get_child(1)
+		var left: float = event.at - now
+		var when := FlightHud.time(maxf(left, 0.0))
+		if event.has("index"):
+			item.text = "%s · %s\n%.3f m/s · %.1f s" % [event.label, "in " + when if left > 0.0 else "now", event.speed, event.duration]
+			item.disabled = vessel.core.is_burning()
+			item.add_theme_color_override("font_color", FlightHud.ORANGE if event.index == _panel.index else MenuLook.PALE)
+		else:
+			item.text = "%s\nEstimate · in %s" % [event.label, when]
+			item.disabled = true
+			item.add_theme_color_override("font_disabled_color", MenuLook.DIM)
+		var current: bool = event.get("index", -1) == 0 and vessel.core.is_burning()
+		warp.text = "End burn" if current else "Warp"
+		warp.tooltip_text = "Cut thrust first, then accept the manoeuvre as flown." if current else "Coast until preparation time. Comma cancels."
+		warp.disabled = pilot.autopilot or vessel.core.throttle > 0.0 or not pilot.warp_event.is_empty() or (not current and (left <= event.lead or vessel.core.is_burning()))
+		wanted += 1
+	while _list.get_child_count() > wanted:
+		_list.get_child(-1).free()
+	_events.reset_size()
+
+
+func _select_event(row: Control) -> void:
+	var event: Dictionary = row.get_meta("event")
+	if event.has("index"):
+		focus_burn(event.index)
+
+
+func _act_on_event(row: Control) -> void:
+	var event: Dictionary = row.get_meta("event")
+	if vessel.core.is_burning():
+		if event.get("index", -1) == 0 and not pilot.autopilot and vessel.core.throttle == 0.0:
+			pilot.guide.finish_burn(vessel)
+			_panel.choose(-1)
+	else:
+		pilot.warp_to(event)
+	_event_age = 0.0
+
+
+func focus_burn(index: int) -> void:
+	if not _has_vessel() or index < 0 or index >= vessel.get_burn_count():
+		return
+	_panel.choose(index)
+	_chosen = {}
+	_held = -1
+	_tracked = null
+	_ship = null
+	_was.clear()
+	_glide = 0.0
+	for leg: Dictionary in vessel.path:
+		if not index in leg.burns:
+			continue
+		_focus = StringName(leg.body)
+		_view.show_moment(_focus, vessel.core.get_time() / 86400.0, vessel.core)
+		for mark: Dictionary in _view.get_path_marks():
+			if mark.kind != "burn" or mark.index != index:
+				continue
+			_centre_burn = index
+			# Look along a diagonal of the local burn frame: all six tips project apart.
+			var eye := (Vector3(mark.forward) + Vector3(mark.sideways) + Vector3(mark.outward)).normalized()
+			if eye.dot(mark.place) < 0.0:
+				eye = -eye
+			_yaw = atan2(eye.x, eye.z)
+			_pitch = -asin(clampf(eye.y, -1.0, 1.0))
+			_distance = maxf(0.02, Vector3(mark.place).length() * 0.85)
+			_place_camera(0.0)
+			_marks.queue_redraw()
+			return
+	pilot.message = "The path ends before this burn. Edit its numbers or remove it."
+	pilot._message_left = 5.0
 
 
 func toggle() -> void:
 	visible = not visible
 	_held = -1
+	_centre_burn = -1
+	_panel.choose(-1)
 	_transfer.hide()
 	_chosen = {}
 	_ship = null
@@ -156,6 +331,17 @@ func _process(delta: float) -> void:
 		return
 	var has := _has_vessel()
 	_panel.visible = has and not _transfer.visible
+	_events.visible = _panel.visible
+	_inspect.visible = not has and not _transfer.visible
+	_inspect.position = Vector2(15, 15)
+	_inspect.scale = Vector2.ONE * MenuLook.get_scale(get_viewport())
+	if _owner != vessel:
+		_owner = vessel
+		_centre_burn = -1
+		_panel.choose(-1)
+		_event_age = 0.0
+	if _events.visible:
+		_update_events(delta)
 	_view.set_others(_get_others().filter(func(other: Vessel) -> bool: return other.is_ship() and other.state == Vessel.State.FLYING).map(func(other: Vessel) -> IgnVessel: return other.core))
 	var time := vessel.core.get_time() / 86400.0 if has and vessel.state == Vessel.State.FLYING else world.time_days
 	if _ship and (not is_instance_valid(_ship) or _ship.state == Vessel.State.DESTROYED):
@@ -178,7 +364,7 @@ func _process(delta: float) -> void:
 		_landing_age = 1.0
 		_landing = vessel.core.get_landing(world) if vessel.state == Vessel.State.FLYING and vessel.get_burn_count() == 0 else {}
 	# A new plan reaches farther: show it.
-	if not _tracked and vessel.path.size() > 1 and _bodies_before < 2 and _held < 0:
+	if not _tracked and _centre_burn < 0 and vessel.path.size() > 1 and _bodies_before < 2 and _held < 0:
 		_show_whole_path()
 	_bodies_before = vessel.path.size()
 	if _held >= 0 and _held < MOVES:
@@ -214,6 +400,10 @@ func _get_radius() -> float:
 # --- What is in the middle
 
 func _get_middle() -> Vector3:
+	if _centre_burn >= 0 and _centre_burn == _panel.index:
+		for mark: Dictionary in _view.get_path_marks():
+			if mark.kind == "burn" and mark.index == _centre_burn:
+				return mark.place
 	return _view.get_place_of(_ship.core) if _ship else Vector3.ZERO
 
 
@@ -240,7 +430,7 @@ func _get_turn() -> Quaternion:
 
 ## Of a body only the height above its ground counts: that is what one sees change.
 func _get_height() -> float:
-	return _distance if _ship else maxf(_distance - _get_radius(), 0.002)
+	return _distance if _ship or _centre_burn >= 0 else maxf(_distance - _get_radius(), 0.002)
 
 
 func _place_camera(delta: float) -> void:
@@ -259,7 +449,7 @@ func _place_camera(delta: float) -> void:
 	_camera.basis = Basis(turn)
 	_camera.position = middle + _glide_from * part + _camera.basis.z * distance
 	var close := distance if _ship or part > 0.0 else minf(distance, _get_height() * 2.0)
-	_camera.v_offset = 0.0 if _tracked else -close * 0.09 # Above the attitude ball.
+	_camera.v_offset = 0.0 if _tracked or _centre_burn >= 0 else -close * 0.09 # Above the attitude ball.
 	_camera.near = close * 0.002
 	_camera.far = distance * 4000.0
 
@@ -270,6 +460,7 @@ func _place_position(item: SurfaceNavigation.Destination) -> Vector3:
 
 ## Inspecting a place is not a command to steer or to change destinations.
 func show_place(item: SurfaceNavigation.Destination) -> void:
+	_centre_burn = -1
 	_ship = null
 	_focus = item.body
 	_tracked = item
@@ -290,6 +481,7 @@ func forget_place(item: SurfaceNavigation.Destination) -> void:
 
 ## `what`: "body", "ship" or "place", as in _chosen.
 func center_on(what: Dictionary) -> void:
+	_centre_burn = -1
 	if what.has("place"):
 		show_place(what.place)
 		return
@@ -346,7 +538,9 @@ func _show_choice() -> void:
 			if def.id == _chosen["body"]:
 				title = def.display_name
 	_choice.show_choice(title, ship, _has_vessel() and ship == vessel, _is_middle(_chosen),
-		landmark if can_navigate else null, landmark == active_destination)
+		landmark if can_navigate else null, landmark == active_destination,
+		_chosen.get("body", &"") if _has_vessel() else &"", vessel.destination if _has_vessel() else &"",
+		StringName(vessel.instruments.get("body", "")) if _has_vessel() else &"")
 	var s := MenuLook.get_scale(get_viewport())
 	_choice.scale = Vector2.ONE * s
 	_choice.position = Vector2((size.x - _choice.size.x * s) * 0.5, 128.0 * s)
@@ -355,6 +549,9 @@ func _show_choice() -> void:
 # --- Mouse
 
 func _gui_input(event: InputEvent) -> void:
+	if _transfer.visible:
+		accept_event()
+		return
 	if event is InputEventMouseMotion and event.button_mask != 0:
 		_moved += event.relative.length()
 		if _held == MOVES:
@@ -402,12 +599,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _find_handle(at: Vector2) -> int:
+	var radius := 13.0 * MenuLook.get_scale(get_viewport())
 	for k in _handles.size():
-		if at.distance_to(_handles[k][0]) < 13.0:
+		if at.distance_to(_handles[k][0]) < radius:
 			return k
 	if _panel.index >= 0:
 		for mark: Dictionary in _view.get_path_marks():
-			if mark["kind"] == "burn" and mark["index"] == _panel.index and at.distance_to(_on_screen(mark["place"])) < 13.0:
+			if mark["kind"] == "burn" and mark["index"] == _panel.index and at.distance_to(_on_screen(mark["place"])) < radius:
 				return MOVES
 	return -1
 
@@ -418,7 +616,7 @@ func _on_screen(place: Vector3) -> Vector2:
 
 
 func _zoom(factor: float) -> void:
-	if _ship:
+	if _ship or _centre_burn >= 0:
 		# Far from the Sun the numbers of the pictures are too coarse for less.
 		_distance = clampf(_distance * factor, maxf(0.001, _get_middle().length() * 2.0e-5), 60000.0)
 	else:
@@ -493,7 +691,7 @@ func _click(at: Vector2) -> void:
 	if thing.has("ship") or thing.has("place"):
 		_chosen = thing
 		return
-	if _has_vessel():
+	if _has_vessel() and not vessel.core.is_burning():
 		for mark: Dictionary in _view.get_path_marks():
 			if mark["kind"] == "burn" and at.distance_to(_on_screen(mark["place"])) < 14.0:
 				_panel.choose(mark["index"])
@@ -553,6 +751,11 @@ func _move_burn(at: Vector2) -> void:
 func _draw_marks() -> void:
 	_handles.clear()
 	_used.clear()
+	if _panel.visible:
+		_used.append(_events.get_global_rect())
+		_used.append(_panel.get_global_rect())
+	if _centre_burn >= 0:
+		_used.append(Rect2(size * 0.5, Vector2.ZERO).grow(62.0 * MenuLook.get_scale(get_viewport())))
 	if _has_vessel():
 		_draw_own_marks()
 	for other in _get_others():
@@ -629,7 +832,7 @@ func _draw_burn(mark: Dictionary, now: float) -> void:
 		if index < vessel.get_burn_count():
 			var k := index * 4
 			var strong := Vector3(vessel.plan[k + 1], vessel.plan[k + 2], vessel.plan[k + 3]).length()
-			_words(at, "Burn %s\nin %s" % [FlightHud.speed(strong), FlightHud.time(maxf(mark["time"] - now, 0.0))], color, false)
+			_words(at, "Burn %s\nin %s" % [FlightHud.burn_speed(strong), FlightHud.time(maxf(mark["time"] - now, 0.0))], color, false)
 		return
 	_find_handles(mark, at, s)
 	for k in _handles.size():
@@ -665,7 +868,7 @@ func _find_handles(mark: Dictionary, at: Vector2, s: float) -> void:
 func _draw_burn_handles_for_test() -> void:
 	_handles.clear()
 	for mark: Dictionary in _view.get_path_marks():
-		if mark["kind"] == "burn":
+		if mark["kind"] == "burn" and mark.index == _panel.index:
 			_find_handles(mark, _on_screen(mark["place"]), MenuLook.get_scale(get_viewport()))
 
 

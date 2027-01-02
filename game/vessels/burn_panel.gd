@@ -15,6 +15,8 @@ var _satellites: VBoxContainer
 var _parent: Button
 var _satellite_host := &""
 var _planet: Button
+var _next: Button
+var _local: VBoxContainer
 var _note: Label
 var _quiet := false ## The numbers are being filled in, not by the player.
 
@@ -46,23 +48,26 @@ func _ready() -> void:
 		name_.custom_minimum_size.x = 80.0
 		var box := SpinBox.new()
 		box.min_value = -1.0e7
-		box.max_value = 1.0e7
-		box.step = row[2]
+		box.max_value = 1.0e9
+		box.step = 0.001 if row[1] == "m/s" else row[2]
 		box.suffix = row[1]
 		box.custom_minimum_size.x = 150.0
-		box.value_changed.connect(_on_number)
+		box.value_changed.connect(_on_number.bind(_numbers.size()))
 		# The keys belong to the vessel again as soon as the number is there.
 		box.get_line_edit().text_submitted.connect(func(_text: String) -> void: box.get_line_edit().release_focus.call_deferred())
 		line.add_child(box)
 		_numbers.append(box)
 	_button(_burn_box, "Remove", _remove)
-	_label(all, "Plan for me", 18)
+	_next = _button(all, "Plan next manoeuvre", func() -> void: pilot.plan_next())
+	_planet = _button(all, "Mission planner", func() -> void: wants_planet.emit(pilot.vessel.destination))
+	_local = VBoxContainer.new()
+	all.add_child(_local)
+	_label(_local, "Local orbit", 15)
 	_satellites = VBoxContainer.new()
-	all.add_child(_satellites)
-	_planet = _button(all, "To Mars ...", func() -> void: wants_planet.emit(&"rust" if not _is_abroad() else &"home"))
-	_parent = _button(all, "Home", func() -> void: _plan("home"))
-	_button(all, "Round at the highest point", func() -> void: _plan("highest"))
-	_button(all, "Round at the lowest point", func() -> void: _plan("lowest"))
+	_local.add_child(_satellites)
+	_parent = _button(_local, "Home", func() -> void: _plan("home"))
+	_button(_local, "Round at the highest point", func() -> void: _plan("highest"))
+	_button(_local, "Round at the lowest point", func() -> void: _plan("lowest"))
 	_note = _label(all, "", 13)
 	_note.add_theme_color_override("font_color", FlightHud.DIM)
 
@@ -91,7 +96,7 @@ func choose(new_index: int) -> void:
 
 func _process(_delta: float) -> void:
 	pivot_offset = size # It grows out of its corner.
-	scale = Vector2.ONE * MenuLook.get_scale(get_viewport())
+	scale = Vector2.ONE * minf(MenuLook.get_scale(get_viewport()), get_viewport_rect().size.y * 0.65 / maxf(size.y, 1.0))
 	_note.text = "Click the path to add a burn.\nDouble click: into the middle.\n%s: own ship, or its planet." % Actions.label(&"map_focus_next")
 	var vessel := pilot.vessel
 	if vessel == null:
@@ -105,21 +110,21 @@ func _process(_delta: float) -> void:
 			if body.parent_id == here and here != &"sun" and body.terrain:
 				var button := _button(_satellites, "To " + FlightGuide.call_body(vessel, body.id), _plan.bind("moon", body.id))
 				button.tooltip_text = FlightGuide.arrival_hint(body)
-		_planet.visible = FlightGuide.is_planet(vessel, here)
-		_planet.text = "To Earth ..." if _is_abroad() else "To Mars ..."
-		_parent.visible = not _is_abroad()
-		_parent.text = "Back to Mars" if here in FlightGuide.SMALL_MOONS else "Home"
+		_parent.visible = here != &"sun" and not _is_abroad()
+		_parent.text = "Back to Mars" if here in FlightGuide.SMALL_MOONS else ("Deorbit" if here == &"home" else "Home")
 	if pilot.guide.goal == FlightGuide.Goal.TRAVEL and pilot.guide.target in FlightGuide.SMALL_MOONS:
 		var direct: bool = FlightGuide.SMALL_MOONS[pilot.guide.target].direct
 		_note.text = ("Direct descent · legs needed" if direct else "Capture first · then descend") \
 			+ "\n%s: autopilot" % Actions.label(&"autopilot")
-	if index >= vessel.get_burn_count():
-		index = -1
+	if index >= vessel.get_burn_count() or (index >= 0 and vessel.core.is_burning()):
+		choose(-1)
 	_burn_box.visible = index >= 0
+	_local.visible = index < 0 and here != &"sun" and not vessel.core.is_burning()
+	_next.disabled = vessel.state != Vessel.State.FLYING or vessel.core.is_burning()
 	if index < 0:
 		return
 	var change := Vector3(vessel.plan[index * 4 + 1], vessel.plan[index * 4 + 2], vessel.plan[index * 4 + 3])
-	_title.text = "Burn %d: %s" % [index + 1, FlightHud.speed(change.length())]
+	_title.text = "Burn %d · %.3f m/s" % [index + 1, change.length()]
 	_quiet = true
 	var values := [vessel.plan[index * 4] - vessel.core.get_time(), change.x, change.y, change.z]
 	for k in 4:
@@ -128,20 +133,24 @@ func _process(_delta: float) -> void:
 	_quiet = false
 
 
-func _on_number(_value: float) -> void:
-	if _quiet or index < 0:
+func _on_number(value: float, component: int) -> void:
+	if _quiet or index < 0 or index >= pilot.vessel.get_burn_count():
 		return
 	var vessel := pilot.vessel
-	var time := vessel.plan[index * 4]
-	if _numbers[0].get_line_edit().has_focus() or absf(_numbers[0].value - (time - vessel.core.get_time())) > 1.5:
-		time = vessel.core.get_time() + maxf(_numbers[0].value, 1.0)
-	vessel.set_burn(index, time, Vector3(_numbers[1].value, _numbers[2].value, _numbers[3].value))
+	var k := index * 4
+	var time := vessel.plan[k]
+	var change := Vector3(vessel.plan[k + 1], vessel.plan[k + 2], vessel.plan[k + 3])
+	if component == 0:
+		var earliest := vessel.core.get_time() + 1.0 if index == 0 else vessel.plan[k - 4] + 1.0
+		var latest := INF if index + 1 == vessel.get_burn_count() else vessel.plan[k + 4] - 1.0
+		time = clampf(vessel.core.get_time() + value, earliest, latest)
+	else:
+		change[component - 1] = value
+	vessel.set_burn(index, time, change)
 
 
 func _remove() -> void:
-	pilot.vessel.remove_burn(index)
-	if pilot.vessel.get_burn_count() == 0 and not pilot.autopilot and pilot.guide.goal == FlightGuide.Goal.TRAVEL and not pilot.guide.knows_arrival:
-		pilot.guide.set_goal(FlightGuide.Goal.STAY) # The journey is off as well.
+	pilot.discard_burn(index)
 	choose(-1)
 
 
@@ -182,7 +191,7 @@ func _plan(what: String, satellite: StringName = &"moon") -> void:
 		_note.text = "Not possible from here."
 		return
 	_note.text = "Drag the arrows at the burn, or type numbers."
-	vessel.set_plan(burn)
+	vessel.set_plan(burn, "Deorbit" if what == "home" else "Circularise")
 	if what == "home" and here != "home":
 		pilot.guide.set_goal(FlightGuide.Goal.GO_HOME)
 	elif what == "home":

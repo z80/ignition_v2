@@ -5,6 +5,7 @@ signal centre_wanted
 signal journey_wanted(vessel: Vessel)
 signal target_wanted(vessel: Vessel)
 signal destination_wanted(item: SurfaceNavigation.Destination)
+signal body_wanted(body: StringName, transfer: bool)
 signal closed
 
 ## For another ship: "about" (words), "problem" (why the player cannot go there, or nothing), "can_target".
@@ -16,6 +17,10 @@ var _centre := Button.new()
 var _go := Button.new()
 var _aim := Button.new()
 var _navigate := Button.new()
+var _body := &""
+var _body_target := Button.new()
+var _transfer := Button.new()
+var _selected := false
 var _destination: SurfaceNavigation.Destination
 var _ship: Vessel
 
@@ -39,6 +44,8 @@ func _init() -> void:
 		[_go, "Go there", "", func() -> void: journey_wanted.emit(_ship)],
 		[_aim, "Set as target", "The ship to meet and to dock with", func() -> void: target_wanted.emit(_ship)],
 		[_navigate, "Set destination", "Surface guidance only. Does not change the flight plan.", func() -> void: destination_wanted.emit(_destination)],
+		[_body_target, "Set as target", "Celestial target only", func() -> void: body_wanted.emit(&"" if _selected else _body, false)],
+		[_transfer, "Plan transfer", "Plan from the current flight", func() -> void: body_wanted.emit(_body, true)],
 		[Button.new(), "×", "", func() -> void: closed.emit()],
 	]:
 		var button: Button = entry[0]
@@ -55,14 +62,19 @@ func _init() -> void:
 
 ## `ship`: null for a planet, moon or star. `is_own`: the one that the player steers.
 func show_choice(title: String, ship: Vessel, is_own: bool, is_centre: bool,
-		place: SurfaceNavigation.Destination = null, selected := false) -> void:
+		place: SurfaceNavigation.Destination = null, selected := false, body := &"", current := &"", reference := &"") -> void:
+	_body = body
+	_selected = current == body
+	_body_target.visible = body != &"" and body != &"sun" and (body != reference or _selected)
+	_body_target.text = "Clear target" if _selected else "Set as target"
+	_transfer.visible = _body_target.visible and body != reference
 	_ship = ship
 	_navigate.visible = place != null
 	_navigate.text = "Clear destination" if selected else "Set destination"
 	_destination = null if selected else place
 	_name.add_theme_color_override("font_color", SurfaceNavigation.CYAN if place else FlightHud.ORANGE)
 	_name.text = title
-	_centre.text = "In the middle" if is_centre else "Centre here"
+	_centre.text = "In focus" if is_centre else "Focus"
 	_centre.disabled = is_centre
 	var about := {}
 	if ship and not is_own:

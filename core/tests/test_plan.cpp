@@ -274,6 +274,38 @@ TEST_CASE("clumsy pushes do not move the last one away from the lowest point") {
 	}
 }
 
+TEST_CASE("a fresh Mars intercept starts from the real flight around the Sun") {
+	const System s = home_system();
+	constexpr double day = 86400.0;
+	const double lowest = s.body(3).radius + 40000.0;
+	const double start = 63.0 * day, arrival = start + 49.0 * day;
+	const Motion earth = s.relative(1, 0, start);
+	const Transfer original = transfer_at(s, 1, 3, start, arrival, 242000.0, lowest, earth.r.cross(earth.v));
+	REQUIRE(original.found);
+	// Already well clear of Earth. The error is large enough to miss the encounter.
+	const Flight f{ 0, start + 10.0 * day,
+		kepler_advance({ earth.r, earth.v + original.out + Vec3(60, 20, -5) }, 10.0 * day, s.body(0).mu) };
+	const Pace pace = [](double speed) { return speed / 1.6; };
+	const double burn = f.time + 1200.0;
+	CHECK_FALSE(intercept_at(s, f, 3, f.time - 1.0, arrival, lowest).found);
+	CHECK_FALSE(intercept_at(s, f, 3, burn, burn, lowest).found);
+	const Transfer estimate = intercept_at(s, f, 3, burn, arrival, lowest);
+	REQUIRE(estimate.found);
+	CHECK(estimate.leave > 20.0);
+	CHECK(estimate.leave < 200.0);
+	const Plan recovery = plan_intercept(s, f, 3, lowest, burn, arrival, pace);
+	REQUIRE(recovery.found);
+	CHECK(recovery.burn.time == burn);
+	CHECK(recovery.burn.lasts == pace(recovery.burn.change.length()));
+	const auto coast = predict(s, f, {});
+	CHECK((coast.legs.size() == 1 || coast.legs[1].reference != 3));
+	const auto planned = predict(s, f, { recovery.burn });
+	REQUIRE(planned.legs.size() >= 2);
+	REQUIRE(planned.legs[1].reference == 3);
+	REQUIRE_FALSE(planned.legs[1].lowest.empty());
+	CHECK(std::abs(planned.legs[1].lowest.front().motion.r.length() - lowest) < 3000.0);
+}
+
 TEST_CASE("to another planet and back") {
 	const System s = home_system();
 	const double around_mars = s.body(3).radius + 40000.0;

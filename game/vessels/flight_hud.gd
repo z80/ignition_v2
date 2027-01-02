@@ -167,7 +167,8 @@ func _draw() -> void:
 	if _crew != "":
 		_text(Vector2(22 * s, 78 * s), _crew, 13 * s, ORANGE if pilot.vessel.fleet.agency.get_worst(pilot.vessel) >= Agency.WARNINGS[0] else DIM)
 
-	_draw_stages(s, core)
+	if not hides_target:
+		_draw_stages(s, core)
 	_draw_target(s)
 	if not _part_info.is_empty() and is_instance_valid(_hovered):
 		_draw_inspection(s)
@@ -407,7 +408,7 @@ func _draw_plan(s: float, right: float, top: float) -> void:
 	if vessel.get_burn_count() > 0:
 		var left := vessel.core.get_burn_left(vessel.world).length()
 		var lasts := vessel.core.get_burn_time(left)
-		lines.append(["Next burn", speed(left)])
+		lines.append(["Next burn", burn_speed(left)])
 		if vessel.core.is_burning():
 			lines.append(["Goes on", "%s left" % time(lasts)])
 		else:
@@ -711,6 +712,10 @@ static func length(metres: float) -> String:
 	if absf(metres) < 1.0e6:
 		return "%.1f km" % (metres / 1000.0)
 	return "%s km" % String.num(metres / 1000.0, 0)
+
+
+static func burn_speed(value: float) -> String:
+	return "%.3f m/s" % value if value < 1.0 else speed(value)
 
 
 static func speed(value: float) -> String:

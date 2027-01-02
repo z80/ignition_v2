@@ -607,6 +607,8 @@ func _make_rocket_panel() -> void:
 	for goal: String in VesselDesign.DESTINATIONS.values():
 		_goal.add_item(goal)
 	_goal.item_selected.connect(func(item: int) -> void:
+		if desk.design.destination != VesselDesign.DESTINATIONS.keys()[item]:
+			desk.design.wish.clear()
 		desk.design.destination = VesselDesign.DESTINATIONS.keys()[item]
 		refresh())
 	box.add_child(_goal)
@@ -757,11 +759,11 @@ func refresh() -> void:
 
 
 func _refresh_goals() -> void:
-	_plan.visible = desk.design.destination == &"rust" and not desk.design.is_empty()
+	_plan.visible = not desk.design.is_empty()
 	if not desk.design.wish.is_empty() and planner and planner.world:
 		_plan.text = "Leaves in %d days ..." % maxi(roundi((desk.design.wish[0] - planner.get_time()) / 86400.0), 0)
 	else:
-		_plan.text = "Plan the flight ..."
+		_plan.text = "Mission planner"
 	for child in _goals.get_children():
 		child.queue_free()
 	for goal: Array in facts.get_goals():

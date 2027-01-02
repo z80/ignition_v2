@@ -60,6 +60,9 @@ var home := Vector2(7.215, -177.36) ## Latitude and longitude of the place it re
 var legs_out := false
 var plan := PackedFloat64Array() ## Burns: time, then change of speed forward, sideways, outward for each.
 var path := [] ## See IgnVessel.get_legs().
+var coast_path := [] ## Same epoch, free of the remaining burns. Empty without a plan.
+var itinerary := {} ## Dates, destination and status, independent of the current pilot's task.
+var burn_purpose := "Manual"
 var next_event := INF ## Seconds until the pilot has something to do. Time warp ends before.
 var is_resting: bool:
 	get:
@@ -806,7 +809,8 @@ func get_burn_count() -> int:
 	return plan.size() / 4
 
 
-func set_plan(burns: PackedFloat64Array) -> void:
+func set_plan(burns: PackedFloat64Array, purpose := "Manual") -> void:
+	burn_purpose = purpose
 	core.end_burn()
 	plan = burns
 	_path_age = INF
@@ -833,7 +837,7 @@ func set_burn(index: int, time: float, change: Vector3) -> void:
 
 
 func remove_burn(index: int) -> void:
-	set_plan(plan.slice(0, index * 4) + plan.slice(index * 4 + 4))
+	set_plan(plan.slice(0, index * 4) + plan.slice(index * 4 + 4), burn_purpose)
 
 
 func _update_path(delta: float) -> void:
@@ -843,6 +847,7 @@ func _update_path(delta: float) -> void:
 	if state != State.FLYING:
 		if not path.is_empty():
 			path = []
+			coast_path = []
 			core.predict(world, PackedFloat64Array())
 		return
 	_path_age += delta
@@ -858,6 +863,7 @@ func _update_path(delta: float) -> void:
 			burns = core.get_burn_left_as_plan() + plan.slice(4)
 		core.predict(world, burns)
 		path = core.get_legs(world)
+		coast_path = core.get_coast_legs(world)
 
 
 func _update_instruments() -> void:
@@ -1006,10 +1012,13 @@ func _run_pump() -> void:
 ## The number of the ship on which this part was launched; 0 if it is alone.
 func _remember_ship() -> void:
 	if not ships.is_empty():
+		ships[id].destination = String(destination)
+		ships[id].wish = Array(wish)
+		ships[id].itinerary = itinerary.duplicate(true)
 		if own_pilot:
 			ships[id]["pilot"] = own_pilot.write()
 		return
-	ships[id] = {"name": vessel_name, "crew": crew.duplicate(), "destination": String(destination), "pilot": own_pilot.write() if own_pilot else {}}
+	ships[id] = {"name": vessel_name, "crew": crew.duplicate(), "destination": String(destination), "wish": Array(wish), "itinerary": itinerary.duplicate(true), "pilot": own_pilot.write() if own_pilot else {}}
 
 
 ## Becomes one with another vessel, which disappears. This one is steered.
@@ -1125,6 +1134,8 @@ func _share_ships(rest: Vessel) -> void:
 		var about := rest.ships[rest.id]
 		rest.vessel_name = about["name"]
 		rest.destination = StringName(about["destination"])
+		rest.wish = PackedFloat64Array(about.get("wish", []))
+		rest.itinerary = about.get("itinerary", {}).duplicate(true)
 		if about["pilot"]:
 			rest.get_pilot().read(about["pilot"])
 			rest.own_pilot.autopilot = false
@@ -1436,6 +1447,7 @@ func control(ship_id: int) -> void:
 	if ships[ship_id]["crew"].is_empty():
 		change_seats(id, ship_id, 1)
 	_flatten()
+	_remember_ship()
 	var moved := core.control(ship_id)
 	for part in _parts.values():
 		part.transform = moved * part.transform
@@ -1444,6 +1456,8 @@ func control(ship_id: int) -> void:
 	id = ship_id
 	vessel_name = ships[id]["name"]
 	destination = StringName(ships[id]["destination"])
+	wish = PackedFloat64Array(ships[id].get("wish", []))
+	itinerary = ships[id].get("itinerary", {}).duplicate(true)
 	_refresh_after_docking()
 
 
@@ -1663,6 +1677,8 @@ func _restore_fragment_crew(people: Array[String], seats: Dictionary, original: 
 		id = core.get_active()
 		vessel_name = ships[id].name
 		destination = StringName(ships[id].destination)
+		wish = PackedFloat64Array(ships[id].get("wish", []))
+		itinerary = ships[id].get("itinerary", {}).duplicate(true)
 		if ships.size() == 1:
 			ships.clear()
 
@@ -1743,6 +1759,9 @@ func write() -> Dictionary:
 	_seat_everybody()
 	out["seats"] = _seat_of.duplicate()
 	out["wish"] = wish
+	out["destination"] = String(destination)
+	out["itinerary"] = itinerary.duplicate(true)
+	out["burn_purpose"] = burn_purpose
 	out["target"] = target_id
 	if surface_destination:
 		out["surface_destination"] = String(surface_destination.id)
@@ -1799,6 +1818,18 @@ func read(data: Dictionary) -> void:
 	for number: String in data.get("ships", {}):
 		ships[number.to_int()] = data["ships"][number]
 	wish = PackedFloat64Array(data.get("wish", []))
+	destination = StringName(data.get("destination", ships.get(id, {}).get("destination", destination)))
+	itinerary = data.get("itinerary", {}).duplicate(true)
+	if not data.has("destination") and own_pilot:
+		# Older saves sometimes held the planet and arrival only on the guide.
+		var guide := own_pilot.guide
+		if guide.goal == FlightGuide.Goal.GO_HOME:
+			destination = &"home"
+		elif guide.goal == FlightGuide.Goal.TRAVEL and guide.target != &"":
+			destination = guide.target
+		if guide.arrives > 0.0:
+			itinerary = {"to": String(destination), "departure": guide.departs, "arrival": guide.arrives,
+				"explicit": not wish.is_empty(), "started": guide.departs <= 0.0}
 	_seat_of.clear()
 	for who: String in data.get("seats", {}):
 		_seat_of[who] = StringName(data["seats"][who])
@@ -1814,4 +1845,4 @@ func read(data: Dictionary) -> void:
 	for part_name in data.get("reeling_in", []):
 		if _brake_chutes.has(part_name) and core.get_part_state(part_name).brake_chute_state == BrakeChuteModule.State.REPACKING:
 			_brake_chutes[part_name].prepare_rig(self)
-	set_plan(PackedFloat64Array(data.get("plan", [])))
+	set_plan(PackedFloat64Array(data.get("plan", [])), data.get("burn_purpose", "Manual"))
