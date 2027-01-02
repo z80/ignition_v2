@@ -47,11 +47,15 @@ func _process(delta: float) -> void:
 	if not current or not is_instance_valid(vessel) or vessel.instruments.is_empty():
 		return
 	_time += delta
-	if vessel.state != Vessel.State.RESTING and vessel.instruments["thrust"] > 0.0 or _since > 0.0:
+	var destroyed := vessel.state == Vessel.State.DESTROYED
+	if _since > 0.0 or (not destroyed and vessel.state != Vessel.State.RESTING and vessel.instruments["thrust"] > 0.0):
 		_since += delta
-	var away := maxf(vessel.global_position.distance_to(global_position), 20.0)
-	var power := SHAKES * pow(maxf(vessel.instruments["thrust"], 0.0) / 1.0e6, 0.4) * 60.0 / away
-	_shake = lerpf(_shake, power * float(Settings.get_value("access", "camera_shake")), 1.0 - exp(-7.0 * delta))
+	if destroyed:
+		_shake = move_toward(_shake, 0.0, delta * SHAKES * 4.0)
+	else:
+		var away := maxf(vessel.global_position.distance_to(global_position), 20.0)
+		var power := SHAKES * pow(maxf(vessel.instruments["thrust"], 0.0) / 1.0e6, 0.4) * 60.0 / away
+		_shake = lerpf(_shake, power * float(Settings.get_value("access", "camera_shake")), 1.0 - exp(-7.0 * delta))
 	var shift := func(which: float) -> float: return _noise.get_noise_2d(_time * 17.0, which * 31.0) * 2.0 * _shake
 	transform = _at.translated(Vector3(shift.call(4.0), shift.call(5.0), 0.0) * 0.05)
 	basis = _at.basis * Basis.from_euler(Vector3(deg_to_rad(shift.call(1.0)), deg_to_rad(shift.call(2.0)), deg_to_rad(shift.call(3.0) * 0.6)))

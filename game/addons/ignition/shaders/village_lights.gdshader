@@ -8,6 +8,7 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabl
 
 uniform vec3 to_sun = vec3(0.0, 1.0, 0.0); // In the axes of the planet.
 uniform float light = 1.0;
+uniform float disc_fade = 1.0; // Distant settlement clusters only, not individual lamps.
 uniform vec2 begins = vec2(5000.0, 9000.0); // m. Closer, the houses themselves are there.
 uniform float night = -1.0; // 0 to 1. Below 0: calculated for each place.
 uniform bool is_lamp = false; // One lamp instead of a village.
@@ -23,12 +24,16 @@ void vertex() {
 	vec3 center = (MODELVIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	float away = length(center);
 	float pixel = away * 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
-	float half_size = max(own.x, (is_lamp ? 1.7 : 3.4) * pixel);
+	float footprint = is_lamp ? 1.7 : mix(0.9, 3.4, disc_fade);
+	float half_size = max(own.x, footprint * pixel);
 	small = smoothstep(3.0, 9.0, half_size / pixel);
 	small = is_lamp ? 1.0 : 1.0 - small;
 	// The eye sees single lamps from far away, but not from everywhere.
 	shown = smoothstep(begins.x, begins.y, away) * (night >= 0.0 ? night : smoothstep(0.03, -0.09, dot(COLOR.rgb * 2.0 - 1.0, to_sun)));
 	shown *= clamp(pow(60000.0 / max(away, 60000.0), 1.2), 0.0, 1.0);
+	if (!is_lamp) {
+		shown *= disc_fade;
+	}
 	// A little closer to the eye, so that it does not sink into the ground.
 	float nearer = 1.0 - min(2.0 * half_size / away, 0.5);
 	vec3 place = (center + vec3(VERTEX.xy * half_size, 0.0)) * nearer;

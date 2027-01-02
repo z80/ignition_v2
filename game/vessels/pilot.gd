@@ -177,7 +177,6 @@ func _process(delta: float) -> void:
 	if _message_left < 0.0:
 		message = ""
 	guide.update(vessel)
-	vessel.next_event = _get_next_event()
 	_forget_missed_burn()
 	var core := vessel.core
 	# Pitch around the right wing, yaw around the back, roll around the nose.
@@ -210,21 +209,28 @@ func _process(delta: float) -> void:
 		var change := Input.get_axis(&"throttle_down", &"throttle_up")
 		core.throttle = clampf(core.throttle + change * delta * 0.7, 0.0, 1.0)
 	_steer()
+	vessel.next_event = _get_next_event()
 
 
 ## When the clock slows down, s from now. Without the autopilot only once: whoever makes the time pass again
 ## does not want this burn. And never for a journey that has not begun.
 func _get_next_event() -> float:
+	var waits := guide.waits
+	# The guide can create a burn on this very frame, before _follow_plan
+	# has had a chance to set its countdown. Never coast past ignition.
+	if is_inf(waits) and vessel.get_burn_count() > 0 and not vessel.core.is_burning():
+		var duration := vessel.core.get_burn_time(vessel.core.get_burn_left(vessel.world).length())
+		waits = maxf(vessel.plan[0] - vessel.core.get_time() - 0.5 * duration, 0.0)
 	if autopilot:
 		_has_stopped = false
-		return guide.waits
+		return waits
 	if vessel.get_burn_count() == 0 and guide.goal in [FlightGuide.Goal.TRAVEL, FlightGuide.Goal.GO_HOME] and not guide.knows_arrival:
 		return INF
-	if guide.waits > 12.0:
+	if waits > 12.0:
 		_has_stopped = false
 	elif vessel.warp_index == 0:
 		_has_stopped = true
-	return INF if _has_stopped else guide.waits
+	return INF if _has_stopped else waits
 
 
 ## By hand: what was not done is not in the plan any more, and nothing else depends on it.

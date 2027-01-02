@@ -1324,6 +1324,7 @@ func board(which: Vessel = null, who := "") -> void:
 	fleet.set_world_moves(which.state == Vessel.State.FLYING)
 	_warp_index = 0
 	_camera.make_current()
+	_camera.free_orbit = false
 	if which.aircraft:
 		_camera.yaw = 0.0
 		_camera.pitch = -0.19
@@ -1365,10 +1366,16 @@ func _look_from_the_crowd() -> void:
 func _switch_camera() -> void:
 	if _launch_view.current:
 		_camera.make_current()
-	elif world.get_reference() == &"home" and vessel.global_position.distance_to(people.global_position) < 5000.0:
-		_look_from_the_crowd()
+	elif not _camera.free_orbit:
+		_camera.set_free_orbit(true)
+		_say("Free camera · right drag to turn · middle drag to frame")
 	else:
-		_say("The people at the launch pad are too far away.")
+		_camera.set_free_orbit(false)
+		(tower.get_parent() as Placed).put_right() # The world can move before the crowd's next frame.
+		if world.get_reference() == &"home" and vessel.global_position.distance_to(people.global_position) < 5000.0:
+			_look_from_the_crowd()
+		else:
+			_say("Surface camera")
 
 
 func _show_monument() -> void:

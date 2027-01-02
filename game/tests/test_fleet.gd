@@ -559,6 +559,20 @@ func test_a_hard_hit_destroys_both() -> void:
 	await _fly_both(two, 180)
 	check_equal(two[0].state, Vessel.State.DESTROYED, "the first one")
 	check(not is_instance_valid(two[1]) or two[1].state == Vessel.State.DESTROYED, "the second one")
+	var impacts := 0
+	var nearby := 0
+	for child in scene.get_children():
+		if child is Explosion and not child.fragments_only:
+			var sound: AudioStreamPlayer3D = child._sound
+			check_equal(sound.bus, Sound.EFFECTS, "crashes respect the effects volume")
+			if sound.stream == preload("res://vessels/sounds/impact.wav"):
+				impacts += 1
+				check_equal(sound.attenuation_model, AudioStreamPlayer3D.ATTENUATION_DISABLED, "zoom cannot mute our impact")
+			else:
+				nearby += 1
+				check(sound.stream == preload("res://vessels/sounds/boom.wav") and sound.attenuation_model != AudioStreamPlayer3D.ATTENUATION_DISABLED, "other explosions still fade with distance")
+	check_equal(impacts, 1, "one foreground impact even when both ships are destroyed")
+	check_equal(nearby, 1, "the other ship has its own spatial sound")
 
 
 func test_pieces_slide_apart_and_stay_apart() -> void:

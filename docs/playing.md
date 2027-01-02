@@ -246,11 +246,11 @@ The orange sentence at the top always says what comes next.
 | J | Arm or disarm fitted afterburners; active at 85% throttle and above |
 | L | Landing legs or jet cockpit wheels |
 | M | Map: path, launch pad and where you will land. Drag to turn, wheel to zoom, double click to bring something to the middle |
-| Comma and period | Slower and faster time |
+| Comma and period | Slower and faster time, up to 1,000,000× on a clear coast |
 | Right mouse button, wheel | Turn the camera, closer or farther away |
 | Tab, held in flight | Hover over a part of your vehicle to inspect it. On the map, Tab still changes focus. |
 | F | Get out, once the capsule stands still |
-| V | View from the crowd at the launch pad, or of the rocket |
+| V | Cycle through the surface camera, free camera and launch crowd (near the pad only) |
 | [ and ] | Previous and next person on board |
 | \ | Next ship with a crew, at any moment, also during a launch. Or *Mission control*, or a click on the map |
 | Enter | Finish the mission, after a landing on Earth |
@@ -311,8 +311,16 @@ These older ground rolls do not predict how much runway the new jets need. [A9 t
 
 ![A launch, seen from the crowd](images/launch_view.jpg)
 
-A launch begins with the view over the shoulders of the crowd. Three seconds after the lift-off the game looks at the rocket; **V**
-changes the view at any time. *Settings, Game* can begin with the rocket instead.
+A launch begins with the view over the shoulders of the crowd. Three seconds after lift-off the game looks at the rocket.
+*Settings, Game* can begin with the rocket instead.
+
+Press **V** to switch from the surface camera to the free camera. **Right-drag** to orbit the ship in any direction,
+even over its poles. The view stays put as the ship rolls or you leave the planet. **Middle-drag** to move the ship
+aside so you can see a planet behind it. The wheel still zooms. Press **V** again for the crowd within 5 km of the pad,
+or to return to the surface camera farther away.
+
+For long waits in orbit or between planets, **period** now goes two steps beyond 100,000×: **500,000×** and **1,000,000×**.
+The clock slows as you approach a burn or encounter, and other crews can still limit how fast it runs.
 
 - **Landed on Earth:** Enter finishes the mission. Everybody who has come down goes home, and you stand at the base again.
   Whoever was left somewhere on Earth: *Mission control, Bring home*.

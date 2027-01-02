@@ -128,12 +128,21 @@ func below(point: Vector3, reach: float) -> PackedInt32Array:
 	return result
 
 
+## Apparent diameter of the globe, in viewport heights. Keep the night sky
+## unchanged in low orbit; let unresolved clusters vanish as the disc shrinks.
+static func disc_visibility(radius: float, distance: float, projection_y: float) -> float:
+	if distance <= radius:
+		return 1.0
+	var diameter := absf(projection_y) * radius / sqrt((distance - radius) * (distance + radius))
+	return smoothstep(0.22, 1.1, diameter)
+
+
 func _process(delta: float) -> void:
 	if world == null or entries.is_empty():
 		return
 	var is_here := world.get_reference() == BODY
-	_lights.visible = is_here
 	if not is_here:
+		_lights.hide()
 		for list: Dictionary in [near, near_works]:
 			for number: int in list.keys():
 				_remove(list, number)
@@ -149,6 +158,10 @@ func _process(delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera == null:
 		return
+	var distance := camera.global_position.distance_to(planet.origin)
+	var fade := disc_visibility(_radius, distance, camera.get_camera_projection().y.y)
+	_lights.visible = fade > 0.0
+	_look.set_shader_parameter(&"disc_fade", fade)
 	dark = Night.darkness(world)
 	Settlement.LOOK.set_shader_parameter(&"dark", dark)
 	Settlement.LOOK.set_shader_parameter(&"light", light)

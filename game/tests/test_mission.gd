@@ -337,16 +337,132 @@ func test_only_one_goes_home() -> void:
 	check(agency.get_standing().is_empty() and agency.is_glowing("Otto"), "and at last Otto")
 
 
-func _put_into_orbit(which: Vessel, far := 260000.0) -> void:
+func _set_flight(which: Vessel, reference: int, far: float, tangent: float, inward := 0.0) -> void:
 	var data := which.write()
 	data["state"] = "flying"
-	data["reference"] = 1
+	data["reference"] = reference
 	data["place"] = [far, 0.0, 0.0]
-	data["velocity"] = [0.0, 0.0, -sqrt(9.81 * 200000.0 * 200000.0 / far)]
+	data["velocity"] = [-inward, 0.0, -tangent]
 	data["momentum"] = [0.0, 0.0, 0.0]
 	which.read(data)
 	which._process(0.0)
+
+
+func _put_into_orbit(which: Vessel, far := 260000.0, reference := 1) -> void:
+	_set_flight(which, reference, far, sqrt(world.system.bodies[reference].get_mu() / far))
 	scene.pilot.guide.set_goal(FlightGuide.Goal.STAY)
+
+
+func test_free_flight_camera() -> void:
+	scene.start_again()
+	_put_into_orbit(vessel)
+	var camera: FlightCamera = scene._camera
+	camera.make_current()
+	camera._process(0.0)
+	var surface := camera.global_transform
+	var zoom := camera.distance
+	scene._switch_camera()
+	camera._process(0.0)
+	check(camera.current and camera.free_orbit, "away from the pad V selects free orbit")
+	check(camera.global_basis.is_equal_approx(surface.basis), "no jump into free orbit")
+	check(camera.global_position.distance_to(surface.origin) < 0.01, "same framing")
+	var drag := InputEventMouseMotion.new()
+	drag.button_mask = MOUSE_BUTTON_MASK_RIGHT
+	drag.relative = Vector2(0, PI / (0.005 * float(Settings.get_value("game", "mouse_speed"))))
+	camera._unhandled_input(drag)
+	camera._process(0.0)
+	check(camera.global_basis.y.dot(surface.basis.y) < -0.999, "orbit right over the pole without levelling")
+	var inverted := camera.global_transform
+	drag.button_mask = MOUSE_BUTTON_MASK_MIDDLE
+	drag.relative = Vector2(100, -35)
+	camera._unhandled_input(drag)
+	camera._process(0.0)
+	check(camera.global_position.distance_to(inverted.origin) > 0.1 and camera.global_basis.is_equal_approx(inverted.basis), "frame off centre without rotating")
+	vessel.rotate_object_local(Vector3.UP, 1.4)
+	camera._process(0.0)
+	check(camera.global_basis.is_equal_approx(inverted.basis), "independent of ship roll")
+	scene._switch_camera()
+	camera._process(0.0)
+	check(camera.current and not camera.free_orbit, "V skips an unavailable crowd view")
+	check(camera.global_basis.z.dot(inverted.basis.z) > 0.997, "restore horizon without changing sightline")
+	check_equal(camera.distance, zoom, "zoom preserved")
+	scene._switch_camera()
+	var looking := camera.global_basis
+	_put_into_orbit(vessel, 2.0e9, 0)
+	camera._process(0.0)
+	check(world.get_reference() == &"sun" and camera.global_basis.is_equal_approx(looking), "same view in the Sun's frame")
+
+
+func test_interplanetary_warp_limits() -> void:
+	scene.start_again()
+	_put_into_orbit(vessel)
+	var original := Vessel.WARPS.find(100000.0)
+	vessel.warp_index = original
+	for rate in [500000.0, 1000000.0]:
+		vessel.change_warp(1)
+		check_equal(vessel._possible_warp(0.2), rate, "new level available in quiet orbit")
+	vessel.change_warp(1)
+	check_equal(vessel.warp_index, original + 2, "maximum level")
+	vessel.warp = 1000000.0
+	vessel.next_event = 120.0
+	check(vessel._possible_warp(0.5) <= 60.0, "give the pilot time before a burn")
+	check(vessel._possible_warp(3.0) * 3.0 <= 60.0, "a stalled frame cannot skip a burn")
+	vessel.next_event = INF
+	vessel.most_warp = 37.0
+	check_equal(vessel._possible_warp(0.2), 37.0, "another crew has priority")
+	check(vessel._possible_warp(3.0) * 3.0 <= 37.0, "a long frame respects the crew warning")
+	vessel.most_warp = INF
+	vessel.path.append({"body": "moon", "begins": vessel.core.get_time() + 140.0})
+	check(vessel._possible_warp(3.0) * 3.0 <= 70.0, "approach the next reference in smaller steps")
+	vessel.path.pop_back()
+	vessel.path.append({"body": "phobos", "begins": vessel.core.get_time() + 140.0})
+	check(vessel._possible_warp(3.0) * 3.0 <= 20.0, "slow down before a small moon")
+	vessel.path.pop_back()
+	vessel.air_density = 0.01
+	check(vessel._possible_warp(0.2) <= Vessel.FASTEST_WITH_FORCES, "no fast coast through the atmosphere")
+	vessel.air_density = 0.0
+	vessel.change_warp(20)
+	vessel.activate_stage()
+	vessel.core.throttle = 1.0
+	check(vessel.core.has_thrust() and vessel._possible_warp(0.2) <= Vessel.FASTEST_WITH_FORCES, "no fast coast under thrust")
+
+
+func test_high_warp_approaching_air() -> void:
+	scene.start_again()
+	var earth: IgnBodyDef = world.system.bodies[1]
+	var low := earth.radius_km * 1000.0 + 5000.0
+	var high := earth.radius_km * 1000.0 + 90000.0
+	_set_flight(vessel, 1, high, sqrt(earth.get_mu() * (2.0 / high - 2.0 / (low + high))))
+	var danger := vessel.core.get_danger(world)
+	check_equal(danger.get("kind"), "air", "atmosphere ahead")
+	vessel.change_warp(Vessel.WARPS.size())
+	vessel._process(3.0)
+	check(vessel.core.get_time() < danger.get("time", 0.0) and vessel.air_density == 0.0, "even a long frame stops before atmospheric entry")
+
+
+## A newly computed capture burn must limit this frame, not only the next one.
+func test_mars_capture_at_maximum_warp() -> void:
+	scene.start_again()
+	var mars: IgnBodyDef = world.system.bodies[3]
+	var radius := mars.radius_km * 1000.0
+	var low := radius + FlightGuide.get_height_above(mars)
+	var here := radius + 450000.0
+	var excess := 650.0
+	var tangent := low / here * sqrt(excess * excess + 2.0 * mars.get_mu() / low)
+	var inward := sqrt(excess * excess + 2.0 * mars.get_mu() / here - tangent * tangent)
+	_set_flight(vessel, 3, here, tangent, inward)
+	vessel.activate_stage()
+	vessel.core.throttle = 0.0
+	vessel.change_warp(Vessel.WARPS.size())
+	scene.pilot.guide.travel_to(&"rust")
+	scene.pilot.autopilot = true
+	scene.pilot._process(0.05)
+	check_equal(vessel.get_burn_count(), 1, "capture planned this frame")
+	if vessel.get_burn_count() == 1:
+		var ignition := vessel.plan[0] - 0.5 * vessel.core.get_burn_time(vessel.core.get_burn_left(world).length())
+		check(ignition > vessel.core.get_time(), "still approaching the burn")
+		vessel._process(0.05)
+		check(vessel.core.get_time() < ignition, "fast coast stops short of ignition")
 
 
 ## A bed for everybody, and an engine that needs several revolutions to leave.
@@ -407,14 +523,7 @@ func test_mars_parking_before_the_return_window() -> void:
 	var low := radius + 38000.0
 	var high := radius + 113000.0
 	var speed := sqrt(mars.get_mu() * (2.0 / low - 2.0 / (low + high)))
-	var data := vessel.write()
-	data["state"] = "flying"
-	data["reference"] = 3
-	data["place"] = [low, 0.0, 0.0]
-	data["velocity"] = [0.0, 0.0, -speed]
-	data["momentum"] = [0.0, 0.0, 0.0]
-	vessel.read(data)
-	vessel._process(0.0)
+	_set_flight(vessel, 3, low, speed)
 	var now := vessel.core.get_time()
 	var departure := now + 80.0 * FlightGuide.DAY
 	var arrival := departure + 37.0 * FlightGuide.DAY

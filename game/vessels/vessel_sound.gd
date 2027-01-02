@@ -15,7 +15,7 @@ var _gas: AudioStreamPlayer
 func _ready() -> void:
 	_engine = _player(1.0, Sound.ENGINES)
 	_prop = _player(1.0, Sound.ENGINES, _propeller_loop())
-	_wind = _player(3.4, Sound.EFFECTS)
+	_wind = _player(1.0, Sound.EFFECTS, preload("res://vessels/sounds/wind.wav"))
 	_separate = AudioStreamPlayer.new()
 	_separate.stream = preload("res://vessels/sounds/separate.wav")
 	_separate.bus = Sound.EFFECTS

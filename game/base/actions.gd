@@ -55,7 +55,7 @@ const LIST := {
 	&"throttle_cut": [Set.FLIGHT, "Engines off", "key:X", "joy:1"],
 	&"stage": [Set.FLIGHT, "Next stage", "key:Space", "joy:0"],
 	&"stabilise": [Set.FLIGHT, "ATT: hold the attitude", "key:T", "joy:3"],
-	&"switch_camera": [Set.FLIGHT, "View: from the crowd, of the rocket", "key:V", ""],
+	&"switch_camera": [Set.FLIGHT, "View: surface, free orbit, launch crowd", "key:V", ""],
 	&"leave_vessel": [Set.FLIGHT, "Leave the vessel", "key:F", "joy:2"],
 	&"aim_forward": [Set.FLIGHT, "AIM: nose along the flight", "key:1", "joy:11"],
 	&"aim_backward": [Set.FLIGHT, "AIM: nose against the flight", "key:2", "joy:12"],

@@ -29,6 +29,22 @@ func after() -> void:
 	Actions.activate(Actions.Set.MAP)
 
 
+func test_distant_village_lights() -> void:
+	var radius := 200000.0
+	for fov: float in [45.0, 60.0, 80.0]:
+		var projection := 1.0 / tan(deg_to_rad(fov / 2.0))
+		check_equal(Villages.disc_visibility(radius, 1.2 * radius, projection), 1.0, "unchanged in low orbit")
+		var previous := 1.0
+		for step in 50:
+			var fade := Villages.disc_visibility(radius, radius * (1.2 + 0.25 * step), projection)
+			check(fade >= 0.0 and fade <= previous, "no brightening while receding")
+			previous = fade
+		check_equal(previous, 0.0, "no cluster lights in deep space")
+		var distance := radius * sqrt(1.0 + pow(projection / 0.66, 2))
+		check_near(Villages.disc_visibility(radius, distance, projection), 0.5, 0.001, "same apparent disc, same fade")
+	check_equal(Villages.disc_visibility(radius, radius, 1.0), 1.0, "surface view")
+
+
 func _wait(condition: Callable, frames: int) -> void:
 	for i in frames:
 		if condition.call():

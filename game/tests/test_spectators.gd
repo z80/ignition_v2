@@ -157,9 +157,12 @@ func test_the_view_from_the_crowd() -> void:
 	var view: LaunchCamera = scene._launch_view
 	check(view.current, "a launch begins behind the people")
 	await scene._switch_camera()
-	check(scene._camera.current, "the key shows the rocket")
+	check(scene._camera.current and not scene._camera.free_orbit, "the key shows the rocket")
+	scene._camera._process(0.0)
 	scene._switch_camera()
-	check(view.current, "and the people again")
+	check(scene._camera.current and scene._camera.free_orbit, "free orbit is also available near the pad")
+	scene._switch_camera()
+	check(view.current and not scene._camera.free_orbit, "and the people again")
 	var before_ := view.transform
 	scene.pilot.autopilot = false
 	scene.vessel.core.throttle = 1.0
@@ -176,6 +179,37 @@ func test_the_view_from_the_crowd() -> void:
 	check(scene._camera.current, "then the game looks at the rocket")
 	check_near(time - began, LaunchCamera.LASTS, 0.8, "some seconds after the lift-off")
 	check(shaken > deg_to_rad(0.08), "the picture shakes: %.2f degrees" % rad_to_deg(shaken))
+
+
+func test_crash_camera_settles() -> void:
+	scene.start_again()
+	var ship: Vessel = scene.vessel
+	var camera: FlightCamera = scene._camera
+	var launch: LaunchCamera = scene._launch_view
+	ship._change_state(Vessel.State.TOUCHING)
+	# A powered impact leaves non-zero readings on the last instrument panel.
+	ship.instruments.thrust = 200000.0
+	ship.instruments.rocket_thrust = 200000.0
+	ship.instruments.air_pressure = 32000.0
+	ship.air_show.heat = 0.7
+	launch._process(0.25)
+	camera.make_current()
+	camera._process(0.25)
+	check(camera._shake > 0.0 and launch._shake > 0.0, "both views shake before impact")
+	ship.destroy(150.0)
+	for i in 60:
+		camera._process(1.0 / 60.0)
+	check_equal(camera._shake, 0.0, "no flight shake after the impact settles")
+	var still := camera.global_transform
+	camera._process(0.1)
+	check(camera.global_transform.is_equal_approx(still), "stable view of the crater")
+	scene._switch_camera()
+	camera._process(0.1)
+	check(camera.free_orbit and camera._shake == 0.0, "switching to free orbit cannot restart the shake")
+	launch.make_current()
+	for i in 60:
+		launch._process(1.0 / 60.0)
+	check(launch._shake == 0.0 and launch.transform.is_equal_approx(launch._at), "the crowd view settles too")
 
 
 func test_an_explosion() -> void:

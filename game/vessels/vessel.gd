@@ -37,7 +37,8 @@ enum State {
 
 const LEAVE_GROUND := 90.0 ## m. Higher than this, only the core flies.
 const NEAR_GROUND := 60.0
-const WARPS: PackedFloat64Array = [1.0, 2.0, 4.0, 10.0, 50.0, 100.0, 1000.0, 10000.0, 100000.0]
+const WARPS: PackedFloat64Array = [1.0, 2.0, 4.0, 10.0, 50.0, 100.0, 1000.0, 10000.0, 100000.0, 500000.0, 1000000.0]
+const FAST_COAST := 100000.0 ## Above this, check the projected flight before taking a long step.
 const FASTEST_WITH_FORCES := 4.0
 const VISIBLE_TO := 40000.0 ## m. Farther away nothing of it is shown, and nothing can touch it.
 const PHYSICS_TO := 2500.0 ## m. Farther away the core lands it, without Godot's physics.
@@ -1484,11 +1485,31 @@ func _possible_warp(delta: float) -> float:
 				# Still rising: the air comes after the highest point.
 				allowed = minf(allowed, maxf(float(instruments["time_to_apoapsis"]) / 2.0, 10.0))
 		allowed = minf(allowed, maxf(next_event / 2.0, 1.0))
+		if wanted > FAST_COAST:
+			allowed = minf(allowed, _coast_limit())
 	allowed = minf(allowed, most_warp)
 	if allowed < wanted and warp_index > 0 and allowed <= FASTEST_WITH_FORCES:
 		while warp_index > 0 and WARPS[warp_index] > maxf(allowed, 1.0):
 			warp_index -= 1
+	# The event limits assume at most one second of player time per frame.
+	# A stall should shorten this step, not permanently lower the selected speed.
+	if delta > 1.0:
+		allowed = maxf(1.0, allowed / delta)
 	return lerpf(warp, allowed, minf(delta * 6.0, 1.0)) if allowed > warp else allowed
+
+
+func _coast_limit() -> float:
+	if path.is_empty() or StringName(path[0].body) != StringName(instruments.body):
+		return 10.0 # Wait for a new prediction without cancelling the selected warp.
+	var now := core.get_time()
+	var limit := INF
+	if path.size() > 1:
+		# Approach a change of reference in smaller steps, but let the ship cross it.
+		limit = maxf(50.0, (float(path[1].begins) - now) * 0.5)
+	var danger := core.get_danger(world)
+	if not danger.is_empty():
+		limit = minf(limit, maxf(FASTEST_WITH_FORCES, (float(danger.time) - now) * 0.5))
+	return limit
 
 
 func _top_of_air() -> float:
@@ -1691,9 +1712,10 @@ func destroy(speed: float) -> void:
 		_splash(speed)
 	if _is_near and (not in_water or get_fuel() > 1.0):
 		var boom := Explosion.new()
+		boom.player_impact = is_followed
 		boom.size = clampf(Blast.get_crater_size(Blast.get_energy(mass, speed, get_fuel())) * (0.22 if in_water else 0.75), 1.2, 8.0)
+		boom.position = transform * center_of_mass
 		get_parent().add_child(boom)
-		boom.global_position = to_global(center_of_mass)
 	crashed.emit(speed)
 	if not is_followed:
 		queue_free()

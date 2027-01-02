@@ -1,4 +1,4 @@
-"""Makes the rumble of a rocket engine: noise, deep and rough, that can be repeated without a click.
+"""Make separate seamless loops for engine rumble and the air rushing past the vessel.
 
     uv run --with numpy --with scipy tools/rocket_parts/engine_sound.py
 """
@@ -10,6 +10,29 @@ import numpy as np
 RESULT = Path(__file__).resolve().parents[2] / "game" / "vessels" / "rumble.wav"
 RATE = 32000
 SECONDS = 4
+
+
+def make_wind():
+    # The whole sample is one periodic signal. No short repeated blocks,
+    # pulses or slow gain envelope: flight pressure and heat set the level.
+    rng = np.random.default_rng(816)
+    frames = RATE * 30
+    hz = np.fft.rfftfreq(frames, 1 / RATE)
+    low_cut = hz**2 / (hz**2 + 160**2)
+    body = 1 / np.sqrt(1 + (hz / 950)**2)
+    high_cut = 1 / np.sqrt(1 + (hz / 6200)**6)
+    phase = rng.uniform(0, 2 * np.pi, len(hz))
+    spectrum = low_cut * body * high_cut * np.exp(1j * phase)
+    spectrum[-1] = 0
+    wind = np.fft.irfft(spectrum, frames)
+    samples = np.rint(30000 * np.tanh(0.24 * wind / wind.std())).astype('<i2')
+    path = RESULT.parent / 'sounds' / 'wind.wav'
+    with wave.open(str(path), 'wb') as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(RATE)
+        out.writeframes(samples.tobytes())
+    print(path, samples.nbytes)
 
 
 def main():
@@ -31,6 +54,7 @@ def main():
         out.setframerate(RATE)
         out.writeframes(data.tobytes())
     print(RESULT, len(data) * 2)
+    make_wind()
 
 
 if __name__ == "__main__":

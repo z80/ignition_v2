@@ -4,6 +4,7 @@ extends Node3D
 
 var size := 2.0
 var fragments_only := false
+var player_impact := false
 
 var _sound: AudioStreamPlayer3D
 
@@ -26,9 +27,14 @@ func _ready() -> void:
 	add_child(light)
 	create_tween().tween_property(light, "light_energy", 0.0, 0.5)
 	_sound = AudioStreamPlayer3D.new()
-	_sound.stream = preload("res://vessels/sounds/boom.wav")
+	if player_impact:
+		# Zoom moves the camera, not the pilot. Keep the bearing but not the distance loss.
+		_sound.stream = preload("res://vessels/sounds/impact.wav")
+		_sound.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
+	else:
+		_sound.stream = preload("res://vessels/sounds/boom.wav")
+		_sound.unit_size = 60.0
 	_sound.bus = Sound.EFFECTS
-	_sound.unit_size = 60.0
 	_sound.attenuation_filter_cutoff_hz = 20500.0
 	add_child(_sound)
 	_sound.play()

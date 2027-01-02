@@ -57,6 +57,29 @@ func _launch() -> void:
 	scene.pilot.set_process(false)
 
 
+func test_atmospheric_wind_loop() -> void:
+	var sound: VesselSound = scene._sound
+	var stream := sound._wind.stream as AudioStreamWAV
+	check(stream != sound._engine.stream, "wind does not share engine rumble")
+	check_equal(sound._wind.pitch_scale, 1.0, "native wind speed")
+	check_equal(stream.loop_mode, AudioStreamWAV.LOOP_FORWARD, "continuous wind")
+	check_near(stream.get_length(), 30.0, 0.001, "long wind recording")
+	check_equal(stream.loop_end, stream.mix_rate * 30, "whole period, not a clipped tail")
+	vessel.instruments.air_pressure = 9000.0
+	sound._process(0.03)
+	var rising := sound._wind.volume_db
+	sound._process(0.03)
+	check(sound._wind.playing and sound._wind.volume_db > rising, "pressure fades wind in")
+	vessel.instruments.air_pressure = 0.0
+	vessel.air_show.heat = 0.6
+	sound._process(0.1)
+	check(sound._wind.playing, "entry heating sustains the wind")
+	vessel.air_show.heat = 0.0
+	for frame in 40:
+		sound._process(0.03)
+	check(not sound._wind.playing, "wind fades to silence in vacuum")
+
+
 func test_rocket_is_described_by_its_scene() -> void:
 	check_equal(vessel.state, Vessel.State.RESTING, "stands on the pad")
 	check_equal(vessel.core.get_part_names().size(), vessel.find_children("*", "RocketPart", true, false).size(), "every part of the scene")

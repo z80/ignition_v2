@@ -12,10 +12,10 @@ RATE = 44100
 GAME = Path(__file__).parents[2] / "game"
 
 
-def store(name: str, sound: np.ndarray) -> None:
+def store(name: str, sound: np.ndarray, peak: int = 20000) -> None:
     path = GAME / name.replace("/", "/sounds/")
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = (np.clip(sound / np.abs(sound).max(), -1.0, 1.0) * 20000).astype(np.int16)
+    data = (np.clip(sound / np.abs(sound).max(), -1.0, 1.0) * peak).astype(np.int16)
     with wave.open(str(path), "wb") as file:
         file.setnchannels(1)
         file.setsampwidth(2)
@@ -46,6 +46,30 @@ def boom() -> np.ndarray:
         out[k] = state
     thump = np.sin(2 * np.pi * (38.0 * t + 6.0 * (1.0 - np.exp(-9.0 * t)))) * np.exp(-4.0 * t)
     return (out / np.abs(out).max() * np.exp(-2.1 * t) + 0.8 * thump) * np.minimum(t * 700.0, 1.0) * np.minimum((2.6 - t) * 4.0, 1.0)
+
+
+def impact() -> np.ndarray:
+    """The player's crash: a sharp break, a heavy blast and a rolling tail."""
+    length = 3.2
+    t = np.arange(int(RATE * length)) / RATE
+    rng = np.random.default_rng(310)
+    frequency = np.fft.rfftfreq(t.size, 1.0 / RATE)
+
+    def band(middle: float, width: float) -> np.ndarray:
+        spectrum = np.fft.rfft(rng.normal(size=t.size))
+        spectrum *= np.exp(-((np.log((frequency + 1.0) / middle) / width) ** 2))
+        noise = np.fft.irfft(spectrum, t.size)
+        return noise / noise.std()
+
+    # Give the blast weight on small speakers too, rather than relying on sub-bass.
+    crack = band(2100, 0.84) * np.exp(-19 * t)
+    body = band(340, 0.92) * np.exp(-2.8 * t)
+    rumble = band(95, 0.64) * np.exp(-1.65 * t)
+    thump = np.sin(2 * np.pi * (48 * t + 7 * (1 - np.exp(-12 * t)))) * np.exp(-6 * t)
+    # Let the lower, rolling tail bloom after the initial pressure wave.
+    tail = band(180, 0.75) * (1 - np.exp(-6 * t)) * np.exp(-1.65 * t)
+    blast = 0.6 * crack + 0.66 * body + 0.48 * rumble + 1.2 * thump + 0.5 * tail
+    return np.tanh(blast) * np.minimum(t * 900, 1.0) * np.minimum((length - t) * 3, 1.0)
 
 
 def splash() -> np.ndarray:
@@ -91,6 +115,7 @@ def main() -> None:
     store("menu/back.wav", hit([(440, 0.6, 60), (880, 0.2, 90)], 0.15, 0.08, 5) * 0.5)
     store("vessels/separate.wav", hit([(95, 1.0, 16), (240, 0.5, 24), (610, 0.3, 30)], 3.0, 0.45, 6))
     store("vessels/boom.wav", boom())
+    store("vessels/impact.wav", impact(), peak=24500)
     store("vessels/splash.wav", splash())
     store("vessels/gas.wav", hiss())
     store("vessels/beep.wav", beep(740.0, 0.11))
