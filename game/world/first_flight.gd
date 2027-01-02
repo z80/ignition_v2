@@ -101,7 +101,7 @@ var _startup_failed := false
 
 ## Prepare a private resource before World enters the tree. Never rebuild
 ## a missing catalogue synchronously, or change the shared home-system resource.
-func prepare_clustered_world(terrain_first := false, trial_homes := 0) -> bool:
+func prepare_clustered_world(terrain_first := true, trial_homes := 0) -> bool:
 	if world.is_inside_tree():
 		return false
 	var system := world.system.duplicate() as IgnSystemDef
@@ -142,7 +142,8 @@ func _enter_tree() -> void:
 			if arg.begins_with("--town-trial="):
 				var size := arg.trim_prefix("--town-trial=")
 				trial = size.to_int() if size in ["150", "220", "350"] else -1
-		if not prepare_clustered_world("--terrain-first" in args, trial):
+		# Existing --terrain-first launches now use the default. S8 keeps its own save key.
+		if not prepare_clustered_world("--s8-settlements" not in args, trial):
 			_startup_failed = true
 			push_error("Clustered world unavailable: missing, stale or damaged settlement catalogue. Restore the matching game package; saves are unchanged.")
 			get_tree().quit(1)

@@ -3414,6 +3414,105 @@ func _sees_snowman(layout: Dictionary, items: Array[Dictionary], eye: Vector2, f
 	return false
 
 
+func test_adaptive_winter_scenery() -> void:
+	if _start_clustered(true) < 0:
+		return
+	var cold := 0
+	var snowy := 0
+	var total := 0
+	var example := -1
+	for number in villages.entries.size():
+		var entry: Dictionary = villages.entries[number]
+		if not entry.has("walking") or absf(entry.latitude) <= Village.COLD:
+			continue
+		cold += 1
+		var cover := Settlement.get_snow(entry.latitude)
+		var items := Village._adaptive_winter(entry, cover)
+		var trees := items.filter(func(item: Dictionary) -> bool: return item.kind == &"christmas_tree")
+		check_equal(trees.size(), 1, "one S8b tree at %d" % entry.seed)
+		check_equal(items, Village._adaptive_winter(entry, cover), "repeatable winter scene")
+		if cover >= 0.3:
+			snowy += 1
+			total += items.size() - trees.size()
+			check(items.any(func(item: Dictionary) -> bool: return item.at.length() > 16.0), "snowmen on residential streets %d" % entry.seed)
+			if example < 0 and cover > 0.95 and absf(entry.latitude) < 68 and entry.homes > 24:
+				example = number
+		else:
+			check_equal(items.size(), 1, "no snowmen below threshold")
+		for item in items:
+			var radius := 2.2 if item.kind == &"christmas_tree" else 0.95
+			var clear := true
+			for path: PackedVector2Array in entry.walking:
+				for j in path.size() - 1:
+					var closest := Geometry2D.get_closest_point_to_segment(item.at, path[j], path[j+1])
+					if closest.distance_to(item.at) < radius + 1.35:
+						clear = false
+			check(clear, "path clearance at %d" % entry.seed)
+	print("S8b winter: ", cold, " cold, ", snowy, " snowy, ", total, " snowmen")
+	check(cold > snowy and snowy > 0 and example >= 0, "both winter climates")
+	if example < 0:
+		return
+	var site: Dictionary = villages.entries[example]
+	player.leave()
+	scene._walk_at({"body": "home", "latitude": site.latitude, "longitude": site.longitude, "heading": 0.0})
+	scene._wait_for_sun(Vector2(12, 50))
+	await _wait(func() -> bool: return villages.near.has(example) and villages.near[example]._steps.is_empty(), 2500)
+	if not villages.near.has(example):
+		check(false, "snowy village streamed")
+		return
+	var town: Village = villages.near[example]
+	var counts := {"christmas_tree": 0, "snowman": 0, "snowman_cap": 0}
+	var tree_at := Vector3.ZERO
+	var snowman_at := Vector3.ZERO
+	for district: Village in [town] + town.satellites:
+		for child in district.get_children():
+			if child is MultiMeshInstance3D:
+				var kind: String = child.multimesh.mesh.resource_name
+				if counts.has(kind):
+					counts[kind] += child.multimesh.instance_count
+					if kind == "christmas_tree":
+						tree_at = child.multimesh.get_instance_transform(0).origin
+					else:
+						for i in child.multimesh.instance_count:
+							var pos: Vector3 = child.multimesh.get_instance_transform(i).origin
+							if pos.length() > 16 and (snowman_at == Vector3.ZERO or pos.length() < snowman_at.length()):
+								snowman_at = pos
+	check_equal(counts.christmas_tree, 1, "one streamed tree across all districts")
+	check_equal(counts.snowman + counts.snowman_cap, Village._adaptive_winter(site, town.snow).size() - 1, "streamed snowmen")
+	print("Winter fixture ", site.seed, " ", counts)
+	if DisplayServer.get_name() == "headless" or not OS.has_environment("IGN_CAPTURE_WINTER"):
+		return
+	player.leave()
+	scene._screen.hide()
+	var camera := Camera3D.new()
+	scene.add_child(camera)
+	camera.make_current()
+	var sheet: Image
+	for panel in 3:
+		if panel == 2:
+			scene._wait_for_sun(Vector2(-5, -2))
+		var eye := tree_at.normalized() * (-5.0 if panel == 0 else -1.0)
+		var target := tree_at + Vector3.UP * 3.6
+		if panel == 1:
+			eye = snowman_at.move_toward(Vector3.ZERO, 4.2)
+			target = snowman_at + Vector3.UP * 1.1
+		eye.y = town.get_ground(eye.x, eye.z) + 1.8
+		camera.global_position = town.to_global(eye)
+		camera.look_at(town.to_global(target), town.global_basis.y)
+		world.keep_solid_near(camera, 12.0)
+		for frame in 15:
+			await tree.process_frame
+		await _wait(func() -> bool: return world.is_terrain_ready(), 6500)
+		await RenderingServer.frame_post_draw
+		var shot := tree.root.get_texture().get_image()
+		var size := shot.get_size()
+		if not sheet:
+			sheet = Image.create(size.x, size.y * 3, false, shot.get_format())
+		sheet.blit_rect(shot, Rect2i(Vector2i.ZERO, size), Vector2i(0, panel * size.y))
+	camera.free()
+	check_equal(sheet.save_jpg(ProjectSettings.globalize_path("user://test/winter.jpg"), 0.96), OK, "winter views")
+
+
 func test_winter_scenery() -> void:
 	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
 	var tested := 0

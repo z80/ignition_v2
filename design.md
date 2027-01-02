@@ -1276,7 +1276,9 @@ At 2.2, 2.5 and 3.0 km the six initially circular equatorial trials per moon use
 
 **Cold villages (implemented).** Beyond 47° north and south the villagers wear winter clothes, and spruces stand between the houses. From about 53° on, snow lies on the ground and the roofs; paths and yards are cleared.
 
-Each cold village has a Christmas tree beside the well, with ornaments, twinkling lights at dusk and a steady golden star. Once the village snow value reaches 0.3, snowmen made of uneven, hand-packed snowballs with carrot noses stand around the square and along both sides of the streets, clear of paths and doors. The seed fixes their places. These are decorations only, with no collision shapes or gathering points. Villagers still gather around a landed vessel.
+Each cold village has one Christmas tree beside the central plaza (beside the well in older layouts), with ornaments, twinkling lights at dusk and a steady golden star. Once the village snow value reaches 0.3, snowmen made of uneven, hand-packed snowballs with carrot noses stand around the square and along residential streets, clear of paths and doors. The seed fixes their places. These are decorations only, with no collision shapes or gathering points. Villagers still gather around a landed vessel.
+
+**S8b winter check.** The packaged seed-21 adaptive layouts had 218 cold villages with one tree each and 4,510 snowmen across 109 snowy villages. `test_adaptive_winter_scenery` checks repeatable positions and path clearance across the catalogue, then streams a snowy village. [Daylight, street and dusk views](docs/images/settlement_s8b_winter.jpg).
 
 ![A village in the snow and its people](docs/images/winter.jpg)
 
@@ -1287,7 +1289,7 @@ Each cold village has a Christmas tree beside the well, with ornaments, twinklin
 
 #### Village development roadmap — V and S1–S8 complete, S8b active
 
-**S9 rollout: keep clustered settlements as the default.** Preserve the S8 layout and existing saves. The terrain-first layout is a separate new-world candidate, not a silent replacement. See the S9 findings and open issues below.
+**S9 rollout: S8b terrain-first villages are the default.** Normal launches use the existing S8b catalogue and saves. For previous S8 saves use `-- --s8-settlements`; for original saves use `-- --legacy-settlements`. Earlier milestone notes describe the defaults at the time of testing.
 
 ##### Phase V — Village population
 
@@ -1812,8 +1814,8 @@ The checked I1–I10 entries record earlier builds and tests. The following stag
 
 | Layout | Placed | Homes | Metrics fingerprint | Save key |
 |---|---:|---:|---:|---|
-| S8 default | 851 | 32,068 | 3205717785 | `cd71c9dccc53603bd41bb6b1c1438da9a26d88a6e860d2ddaa119ad33d3d3db2` |
-| Terrain-first | 857 | 32,573 | 742164172 | `ed4faad1f41cbb156a29a601d6e02334e167b82be098c08b84db15942689ac54` |
+| S8 compatibility | 851 | 32,068 | 3205717785 | `cd71c9dccc53603bd41bb6b1c1438da9a26d88a6e860d2ddaa119ad33d3d3db2` |
+| S8b terrain-first (default) | 857 | 32,573 | 742164172 | `ed4faad1f41cbb156a29a601d6e02334e167b82be098c08b84db15942689ac54` |
 
 **Recovery.** In a disposable installation, separately remove each full catalogue from the package index, change its key, and damage its payload. All six launches exited 1 with the catalogue error before flight setup. Both missing-file checks also failed safely with valid local caches present. Standalone startup requires the bundle; a local cache cannot hide a broken installation. Restore the matching package, not the save folder. The restored package matched the original, and normal `-- --check-startup` launches of S8, terrain-first and the 350-home trial exited 0. All isolated save JSON files remained byte-identical after each failure and recovery launch.
 
@@ -1823,7 +1825,7 @@ The checked I1–I10 entries record earlier builds and tests. The following stag
 
 **Separate-process saves.** In addition to the 33 tests, four headless launches wrote and restored isolated saves. S8 site 416514628 retained 85 residents (cast hash 1900582144); terrain-first site 3090523990 retained 93 (2970399418). Both restored the player position, town, resident IDs and selected destination. The mismatched-key test rejected the wrong layout. To repeat, use a disposable export copy with an isolated app-data directory and set `application/run/main_scene` to `res://tests/run_tests.tscn` in the copy's override only. Run `-- test_arrival_new_game_and_town_restore` twice per `IGN_S9_WORLD` (`s8`, `terrain-first`), setting `IGN_S9_RESTART` first to `write`, then `read`. Compare the two cast hashes for each world. Remove the override before testing normal startup.
 
-- [x] **S9.3 — Release decision.** Retain clustered settlements as the release default, with **S8 unchanged for save continuity**. Keep `-- --terrain-first` opt-in as the preferred candidate for a future new-world rollout, and `-- --legacy-settlements` for original saves. Do not silently change layout keys, migrate saves or promote the town trials. Terrain-first retained every previously placed site in the three-seed audit and passed the support check at the problematic S8 site.
+- [x] **S9.3 — Release decision (revised after visual review).** Use **S8b terrain-first** for normal launches. Existing `-- --terrain-first` shortcuts still select that same layout. Use `-- --s8-settlements` for the previous clustered world or `-- --legacy-settlements` for original saves. No layout keys changed, no saves were migrated and town trials remain opt-in. Terrain-first retained every previously placed site in the three-seed audit and passed the support check at the problematic S8 site.
 
 **Open issues, not waived.** Resolve or explicitly accept the S8 foundation failure at site 3381006907 before unconditional release sign-off. Track the 29 terrain-first crop-area shortfalls out of 969 measured requests and the 68 retained S8 layouts across the three seeds. The packaged checks cover seed 21 and selected playable locations, not every terrain contact or a new frame-time benchmark. Recheck affected bakes, save access and gameplay before changing the default.
 

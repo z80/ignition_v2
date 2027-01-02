@@ -43,6 +43,7 @@ var outlying: Array[Settlement] = []
 var regional_grid := false
 var district_modules: Array[Dictionary] = []
 var footprint := PackedVector2Array()
+var _winter_entry := {} ## Only the central node draws S8b decorations, in the plaza frame.
 var district_obstacles: Array[Dictionary] = []
 var title := ""
 var plan := {}
@@ -88,6 +89,8 @@ func setup(new_world: IgnWorldView, new_body: StringName, entry: Dictionary, new
 		plan = IgnTerrainDef.get_village_plan(entry["size"], entry["seed"])
 	built = plan["built"]
 	is_cold = absf(latitude) > COLD
+	if is_cold and entry.has("walking"):
+		_winter_entry = entry
 
 
 static func footprint_distance(cells: PackedVector2Array, point: Vector2) -> float:
@@ -122,7 +125,7 @@ func _ready() -> void:
 			_build_industry()
 		_build_landmarks()
 	_steps = [_build_things, _build_lights]
-	if is_cold and plan.square > 0.0:
+	if is_cold and (plan.square > 0.0 or not _winter_entry.is_empty()):
 		_steps.append(_build_winter)
 
 
@@ -578,7 +581,8 @@ func _build_things() -> void:
 ## Scenery only. Keep the shared plan, the villagers' routes and the physics world unchanged.
 func _build_winter() -> void:
 	var groups: Dictionary[StringName, Array] = {}
-	for item: Dictionary in _winter_places(plan, snow):
+	var items := _winter_places(plan, snow) if _winter_entry.is_empty() else _adaptive_winter(_winter_entry, snow)
+	for item: Dictionary in items:
 		var at: Vector2 = item["at"]
 		var place := Transform3D(item["basis"], Vector3(at.x, get_ground(at.x, at.y), at.y))
 		groups.get_or_add(item["kind"], []).append([place, item["colors"]])
@@ -587,6 +591,65 @@ func _build_winter() -> void:
 		# Keep the baked second material for the spruce needles or packed snow.
 		group.material_override = null
 		group.visibility_range_end = 900.0 if kind == &"christmas_tree" else 250.0
+
+
+## S8b has no well prop. Its plaza, links and all districts' frontages share
+## one coordinate system. Keep the centre open and use the far verge opposite
+## each doorstep, never the yard between the house and the lane.
+static func _adaptive_winter(entry: Dictionary, cover: float) -> Array[Dictionary]:
+	var items: Array[Dictionary] = []
+	var chance := RandomNumberGenerator.new()
+	chance.seed = entry.seed
+	var streets := {}
+	var doors: Array[PackedVector2Array] = []
+	var residential := false
+	for i in entry.walking.size():
+		var path: PackedVector2Array = entry.walking[i]
+		if entry.owners[i] >= 0:
+			residential = true
+		elif residential:
+			# The catalogue stores links first, then each district's lanes and doors.
+			doors.append(path)
+		var width := 1.35 if residential else 2.5
+		for j in path.size() - 1:
+			var a := path[j]
+			var b := path[j + 1]
+			# Index short segments with room for the largest prop and road shoulder.
+			var low := Vector2i(((a.min(b) - Vector2.ONE * 5.0) / 16.0).floor())
+			var high := Vector2i(((a.max(b) + Vector2.ONE * 5.0) / 16.0).floor())
+			for x in range(low.x, high.x + 1):
+				for y in range(low.y, high.y + 1):
+					streets.get_or_add(Vector2i(x, y), []).append([a, b, width])
+	var first := chance.randf() * TAU
+	for k in 128:
+		var at := Vector2.from_angle(first + TAU * (k % 64) / 64.0) * (10.5 if k < 64 else 13.0)
+		if _clear_verge(streets, at, 2.2):
+			var turn := Basis(Vector3.UP, chance.randf_range(-0.45, 0.45))
+			items.append({"kind": &"christmas_tree", "at": at, "basis": turn, "colors": get_colors(chance)})
+			break
+	if cover < 0.3:
+		return items
+	var plaza := {"square": 8.0, "streets": streets}
+	for k in 10:
+		var out := Vector2.from_angle(first + TAU * k / 10.0)
+		_try_snowman(plaza, items, chance, out * 9.5, -out)
+	for door in doors:
+		var out := door[0].direction_to(door[-1])
+		var offset := chance.randf_range(-1.4, 1.4)
+		var edge := door[-1] + out * chance.randf_range(3.2, 4.2)
+		for shift: float in [0.0, 3.8, -3.8, 5.4, -5.4]:
+			var at := edge + out.orthogonal() * (offset + shift)
+			if _try_snowman(plaza, items, chance, at, -out):
+				break
+	return items
+
+
+static func _clear_verge(streets: Dictionary, at: Vector2, radius: float) -> bool:
+	for segment: Array in streets.get(Vector2i((at / 16.0).floor()), []):
+		var nearest := Geometry2D.get_closest_point_to_segment(at, segment[0], segment[1])
+		if at.distance_to(nearest) < radius + segment[2] + 0.25:
+			return false
+	return true
 
 
 static func _winter_places(layout: Dictionary, cover: float) -> Array[Dictionary]:
@@ -647,6 +710,8 @@ static func _try_snowman(layout: Dictionary, items: Array[Dictionary], chance: R
 
 
 static func _room_for(layout: Dictionary, at: Vector2, radius: float) -> bool:
+	if layout.has("streets"):
+		return _clear_verge(layout.streets, at, radius)
 	for thing: Dictionary in layout["things"]:
 		var room: float = PROP_RADII.get(THINGS[thing["kind"]], 0.8)
 		if at.distance_to(thing["at"]) < radius + room:
