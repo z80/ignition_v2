@@ -65,7 +65,31 @@ struct Terrain::SettlementSurface {
 		ResidentialCluster frame;
 		int width;
 		bool outdoor;
-		std::vector<int> uses;
+		std::vector<int> uses, lookup;
+		std::vector<SettlementLayout::Pad> pads;
+		// Only the occupied cell can edit this sample. The shoulder vanishes
+		// before its edge; even adjacent shelves keep the natural boundary.
+		double bench(Vec3 up, double radius, double &level) const {
+			if (pads.empty()) {
+				return 0;
+			}
+			const auto p = frame.local(up, radius);
+			const int x = int(std::round(p.x / 32)), y = int(std::round(p.y / 32));
+			if (std::abs(x) > width / 2 || std::abs(y) > width / 2) {
+				return 0;
+			}
+			const int id = lookup[(y + width / 2) * width + x + width / 2];
+			if (id < 0) {
+				return 0;
+			}
+			const auto &pad = pads[id];
+			const int dx = pad.lane % width - pad.cell % width, dy = pad.lane / width - pad.cell / width;
+			const double u = p.x - x * 32, v = p.y - y * 32;
+			const double side = std::abs(dy * u - dx * v), front = dx * u + dy * v;
+			level = pad.height;
+			const double apron = front > 0 ? std::max(pad.half_depth, 14.0 * fade(side, 3.0, 7.0)) : pad.half_depth;
+			return fade(side, pad.half_width, 15.95) * fade(std::abs(front), apron, 15.95);
+		}
 		int use(Vec3 up, double radius) const {
 			const auto p = frame.local(up, radius);
 			const int x = int(std::round(p.x / 32)) + width / 2, y = int(std::round(p.y / 32)) + width / 2;
@@ -138,6 +162,9 @@ std::shared_ptr<const Terrain> Terrain::with_settlements(const std::vector<Settl
 		for (const auto &road : layout.links) {
 			surface->add(road, radius);
 		}
+		for (const auto &road : layout.service) {
+			surface->add(road, radius);
+		}
 		for (const auto &facility : layout.facilities) {
 			surface->add(facility.access, radius);
 			terrain->stamps.push_back(facility.site);
@@ -163,6 +190,11 @@ std::shared_ptr<const Terrain> Terrain::with_settlements(const std::vector<Settl
 			d.width = layout.width;
 			d.outdoor = layout.demand.cultivation == SettlementDemand::Outdoor;
 			d.uses.resize(d.width * d.width);
+			d.pads = layout.pads;
+			d.lookup.assign(d.uses.size(), -1);
+			for (int i = 0; i < int(d.pads.size()); ++i) {
+				d.lookup[d.pads[i].cell] = i;
+			}
 			for (const auto &cell : layout.cells) {
 				const auto up = d.frame.direction({ 32.0 * (cell.index % d.width - d.width / 2),
 						32.0 * (cell.index / d.width - d.width / 2) }, radius);
@@ -226,6 +258,11 @@ void Terrain::collect_settlements(Region &region, Vec3 position, double reach) c
 }
 
 double Terrain::settlement_height(const Region &region, Vec3 up, double ground) const {
+	for (size_t i : region.districts) {
+		double level = ground;
+		const double weight = settlements->districts[i].bench(up, radius, level);
+		ground += weight * (level - ground);
+	}
 	double door = 1e30, square = 0.0;
 	const auto *bucket = region.corridors.size() > 24 && !settlements->grid.empty() ? &settlements->near(up * radius) : nullptr;
 	for (size_t i : bucket ? bucket->neighbourhoods : region.neighbourhoods) {
@@ -281,9 +318,12 @@ void Terrain::settlement_use(const Region &region, Vec3 up, Used &use) const {
 			const auto p = d.frame.local(up, radius);
 			use.path = std::max(use.path, fade(std::hypot(p.x, p.y), 6, 8));
 		}
-		if (kind >= SettlementAllocation::Farm) {
+		if (kind == SettlementAllocation::Farm && d.outdoor) {
 			use.field = 1.0;
-			use.tone = kind == SettlementAllocation::Farm && d.outdoor ? 0.5 : 1.0;
+			use.tone = 0.5;
+		} else if (kind >= SettlementAllocation::Farm) {
+			double level = 0;
+			use.path = std::max(use.path, 0.78 * d.bench(up, radius, level));
 		}
 	}
 	for (size_t i : bucket ? bucket->neighbourhoods : region.neighbourhoods) {

@@ -231,6 +231,7 @@ struct SettlementCapacity {
 	struct Patch {
 		double height = 0, east_grade = 0, north_grade = 0, roughness = 0;
 		double pad_level = 0, route_cost = -1;
+		double pad_low = 0, pad_high = 0;
 		int mask = 0, plots = 0, frontage = 0, farm_m2 = 0, pad_m2 = 0;
 		int component = -1, parent = -1;
 		FarmClimate climate = FarmClimate::Warm;
@@ -292,6 +293,16 @@ struct SettlementLayout {
 		double elevation;
 	};
 	std::vector<Facility> facilities;
+	// Terrain-first compounds: one road tree per gate. IDs refer to survey
+	// cells, not array positions. Support is in local right/front metres.
+	struct Pad {
+		enum Kind { Workshop, HighBay, Dispatch, Tanks, Gantry, Utility, Array, Glass, Polar, Count };
+		int cell, lane, gate, kind;
+		double height, half_width, half_depth;
+	};
+	std::vector<Pad> pads;
+	std::vector<SettlementRoad> service;
+	int unused_pads = 0;
 	SettlementWeights::Category category = SettlementWeights::Count; // Count means no complete fit.
 	int homes = 0, moved_satellites = 0;
 	double centre_shift = 0.0, span = 0.0;
@@ -479,6 +490,8 @@ public:
 	SettlementResolution resolve_settlement(const TerrainStamp &site, const SettlementDemand &demand,
 			const SettlementSearch &settings = {}, const std::vector<SettlementLayout> &reserved = {},
 			const SettlementLayout *exclude = nullptr) const;
+	void fit_compounds(SettlementLayout &layout, const SettlementCapacity &map,
+			const SettlementAllocation &plan, uint32_t seed, const SettlementSearch &settings = {}) const;
 	StreetPlan grow_streets(const SettlementCapacity &map, const SettlementAllocation &plan,
 			uint32_t seed, const SettlementSearch &settings = {}, const std::vector<int> &repairs = {}) const;
 	bool fit_streets(ResidentialCluster &cluster, const SettlementSearch &settings, SettlementLayout::Diagnostics &stats) const;

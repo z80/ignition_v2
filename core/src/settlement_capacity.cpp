@@ -197,7 +197,9 @@ SettlementCapacity Terrain::survey_capacity(const TerrainStamp &site, const Sett
 		// Each pad gets its own feasible elevation interval. Never assume a
 		// whole industrial district can be levelled to the same datum.
 		if (!p.mask && highest_sample - limits.max_cut <= lowest_sample + limits.max_fill && p.roughness <= 0.6) {
-			p.pad_level = std::clamp(mean, highest_sample - limits.max_cut, lowest_sample + limits.max_fill);
+			p.pad_low = highest_sample - limits.max_cut;
+			p.pad_high = lowest_sample + limits.max_fill;
+			p.pad_level = std::clamp(mean, p.pad_low, p.pad_high);
 			p.pad_m2 = pitch * pitch;
 		}
 		classify(p, limits);

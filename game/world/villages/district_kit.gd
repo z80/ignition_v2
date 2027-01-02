@@ -2,13 +2,11 @@ extends RefCounted
 ## Shared exterior assemblies. Metres, Y up, +Z towards the service lane.
 ## One cached prototype per recipe, not one mesh or node per piece of trim.
 
-const FARM := 4
-const FACTORY := 5
-const POWER := 6
 const HALF_LOT := 16.0
 const CLEARANCE := 1.5
 const DETAIL_RANGE := 520.0
-const HALLS := [&"workshop", &"high_bay", &"dispatch", &"process", &"gantry", &"workshop", &"dispatch", &"high_bay"]
+# Selection belongs to the baked compound planner. These are asset keys only.
+const TYPES := [&"workshop", &"high_bay", &"dispatch", &"process", &"gantry", &"exchange", &"array", &"glass", &"polar"]
 const STEEL := Color("465967")
 const SEAM := Color("273742")
 const LIGHT := Color("c0c8c5")
@@ -38,22 +36,6 @@ var detail: ArrayMesh
 var solid: ConcavePolygonShape3D
 var _main := SurfaceTool.new()
 var _trim := SurfaceTool.new()
-
-
-static func recipe(town: int, at: Vector2, use: int, demand: Dictionary) -> StringName:
-	if use == FARM:
-		match demand.cultivation:
-			"insulated": return &"polar"
-			"glasshouse": return &"glass"
-		return &""
-	var pick := hash([town, Vector2i(at), use, 271])
-	if use == FACTORY:
-		return HALLS[pick % HALLS.size()]
-	if use == POWER:
-		if demand.solar and pick % 7 != 0:
-			return &"array"
-		return &"exchange" if pick % 3 != 0 else &"process"
-	return &""
 
 
 static func prototype(kind: StringName):

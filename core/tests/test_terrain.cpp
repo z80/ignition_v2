@@ -1502,6 +1502,74 @@ TEST_CASE("settlement allocation respects category bounds and unavailable land")
 	CHECK(blocked.cells.empty());
 }
 
+TEST_CASE("compound platforms follow separate shelves and leave the intervening hillside alone") {
+	using Plan = SettlementAllocation;
+	Terrain t;
+	TerrainLayer plain;
+	plain.shape = TerrainLayer::Shape::Level;
+	plain.height = 80;
+	t.layers.push_back(plain);
+	t.finish();
+	TerrainStamp site;
+	site.kind = TerrainStamp::Kind::Village;
+	site.direction = { 1, 0, 0 };
+	site.settlement = fixed_settlement(16, SettlementWeights::LargeVillage);
+	auto map = t.survey_capacity(site);
+	const int w = map.width, gate = map.anchor;
+	Plan plan;
+	plan.cells.resize(map.patches.size());
+	SettlementLayout layout;
+	layout.width = w;
+	layout.origin = site.direction;
+	ResidentialCluster frame;
+	frame.centre = site.direction;
+	const auto at = [&](double x, double y) { return frame.direction({ x, y }, t.radius); };
+	SettlementRoad entry;
+	entry.from = gate - 1;
+	entry.to = gate;
+	entry.samples = { { at(-32, 0), 80 }, { at(-16, 0), 80 } };
+	layout.links.push_back(entry);
+	// A single gate with three outward-facing neighbours. Vary the feasible
+	// survey intervals independently to force three different bench heights.
+	for (int id : { gate, gate + 1, gate + w, gate - w }) {
+		plan.cells[id].use = Plan::Factory;
+		layout.cells.push_back({ id, Plan::Factory, -1 });
+		auto &p = map.patches[id];
+		p.pad_low = p.pad_high = p.pad_level = id == gate + w ? 81.2 : id == gate - w ? 78.8 : 80;
+	}
+	t.fit_compounds(layout, map, plan, 42);
+	REQUIRE(layout.pads.size() == 3);
+	CHECK(layout.service.size() == 4);
+	const auto built = t.with_settlements({ layout });
+	std::set<double> heights;
+	for (const auto &pad : layout.pads) {
+		CHECK(pad.gate == gate);
+		CHECK(pad.lane == gate);
+		heights.insert(pad.height);
+		const double x = 32 * (pad.cell % w - w/2), y = 32 * (pad.cell / w - w/2);
+		for (double dx : { -10.0, 0.0, 10.0 }) {
+			CHECK(built->ground(at(x + dx, y)) == doctest::Approx(pad.height).epsilon(1e-7));
+		}
+	}
+	CHECK(heights.size() == 3);
+	CHECK(built->ground(at(16, 32)) == doctest::Approx(t.ground(at(16, 32))));
+	for (const auto &r : layout.service) {
+		CHECK(r.peak_grade <= 0.150001);
+		for (const auto &p : r.samples) {
+			CHECK(built->ground(p.direction) == doctest::Approx(p.elevation).epsilon(1e-6));
+		}
+	}
+	map.patches[gate + w].pad_low = 88;
+	map.patches[gate + w].pad_high = 89;
+	t.fit_compounds(layout, map, plan, 42);
+	CHECK(layout.pads.size() == 2);
+	CHECK(layout.unused_pads == 1);
+	layout.links.clear();
+	t.fit_compounds(layout, map, plan, 42);
+	CHECK(layout.pads.empty());
+	CHECK(layout.service.empty());
+}
+
 TEST_CASE("settlement capacity surveys a plain once and detours around neighbours") {
 	using Map = SettlementCapacity;
 	Terrain t;

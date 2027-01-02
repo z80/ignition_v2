@@ -927,6 +927,27 @@ static void adaptive_catalogue(Dictionary &entry, const ign::SettlementLayout &l
 	for (const auto &r : layout.links) {
 		walk(r, -1);
 	}
+	for (const auto &r : layout.service) {
+		walk(r, -1);
+	}
+	Array pads;
+	static const char *const types[] = { "workshop", "high_bay", "dispatch", "process", "gantry",
+		"exchange", "array", "glass", "polar" };
+	static_assert(sizeof(types) / sizeof(*types) == SettlementLayout::Pad::Count);
+	for (const auto &p : layout.pads) {
+		const auto c = point(p.cell), a = point(p.lane);
+		Dictionary pad;
+		pad["at"] = Vector2(c.x, -c.y);
+		pad["turn"] = std::atan2(a.x - c.x, c.y - a.y);
+		pad["height"] = p.height;
+		pad["half"] = Vector2(p.half_width, p.half_depth);
+		pad["kind"] = StringName(types[p.kind]);
+		pad["gate"] = p.gate;
+		pad["cell"] = p.cell;
+		pad["lane"] = p.lane;
+		pads.push_back(pad);
+	}
+	entry["platforms"] = pads;
 	for (size_t k = 0; k < rows.size(); ++k) {
 		ResidentialCluster part;
 		part.centre = plaza.direction(point(layout.centres[k]), radius);
@@ -1165,6 +1186,14 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 		entry["cluster_count"] = int(layout.width ? layout.centres.size() : layout.clusters.size());
 		if (comparison) {
 			entry["terrain_first"] = layout.width > 0;
+			entry["pad_count"] = int(layout.pads.size());
+			entry["service_count"] = int(layout.service.size());
+			entry["unused_pads"] = layout.unused_pads;
+			double grade = 0;
+			for (const auto &road : layout.service) {
+				grade = std::max(grade, road.peak_grade);
+			}
+			entry["service_grade"] = grade;
 		}
 		if (bool(options.get("metrics", false))) {
 			// Land reservations, not roof area. S8 reserved round neighbourhoods.
@@ -1178,7 +1207,7 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 				}
 			}
 			entry["occupied_m2"] = area;
-			entry["routes"] = int(layout.links.size() + layout.facilities.size());
+			entry["routes"] = int(layout.links.size() + layout.service.size() + layout.facilities.size());
 		}
 		entry["facilities"] = static_cast<int>(layout.facilities.size());
 		int bends = 0;

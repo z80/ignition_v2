@@ -58,6 +58,7 @@ func _initialize() -> void:
 func _report(label: String, plans: Array) -> void:
 	var total := {"requests": 0, "homes": 0, "placed": 0, "adaptive": 0, "rejected": 0, "moved": 0, "routes": 0, "ha": 0.0}
 	var mix := {}
+	var compounds := {"platforms": 0, "lanes": 0, "unfitted": 0, "peak_grade": 0.0}
 	for site: Dictionary in plans:
 		total.requests += site.requested_homes
 		if not site.placed:
@@ -67,7 +68,14 @@ func _report(label: String, plans: Array) -> void:
 		total.homes += site.homes
 		total.adaptive += int(site.get("terrain_first", false))
 		total.moved += int(site.centre_shift_m > 0.01)
+		if site.get("terrain_first", false):
+			compounds.platforms += site.pad_count
+			compounds.lanes += site.service_count - site.pad_count
+			compounds.unfitted += site.unused_pads
+			compounds.peak_grade = maxf(compounds.peak_grade, site.service_grade)
 		total.routes += site.routes
 		total.ha += site.occupied_m2 / 10000.0
 		mix[site.category] = mix.get(site.category, 0) + 1
+	if total.adaptive:
+		print("Compounds: ", compounds)
 	print(label, " ", total, " mix ", mix, " fingerprint ", hash(plans))

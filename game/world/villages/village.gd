@@ -28,11 +28,9 @@ const NAMES: Array[String] = [
 static var _stone: StandardMaterial3D
 
 const Kit := preload("res://world/villages/district_kit.gd")
-var district_seed := 0
+var platforms: Array = []
 var district_modules: Array[Dictionary] = []
 var footprint := PackedVector2Array()
-var district_uses := PackedInt32Array()
-var district_demand := {}
 var district_obstacles: Array[Dictionary] = []
 var title := ""
 var plan := {}
@@ -52,9 +50,7 @@ func setup(new_world: IgnWorldView, new_body: StringName, entry: Dictionary, new
 	title = new_title
 	if entry.has("footprint"):
 		footprint = entry.footprint
-		district_uses = entry.uses
-		district_demand = entry.demand
-		district_seed = entry.seed
+		platforms = entry.platforms
 	if entry.has("clusters"):
 		plan = entry.clusters[0].duplicate(true)
 		for i in range(1, entry.clusters.size()):
@@ -117,27 +113,15 @@ func shine(dark: float, light: float) -> void:
 		lamp.light_energy = 2.2 * smoothstep(0.1, 0.5, dark) * light
 
 
-## Only comparison lots use the kit. Gates end at the boundary between a
-## street and a productive cell; face that lane when one is present.
+## S8b.I7: empty reservations and lane cells stay clear. A baked platform
+## owns its assembly, heading, loading apron and service-tree root.
 func _build_districts() -> void:
 	var groups := {}
-	var lanes := {}
-	for i in footprint.size():
-		if district_uses[i] in [1, 2]:
-			lanes[footprint[i]] = true
-	for i in footprint.size():
-		var at := footprint[i]
-		var kind := Kit.recipe(district_seed, at, district_uses[i], district_demand)
-		if kind == &"":
-			continue
+	for pad: Dictionary in platforms:
+		var at: Vector2 = pad.at
+		var kind: StringName = pad.kind
 		var module: Kit = Kit.prototype(kind)
-		var turn := (hash([district_seed, Vector2i(at), 807]) % 4) * PI / 2
-		for side: Vector2 in [Vector2.DOWN, Vector2.RIGHT, Vector2.UP, Vector2.LEFT]:
-			if lanes.has(at + side * Kit.HALF_LOT * 2):
-				turn = atan2(side.x, side.y)
-				break
-		if kind == &"array":
-			turn = PI if latitude > 0.0 else 0.0
+		var turn: float = pad.turn
 		var orientation := Basis(Vector3.UP, turn)
 		var centre := Vector3(at.x, 0, at.y)
 		var threshold := centre + orientation * module.datum
@@ -145,7 +129,7 @@ func _build_districts() -> void:
 		var place := Transform3D(orientation, centre)
 		groups.get_or_add(kind, []).append(place)
 		_add_shape(module.solid, place)
-		district_modules.append({"kind": kind, "place": place, "access": place * module.access, "cell": i})
+		district_modules.append({"kind": kind, "place": place, "access": place * module.access, "cell": pad.cell, "gate": pad.gate})
 		for rect in module.obstacles:
 			var half := rect.size * 0.5 + Vector2(0.4, 0.4)
 			var offset := at + rect.get_center().rotated(-turn)

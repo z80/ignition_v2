@@ -6,6 +6,7 @@
 #include <godot_cpp/classes/os.hpp>
 #include <algorithm>
 #include <cstring>
+#include <cstdio>
 #include <atomic>
 #include <thread>
 
@@ -161,6 +162,87 @@ struct Archive {
 		fields(cell.index, cell.use, cell.district);
 		valid = valid && cell.use >= SettlementAllocation::Plaza && cell.use <= SettlementAllocation::Power;
 	}
+	// The service solver uses straight normalized chords. Persist only the
+	// endpoints and vertical profile, not a redundant direction per sample.
+	void service_profiles(std::vector<SettlementRoad> &roads) {
+		uint32_t count = uint32_t(roads.size());
+		field(count);
+		if (!valid || count > 1681) {
+			valid = false;
+			return;
+		}
+		roads.resize(count);
+		for (auto &r : roads) {
+			uint32_t size = uint32_t(r.samples.size());
+			fields(r.from, r.to, r.half_width, r.length, r.peak_grade, size);
+			if (!valid || size < 2 || size > 32 || r.half_width <= 0 || r.length <= 0) {
+				valid = false;
+				return;
+			}
+			r.samples.resize(size);
+			auto &start = r.samples.front().direction;
+			auto &end = r.samples.back().direction;
+			fields(start, end);
+			for (uint32_t j = 0; j < size; ++j) {
+				field(r.samples[j].elevation);
+				if (j && j + 1 < size) {
+					const double f = double(j) / (size - 1);
+					const auto up = (start * (1 - f) + end * f).normalized();
+					if (input) {
+						r.samples[j].direction = up;
+					} else if ((r.samples[j].direction - up).length() > 1e-12) {
+						valid = false;
+					}
+				}
+			}
+		}
+	}
+	void field(SettlementLayout::Pad &p) {
+		fields(p.cell, p.lane, p.gate, p.kind, p.height, p.half_width, p.half_depth);
+		valid = valid && p.kind >= 0 && p.kind < SettlementLayout::Pad::Count && p.half_width > 0 &&
+				p.half_width <= 14.5 && p.half_depth > 0 && p.half_depth <= 14.5;
+	}
+	bool compound_valid(const SettlementLayout &v) {
+		const int w = v.width, n = w * w;
+		std::vector<int> use(n), root(n, -1), lane(n, -1);
+		std::vector<const SettlementRoad::Sample *> ends(n);
+		for (const auto &c : v.cells) {
+			use[c.index] = c.use;
+		}
+		for (const auto &r : v.links) {
+			if (use[r.to] >= SettlementAllocation::Farm) {
+				ends[r.to] = &r.samples.back();
+			}
+		}
+		for (const auto &r : v.service) {
+			const int a = r.from, b = r.to;
+			if (a < 0 || a >= n || b < 0 || b >= n || root[b] != -1 || use[b] < SettlementAllocation::Farm ||
+					std::abs(a % w - b % w) + std::abs(a / w - b / w) != 1 || r.peak_grade > 0.150001) {
+				return false;
+			}
+			// If a gate extension fails, another lane may still reach its cell.
+			const bool gate = use[a] < SettlementAllocation::Farm;
+			const auto *start = gate ? ends[b] : ends[a];
+			if (!start || (!gate && (root[a] < 0 || use[a] != use[b])) ||
+					(start->direction - r.samples.front().direction).length() > 1e-10 ||
+					std::abs(start->elevation - r.samples.front().elevation) > 1e-6) {
+				std::fprintf(stderr, "Unmatched service junction %d to %d (gate %d)\n", a, b, int(gate));
+				return false;
+			}
+			root[b] = gate ? b : root[a];
+			lane[b] = a;
+			ends[b] = &r.samples.back();
+		}
+		for (const auto &p : v.pads) {
+			if (p.cell < 0 || p.cell >= n || !ends[p.cell] || p.gate < 0 || root[p.cell] != p.gate ||
+					lane[p.cell] != p.lane || std::abs(ends[p.cell]->elevation - p.height) > 1e-6) {
+				std::fprintf(stderr, "Invalid building access for pad %d, lane %d\n", p.cell, p.lane);
+				return false;
+			}
+			ends[p.cell] = nullptr;
+		}
+		return v.unused_pads >= 0 && v.unused_pads <= n;
+	}
 	void field(SettlementLayout &v) {
 		field(v.demand);
 		int category = int(v.category) + (v.width ? 100 : 0);
@@ -171,6 +253,9 @@ struct Archive {
 			fields(v.origin, v.plaza_height, v.width);
 			list(v.centres, 7);
 			list(v.cells, 1681);
+			list(v.pads, 1681);
+			service_profiles(v.service);
+			field(v.unused_pads);
 			valid = valid && (v.width == 33 || v.width == 41) && !v.centres.empty() && !v.cells.empty() &&
 					std::abs(v.origin.length_squared() - 1) < 1e-8;
 		}
@@ -207,7 +292,7 @@ struct Archive {
 				valid = valid && r.from >= 0 && r.to >= 0 && r.from < v.width * v.width && r.to < v.width * v.width;
 			}
 			valid = valid && !v.links.empty() && rows == int(v.clusters.size()) && homes == v.homes && homes > 0 &&
-					category < SettlementWeights::Count && v.facilities.empty();
+					category < SettlementWeights::Count && v.facilities.empty() && compound_valid(v);
 			return;
 		}
 		const int count = static_cast<int>(v.clusters.size());
@@ -257,7 +342,7 @@ PackedByteArray key(const Terrain &terrain, const SettlementSearch &options, con
 	const auto &o = options;
 	const auto &p = o.plots;
 	if (terrain_first) {
-		put(uint32_t(0x53394401)); // S8b.9d comparison layout version.
+		put(uint32_t(0x53493702)); // S8b.I7: compound platforms and service profiles.
 	}
 	put(revision, terrain.radius, terrain.snow_height, o.linear, o.industry_attempts, o.centre_retries, o.satellite_attempts, o.orientations,
 			o.allow_downgrade, o.gap, o.max_rms, o.route_attempts, o.mountain_roads, o.road_earthwork,
@@ -325,6 +410,7 @@ bool build_comparison(const Terrain &terrain, const SettlementSearch &settings,
 			layout.category = r.request.category;
 			layout.span = r.plan.span;
 			layout.centre_shift = r.shift;
+			terrain.fit_compounds(layout, r.map, r.plan, site.seed, settings);
 			for (const auto &d : r.plan.districts) {
 				layout.centres.push_back(d.centre);
 			}

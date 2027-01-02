@@ -1182,6 +1182,20 @@ func test_terrain_first_routes() -> void:
 		if not town.has("walking"):
 			continue
 		adapted += 1
+		var occupied := {}
+		var fits := true
+		for pad: Dictionary in town.platforms:
+			var module: Village.Kit = Village.Kit.prototype(pad.kind)
+			var half: Vector2 = pad.half
+			var bench := Rect2(-half, half * 2)
+			var footprint := module.clearance.grow(-Village.Kit.CLEARANCE)
+			if not bench.encloses(footprint) or occupied.has(pad.cell):
+				fits = false
+			occupied[pad.cell] = true
+		for pad: Dictionary in town.platforms:
+			if occupied.has(pad.lane) or occupied.has(pad.gate):
+				fits = false
+		check(fits, "separate lanes and supported kit for %d" % town.seed)
 		routes += town.walking.size()
 		if not _connected_routes(town.walking):
 			broken.append(town.seed)
@@ -1190,19 +1204,8 @@ func test_terrain_first_routes() -> void:
 
 
 func test_district_kit() -> void:
-	var kinds := {}
 	var lot := Rect2(-16, -16, 32, 32)
-	var offer := {"solar": true, "cultivation": "outdoor"}
-	for use in [Village.Kit.FACTORY, Village.Kit.POWER]:
-		for index in 128:
-			var at := Vector2(index * 32, 0)
-			var kind := Village.Kit.recipe(3090523990, at, use, offer)
-			check_equal(kind, Village.Kit.recipe(3090523990, at, use, offer), "repeatable lot recipe")
-			kinds[kind] = true
-	check_equal(Village.Kit.recipe(42, Vector2.ZERO, Village.Kit.FARM, offer), &"", "no buildings in open crops")
-	for climate in ["glasshouse", "insulated"]:
-		offer.cultivation = climate
-		kinds[Village.Kit.recipe(42, Vector2.ZERO, Village.Kit.FARM, offer)] = true
+	var kinds := Village.Kit.TYPES
 	check_equal(kinds.size(), 9, "distinct assemblies")
 	var parts := {}
 	for kind: StringName in kinds:
@@ -1216,7 +1219,7 @@ func test_district_kit() -> void:
 			parts[part.kind] = true
 			check(part.triangles > 0 and part.footprint.has_area(), "solid %s" % part.kind)
 			check(lot.encloses(part.clearance) and lot.has_point(Vector2(part.socket.x, part.socket.z)), "in-lot %s" % part.kind)
-	print("S8b.I2 recipes ", kinds.keys(), " parts ", parts.keys())
+	print("S8b.I2 recipes ", kinds, " parts ", parts.keys())
 	for expected in [&"hall", &"bay", &"roof", &"door", &"dock", &"tank", &"crane", &"vent", &"pipe", &"storage"]:
 		check(parts.has(expected), "shared part " + expected)
 
@@ -1280,15 +1283,36 @@ func test_terrain_first_playable() -> void:
 	check_equal(reached.size(), graph.get_point_count(), "all roads, approaches and gates connected")
 	check_equal(people._local_nodes.size(), 5, "resident districts")
 	var equipment := {}
+	var elevations := {}
+	var widest := 0.0
+	var dock_error := 0.0
+	var dock_samples := 0
+	check_equal(centre.district_modules.size(), entry.pad_count, "only supported pads built")
+	check(entry.service_grade <= 0.150001, "service road grade")
+	for pad: Dictionary in entry.platforms:
+		var band: Vector2 = elevations.get(pad.gate, Vector2(pad.height, pad.height))
+		band = Vector2(minf(band.x, pad.height), maxf(band.y, pad.height))
+		elevations[pad.gate] = band
+		widest = maxf(widest, band.y - band.x)
+	check(widest > 3.0, "a single compound spans multiple elevations")
 	for asset: Dictionary in centre.district_modules:
 		var at: Vector3 = asset.place.origin
 		var assembly: Village.Kit = Village.Kit.prototype(asset.kind)
+		for part: Dictionary in assembly.parts:
+			if part.kind == &"dock":
+				for side in [-1.0, 0.0, 1.0]:
+					var probe: Vector3 = asset.place * (part.socket + Vector3.RIGHT * side * part.footprint.size.x * 0.5)
+					dock_error = maxf(dock_error, absf(centre.get_ground(probe.x, probe.z) - probe.y + 0.06))
+					dock_samples += 1
 		if assembly.datum != Vector3.ZERO:
 			var landing: Vector3 = asset.place * assembly.datum
 			var error := landing.y - centre.get_ground(landing.x, landing.z) - 0.06
 			check(absf(error) < 0.01, "grounded entrance " + asset.kind)
 		if not equipment.has(asset.kind) or at.length() < equipment[asset.kind].origin.length():
 			equipment[asset.kind] = asset.place
+	print("S8b.I7: ", elevations.size(), " groups, widest height span m ", widest, ", service sections ", entry.service_count,
+		", unfitted ", entry.unused_pads, ", dock samples ", dock_samples, ", peak error m ", dock_error)
+	check(dock_samples > 0 and dock_error < 0.1, "docks level across full loading width")
 	check(equipment.has(&"high_bay") and equipment.has(&"gantry") and equipment.has(&"process"), "varied production equipment")
 	await tree.physics_frame
 	var space := centre.get_world_3d().direct_space_state
@@ -1326,7 +1350,7 @@ func test_terrain_first_playable() -> void:
 			eye.y = centre.get_ground(eye.x, eye.z) + 1.8
 			var threshold: Vector3 = view[0] * Vector3(10.2, 0.015, 8.06)
 			var rise := threshold.y - centre.get_ground(threshold.x, threshold.z)
-			print("S8b.I2 dispatch step at front edge, m: ", rise)
+			print("S8b.I7 dispatch step at front edge, m: ", rise)
 			check(rise >= -0.05 and rise < 0.28, "dispatch threshold at grade")
 		camera.global_position = centre.to_global(eye)
 		world.keep_solid_near(camera, 18.0 if i == 3 else 0.0)
@@ -1334,7 +1358,7 @@ func test_terrain_first_playable() -> void:
 		for frame in 8:
 			await tree.process_frame
 		await _wait(func() -> bool: return world.is_terrain_ready(), 4200)
-		print("S8b.I2 flight ", i, " ready ", world.is_terrain_ready(), " ms ", Time.get_ticks_msec() - start)
+		print("S8b.I7 flight ", i, " ready ", world.is_terrain_ready(), " ms ", Time.get_ticks_msec() - start)
 		check(world.is_terrain_ready(), "terrain for capture %d" % i)
 		await RenderingServer.frame_post_draw
 		var shot := tree.root.get_texture().get_image()
@@ -1342,7 +1366,7 @@ func test_terrain_first_playable() -> void:
 		if i == 0:
 			sheet = Image.create(size.x * 2, size.y * 2, false, shot.get_format())
 		sheet.blit_rect(shot, Rect2i(Vector2i.ZERO, size), Vector2i(i % 2, i >> 1) * size)
-	var path := "res://../docs/images/settlement_s8b_i2.jpg"
+	var path := "res://../docs/images/settlement_s8b_i7.jpg"
 	check_equal(sheet.save_jpg(ProjectSettings.globalize_path(path), 0.96), OK, "save town comparison")
 
 
