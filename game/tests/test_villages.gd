@@ -1468,6 +1468,180 @@ const PRODUCTION_SITES := {
 }
 
 
+func test_integrated_districts() -> void:
+	if _start_clustered(true) < 0:
+		return
+	var total := 0
+	var access := 0
+	var wired := 0
+	var suppliers := []
+	var processors := []
+	var candidates := 0
+	var no_lots := 0
+	for town: Dictionary in villages.entries:
+		if not town.has("platforms"):
+			continue
+		if town.planted_m2 > 0:
+			suppliers.append(Villages._get_up(town))
+		var recipes := Village.Kit.factory_recipes(town)
+		if recipes.is_empty():
+			no_lots += int(town.demand.production != "none")
+			continue
+		if town.demand.production == "food_processing":
+			processors.append(Villages._get_up(town))
+		var net := Village.Kit.distribution(town, recipes)
+		check_equal(net.access, recipes.size(), "access to every factory loading end")
+		check(net.served == 0 or not net.sources.is_empty(), "real power terminals")
+		access += net.access
+		wired += net.served
+		total += recipes.size()
+		candidates += Village.Kit.transfer_pairs(town, recipes).size()
+	var within := 0
+	for p: Vector3 in processors:
+		for f: Vector3 in suppliers:
+			if p.distance_to(f) * villages._radius <= 30000:
+				within += 1
+				break
+	print("I9 access ", access, "/", total, " power runs ", wired, " bridge candidates ", candidates,
+		" farms within 30 km ", within, "/", processors.size(), " unbuilt ", no_lots)
+	var capture := DisplayServer.get_name() != "headless" and OS.has_environment("IGN_CAPTURE_INTEGRATION")
+	var sheet: Image
+	var fixtures := [4137691550, 1576312142, 1064240350]
+	people.count = 0
+	for row in fixtures.size():
+		var number := villages.entries.find_custom(func(e: Dictionary) -> bool: return e.seed == fixtures[row])
+		if number < 0:
+			check(false, "district fixture present")
+			return
+		var entry: Dictionary = villages.entries[number]
+		player.leave()
+		scene._walk_at({"body": "home", "latitude": entry.latitude, "longitude": entry.longitude, "heading": 0.0})
+		scene._wait_for_sun(Vector2(16, 48))
+		await _wait(func() -> bool: return villages.near.has(number), 1800)
+		if not villages.near.has(number):
+			check(false, "district streamed")
+			return
+		var site: Village = villages.near[number]
+		var focus := Vector3.ZERO
+		var source := Transform3D.IDENTITY
+		var first := Transform3D.IDENTITY
+		var low := INF
+		var high := -INF
+		var count := 0
+		var dock_error := 0.0
+		var clearance := INF
+		var index := {}
+		var roadside := Transform3D.IDENTITY
+		var near_dock := INF
+		for asset: Dictionary in site.district_modules:
+			var place: Transform3D = asset.place
+			index[asset.cell] = asset
+			if asset.cell == site.supply.source:
+				source = place
+			if not (asset.kind == &"polar" if row == 1 else site.production_recipes.has(asset.cell)):
+				continue
+			if asset.kind in [&"elevator", &"test_rig", &"polar"]:
+				first = place
+			focus += place.origin
+			count += 1
+			low = minf(low, place.origin.y)
+			high = maxf(high, place.origin.y)
+			var kit: Village.Kit = Village.Kit.prototype(asset.kind)
+			for part in kit.parts:
+				if part.kind == &"dock":
+					for x in [-0.5, 0.0, 0.5]:
+						var p: Vector3 = place * (part.socket + Vector3.RIGHT * x * part.footprint.size.x)
+						dock_error = maxf(dock_error, absf(site.get_ground(p.x, p.z) - p.y + 0.06))
+		check(count > 0, "review district contains the intended buildings")
+		focus /= maxi(1, count)
+		check(dock_error < 0.1, "dock edge at platform grade")
+		check_equal(site.distribution_terminals, site.distribution.served + site.distribution.sources.size(), "inspection covers reach every end")
+		if row == 0:
+			check(entry.planted_m2 > 0 and entry.demand.parcel_climate == "warm" and entry.demand.production == "food_processing", "warm processing district")
+		if row == 2:
+			check(entry.homes <= 24 and high - low > 40 and count > 50, "small town, multi-elevation heavy works")
+		if row == 1:
+			check(entry.supply.kind == "nuclear" and entry.demand.nuclear_required and site.connected_terminals == count + 1, "verified nuclear supply")
+		if not site._feed.is_empty():
+			for base in site.post_bases:
+				check(absf(site.get_ground(base.x, base.z) - base.y - 0.45) < 0.01, "grounded supports")
+			for route in site._feed:
+				for i in range(1, route.size()):
+					var a := route[i-1]
+					var b := route[i]
+					var m := (a+b)*0.5
+					var h := (site.get_ground(a.x,a.y) + site.get_ground(b.x,b.y))*0.5
+					clearance = minf(clearance, h + Village.PIPE_HEIGHT - 0.14 - site.get_ground(m.x,m.y))
+			check(clearance >= Village.ROAD_HEADROOM, "pipe centreline clearance")
+		await tree.physics_frame
+		var space := site.get_world_3d().direct_space_state
+		var hero := first.origin
+		var best := INF
+		if row != 1:
+			check(not site.transfers.is_empty(), "at least one roof transfer")
+		for span in site.transfers:
+			var p: Vector3 = span.mid
+			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(site.to_global(p + Vector3.UP * 2), site.to_global(p)))
+			check(hit.get("collider") == site._body and span.clearance >= Village.ROAD_HEADROOM, "solid overhead transfer")
+			var score := p.distance_to(focus)
+			if row == 0 and (index[span.a].kind == &"elevator" or index[span.b].kind == &"elevator"):
+				score -= 1000
+			if score < best:
+				best = score
+				hero = p
+				first = index[span.a].place
+		for item: Dictionary in site.district_modules:
+			if not (item.kind in [&"packing", &"cold_store", &"dispatch", &"high_bay"] if row != 1 else item.kind == &"polar"):
+				continue
+			var separation: float = item.place.origin.distance_to(hero)
+			if separation < near_dock:
+				near_dock = separation
+				roadside = item.place
+		check(near_dock < INF, "loading entrance available")
+		print("I10 ", entry.seed, " homes ", entry.homes, " buildings ", count, " spread ", high-low,
+			" transfers ", site.transfers.size(), " ducts ", site.distribution_terminals, " supports ", site.post_bases.size(),
+			"/", site._feed.size(), " pipe clearance ", clearance, " dock error ", dock_error, " focus ", focus, " hero ", hero)
+		if not capture:
+			continue
+		player.leave()
+		scene._screen.hide()
+		var camera := Camera3D.new()
+		camera.far = 100000.0
+		scene.add_child(camera)
+		camera.make_current()
+		var far_offset: Vector3 = [Vector3(128, 210, 170), Vector3(85, 330, 180), Vector3(120, 325, 245)][row]
+		var views := [[focus + far_offset, focus], [hero + Vector3(20, 14, 33), hero - Vector3.UP * 4],
+			[hero + Vector3(27, 19, 45), hero - Vector3.UP * 4]]
+		if row == 1:
+			views[1] = [source * Vector3(19, 15, 27), source * Vector3(0, 6, 0)]
+			views[2] = [first * Vector3(18, 9, 24), first * Vector3(0, 4, 3)]
+		var street_eye := roadside * Vector3(4, 0, 23)
+		street_eye.y = site.get_ground(street_eye.x, street_eye.z) + 1.75
+		views.insert(2, [street_eye, roadside * Vector3(0, 4, 7)])
+		for col in views.size():
+			if col == 3:
+				scene._wait_for_sun(Vector2(-5, -2))
+			camera.global_position = site.to_global(views[col][0])
+			camera.look_at(site.to_global(views[col][1]), site.global_basis.y)
+			world.keep_solid_near(camera, 14.0 if col == 2 else 0.0)
+			for frame in 10:
+				await tree.process_frame
+			await _wait(func() -> bool: return world.is_terrain_ready(), 5200)
+			check(world.is_terrain_ready() and site.visible, "streamed district visible")
+			if col == 3 and row != 1:
+				check(not site._industrial_lamps.is_empty() and site._industrial_lamps[0].emission_energy_multiplier > 0.5, "lit conveyors and loading aprons")
+			await RenderingServer.frame_post_draw
+			var shot := tree.root.get_texture().get_image()
+			var size := shot.get_size()
+			if not sheet:
+				sheet = Image.create(size.x * 4, size.y * 3, false, shot.get_format())
+			sheet.blit_rect(shot, Rect2i(Vector2i.ZERO, size), Vector2i(col, row) * size)
+		camera.free()
+	if capture:
+		var path := "res://../docs/images/settlement_s8b_i9_i10.jpg"
+		check_equal(sheet.save_jpg(ProjectSettings.globalize_path(path), 0.97), OK, "district review")
+
+
 func test_production_districts() -> void:
 	if _start_clustered(true) < 0:
 		return
@@ -1630,7 +1804,7 @@ func test_terrain_first_playable() -> void:
 	check_equal(villages.below(edge, 1.0).count(number), 1, "outer parcel discovers one town")
 	check(villages.get_free_radius(&"home", world.get_place(edge)) <= 0.0, "outer parcel protected")
 	check(centre.district_obstacles.size() > 0, "productive land has obstacles")
-	check_equal(centre._body.get_shape_owners().size(), centre.plan.houses.size() + centre.district_modules.size(), "one solid per kit assembly and house")
+	check_equal(centre._body.get_shape_owners().size(), centre.plan.houses.size() + centre.district_modules.size() + centre.transfer_shapes, "solid houses, factories and transfer spans")
 	var homes := 0
 	var peak := 0.0
 	for node: Village in [centre] + centre.satellites:

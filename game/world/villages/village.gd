@@ -30,6 +30,16 @@ static var _stone: StandardMaterial3D
 const Kit := preload("res://world/villages/district_kit.gd")
 var platforms: Array = []
 var production_recipes := {}
+var production := ""
+var distribution := {}
+var transfers: Array[Dictionary] = []
+var transfer_shapes := 0
+var distribution_terminals := 0
+var post_bases := PackedVector3Array()
+var _lane_index := {}
+var _pairs: Array[Vector2i] = []
+var _aprons: SurfaceTool
+var _industrial_lamps: Array[StandardMaterial3D] = []
 var supply := {}
 var connected_terminals := 0
 var _feed: Array[PackedVector2Array] = []
@@ -57,7 +67,13 @@ func setup(new_world: IgnWorldView, new_body: StringName, entry: Dictionary, new
 		footprint = entry.footprint
 		platforms = entry.platforms
 		production_recipes = Kit.factory_recipes(entry)
+		production = entry.demand.production
+		distribution = Kit.distribution(entry, production_recipes)
+		if not production_recipes.is_empty():
+			_pairs = Kit.transfer_pairs(entry, production_recipes)
 		supply = entry.supply
+		if not entry.utility_routes.is_empty():
+			_index_lanes(entry.walking)
 		for index in entry.utility_routes:
 			_feed.append(entry.walking[index])
 	if entry.has("clusters"):
@@ -104,6 +120,8 @@ func _ready() -> void:
 	_build_retaining_walls()
 	if not footprint.is_empty():
 		_build_districts()
+		if not production_recipes.is_empty():
+			_build_industry()
 		if not _feed.is_empty():
 			_build_feed()
 	_steps = [_build_things, _build_lights]
@@ -119,6 +137,8 @@ func _process(delta: float) -> void:
 
 ## `dark`: 0 by day, 1 at night.
 func shine(dark: float, light: float) -> void:
+	for glow in _industrial_lamps:
+		glow.emission_energy_multiplier = 11.0 * smoothstep(0.02, 0.46, dark) * light
 	for diffuser in _grow_lights:
 		var powered: bool = supply.source >= 0 and connected_terminals == int(supply.halls) + 1
 		diffuser.emission_energy_multiplier = lerpf(0.16, 5.0, smoothstep(0.05, 0.8, dark)) * light if powered else 0.0
@@ -187,6 +207,253 @@ func _bundle(groups: Dictionary, a: Vector3, b: Vector3) -> void:
 	_run(groups, a + Vector3.UP * 0.87, b + Vector3.UP * 0.87, 0.14, TRAY)
 
 
+## I9. Use the measured road and pad heights in this village frame. The
+## separate factory ducts never draw on the greenhouse heat reservation.
+const APRON := Color("71787a")
+const MARK := Color("f0c25a")
+const BELT := Color("344654")
+const CLADDING := Color("aebfc4")
+const DUCT := Color("49565c")
+const WORK_LIGHT := Color("fff4d2")
+const BEACON := Color("ff6432")
+const ROAD_HEADROOM := 4.5
+
+
+func _girder(groups: Dictionary, a: Vector3, b: Vector3, width: float, height: float, color: Color, solid := false) -> void:
+	var axis := b - a
+	var distance := axis.length()
+	if distance < 0.001:
+		return
+	var basis_ := Basis.looking_at(axis, Vector3.RIGHT if absf(axis.normalized().y) > 0.99 else Vector3.UP)
+	var middle := (a + b) / 2
+	var size := Vector3(width, height, distance)
+	groups.get_or_add(color, []).append(Transform3D(basis_ * Basis.from_scale(size), middle))
+	if solid:
+		_add_box(size, Transform3D(basis_, middle))
+		transfer_shapes += 1
+
+
+func _transfer(groups: Dictionary, a: Dictionary, b: Dictionary) -> void:
+	var left: Vector3 = a.place * Kit.PORTS[a.kind]
+	var right: Vector3 = b.place * Kit.PORTS[b.kind]
+	var level := maxf(left.y, right.y) + 3.2
+	var start := Vector3(left.x, level, left.z)
+	var finish := Vector3(right.x, level, right.z)
+	var clearance := INF
+	for k in 17:
+		var p := start.lerp(finish, k / 16.0)
+		clearance = minf(clearance, level - 0.94 - get_ground(p.x, p.z))
+	if clearance < ROAD_HEADROOM:
+		return
+	var side := (finish - start).normalized().cross(Vector3.UP)
+	var band := Kit.TEAL if production in ["electronics", "robotics", "food_processing"] else Kit.GOLD
+	for root: Vector3 in [left, right]:
+		var top := Vector3(root.x, level + 1.05, root.z)
+		_girder(groups, root - Vector3.UP * 0.45, top, 2.7, 2.7, BELT, true)
+		_girder(groups, top, top + Vector3.UP * 0.32, 3.1, 3.1, band)
+		_girder(groups, top + Vector3.UP * 0.35, top + Vector3.UP * 0.76, 0.31, 0.31, BEACON)
+	_girder(groups, start, finish, 2.12, 1.86, BELT, true)
+	_girder(groups, start + Vector3.UP, finish + Vector3.UP, 2.35, 0.17, CLADDING)
+	for sign_: int in [-1, 1]:
+		var offset := side * sign_ * 1.08
+		for y: float in [-0.78, 0.78]:
+			var d := offset + Vector3.UP * y
+			_girder(groups, start + d, finish + d, 0.16, 0.17, band)
+		for k in [2, 5, 8]:
+			var marker := start.lerp(finish, k / 10.0) + offset * 1.09 - Vector3.UP * 0.61
+			var along := (finish - start).normalized() * 1.25
+			_girder(groups, marker - along, marker + along, 0.15, 0.21, WORK_LIGHT)
+		for k in 10:
+			var p := start.lerp(finish, k / 10.0) + offset
+			var q := start.lerp(finish, (k + 1) / 10.0) + offset
+			var rise := Vector3.UP * (0.76 if k % 2 else -0.76)
+			_run(groups, p + rise, q - rise, 0.14, band)
+	transfers.append({"a": a.cell, "b": b.cell, "mid": (start + finish) / 2, "clearance": clearance})
+
+
+func _loading(groups: Dictionary, module: Dictionary) -> void:
+	var kit: Kit = Kit.prototype(module.kind)
+	var place: Transform3D = module.place
+	var front := 10.4
+	var dock := false
+	var half := 4.5
+	var x := 0.0
+	for part in kit.parts:
+		if part.kind == &"dock":
+			dock = true
+			front = part.socket.z - 0.56
+			half = part.footprint.size.x * 0.48
+			x = part.socket.x
+			break
+		if part.kind == &"door" and part.footprint.size.x > 3.0:
+			front = maxf(7.2, part.socket.z)
+			x = part.socket.x
+			half = 2.8
+	if module.kind in [&"test_rig", &"equipment_yard", &"robot_cell", &"gantry", &"assembly_line", &"rolling_mill"]:
+		front = 11.0
+		x = 0
+		half = 3.6
+	var end := 13.8
+	# The apron tapers down to the four-metre driveway. Conform the mesh
+	# directly to the ground rather than bridging the sloped shoulder.
+	var prev := PackedVector3Array()
+	for j in 5:
+		var t := j / 4.0
+		var line := PackedVector3Array()
+		for i in 9:
+			var u := i / 4.0 - 1.0
+			var p := place * Vector3(lerpf(x + half * u, 1.95 * u, t), 0, lerpf(front, end, t))
+			p.y = get_ground(p.x, p.z) + 0.045
+			line.append(p)
+			if i > 0 and j > 0:
+				for v: Vector3 in [prev[i-1], prev[i], p, prev[i-1], p, line[i-1]]:
+					_aprons.set_normal(Vector3.UP)
+					_aprons.add_vertex(v)
+		if j > 0:
+			for side in [0, 8]:
+				_run(groups, prev[side] + Vector3.UP * 0.03, line[side] + Vector3.UP * 0.03, 0.095, MARK)
+		prev = line
+	var lamp_y := 4.74 if dock else 1.0
+	if lamp_y > 1.0:
+		var lamp := place * Vector3(x, lamp_y, front + (0.51 if dock else 0.04))
+		_girder(groups, lamp - place.basis.x * 1.35, lamp + place.basis.x * 1.35, 0.25, 0.21, WORK_LIGHT)
+	else:
+		for edge in [0, 8]:
+			var base := prev[edge]
+			_run(groups, base, base + Vector3.UP * 0.08, 0.27, WORK_LIGHT)
+
+
+func _build_industry() -> void:
+	var groups := {}
+	var modules := {}
+	_aprons = SurfaceTool.new()
+	_aprons.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for item in district_modules:
+		if production_recipes.has(item.cell):
+			modules[item.cell] = item
+			_loading(groups, item)
+	var concrete := StandardMaterial3D.new()
+	concrete.albedo_color = APRON
+	var paving := MeshInstance3D.new()
+	paving.mesh = _aprons.commit()
+	paving.material_override = concrete
+	paving.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	paving.visibility_range_end = 1650.0
+	add_child(paving)
+	_aprons = null
+	for pair in _pairs:
+		_transfer(groups, modules[pair.x], modules[pair.y])
+	# Flush armoured cable covers over buried feeders. Shared stretches are
+	# drawn once. Do not put posts down the middle of service lanes.
+	var covers := {}
+	var ends := {}
+	for route: PackedVector2Array in distribution.roads:
+		var prev := Vector3.ZERO
+		for j in route.size():
+			var p := route[j]
+			if not covers.has(p):
+				covers[p] = Vector3(p.x, get_ground(p.x, p.y) + 0.044, p.y)
+			var here: Vector3 = covers[p]
+			if j == route.size() - 1:
+				ends[Vector2i((p * 100).round())] = here
+			if j > 0:
+				_girder(groups, prev, here, 0.43, 0.065, DUCT)
+			if j == 0 or j == route.size() - 1:
+				_run(groups, here, here + Vector3.UP * 0.035, 0.60, MARK)
+			prev = here
+	# A short buried branch continues under each apron to the building.
+	# Keep the inspection lid level with the terrain and outside the doorway.
+	for asset: Dictionary in district_modules:
+		if not modules.has(asset.cell) and not distribution.sources.has(asset.cell):
+			continue
+		var point: Vector3 = asset.access
+		var key := Vector2i((Vector2(point.x, point.z) * 100).round())
+		if not ends.has(key):
+			continue
+		var place: Transform3D = asset.place
+		var at: Vector3 = ends[key]
+		var box := place * Vector3(1.25, 0, 12.45)
+		box.y = get_ground(box.x, box.z) + 0.08
+		_girder(groups, at, box, 0.37, 0.05, DUCT)
+		_girder(groups, box - place.basis.x * 0.4, box + place.basis.x * 0.4, 0.66, 0.05, DUCT)
+		_girder(groups, box + Vector3.UP * 0.038 - place.basis.x * 0.26,
+			box + Vector3.UP * 0.038 + place.basis.x * 0.26, 0.09, 0.025, MARK)
+		distribution_terminals += 1
+	for color: Color in groups:
+		var shape := BoxMesh.new()
+		var paint := StandardMaterial3D.new()
+		paint.albedo_color = color
+		var glow := color in [WORK_LIGHT, BEACON]
+		if glow:
+			paint.emission_enabled = true
+			paint.emission = color
+			_industrial_lamps.append(paint)
+		shape.material = paint
+		var batch := _batch(shape, groups[color], 0.0 if color in [BELT, CLADDING] or glow else 1650.0)
+		if glow:
+			batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+# Index short stretches of every walk, including driveways and side roads.
+# Never put a physical post across a junction just because its own road is clear.
+func _index_lanes(paths: Array) -> void:
+	for path: PackedVector2Array in paths:
+		for j in range(1, path.size()):
+			var a := path[j - 1]
+			var b := path[j]
+			var lo := Vector2i(((a.min(b) - Vector2.ONE * 3.1) / 16).floor())
+			var hi := Vector2i(((a.max(b) + Vector2.ONE * 3.1) / 16).floor())
+			var segment := Vector4(a.x, a.y, b.x, b.y)
+			for x in range(lo.x, hi.x + 1):
+				for y in range(lo.y, hi.y + 1):
+					_lane_index.get_or_add(Vector2i(x, y), []).append(segment)
+
+
+func _post_clear(foot: Vector2) -> bool:
+	for line: Vector4 in _lane_index.get(Vector2i((foot / 16).floor()), []):
+		var other := Geometry2D.get_closest_point_to_segment(foot, Vector2(line.x, line.y), Vector2(line.z, line.w))
+		if foot.distance_squared_to(other) < 3.1 * 3.1:
+			return false
+	for wall in district_obstacles:
+		var delta: Vector2 = foot - wall.at
+		if delta.length_squared() > (wall.reach + 0.4) * (wall.reach + 0.4):
+			continue
+		var gap: Vector2 = delta.rotated(wall.turn).abs() - wall.half
+		if gap.x < 0.4 and gap.y < 0.4:
+			return false
+	return true
+
+
+func _support(groups: Dictionary, route: PackedVector2Array, joints: Dictionary) -> void:
+	# Try the middle, then both adjoining quarters, on either verge.
+	for fraction: float in [0.5, 0.35, 0.65]:
+		var t := fraction * (route.size() - 1)
+		var j := mini(floori(t), route.size() - 2)
+		var a := route[j]
+		var b := route[j + 1]
+		var p := a.lerp(b, t - j)
+		var top: Vector3 = joints[a].lerp(joints[b], t - j)
+		var side := (b - a).normalized().orthogonal()
+		for offset: float in [3.55, -3.55, 4.2, -4.2]:
+			var foot := p + side * offset
+			if not _post_clear(foot):
+				continue
+			var seat := top - Vector3.UP * 0.23
+			var arm := Vector3(foot.x, seat.y, foot.y)
+			var base := Vector3(foot.x, get_ground(foot.x, foot.y) - 0.45, foot.y)
+			var height := arm.y - base.y
+			if height < 2.0:
+				continue
+			_run(groups, base, arm, 0.27, SUPPORT)
+			_run(groups, arm, seat, 0.26, SUPPORT)
+			_run(groups, arm - Vector3.UP * 0.95, arm.lerp(seat, 0.46), 0.13, SUPPORT)
+			_run(groups, seat, top + Vector3.UP * 0.94, 0.13, SUPPORT)
+			_add_box(Vector3(0.27, height, 0.27), Transform3D(Basis.IDENTITY, (base + arm) / 2))
+			district_obstacles.append({"at": foot, "turn": 0.0, "half": Vector2(0.52, 0.52), "reach": 0.75})
+			post_bases.append(base)
+			return
+
+
 func _build_feed() -> void:
 	var groups := {}
 	var joints := {}
@@ -203,24 +470,8 @@ func _build_feed() -> void:
 			if j > 0:
 				_bundle(groups, prior, here)
 			prior = here
-		# Keep junctions free. Support the middle of the span from the verge.
-		var p := route[0].lerp(route[-1], 0.5)
-		if route.size() > 2:
-			p = route[route.size() / 2]
-		var side := (route[-1] - route[0]).normalized().orthogonal()
-		var foot := p + side * 3.45
-		var top: Vector3 = joints.get(p, (joints[route[0]] + joints[route[-1]]) * 0.5)
-		var seat := top - Vector3.UP * 0.23
-		var arm := Vector3(foot.x, seat.y, foot.y)
-		var base := Vector3(foot.x, get_ground(foot.x, foot.y) - 0.45, foot.y)
-		_run(groups, base, arm, 0.27, SUPPORT)
-		_run(groups, arm, seat, 0.26, SUPPORT)
-		_run(groups, arm - Vector3.UP * 1.4, arm.lerp(seat, 0.46), 0.13, SUPPORT)
-		_run(groups, seat, top + Vector3.UP * 0.94, 0.13, SUPPORT)
-		var height := arm.y - base.y
-		if height > 0:
-			_add_box(Vector3(0.27, height, 0.27), Transform3D(Basis.IDENTITY, (base + arm) / 2))
-			district_obstacles.append({"at": foot, "turn": 0.0, "half": Vector2(0.52, 0.52), "reach": 0.75})
+		_support(groups, route, joints)
+	_lane_index.clear()
 	for module: Dictionary in district_modules:
 		if module.kind not in [&"glass", &"polar"] and module.cell != supply.source:
 			continue

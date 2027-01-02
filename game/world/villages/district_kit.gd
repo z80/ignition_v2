@@ -97,6 +97,112 @@ static func factory_recipes(entry: Dictionary) -> Dictionary:
 	return recipes
 
 
+# Roof transfer ports (local horizontal offset, roof attachment height).
+# Open yards and moving equipment have road access only. Transfer bridges
+# stay inside a pair of face-adjacent cells and never cross a third lot.
+const PORTS := {
+	&"elevator": Vector3(0, 22, -1), &"packing": Vector3(0, 7.8, -1),
+	&"cold_store": Vector3(0, 9.6, -1), &"northlight": Vector3(0, 7.4, -1),
+	&"packing_depot": Vector3(0, 8.3, -1), &"short_shop": Vector3(0, 7.6, -1),
+	&"assembly_line": Vector3(0, 13.4, -1), &"high_bay": Vector3(0, 15.1, -1),
+	&"dispatch": Vector3(0, 8.2, -1), &"heavy_bay": Vector3(0, 19.3, -1),
+	&"foundry": Vector3(-3.8, 19.0, -4.6), &"rolling_mill": Vector3(0, 10.7, -1),
+	&"cleanroom": Vector3(0, 10.7, -1), &"filter_bank": Vector3(0, 9.1, -1),
+}
+
+
+static func transfer_pairs(entry: Dictionary, recipes: Dictionary) -> Array[Vector2i]:
+	var cells := {}
+	var pairs: Array[Vector2i] = []
+	var degree := {}
+	for pad: Dictionary in entry.platforms:
+		if PORTS.has(recipes.get(pad.cell)):
+			cells[pad.at] = pad
+	for at: Vector2 in cells:
+		var a: Dictionary = cells[at]
+		for step: Vector2 in [Vector2.RIGHT * 32, Vector2.DOWN * 32]:
+			if not cells.has(at + step):
+				continue
+			var b: Dictionary = cells[at + step]
+			if absf(a.height - b.height) > 5.0 or recipes[a.cell] == recipes[b.cell]:
+				continue
+			if degree.get(a.cell, 0) >= 2 or degree.get(b.cell, 0) >= 2:
+				continue
+			# Do not take a belt across the pair of exhaust stacks.
+			var skip := false
+			for end: Dictionary in [a, b]:
+				if recipes[end.cell] == &"foundry":
+					var dir := step if end == a else -step
+					skip = skip or dir.rotated(end.turn).x > 1.0
+			if skip:
+				continue
+			degree[a.cell] = degree.get(a.cell, 0) + 1
+			degree[b.cell] = degree.get(b.cell, 0) + 1
+			pairs.append(Vector2i(a.cell, b.cell))
+	return pairs
+
+
+static func terminal(pad: Dictionary) -> Vector2i:
+	var end: Vector2 = pad.at + Vector2.DOWN.rotated(-pad.turn) * 13.8
+	return Vector2i((end * 100).round())
+
+
+# Shared electrical ducting follows the existing lane graph. Do not debit
+# a dedicated greenhouse station or imply an electrical capacity contract.
+static func distribution(entry: Dictionary, recipes: Dictionary) -> Dictionary:
+	var network := {"roads": [], "served": 0, "sources": {}, "access": 0}
+	if recipes.is_empty():
+		return network
+	var graph := {}
+	var terminals := {}
+	for i in entry.walking.size():
+		if entry.owners[i] >= 0:
+			break # The remaining frontage and door walks are not truck lanes.
+		var path: PackedVector2Array = entry.walking[i]
+		var a := Vector2i((path[0] * 100).round())
+		var b := Vector2i((path[-1] * 100).round())
+		terminals[b] = true
+		graph.get_or_add(a, []).append([b, i])
+		graph.get_or_add(b, []).append([a, i])
+	var queue: Array[Vector2i] = []
+	var parent := {}
+	var roots := {}
+	for pad: Dictionary in entry.platforms:
+		var end := terminal(pad)
+		if recipes.has(pad.cell):
+			network.access += int(terminals.has(end))
+		elif pad.kind in [&"exchange", &"array"] and terminals.has(end):
+			queue.append(end)
+			parent[end] = []
+			roots[end] = pad.cell
+	var cursor := 0
+	while cursor < queue.size():
+		var node := queue[cursor]
+		cursor += 1
+		for edge: Array in graph[node]:
+			if not parent.has(edge[0]):
+				parent[edge[0]] = [node, edge[1]]
+				roots[edge[0]] = roots[node]
+				queue.append(edge[0])
+	var routed := {}
+	for pad: Dictionary in entry.platforms:
+		if not recipes.has(pad.cell):
+			continue
+		var node := terminal(pad)
+		if not parent.has(node):
+			continue
+		network.served += 1
+		network.sources[roots[node]] = true
+		while not parent[node].is_empty():
+			var edge: Array = parent[node]
+			if routed.has(edge[1]):
+				break
+			routed[edge[1]] = true
+			network.roads.append(entry.walking[edge[1]])
+			node = edge[0]
+	return network
+
+
 static func prototype(kind: StringName):
 	if not _library.has(kind):
 		var kit = new()
