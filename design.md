@@ -1,6 +1,6 @@
 # Ignition: review and design
 
-Status: **draft 88**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
+Status: **draft 89**. Milestone M0 is finished. Of M1, everything exists except the first version of the "Ignition" tab. Of M2, two rockets fly: one to orbit and back, one to the Moon and back, with burns planned on the map (sections 6.3, 6.9, 6.10 and 7.3). Of M3, the hangar is there: rockets can be built, saved and flown (section 9.3). The menus, settings and save games work (sections 6.12, 6.13 and 6.15). Several missions fly at the same time in one world, with crews and old stages (section 6.16). Ships meet and dock, by hand or by the autopilot; a big ship flies to the Moon and sends only its lander down (section 6.17). Two launches, docked in orbit, fly to Mars and back, with a planner for the date (section 6.18). A countdown helps to land, engines and crashes leave craters (section 6.19), and people watch the launches (section 6.11). Surface navigation is complete through N5: the agency can save personal waypoints, discover villages and select destinations on rotating planetary maps without changing vessel targets (section 6.10). What is missing is listed in section 10. Reviewed code: `../ignition.git`, branch `dev`, commit `6f3bf3f76` (2023-12-17).
 
 Every statement is one of three kinds, and the document says which when it matters:
 
@@ -3498,14 +3498,14 @@ Order: thrusters and docking over Earth, fuel transfer, the Moon as a dress rehe
 
 ![To Mars](docs/images/mars.jpg)
 
-**The planner.** A chart shows what a flight costs for every day of departure and every duration (Lambert's problem, about ten thousand flights in a tenth of a second). It takes the real plane of the ship's orbit into account: a wrong plane can cost more than the flight itself. Beside the chart, planets and ship move through the chosen flight, seen from above.
+**The current planner.** A chart shows what a flight costs for every day of departure and every duration (Lambert's problem, about ten thousand flights in a tenth of a second). It takes the real plane of the ship's orbit into account: a wrong plane can cost more than the flight itself. Beside the chart, planets and ship move through the chosen flight, seen from above.
 
 ![The planner](docs/images/planner.jpg)
 
 | Piece | How it works |
 |---|---|
 | In the hangar | The same planner for the rocket on the desk (`TransferPanel.open_for`), with its speed and its people. The date goes along (`Vessel.wish`) |
-| Date (`best_transfer`) | The cheapest within one rhythm of both planets (138 days). A day of waiting is worth half a metre per second |
+| Current date selection (`best_transfer`) | Searches about one cycle of the planets. The score includes departure and capture Δv, a penalty of 0.5 m/s per day of waiting or travel, and an entry-speed penalty for an atmospheric return. See MP3 below for the planned alternatives. |
 | Leaving (`plan_transfer`) | Planned exactly one day before. Several pushes at the place of the orbit from which the last one points the right way. First roughly, until the path comes close to the planet (Newton's method for three numbers), then exactly, with the pull of all bodies and the real length of the burns |
 | On the way | A push that is 2 cm/s wrong misses by 70 km after a month. So the guide corrects three or four times, with less than 1 m/s in all. The path always leads along with the rotation of the planet, which makes landing and starting cheaper |
 | Arrival | Braked by the engine into an orbit 12 km above the air. At Earth, the capsule goes straight into the air |
@@ -3555,8 +3555,7 @@ station, or a pilot who lands the lower stage. The list of stages shows the face
 
 ![Places, bars, somebody else, and two halves](docs/images/people.jpg)
 
-**The clock without autopilot.** It slows down once for a planned burn. Whoever makes the time pass again does not want this burn: a minute later it is off the
-plan, and so is the journey to which it belonged.
+**The clock without autopilot (current behaviour).** It slows down once for a planned burn. Missing the burn can clear the plan and end active guidance. MP2 and MP4 below will keep the destination and offer recovery instead.
 
 **Docking ports.** Both can be chosen, by key, in the panel, or in the picture. Without a choice, the best pair is used: the port of the target that looks
 this way, and the own nose. With one, only this pair has magnets. For a port at the side it is not enough to point the nose somewhere; the attitude
@@ -3573,6 +3572,58 @@ control can point any axis of the ship (`Controls::pointer`).
 | Crash, anywhere | The crew of this ship comes home **hurt** and skips `Agency.SKIPS` flights (1). A flight counts when something has lifted off after the accident and a mission has ended since, well or badly |
 
 Everything is free as long as there is no economy (section 9.6). The report is the place where rewards will appear.
+
+#### Flight and mission planning — implementation plan (F1–F4, MP1–MP8)
+
+**Agreed, not yet implemented.** A player should be able to plan, fly and recover an interplanetary journey without ever enabling autopilot. The reference body answers *what am I orbiting?* The destination answers *where do I want to go?* A burn is just one step towards getting there.
+
+**Starting point (tested).** In one outbound Stork–Robin flight, the guide still targeted Mars when the reference changed to the Sun, but the map hid the planet button and offered *Home*. The flight waited 62.8 days and travelled for 49.4 days. Three substantial departure burns were followed by corrections of about 0.50 and 0.17 m/s. The first correction was scheduled only 90 s after the reference changed. These are observations, not required burn counts or timings.
+
+##### What each control promises
+
+| Control | Decision |
+|---|---|
+| **N** or **Plan next manoeuvre** | The same command. Use the **nearest feasible opportunity**, not the cheapest or the earliest arrival. Respect an explicitly accepted plan first. Plan only: do not ignite engines, start time warp or change ATT, AIM or AP. |
+| **M → Mission planner** | Compare alternatives, preview the route and explicitly accept one. Looking at a different date, moving map focus or closing the planner must not change the live plan. |
+| **G** | Execute the accepted plan. If none exists, use the same nearest-opportunity rule as N. Keep the existing manual override. |
+
+**Nearest means earliest departure.** Search forward from the earliest time the ship can prepare and execute the manoeuvre. Check the actual orbit, thrust, duration of any split burns, available Δv, arrival or capture requirements and the mission reserve. Choose the first feasible departure window and refine its earliest usable time. For the same departure, prefer the lower total Δv. Do not wait for a later fuel saving. If no option fits, explain the limiting constraint and offer the planner. If the vessel is already on course, report the encounter rather than inventing a burn.
+
+**Acceptance check for N and the button.** Give both the same starting state and three departures: the first cannot leave enough for capture, the second is feasible, the third cheaper. Both must select the second, even if the third arrives sooner. Explicitly accept the third and verify that both honour it after launch and reload. Miss that date: explain why the plan is stale and offer a replacement, never silently move the date. Repeated requests must not duplicate burns or discard player edits.
+
+##### Flight experience — independent changes
+
+- [ ] **F1 — Free space camera (issue 1).** Cycle the flight view with **V** between the existing surface-relative view, a free orbit view and the spectator view where available. Far from the pad, skip the spectator instead of showing a distance error. In free view, drag through either pole without a pitch stop, horizon correction or ship-induced rotation. Preserve zoom and the viewing direction on switching where possible. Allow a small framing offset to move the ship or navball out of the sightline. **Check:** look back at Earth during escape, roll the ship and cross into the Sun’s reference frame without a camera flip. Retain launch and on-foot controls.
+- [ ] **F2 — Fade distant village lights (issue 4).** Keep local lamps and the low-orbit night view. As the planet’s apparent disc shrinks, reduce the minimum screen footprint and brightness of distant settlement lights, then fade them out before they merge into glowing continents. Leave runway and building lamps alone. **Check:** compare the same night side from the ground, low orbit, whole-planet view and deep space at different resolutions and fields of view. No abrupt cutoff.
+- [ ] **F3 — Steady atmospheric hiss (issue 5).** Replace the wind channel’s sped-up engine loop, which repeats about every 1.18 s, with dedicated filtered noise. Start with a seamless sample of about 30 s. Smooth its level with air pressure and heating; leave engine and RCS sounds alone. **Check:** listen through several loops at steady speed with engines off, then during acceleration, atmospheric entry and exit. No rhythmic pulse, loop click or wind in vacuum.
+- [ ] **F4 — Faster interplanetary coasts (issue 2).** Add **500,000×** and **1,000,000×** above the current **100,000×** for safe orbital waits and coasts. Preserve limits for thrust, atmosphere, proximity, other vessels and upcoming events. **Check:** compare elapsed player time, frame cost, encounter time and periapsis against the existing speeds. A long frame must not skip a burn, atmosphere, small moon encounter or another crew’s warning.
+
+##### Mission planning — priority: keep the destination through escape and recovery
+
+- [ ] **MP1 — Current and planned trajectories (issue 6).** Predict twice from the same live state: coast without further burns, and execute all remaining burns as planned, including finite burn durations. Draw the current path as a subdued line and the planned path in brighter segments. Share the common arc; distinguish the paths with a legend and compare apsides or encounters where meaningful. Only the planned path owns burn handles. **Check:** edit and remove single and multiple nodes, including escape and capture. The no-burn path must not move with the handles; with no plan show one path.
+- [ ] **MP2 — Persistent celestial destination (issue 7).** On a planet or moon offer **Focus**, **Set as target**, **Plan transfer** and **Clear target** as applicable. Keep the destination, ship/port target and surface waypoint independent. Persist destination and accepted itinerary across reference changes, docking, vessel switching and save/load; read older saves sensibly. Removing or missing a burn invalidates dependent steps, not the destination. Only explicit change, clearing or completion ends the journey. **Check:** Robin can target Stork for docking without cancelling Mars; focusing the Sun never retargets the flight.
+- [ ] **MP3 — One mission planner in hangar and map (issue 7).** Give the map a permanent **Mission planner** entry rather than a destination-specific button. Reuse the transfer chart, animated preview and solver in both places. The hangar passes accepted dates and destination to the launched vessel. Allow inspection on foot without committing to a ship. In flight show the actual reference body, destination, encounter, closest approach, capture cost and remaining Δv. Keep local circularisation and deorbit commands separate.
+
+  | Recommendation | Optimise for |
+  |---|---|
+  | Earliest departure | Least wait; the default for N and its button |
+  | Earliest arrival | Least total time from now, including the wait |
+  | Shortest flight | Least time in transit, independent of the wait |
+  | Lowest Δv | Least departure and arrival Δv combined |
+  | Balanced | A stated trade-off between time and Δv; start with the existing weighted calculation, not the N default |
+  | Custom | Pick a point directly on the chart |
+
+  Show wait, flight time, arrival date, departure and capture costs, remaining reserve and crew radiation forecast for comparison. Highlight each selection on the chart. Label estimates and unaffordable routes. **Accept plan** commits; **Cancel** leaves the original intact. No weighting slider initially. **Check:** use a case where earliest departure, earliest arrival and shortest flight differ. Compare the same inputs from both entry points.
+
+- [ ] **MP4 — Plan from the actual flight phase (issue 7).** In parking orbit find the next departure; during escape check the projected encounter. Around the Sun use the ship’s current position and velocity, not a new departure from Earth. Offer a course correction, a different arrival date or a fresh intercept after a miss. At the destination offer capture, then orbit adjustment or descent. If already on course, give time to encounter and the next review. **Check:** N remains useful after a manual burn error, a missed correction and a missed encounter; it must not substitute *Home* for Mars.
+- [ ] **MP5 — Useful, executable corrections (issue 3).** Retain multiple periapsis pushes for low-thrust departures and recalculate the remaining pushes after each. Treat midcourse corrections separately. Reassess after escape, during coast and before arrival. Compare the predicted miss with and without a correction against the desired approach corridor and achievable burn precision. Defer or combine marginal adjustments when safe; allow preparation time and act sooner if waiting would lose the encounter. Do not impose a blanket minimum Δv. **Check:** a good escape creates no needless sequence of tiny burns; a small but consequential correction is retained. Record lead time, cost and arrival improvement for each.
+- [ ] **MP6 — Manoeuvre and event list (issues 3 and 7).** List actual burns with purpose, start time, duration and Δv. Distinguish estimated events and future course reviews from executable nodes. Selecting a burn centres the map on it and opens its handles, even when markers overlap or lie outside the current view. **Check:** every queued burn can be found and edited. Replanning, execution and deletion update both list and map together.
+- [ ] **MP7 — Warp to event (issue 2; after F4 and MP6).** Offer departure, burn start, course review, reference transition, closest approach and apsides. Slow down before the event with enough time to orient and act. Honour fleet-wide limits, allow immediate cancellation and stop if the selected event changes or disappears. **Check:** a warning on another vessel interrupts a long coast; resuming never skips the selected event or executes a burn.
+- [ ] **MP8 — Manual Mars acceptance flight (issues 2, 3, 6 and 7).** Run the following with **autopilot off throughout**, then repeat the existing automatic expedition as a regression check.
+  1. Reach Earth orbit, select Mars and compare the nearest opportunity from N with the planner’s alternatives. Accept a route and inspect both trajectories.
+  2. Warp to departure. Fly the escape sequence manually with a deliberate small error. Confirm Mars remains selected in the Sun’s frame. Save and reload there.
+  3. Request a correction with N. Deliberately miss it. Use **Plan next manoeuvre** to recover without reselecting Mars. Find the replacement in the list and on the map.
+  4. Execute the correction, coast at high warp, slow before the encounter and plan capture. Establish a stable Mars orbit above the atmosphere without enabling G. Record burns, fuel margin and predicted versus actual approach.
 
 ### 6.19 Landing by hand, and craters
 
@@ -4035,7 +4086,9 @@ Learned so far:
 
 *Finished:* targets, closest approach, rendezvous, docking, fuel transfer, landers (section 6.17). Crew quarters, the engine for space. The planner for other planets, and Mars (section 6.18). *Missing:* showing the motion relative to the target on the map.
 
-**Done when:** a player docks two vessels, and plans and flies to the Moon and to another planet, using only what the game shows.
+**Planned follow-up (section 6.18):** F1–F4 improve camera, lighting, wind and time warp. MP1–MP8 cover trajectory comparison, persistent destinations, transfer choice and manual recovery. Prioritise keeping Mars selected and actionable after Earth escape.
+
+**Done when:** a player docks two vessels, and plans and flies to the Moon and to another planet, using only what the game shows. Include the manual Mars recovery flight in MP8.
 
 ### M5. The game around it
 
@@ -4133,6 +4186,7 @@ Practices that make this reliable:
 | 36 | Olympus Mons | **Regular giant cone, 7 km high and 40 km across.** A strong skyline from the surface takes precedence over real proportions. One summit crater (section 6.6, R1). |
 | 37 | Mars exploration | **Players discover the terrain themselves.** No built-in landmark markers, selectable destinations or automatic discovery entries for Martian features. Personal waypoints remain available. |
 | 38 | Clouds and terrain | **Independent of terrain.** Set cloud heights above sea level. Hills and mountains may intersect the layer; scene depth determines what is visible (section 6.5, W). |
+| 39 | Automatic versus deliberate planning | **Decided, planned (section 6.18).** N and *Plan next manoeuvre* use the nearest feasible departure unless a valid accepted itinerary exists. The mission planner offers time and Δv alternatives. Missing a burn must not clear the celestial destination. |
 
 Still open, none of them blocks M0:
 
