@@ -42,6 +42,61 @@ var _main := SurfaceTool.new()
 var _trim := SurfaceTool.new()
 
 
+# The baked use mask, not the old generic shell, identifies factory lots.
+# Order the intake end towards the nearest actual growing district. Where
+# there is no local farm the processing plant receives regional deliveries.
+const PRODUCTION := {
+	"electronics": [&"cleanroom", &"cleanroom", &"filter_bank"],
+	"robotics": [&"robot_cell", &"filter_bank", &"robot_cell", &"cleanroom"],
+	"heavy_machinery": [&"test_rig", &"heavy_bay", &"packing_depot", &"heavy_bay", &"assembly_line"],
+	"metallurgy": [&"foundry", &"rolling_mill", &"rolling_mill", &"short_shop", &"rolling_mill"],
+	"general": [&"northlight", &"short_shop", &"northlight", &"packing_depot"],
+	"machinery": [&"equipment_yard", &"assembly_line", &"assembly_line", &"equipment_yard", &"short_shop"],
+	"food_processing": [&"elevator", &"packing", &"cold_store", &"packing", &"cold_store"],
+}
+
+
+static func factory_recipes(entry: Dictionary) -> Dictionary:
+	var product: String = entry.demand.production
+	if not PRODUCTION.has(product):
+		return {}
+	var lots := {}
+	var farms := PackedVector2Array()
+	for i in entry.uses.size():
+		if entry.uses[i] == 5:
+			lots[entry.footprint[i]] = true
+		elif entry.uses[i] == 4 and entry.demand.cultivation == "outdoor" and entry.planted_m2 > 0:
+			farms.append(entry.footprint[i])
+	var pads := []
+	for pad: Dictionary in entry.platforms:
+		if lots.has(pad.at):
+			pads.append(pad)
+		elif pad.kind in [&"glass", &"polar"]:
+			farms.append(pad.at)
+	var order := {}
+	for pad: Dictionary in pads:
+		var distance := INF
+		if product == "food_processing":
+			for farm in farms:
+				distance = minf(distance, farm.distance_squared_to(pad.at))
+		order[pad.cell] = distance if distance < INF else hash([entry.seed, pad.cell, product])
+	pads.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if order[a.cell] == order[b.cell]:
+			return a.cell < b.cell
+		return order[a.cell] < order[b.cell])
+	var recipes := {}
+	var cycle: Array = PRODUCTION[product]
+	for i in pads.size():
+		var pad: Dictionary = pads[i]
+		var chosen: StringName = cycle[i % cycle.size()]
+		if i > 0 and product == "heavy_machinery" and pad.kind in [&"gantry", &"dispatch", &"high_bay"]:
+			chosen = pad.kind
+		elif i > 0 and product == "metallurgy" and pad.kind == &"gantry":
+			chosen = &"gantry"
+		recipes[pad.cell] = chosen
+	return recipes
+
+
 static func prototype(kind: StringName):
 	if not _library.has(kind):
 		var kit = new()
@@ -62,6 +117,23 @@ func _build(kind: StringName) -> void:
 			else:
 				_polar_hall()
 		&"nuclear", &"wind_heat", &"solar_heat": _station(kind)
+		&"elevator", &"packing", &"cold_store": _food(kind)
+		&"northlight", &"assembly_line": _workshops(kind)
+		&"equipment_yard": _equipment_yard()
+		&"short_shop":
+			_production_hall(7.5, WALL, STEEL, false)
+			_roof(0, -1.5, 20.25, 17.3, 7.5, 0.36, STEEL)
+			for x in [-5, 5]:
+				_vent(x, 7.86, -4)
+		&"packing_depot":
+			_production_hall(8.2, WALL, TILE)
+			_roof(0, -1.5, 20.25, 17.3, 8.2, 0.42, STEEL)
+		&"heavy_bay": _heavy_bay()
+		&"test_rig": _test_rig()
+		&"foundry": _foundry()
+		&"rolling_mill": _rolling_mill()
+		&"cleanroom", &"filter_bank": _precision(kind)
+		&"robot_cell": _robot_cell()
 		&"array": _array_rows()
 		&"gantry": _lifting_yard()
 		&"process": _tank_battery()
@@ -110,13 +182,13 @@ func _piece(at: Vector3, size: Vector3, paint: Color, shape := &"box", rotation 
 	if not _primitives.has(shape):
 		var primitive: PrimitiveMesh
 		match shape:
-			&"drum":
+			&"drum", &"cone":
 				var drum := CylinderMesh.new()
 				drum.radial_segments = 16
 				drum.rings = 0
 				drum.height = 1.0
 				drum.bottom_radius = 0.5
-				drum.top_radius = 0.5
+				drum.top_radius = 0.05 if shape == &"cone" else 0.5
 				primitive = drum
 			&"gable":
 				var prism := PrismMesh.new()
@@ -510,6 +582,302 @@ func _station(kind: StringName) -> void:
 			_piece(Vector3(4, 2, z), Vector3(10, 0.24, 3.8), Color("213d64"), &"box", Basis(Vector3.RIGHT, 0.32))
 			for j in 5:
 				_line(Vector3(j * 2, 2.14, z), Vector3(0.06, 0.06, 3.8), SILVER, Basis(Vector3.RIGHT, 0.32))
+
+
+# I3-I6 share the minimum factory platform envelope, including the dock.
+# Front is +Z. The service socket is outside the apron, not inside a door.
+func _production_hall(h: float, wall: Color, fascia: Color, loading := true) -> void:
+	_part(&"hall", Vector3(0, 0, 7))
+	_block(0, -1.5, 20, 17, h, wall)
+	_piece(Vector3(0, h - 0.45, -1.5), Vector3(20.22, 0.7, 17.24), fascia)
+	for side: int in [-1, 1]:
+		for k in 7:
+			_line(Vector3(side * 10.05, h / 2, -9.85 + k * 2.77), Vector3(0.15, h, 0.14), STEEL)
+		_line(Vector3(side * 10.06, h - 1.65, -1.5), Vector3(0.09, 1.05, 16.8), GLASS)
+	for k in 5:
+		_line(Vector3(-8 + k * 4, h - 1.6, 7.05), Vector3(3.66, 1, 0.11), GLASS)
+	_door(-4, 7, true, fascia)
+	_door(7.6, 7, false, fascia)
+	if loading:
+		_door(2, 7, true, fascia)
+		_dock(-1, 7, 12)
+
+
+func _beam(a: Vector3, b: Vector3, width: float, depth: float, paint: Color) -> void:
+	var axis := b - a
+	var up := Vector3.RIGHT if absf(axis.normalized().y) > 0.99 else Vector3.UP
+	_piece((a + b) / 2, Vector3(width, depth, axis.length()), paint, &"box", Basis.looking_at(axis, up))
+
+
+func _food(kind: StringName) -> void:
+	var sage := Color("447b50")
+	if kind != &"elevator":
+		var cold := kind == &"cold_store"
+		var h := 9.5 if cold else 7.8
+		_production_hall(h, Color("cedbdc") if cold else Color("efe1be"), BLUE if cold else sage)
+		if cold:
+			_roof(0, -1.5, 20.25, 17.4, h, 0.32, Color("dce6ea"))
+			for x in [-6, 0, 6]:
+				_vent(x, h + 0.32, -4)
+				_vent(x, h + 0.32, 1)
+		else:
+			for x in [-5, 5]:
+				_roof(x, -1.5, 10, 17.4, h, 2.2, sage)
+				_piece(Vector3(x, h + 2.2, -1.5), Vector3(1.65, 0.4, 13.8), LIGHT)
+		return
+	_part(&"silos", Vector3(0, 0, 1))
+	for x in [-6.4, 0.0, 6.4]:
+		var h := 18.0 if x == 0 else 15.2
+		var base := Vector3(x, h, -5)
+		_piece(Vector3(x, (h - 3) / 2, -5), Vector3(5.9, h + 3, 5.9), Color("d1cab0"), &"drum")
+		obstacles.append(Rect2(x - 3, -8, 6, 6))
+		_piece(base - Vector3.UP, Vector3(6.05, 1.05, 6.05), sage, &"drum")
+		_piece(base + Vector3.UP * 0.9, Vector3(6.2, 1.8, 6.2), SILVER, &"cone")
+		for j in 5:
+			_line(Vector3(x, 2.2 + 2.45 * j, -1.99), Vector3(1.1, 0.13, 0.12), STEEL)
+		_piece(Vector3(x, (21 + h) / 2, -5), Vector3(0.72, 21 - h, 0.72), STEEL)
+	_part(&"conveyor", Vector3(0, 6.6, 4))
+	_piece(Vector3(0, 21, -5), Vector3(15, 1.15, 1.6), sage)
+	_piece(Vector3(0, 21.65, -5), Vector3(15.2, 0.2, 1.85), LIGHT)
+	_block(0, -0.4, 2.7, 2.65, 22.1, STEEL)
+	_piece(Vector3(0, 21.5, -2.8), Vector3(3.4, 2.3, 6.8), sage)
+	_beam(Vector3(0, 15, 0.7), Vector3(0, 5, 6), 1.7, 1.4, GOLD)
+	_block(0, 5, 17, 6, 5.4, LIGHT)
+	_roof(0, 5, 17.3, 6.3, 5.4, 0.35, sage)
+	_door(-4, 8, true, sage)
+	_door(5, 8, false, sage)
+
+
+func _workshops(kind: StringName) -> void:
+	var line := kind == &"assembly_line"
+	var h := 10.6 if line else 7.4
+	_production_hall(h, Color("adb5ac"), GOLD if line else TILE, not line)
+	if line:
+		_roof(0, -1.5, 20.3, 17.3, h, 2.4, Color("37634c"))
+		_piece(Vector3(0, h + 2.4, -1.5), Vector3(3.2, 1.2, 14), GLASS)
+		_piece(Vector3(0, h + 3.1, -1.5), Vector3(3.5, 0.23, 14.3), SILVER)
+		_part(&"rollers", Vector3(-4, 0, 11))
+		_block(-4, 9, 4, 4, 0.43, STEEL)
+		for j in 8:
+			_piece(Vector3(-4, 0.61, 7.42 + j * 0.47), Vector3(0.38, 3.7, 0.38), SILVER, &"drum", Basis(Vector3.BACK, PI / 2))
+		for x in [-6, -2]:
+			_piece(Vector3(x, 0.68, 9), Vector3(0.19, 0.58, 4.12), GOLD)
+	else:
+		_part(&"north_lights", Vector3(0, h, 0))
+		for j in 4:
+			var x := -7.5 + 5 * j
+			_piece(Vector3(x, h + 1.0, -1.5), Vector3(5.42, 0.24, 17.48), TILE,
+				&"box", Basis(Vector3.BACK, atan2(2, 5)))
+			_piece(Vector3(x + 2.4, h + 0.98, -1.5), Vector3(0.18, 1.96, 17.4), GLASS)
+			_piece(Vector3(x + 2.4, h + 2.07, -1.5), Vector3(0.32, 0.18, 17.48), LIGHT)
+			for z in [-10.0, 7.0]:
+				for k in 5:
+					var height := 0.25 + k * 0.4
+					_line(Vector3(x - 2 + k, h + height / 2, z), Vector3(1.02, height, 0.16), STEEL)
+
+
+func _equipment_yard() -> void:
+	_part(&"tool_shed", Vector3(0, 0, -4))
+	_block(0, -7, 19, 6, 5.5, WALL)
+	_roof(0, -7, 19.3, 6.2, 5.5, 1.7, Color("37634c"))
+	_door(-5, -4, true, GOLD)
+	_door(5, -4, true, GOLD)
+	_door(0, -4, false, TEAL)
+	_part(&"test_apron", Vector3(0, 0, 10.5))
+	_piece(Vector3(0, -0.18, 3.2), Vector3(20, 0.36, 14.4), STONE)
+	for stripe in [-9, -3, 3, 9]:
+		_line(Vector3(stripe, 0.013, 4), Vector3(0.14, 0.025, 11), LIGHT)
+	for x: float in [-6.0, 0.0, 6.0]:
+		_part(&"tractor", Vector3(x, 0, 9.6))
+		var finish := Color("588333") if x != 0 else Color("ba492b")
+		obstacles.append(Rect2(x - 1.8, 0.1, 3.6, 6.3))
+		_piece(Vector3(x, 1.18, 3.1), Vector3(2.2, 1.12, 5.5), finish)
+		_piece(Vector3(x, 2.54, 1.96), Vector3(2.27, 1.8, 2.4), GLASS)
+		_piece(Vector3(x, 3.53, 1.96), Vector3(2.69, 0.23, 2.82), finish)
+		_piece(Vector3(x, 1.35, 5.9), Vector3(1.9, 0.94, 0.26), SEAM)
+		for side: int in [-1, 1]:
+			for z in [0.8, 3.12]:
+				_line(Vector3(x + side * 1.1, 2.55, z), Vector3(0.13, 1.8, 0.14), STEEL)
+			for axle in 2:
+				var r := 1.17 if axle == 0 else 0.82
+				var wheel := Vector3(x + side * 1.36, r, 1.75 + axle * 3.15)
+				var turn := Basis(Vector3.BACK, PI / 2)
+				_piece(wheel, Vector3(2 * r, 0.82, 2 * r), SEAM, &"drum", turn)
+				_piece(wheel + Vector3.RIGHT * side * 0.43, Vector3(r, 0.11, r), GOLD, &"drum", turn)
+		_part(&"cultivator", Vector3(x, 0, 9.6))
+		_block(x, 8, 4.8, 1.55, 0.52, GOLD)
+		for j in 7:
+			_line(Vector3(x - 2.1 + j * 0.7, 0.61, 8), Vector3(0.18, 0.23, 2.25), SEAM)
+
+
+func _heavy_bay() -> void:
+	_production_hall(16.5, BLUE, GOLD, false)
+	_roof(0, -1.5, 20.4, 17.45, 16.5, 2.3, STEEL)
+	_piece(Vector3(0, 18.85, -1.5), Vector3(4.8, 1.7, 14), GLASS)
+	_piece(Vector3(0, 19.8, -1.5), Vector3(5.1, 0.3, 14.4), GOLD)
+	_part(&"heavy_portal", Vector3(-2, 0, 8.5))
+	_piece(Vector3(-2, 6.35, 7.4), Vector3(11.2, 12.7, 0.36), SEAM)
+	for side: int in [-1, 1]:
+		_piece(Vector3(-2 + side * 5.42, 6.55, 7.65), Vector3(0.46, 13.1, 0.55), GOLD)
+		for j in 5:
+			_line(Vector3(-2 + side * 2.55, 1.25 + j * 2.46, 7.61), Vector3(4.98, 2.31, 0.09), SILVER)
+		for j in 4:
+			var z := -9 + j * 4.8
+			_piece(Vector3(side * 10.25, 8.3, z), Vector3(0.55, 16.6, 0.68), STEEL)
+	_piece(Vector3(-2, 13.22, 7.9), Vector3(11.65, 0.55, 1.9), GOLD)
+	obstacles.append(Rect2(-7.7, 7, 11.4, 0.95))
+
+
+func _test_rig() -> void:
+	_part(&"test_stand", Vector3(0, 0, 10.5))
+	_piece(Vector3(0, -0.2, 0), Vector3(20.8, 0.4, 21.6), STONE)
+	for side: int in [-1, 1]:
+		_block(side * 6.7, 0, 1.5, 16, 1.15, SEAM)
+		_piece(Vector3(side * 6.7, 1.2, 0), Vector3(1.7, 0.24, 16.2), GOLD)
+		for z in [-6, 6]:
+			_piece(Vector3(side * 6.7, 5.4, z), Vector3(1.1, 9, 1.1), GOLD)
+			if side > 0:
+				_piece(Vector3(0, 10, z), Vector3(15.3, 1.5, 1.55), GOLD)
+			_beam(Vector3(side * 6.7, 7, z), Vector3(side * 3.7, 9.7, z), 0.52, 0.52, STEEL)
+		_piece(Vector3(side * 1.8, 10.75, 0), Vector3(0.65, 0.65, 14), STEEL)
+	_block(0, 0, 9.4, 8.4, 0.75, STEEL)
+	for side: int in [-1, 1]:
+		for j in 8:
+			_piece(Vector3(side * 3.42, 1.9, -3.45 + j * 0.98), Vector3(2.1, 2.4, 0.87), SEAM)
+	_piece(Vector3(0, 3.18, 0), Vector3(6.8, 1.85, 6.5), GOLD)
+	_piece(Vector3(-1.9, 5.15, 1.4), Vector3(2.35, 2.4, 2.65), GLASS)
+	_piece(Vector3(-1.9, 6.45, 1.4), Vector3(2.6, 0.23, 2.9), GOLD)
+	for j in 7:
+		_line(Vector3(1.2 + j * 0.27, 3.27, 3.29), Vector3(0.12, 1.12, 0.08), STEEL)
+		_line(Vector3(1.5 + j * 0.27, 4.14, 0), Vector3(0.15, 0.09, 4.2), STEEL)
+
+
+func _foundry() -> void:
+	_part(&"furnace", Vector3(0, 0, 0))
+	var iron := Color("643e35")
+	_piece(Vector3(-3.8, 7, -4.6), Vector3(9.4, 18, 9.4), iron, &"drum")
+	obstacles.append(Rect2(-8.5, -9.3, 9.4, 9.4))
+	_piece(Vector3(-3.8, 18.1, -4.6), Vector3(9.4, 4.3, 9.4), TILE, &"cone")
+	for y in [3, 8, 13, 16]:
+		_piece(Vector3(-3.8, y, -4.6), Vector3(10.2, 0.47, 10.2), STEEL, &"drum")
+		_line(Vector3(-3.8, y + 0.34, 0.4), Vector3(3.6, 0.36, 0.16), GOLD)
+	for j in 2:
+		var x := 3.8 + 4.1 * j
+		var h := 25.0 + j * 4
+		_piece(Vector3(x, h / 2 - 1, -5), Vector3(2.64, h + 2, 2.64), STEEL, &"drum")
+		obstacles.append(Rect2(x - 1.35, -6.35, 2.7, 2.7))
+		for k in 3:
+			_piece(Vector3(x, h - 1 - k * 3, -5), Vector3(2.73, 1.35, 2.73), TILE, &"drum")
+		_piece(Vector3(x, h, -5), Vector3(2.83, 0.31, 2.83), SEAM, &"drum")
+		_beam(Vector3(x, 11, -5), Vector3(x, 11, 3), 1.38, 1.38, SILVER)
+		_beam(Vector3(x, 11, 3), Vector3(x, 5, 3), 1.38, 1.38, SILVER)
+	_part(&"ore_feed", Vector3(-5, 0, 10))
+	_block(0, 5.7, 19, 7.2, 6.3, iron)
+	_roof(0, 5.7, 19.1, 7.4, 6.3, 0.36, STEEL)
+	_door(3, 9.3, true, TILE)
+	_door(7.3, 9.3, false, GOLD)
+	_beam(Vector3(-3.8, 20.2, -4.6), Vector3(-6, 6.5, 7.5), 2.8, 1.2, SEAM)
+	for side: int in [-1, 1]:
+		_beam(Vector3(-3.8 + side * 1.4, 20.85, -4.6), Vector3(-6 + side * 1.4, 7.15, 7.5), 0.24, 0.31, GOLD)
+
+
+func _rolling_mill() -> void:
+	_production_hall(9, Color("85665d"), TILE, false)
+	_roof(0, -1.5, 20.15, 17.3, 9, 1.96, Color("683b34"))
+	for x in [-6.0, 6.0]:
+		for z in [-6.0, 1.0]:
+			_piece(Vector3(x, 10.65, z), Vector3(3.1, 2.15, 3.1), STEEL, &"drum")
+			_piece(Vector3(x, 11.8, z), Vector3(3.48, 0.32, 3.48), SILVER, &"drum")
+	_part(&"steel_coils", Vector3(4, 0, 11))
+	_block(2.2, 9.2, 8.6, 3.1, 0.27, STEEL)
+	for j in 3:
+		var x := -0.5 + j * 2.65
+		_piece(Vector3(x, 1.72, 9.28), Vector3(2.9, 2.2, 2.9), SILVER, &"drum", Basis(Vector3.BACK, PI / 2))
+		_line(Vector3(x, 3.18, 9.28), Vector3(0.17, 0.12, 1.1), GOLD)
+
+
+# Clean production groups use continuous ribbon glazing, sealed roofs and
+# service galleries rather than the open cranes of the heavy industries.
+func _precision(kind: StringName) -> void:
+	var filtered := kind == &"cleanroom"
+	var h := 8.5 if filtered else 6.8
+	var accent := Color("238e9f") if filtered else BLUE
+	_production_hall(h, Color("d9e1df"), accent, not filtered)
+	_roof(0, -1.5, 20.3, 17.3, h, 0.38, LIGHT)
+	_piece(Vector3(0, h - 1.6, 7.14), Vector3(19.96, 1.21, 0.15), GLASS)
+	for k in 12:
+		_line(Vector3(-9.35 + k * 1.7, h - 1.6, 7.23), Vector3(0.066, 1.2, 0.07), SILVER)
+	_part(&"air_gallery", Vector3(0, h + 0.38, 0))
+	_piece(Vector3(0, h + 1.35, -1.5), Vector3(2.8, 2.1, 15.2), accent)
+	_piece(Vector3(0, h + 2.46, -1.5), Vector3(3.1, 0.19, 15.5), LIGHT)
+	for side: int in [-1, 1]:
+		for k in 3:
+			var z := -6.7 + 5.15 * k
+			_piece(Vector3(side * 3.1, h + 1.21, z), Vector3(3.6, 0.94, 1.25), SILVER)
+			if filtered:
+				_vent(side * 5.9, h + 0.38, z)
+			else:
+				_piece(Vector3(side * 6.1, h + 0.79, z), Vector3(4, 0.84, 2.8), BLUE)
+				for j in 5:
+					_line(Vector3(side * 6.1, h + 1.26, z - 1 + j * 0.5), Vector3(3.62, 0.12, 0.23), SILVER)
+	if filtered:
+		_part(&"airlock", Vector3(3, 0, 10.8))
+		_block(3, 8.5, 4.5, 3, 3.55, accent)
+		_piece(Vector3(3, 3.65, 8.52), Vector3(4.86, 0.22, 3.4), LIGHT)
+		_piece(Vector3(3, 1.34, 10.06), Vector3(2.7, 2.75, 0.15), GLASS)
+		_line(Vector3(3, 1.38, 10.16), Vector3(0.11, 2.77, 0.07), LIGHT)
+
+
+func _robot_arm(side: int, z: float) -> void:
+	var orange := Color("f27a22")
+	var base := Vector3(side * 5.7, 0, z)
+	var shoulder := base + Vector3.UP * 2.55
+	var elbow := Vector3(side * 7.55, 8.8 if side == 1 else 7.65, z)
+	var wrist := Vector3(side * 0.55, 5.35 if side == 1 else 4.55, z)
+	_part(&"manipulator", base + Vector3.BACK * 2.3)
+	_piece(base + Vector3.UP * 0.61, Vector3(3.68, 1.28, 3.68), STEEL, &"drum")
+	_piece(base + Vector3.UP * 1.65, Vector3(2.95, 0.98, 2.95), orange, &"drum")
+	_beam(shoulder, elbow, 1.48, 1.67, orange)
+	_beam(elbow, wrist, 1.21, 1.4, orange)
+	for joint: Vector3 in [shoulder, elbow, wrist]:
+		var diameter := 1.52 if joint == wrist else 2.24
+		var axle := Basis(Vector3.RIGHT, PI / 2)
+		_piece(joint, Vector3(diameter, 1.88, diameter), SEAM, &"drum", axle)
+		_piece(joint + Vector3.BACK * 0.96, Vector3(diameter * 0.68, 0.16, diameter * 0.68), SILVER, &"drum", axle)
+		_line(joint + Vector3.BACK * 1.06, Vector3(0.4, 0.4, 0.06), orange)
+	var tool := Vector3(wrist.x, 3.27, z)
+	_beam(wrist, tool, 0.62, 0.62, STEEL)
+	_piece(tool, Vector3(2.4, 0.41, 1.2), orange)
+	for finger in [-1, 1]:
+		_piece(tool + Vector3(finger * 1.07, -0.62, 0), Vector3(0.22, 1.12, 1.12), SEAM)
+
+
+func _robot_cell() -> void:
+	_part(&"transfer_cell", Vector3(0, 0, 10.9))
+	_block(0, -7.5, 19.8, 5.4, 6.4, Color("cbd5de"))
+	_roof(0, -7.5, 20, 5.6, 6.4, 0.38, BLUE)
+	_piece(Vector3(0, 2.3, -4.73), Vector3(5.5, 4.7, 0.2), SEAM)
+	_piece(Vector3(0, 4.85, -4.68), Vector3(5.9, 0.33, 0.37), GOLD)
+	_door(-7.8, -4.8, false, BLUE)
+	_piece(Vector3(0, -0.22, 2.8), Vector3(20, 0.44, 15.2), STONE)
+	_part(&"pallet_line", Vector3(0, 0, 11))
+	_block(0, 2.64, 3.24, 14.85, 1.07, STEEL)
+	for j in 22:
+		_piece(Vector3(0, 1.18, -4.26 + j * 0.66), Vector3(0.37, 3.12, 0.37), SILVER, &"drum", Basis(Vector3.BACK, PI / 2))
+	for j in 3:
+		_piece(Vector3(0, 1.78, -1.45 + j * 4.8), Vector3(1.86, 0.82, 1.96), BLUE)
+		_line(Vector3(0, 2.2, -1.45 + j * 4.8), Vector3(1.68, 0.07, 1.77), LIGHT)
+	for side: int in [-1, 1]:
+		_robot_arm(side, 2.2 + 2.4 * side)
+		# A fenced equipment zone keeps the pedestrian route outside the arms.
+		obstacles.append(Rect2(1.6 if side > 0 else -9.3, -2.65, 7.7, 11.85))
+		for x in [2.0, 5.6, 9.2]:
+			_piece(Vector3(side * x, 0.87, 9), Vector3(0.17, 1.83, 0.19), GOLD)
+		for h in [0.64, 1.63]:
+			_piece(Vector3(side * 5.6, h, 9), Vector3(7.38, 0.15, 0.16), GOLD)
+			_piece(Vector3(side * 9.2, h, 3.2), Vector3(0.17, 0.15, 11.6), GOLD)
+		for z in [-2.6, 1.3, 5.2]:
+			_piece(Vector3(side * 9.2, 0.87, z), Vector3(0.17, 1.83, 0.19), GOLD)
 
 
 func _array_rows() -> void:

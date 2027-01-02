@@ -29,6 +29,7 @@ static var _stone: StandardMaterial3D
 
 const Kit := preload("res://world/villages/district_kit.gd")
 var platforms: Array = []
+var production_recipes := {}
 var supply := {}
 var connected_terminals := 0
 var _feed: Array[PackedVector2Array] = []
@@ -55,6 +56,7 @@ func setup(new_world: IgnWorldView, new_body: StringName, entry: Dictionary, new
 	if entry.has("footprint"):
 		footprint = entry.footprint
 		platforms = entry.platforms
+		production_recipes = Kit.factory_recipes(entry)
 		supply = entry.supply
 		for index in entry.utility_routes:
 			_feed.append(entry.walking[index])
@@ -131,7 +133,7 @@ func _build_districts() -> void:
 	var groups := {}
 	for pad: Dictionary in platforms:
 		var at: Vector2 = pad.at
-		var kind: StringName = pad.kind
+		var kind: StringName = production_recipes.get(pad.cell, pad.kind)
 		var module: Kit = Kit.prototype(kind)
 		var turn: float = pad.turn
 		var orientation := Basis(Vector3.UP, turn)

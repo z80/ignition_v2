@@ -1458,10 +1458,135 @@ func test_greenhouse_climates() -> void:
 		check_equal(sheet.save_jpg(ProjectSettings.globalize_path(path), 0.97), OK, "save greenhouse review")
 
 
+# Each control uses the existing terrain-first catalogue. Capture at two
+# flight heights without overlays. Run the stages individually or together.
+const PRODUCTION_SITES := {
+	"i3": [4137691550],
+	"i4": [3160894376, 3194915444],
+	"i5": [3090523990, 2915115862],
+	"i6": [260016671, 2450809224],
+}
+
+
+func test_production_districts() -> void:
+	if _start_clustered(true) < 0:
+		return
+	var installed := {}
+	var waiting := {}
+	var built := 0
+	var grower := 0
+	for town: Dictionary in villages.entries:
+		if not town.has("platforms") or not Village.Kit.PRODUCTION.has(town.demand.production):
+			continue
+		var product: String = town.demand.production
+		var recipes := Village.Kit.factory_recipes(town)
+		check_equal(recipes, Village.Kit.factory_recipes(town), "deterministic factory choices")
+		if recipes.is_empty():
+			waiting[product] = waiting.get(product, 0) + 1
+			continue
+		installed[product] = installed.get(product, 0) + 1
+		if product == "food_processing" and town.planted_m2 > 0:
+			grower += 1
+		var lots := {}
+		for i in town.uses.size():
+			lots[town.footprint[i]] = town.uses[i]
+		for pad: Dictionary in town.platforms:
+			if lots[pad.at] != 5:
+				check(not recipes.has(pad.cell), "preserve non-factory uses")
+				continue
+			var kind: StringName = recipes[pad.cell]
+			var retained: bool = kind == pad.kind and product in ["heavy_machinery", "metallurgy"]
+			check(kind in Village.Kit.PRODUCTION[product] or retained, "factory type belongs to its sector")
+			var prototype: Village.Kit = Village.Kit.prototype(kind)
+			var footprint := prototype.clearance.grow(-Village.Kit.CLEARANCE)
+			var half: Vector2 = pad.half
+			check(Rect2(-half, 2 * half).encloses(footprint), "supported equipment: " + kind)
+			built += 1
+	print("Production sites ", installed, " unbuilt ", waiting, " factory lots ", built, " onsite farming ", grower)
+	check_equal(installed.size(), Village.Kit.PRODUCTION.size(), "every sector has fitted sites")
+	var capture := OS.get_environment("IGN_CAPTURE_PRODUCTION")
+	if DisplayServer.get_name() == "headless" or capture.is_empty():
+		return
+	player.leave()
+	people.count = 0
+	scene._screen.hide()
+	for stage: String in PRODUCTION_SITES:
+		if capture != "all" and stage != capture:
+			continue
+		var fixtures: Array = PRODUCTION_SITES[stage]
+		var sheet: Image
+		for row in fixtures.size():
+			var number := villages.entries.find_custom(func(e: Dictionary) -> bool: return e.seed == fixtures[row])
+			check(number >= 0, "production fixture present")
+			if number < 0:
+				return
+			var entry: Dictionary = villages.entries[number]
+			scene._walk_at({"body": "home", "latitude": entry.latitude, "longitude": entry.longitude, "heading": 0.0})
+			scene._wait_for_sun(Vector2(32, 58))
+			await _wait(func() -> bool: return villages.near.has(number), 1800)
+			if not villages.near.has(number):
+				check(false, "production site streamed")
+				return
+			var site: Village = villages.near[number]
+			player.leave()
+			scene._screen.hide()
+			var first: StringName = Village.Kit.PRODUCTION[entry.demand.production][0]
+			var focus := Transform3D.IDENTITY
+			var middle := Vector3.ZERO
+			var count := 0
+			var best := INF
+			for item: Dictionary in site.district_modules:
+				if not site.production_recipes.has(item.cell):
+					continue
+				var place: Transform3D = item.place
+				middle += place.origin
+				count += 1
+				var kit: Village.Kit = Village.Kit.prototype(item.kind)
+				var door := place * kit.datum
+				check(absf(door.y - site.get_ground(door.x, door.z) - 0.06) < 0.01, "grounded production entrance")
+			check_equal(count, site.production_recipes.size(), "all factory platforms streamed")
+			middle /= count
+			for item: Dictionary in site.district_modules:
+				if item.kind == first and item.place.origin.distance_to(middle) < best:
+					best = item.place.origin.distance_to(middle)
+					focus = item.place
+			check(best < INF, "signature assembly present")
+			var camera := Camera3D.new()
+			camera.far = 100000.0
+			scene.add_child(camera)
+			camera.make_current()
+			print(stage, " ", entry.demand.production, " ", entry.seed, " platforms ", count, " focus ", focus.origin)
+			var views := [[focus * Vector3(39, 62, 63), focus * Vector3(0, 4, 0)],
+				[focus * Vector3(17, 16, 26), focus * Vector3(0, 5, 0)]]
+			if first == &"foundry":
+				views[1] = [focus * Vector3(23, 24, 36), focus * Vector3(0, 12, 0)]
+			for col in views.size():
+				camera.global_position = site.to_global(views[col][0])
+				camera.look_at(site.to_global(views[col][1]), site.global_basis.y)
+				world.keep_solid_near(camera, 0.0)
+				for frame in 10:
+					await tree.process_frame
+				await _wait(func() -> bool: return world.is_terrain_ready(), 5200)
+				check(world.is_terrain_ready(), "production terrain ready")
+				await RenderingServer.frame_post_draw
+				var shot := tree.root.get_texture().get_image()
+				var size := shot.get_size()
+				if not sheet:
+					sheet = Image.create(size.x * 2, size.y * fixtures.size(), false, shot.get_format())
+				sheet.blit_rect(shot, Rect2i(Vector2i.ZERO, size), Vector2i(col, row) * size)
+			camera.free()
+		var path := "res://../docs/images/settlement_s8b_%s.jpg" % stage
+		check_equal(sheet.save_jpg(ProjectSettings.globalize_path(path), 0.97), OK, "save industrial review")
+
+
 func test_district_kit() -> void:
 	var lot := Rect2(-16, -16, 32, 32)
-	var kinds := Village.Kit.TYPES
-	check_equal(kinds.size(), 12, "distinct assemblies")
+	var kinds := Village.Kit.TYPES.duplicate()
+	for cycle: Array in Village.Kit.PRODUCTION.values():
+		for kind in cycle:
+			if not kinds.has(kind):
+				kinds.append(kind)
+	check(kinds.size() > 12, "production and utility assemblies")
 	var parts := {}
 	for kind: StringName in kinds:
 		var kit: Village.Kit = Village.Kit.prototype(kind)
@@ -1568,7 +1693,7 @@ func test_terrain_first_playable() -> void:
 	print("S8b.I7: ", elevations.size(), " groups, widest height span m ", widest, ", service sections ", entry.service_count,
 		", unfitted ", entry.unused_pads, ", dock samples ", dock_samples, ", peak error m ", dock_error)
 	check(dock_samples > 0 and dock_error < 0.1, "docks level across full loading width")
-	check(equipment.has(&"high_bay") and equipment.has(&"gantry") and equipment.has(&"process"), "varied production equipment")
+	check(equipment.has(&"high_bay") and equipment.has(&"gantry") and equipment.has(&"test_rig"), "varied production equipment")
 	await tree.physics_frame
 	var space := centre.get_world_3d().direct_space_state
 	for kind in equipment:
@@ -1593,7 +1718,7 @@ func test_terrain_first_playable() -> void:
 	people.count = 0
 	var views := [
 		[Transform3D.IDENTITY, Vector3(0, 455, 195), Vector3.ZERO],
-		[equipment[&"process"], Vector3(37, 32, 42), Vector3(0, 4, 0)],
+		[equipment[&"test_rig"], Vector3(37, 32, 42), Vector3(0, 4, 0)],
 		[equipment[&"gantry"], Vector3(-15, 11, 19), Vector3(0, 7, -2)],
 		[equipment[&"dispatch"], Vector3(11, 1.8, 18), Vector3(0, 4, 7)]]
 	for i in views.size():
