@@ -268,6 +268,55 @@ func test_settlement_cluster_placement() -> void:
 		check(not site.placed and site.clusters.is_empty(), "infeasible fixed sites fail without moving")
 
 
+func test_settlement_street_geometry() -> void:
+	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
+	var options := {"cache": "require", "summary": true, "capacity_seed": 3090523990, "grow_streets": true}
+	var reports := home.terrain.plan_settlements(home.radius_km, 100000, options)
+	var survey: Dictionary = {}
+	for record: Dictionary in reports:
+		if record.has("capacity"):
+			survey = record.capacity
+			break
+	if survey.is_empty():
+		check(false, "hillside street preview")
+		return
+	var plan: Dictionary = survey.street_plan
+	check(plan.complete and plan.connected and plan.valid_surface, "combined hillside surface and graph")
+	check_equal(plan.houses.size(), survey.allocation.homes, "one house per allocated home")
+	check(plan.through_lanes > 0 and not plan.gates.is_empty(), "joined frontages and service gates")
+	# Rebuild a pedestrian graph from geometry rather than trusting cell parents.
+	var edges := {}
+	var heights := {}
+	for road: Dictionary in plan.roads:
+		var points: PackedVector2Array = road.points
+		var levels: PackedFloat64Array = road.levels
+		check(points.size() >= 2 and points.size() == levels.size(), "complete centreline")
+		check(road.grade <= 0.150001, "grade budget")
+		for i in points.size():
+			var point := points[i]
+			if heights.has(point):
+				check(absf(heights[point] - levels[i]) < 0.002, "shared junction elevation")
+			heights[point] = levels[i]
+			if i > 0:
+				edges.get_or_add(points[i - 1], []).append(point)
+				edges.get_or_add(point, []).append(points[i - 1])
+	var root: Vector2 = edges.keys().reduce(func(a: Vector2, b: Vector2) -> Vector2: return a if a.length_squared() < b.length_squared() else b)
+	check(root.length() < 0.001, "network begins at plaza")
+	var seen := {}
+	var pending: Array[Vector2] = [root]
+	while not pending.is_empty():
+		var current: Vector2 = pending.pop_back()
+		if seen.has(current):
+			continue
+		seen[current] = true
+		pending.append_array(edges[current])
+	check_equal(seen.size(), edges.size(), "all streets reachable")
+	for h: Dictionary in plan.houses:
+		check(seen.has(h.foot) and h.path_grade <= 0.150001, "connected door %d" % h.seed)
+	for gate: Vector2 in plan.gates:
+		check(seen.has(gate), "connected service gate")
+
+
 func test_settlement_capacity() -> void:
 	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
 	var options := {"cache": "require", "summary": true}

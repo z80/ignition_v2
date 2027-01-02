@@ -131,6 +131,12 @@ constexpr Size sizes[] = { { 4.2, 3.4 }, { 5.8, 3.4 }, { 4.0, 3.8 }, { 5.2, 4.6 
 
 } // namespace
 
+void Village::House::set_kind(int type) {
+	kind = type;
+	half_x = sizes[kind].half_x;
+	half_y = sizes[kind].half_y;
+}
+
 Village::Point Village::House::entrance() const {
 	// Match the door origins in the village mesh generator, where +Z faces the street.
 	const double x = kind == Tall ? -1.2 : kind == Corner ? 1.1 : 0.0;

@@ -177,6 +177,7 @@ struct ResidentialCluster {
 	double turn = 0.0; // Radians from east towards north along the main street.
 	double smoothing = 0.0, blend_width = 0.0; // Strength [0,1], then outer transition in metres.
 	bool central = false;
+	bool frontage = false; // S8b.9b local grading patch, never persisted in the legacy catalogue.
 	Village plan; // plan.built is the residential radius in metres.
 	std::vector<ResidentialPlot> plots;
 	std::vector<SettlementRoad> streets;
@@ -303,6 +304,16 @@ struct BodyShape {
 	std::vector<Face> faces;
 	bool enabled() const { return axes.x > 0.0 && axes.y > 0.0 && axes.z > 0.0; }
 	double radial(const Vec3 &unit) const;
+};
+
+// Temporary street geometry, separate from the playable catalogue. Each
+// grading patch has one source cell; district identity stays in the allocation.
+struct StreetPlan {
+	SettlementLayout layout;
+	std::vector<int> frontages, gates, failed;
+	int through_lanes = 0;
+	double peak_grade = 0.0;
+	bool connected = false, surface_valid = false, complete = false;
 };
 
 class Terrain {
@@ -432,6 +443,9 @@ public:
 	// when replaying neighbours from the bundled catalogue.
 	SettlementCapacity survey_capacity(const TerrainStamp &site, const SettlementSearch &settings = {},
 			const std::vector<SettlementLayout> &reserved = {}, const SettlementLayout *exclude = nullptr) const;
+	StreetPlan grow_streets(const SettlementCapacity &map, const SettlementAllocation &plan,
+			uint32_t seed, const SettlementSearch &settings = {}) const;
+	bool fit_streets(ResidentialCluster &cluster, const SettlementSearch &settings, SettlementLayout::Diagnostics &stats) const;
 	// Plan against this finished terrain and all earlier reservations in the batch.
 	SettlementLayout plan_settlement(const TerrainStamp &site, const SettlementSearch &settings = {},
 			const std::vector<SettlementLayout> &reserved = {}, const SettlementDemand *demand = nullptr) const;

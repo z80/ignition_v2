@@ -1227,6 +1227,40 @@ TEST_CASE("settlement allocation adapts the same brief to plain, valley, ridge a
 		const auto map = terrain.survey_capacity(site);
 		const auto plan = allocate_neighbourhoods(map, request, demand);
 		const auto again = allocate_neighbourhoods(map, request, demand);
+		const auto network = terrain.grow_streets(map, plan, 21);
+		MESSAGE("streets on terrain " << kind << " homes " << network.layout.homes << " failed " << network.failed.size()
+				<< " gates " << network.gates.size() << " surface " << network.surface_valid << " connected " << network.connected);
+		CHECK(network.complete);
+		CHECK(network.layout.homes == request.homes);
+		CHECK(network.gates.size() >= 3);
+		if (kind == 0) {
+			auto broken = plan;
+			const int gate = network.gates.front();
+			broken.cells[gate].access = -1;
+			const auto cut = terrain.grow_streets(map, broken, 21);
+			CHECK_FALSE(cut.connected);
+			CHECK_FALSE(cut.complete);
+			CHECK(std::find(cut.failed.begin(), cut.failed.end(), gate) != cut.failed.end());
+		}
+		for (const auto &link : network.layout.links) {
+			CHECK(link.peak_grade <= 0.150001);
+			if (plan.cells[link.to].access != link.from) {
+				CHECK(plan.cells[link.to].use == Plan::Housing);
+				CHECK(plan.cells[link.from].use == Plan::Housing);
+			}
+		}
+		for (const auto &row : network.layout.clusters) {
+			CHECK(row.frontage);
+			CHECK(row.streets.size() == 1);
+			CHECK(row.plan.houses.size() == row.plots.size());
+			for (size_t h = 0; h < row.plots.size(); ++h) {
+				const auto &path = row.plan.ways[h + 1].points;
+				const auto door = row.plan.houses[h].entrance();
+				CHECK(path.front().x == door.x);
+				CHECK(path.front().y == door.y);
+				CHECK(row.plots[h].peak_grade <= 0.150001);
+			}
+		}
 		std::string split;
 		for (const auto &d : plan.districts) {
 			split += std::to_string(d.homes) + " ";

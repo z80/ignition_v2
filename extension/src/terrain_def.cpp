@@ -688,6 +688,76 @@ Dictionary IgnTerrainDef::plan_cluster(double radius_km, double latitude, double
 	return out;
 }
 
+static Dictionary street_dictionary(const ign::StreetPlan &plan, ign::Vec3 origin, double radius) {
+	ign::ResidentialCluster frame;
+	frame.centre = origin;
+	const auto local = [&](ign::Vec3 up) {
+		const auto p = frame.local(up, radius);
+		return Vector2(p.x, -p.y);
+	};
+	Dictionary out;
+	out["complete"] = plan.complete;
+	out["through_lanes"] = plan.through_lanes;
+	out["foundation_failures"] = plan.layout.attempts.foundation;
+	out["street_failures"] = plan.layout.attempts.street_failures;
+	out["link_failures"] = plan.layout.attempts.link_failures;
+	out["connected"] = plan.connected;
+	out["valid_surface"] = plan.surface_valid;
+	out["homes"] = plan.layout.homes;
+	out["peak_grade"] = plan.peak_grade;
+	Array roads, houses, gates, failed;
+	const auto add_road = [&](const ign::SettlementRoad &road) {
+		Dictionary line;
+		PackedVector2Array points;
+		PackedFloat64Array levels;
+		for (const auto &p : road.samples) {
+			points.push_back(local(p.direction));
+			levels.push_back(p.elevation);
+		}
+		line["points"] = points;
+		line["levels"] = levels;
+		line["width"] = 2 * road.half_width;
+		line["grade"] = road.peak_grade;
+		roads.push_back(line);
+	};
+	for (const auto &link : plan.layout.links) {
+		add_road(link);
+		if (std::find(plan.gates.begin(), plan.gates.end(), link.to) != plan.gates.end()) {
+			gates.push_back(local(link.samples.back().direction));
+		}
+	}
+	for (int i : plan.failed) {
+		failed.push_back(i);
+	}
+	for (size_t i = 0; i < plan.layout.clusters.size(); ++i) {
+		const auto &row = plan.layout.clusters[i];
+		for (const auto &road : row.streets) {
+			add_road(road);
+		}
+		const auto position = [&](ign::Village::Point p) { return local(row.direction(p, radius)); };
+		for (size_t j = 0; j < row.plan.houses.size(); ++j) {
+			const auto &h = row.plan.houses[j];
+			Dictionary home;
+			home["cell"] = plan.frontages[i];
+			home["kind"] = h.kind;
+			home["seed"] = int64_t(h.seed);
+			home["at"] = position(h.at);
+			home["half"] = Vector2(h.half_x, h.half_y);
+			home["angle"] = (position({ h.at.x + 1, h.at.y }) - position(h.at)).angle();
+			home["door"] = position(h.entrance());
+			home["foot"] = position(row.plan.ways[j + 1].points.back());
+			home["base_m"] = row.plots[j].base;
+			home["path_grade"] = row.plots[j].peak_grade;
+			houses.push_back(home);
+		}
+	}
+	out["roads"] = roads;
+	out["houses"] = houses;
+	out["gates"] = gates;
+	out["failed"] = failed;
+	return out;
+}
+
 static Dictionary allocation_dictionary(const ign::SettlementAllocation &plan) {
 	Dictionary out;
 	out["fits_housing"] = plan.fits;
@@ -919,7 +989,11 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 		if (survey_seed == static_cast<int64_t>(site.seed)) {
 			const auto map = terrain.survey_capacity(site, settings, reserved, &layout);
 			Dictionary report = capacity_dictionary(map);
-			report["allocation"] = allocation_dictionary(ign::allocate_neighbourhoods(map, request, layout.demand));
+			const auto plan = ign::allocate_neighbourhoods(map, request, layout.demand);
+			report["allocation"] = allocation_dictionary(plan);
+			if (bool(options.get("grow_streets", false))) {
+				report["street_plan"] = street_dictionary(terrain.grow_streets(map, plan, site.seed, settings), map.origin, terrain.radius);
+			}
 			entry["capacity"] = report;
 		}
 		entry["placed"] = !layout.clusters.empty();

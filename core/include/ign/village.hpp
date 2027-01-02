@@ -54,6 +54,7 @@ struct Village {
 		int kind = Cottage;
 		double half_x = 4.0, half_y = 3.0; // Footprint.
 		uint32_t seed = 0;
+		void set_kind(int type);
 		Point entrance() const; // In plan coordinates, including offset and recessed doors.
 		// The outer stone tread projects 1.37 m; leave room for mesh interpolation.
 		static constexpr double landing_depth = 2.0;

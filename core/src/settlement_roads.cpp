@@ -200,11 +200,15 @@ bool streets(const Terrain &terrain, ResidentialCluster &cluster, const Settleme
 
 } // namespace
 
+bool Terrain::fit_streets(ResidentialCluster &cluster, const SettlementSearch &settings, SettlementLayout::Diagnostics &stats) const {
+	return streets(*this, cluster, settings, stats);
+}
+
 bool Terrain::connect_cluster(SettlementLayout &layout, ResidentialCluster candidate, const TerrainStamp &site,
 		const SettlementSearch &settings, const std::vector<SettlementLayout> &reserved) const {
 	auto &stats = layout.attempts;
 	if (candidate.central != layout.clusters.empty() || !std::isfinite(settings.road_earthwork) || settings.road_earthwork < 0.0 ||
-			!streets(*this, candidate, settings, stats)) {
+			!fit_streets(candidate, settings, stats)) {
 		++stats.street_failures;
 		return false;
 	}

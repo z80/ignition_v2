@@ -24,6 +24,7 @@ var report: Dictionary
 var data: Dictionary
 var side: int
 var allocation_view := false
+var street_view := false
 var lowest := INF
 var highest := -INF
 var peak := 0.0
@@ -36,10 +37,11 @@ func _initialize() -> void:
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var key := CONTROL if args.is_empty() else int(args[0])
-	allocation_view = "allocation" in args
+	street_view = "streets" in args
+	allocation_view = "allocation" in args or street_view
 	var system: IgnSystemDef = load("res://bodies/home_system.tres")
 	var home: IgnBodyDef = system.bodies.filter(func(b: IgnBodyDef) -> bool: return b.id == &"home")[0]
-	var options := {"cache": "require", "summary": true, "capacity_seed": key}
+	var options := {"cache": "require", "summary": true, "capacity_seed": key, "grow_streets": street_view}
 	var sites := home.terrain.plan_settlements(home.radius_km, 100000, options)
 	for site: Dictionary in sites:
 		if site.has("capacity"):
@@ -60,6 +62,19 @@ func _run() -> void:
 	print("S8b.8 ", key, " samples ", data.samples, " refined ", data.refined, " reached ", reached,
 		" links ", data.links.size(), " components ", data.components, " frontage ", data.frontage_m,
 		" plots ", data.plots, " farm ", data.farm_m2, " pads ", data.pad_m2, " anchor ", data.anchor)
+	if street_view:
+		var result_plan: Dictionary = data.street_plan
+		print("Street preview: ", result_plan.homes, " homes, ", result_plan.roads.size(), " streets, ", result_plan.gates.size(),
+			" gates; through lanes ", result_plan.through_lanes, "; grade ", result_plan.peak_grade, " connected ", result_plan.connected, " valid ", result_plan.valid_surface,
+			" failed ", result_plan.failed)
+		print("Failures (lot / lane / branch): ", result_plan.foundation_failures, " / ", result_plan.street_failures, " / ", result_plan.link_failures)
+		for cell in result_plan.failed:
+			var slot: Dictionary = data.allocation.cells[cell]
+			print(cell, " ", slot, " ", data.patches[cell], " source ", data.patches[slot.access].height_m)
+		if "check" in args:
+			canvas.free()
+			quit()
+			return
 	var view := SubViewport.new()
 	view.size = Vector2i(1320, 902) if allocation_view else SIZE
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -72,6 +87,8 @@ func _run() -> void:
 	var output := "res://../docs/images/settlement_capacity_%d.png" % key
 	if allocation_view:
 		output = "res://../docs/images/settlement_allocation_%d.png" % key
+	if street_view:
+		output = "res://../docs/images/settlement_streets_%d.png" % key
 	var result := view.get_texture().get_image().save_png(ProjectSettings.globalize_path(output))
 	quit(0 if result == OK else 1)
 
@@ -85,6 +102,9 @@ func pos(i: int, panel: int) -> Vector2:
 
 
 func _draw() -> void:
+	if street_view:
+		_draw_streets()
+		return
 	if allocation_view:
 		_draw_allocation()
 		return
@@ -229,3 +249,68 @@ func _draw_allocation() -> void:
 	label(818, 793, "White lines: reserved road corridors", 18)
 	label(818, 826, "Square labels: homes per frontage cell", 18, MUTED)
 	print("Allocation ", plan.fits_housing, " ", plan.districts, " demand ", report.demand)
+
+
+func _draw_streets() -> void:
+	var streets: Dictionary = data.street_plan
+	var plan: Dictionary = data.allocation
+	var palette := [Color("f1c968"), Color("79c7fa"), Color("70ddbb"), Color("f69885"), Color("cbb1ff"), Color("e598bf"), Color("b6de64")]
+	var centre := Vector2(442, 461)
+	var scale := 760.0 / maxf(600.0, plan.span_m + 60.0)
+	var unit: float = data.pitch_m * scale
+	canvas.draw_rect(Rect2(0, 0, 1320, 902), DARK)
+	label(34, 46, "Street and lot plan   /   %d" % report.seed, 30)
+	for i in plan.cells.size():
+		var p: Dictionary = data.patches[i]
+		var cell: Dictionary = plan.cells[i]
+		var at := centre + Vector2(i % side - (side >> 1), (side >> 1) - floori(float(i) / side)) * unit
+		var color := Color("203d42").lerp(Color("435e54"), (float(p.height_m) - lowest) / maxf(highest - lowest, 1.0))
+		if p.cost < 0:
+			color = WATER if p.mask & 1 else ISOLATED
+		if cell.use in ["farm", "factory", "power"]:
+			color = {"farm": Color("627e44"), "factory":Color("805445"), "power":Color("345979")}[cell.use]
+		if i in streets.failed:
+			color = BLOCK
+		canvas.draw_rect(Rect2(at - Vector2.ONE * unit * 0.5, Vector2.ONE * (unit + 0.5)), color)
+	for road: Dictionary in streets.roads:
+		var points := PackedVector2Array()
+		for pt in road.points:
+			points.append(centre + pt * scale)
+		canvas.draw_polyline(points, ROAD, road.width * scale, true)
+	for h: Dictionary in streets.houses:
+		var color: Color = palette[plan.cells[h.cell].district]
+		canvas.draw_line(centre + h.foot * scale, centre + h.door * scale, INK, 1.5, true)
+		canvas.draw_set_transform(centre + h.at * scale, h.angle)
+		canvas.draw_rect(Rect2(-h.half * scale, h.half * scale * 2.0), color)
+		canvas.draw_set_transform(Vector2.ZERO)
+	for gate in streets.gates:
+		canvas.draw_circle(centre + gate * scale, 5, INK)
+		canvas.draw_circle(centre + gate * scale, 3, DARK)
+	canvas.draw_circle(centre, 9, palette[0])
+	canvas.draw_circle(centre, 5, DARK)
+	canvas.draw_rect(Rect2(0, 0, 1320, 66), DARK)
+	canvas.draw_rect(Rect2(0, 858, 1320, 44), DARK)
+	canvas.draw_rect(Rect2(0, 0, 25, 902), DARK)
+	canvas.draw_rect(Rect2(860, 0, 460, 902), DARK)
+	label(34, 45, "Street and lot plan   /   %d" % report.seed, 30)
+	label(885, 111, "%d / %d homes" % [streets.homes, report.requested_homes], 31)
+	label(885, 153, "Inspection only   •   North up", 18, MUTED)
+	label(885, 210, "Street network", 23)
+	label(885, 254, "%d through lanes" % streets.through_lanes, 20, ROAD)
+	label(885, 292, "%d service gates" % streets.gates.size(), 20)
+	label(885, 330, "%.1f%% maximum road grade" % (100 * streets.peak_grade), 20)
+	label(885, 368, "Connected" if streets.connected else "Disconnected", 20, PLOT if streets.connected else BLOCK)
+	label(885, 406, "Surface checks passed" if streets.valid_surface else "Surface checks failed", 20, PLOT if streets.valid_surface else BLOCK)
+	label(885, 472, "Residential districts", 23)
+	for i in plan.districts.size():
+		var n := 0
+		for home: Dictionary in streets.houses:
+			n += int(plan.cells[home.cell].district == i)
+		label(885, 516 + 35 * i, "%s    /    %d homes" % ["Centre" if not i else "District %d" % (i + 1), n], 19, palette[i])
+	label(885, 798, "Land reserved, not constructed", 18, MUTED)
+	label(885, 832, "Factory", 18, Color("edab8b"))
+	label(994, 832, "Power", 18, Color("90bff2"))
+	label(1102, 832, "Farm", 18, Color("bcda97"))
+	canvas.draw_line(Vector2(35, 880), Vector2(35 + 100 * scale, 880), INK, 3)
+	label(52 + 100 * scale, 886, "100 m", 16)
+	label(302, 886, "Gold: streets    •    White: door paths    •    Rings: service gates", 16, MUTED)
