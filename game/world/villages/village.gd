@@ -38,6 +38,7 @@ var built := 100.0 ## m. Radius of the part with houses.
 var is_cold := false
 var satellites: Array[Village] = [] ## Same logical settlement, in cluster order after the centre.
 
+var _grow_lights: Array[StandardMaterial3D] = []
 var _sails: Node3D
 var _lamps: Array[OmniLight3D] = []
 var _speed := 0.5
@@ -108,6 +109,8 @@ func _process(delta: float) -> void:
 
 ## `dark`: 0 by day, 1 at night.
 func shine(dark: float, light: float) -> void:
+	for diffuser in _grow_lights:
+		diffuser.emission_energy_multiplier = lerpf(0.16, 5.0, smoothstep(0.05, 0.8, dark)) * light
 	for lamp in _lamps:
 		lamp.visible = dark > 0.12
 		lamp.light_energy = 2.2 * smoothstep(0.1, 0.5, dark) * light
@@ -138,9 +141,18 @@ func _build_districts() -> void:
 		var module: Kit = Kit.prototype(kind)
 		_batch(module.shell, groups[kind], 0.0)
 		_batch(module.detail, groups[kind], Kit.DETAIL_RANGE + built + 550.0)
+		if module.lamps:
+			var diffuser := StandardMaterial3D.new()
+			diffuser.albedo_color = Color("edc897")
+			diffuser.emission_enabled = true
+			diffuser.emission = Color("ffb674") if kind == &"polar" else Color("ffe8b3")
+			_grow_lights.append(diffuser)
+			var lamps := _batch(module.lamps, groups[kind], 0.0)
+			lamps.material_override = diffuser
+			lamps.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-func _batch(mesh: ArrayMesh, places: Array, distance: float) -> void:
+func _batch(mesh: ArrayMesh, places: Array, distance: float) -> MultiMeshInstance3D:
 	var batch := MultiMesh.new()
 	batch.transform_format = MultiMesh.TRANSFORM_3D
 	batch.mesh = mesh
@@ -153,6 +165,7 @@ func _batch(mesh: ArrayMesh, places: Array, distance: float) -> void:
 	if distance > 0:
 		assembly.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(assembly)
+	return assembly
 
 
 func _build_houses() -> void:

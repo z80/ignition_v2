@@ -33,6 +33,9 @@ var bounds := AABB()
 var clearance := Rect2()
 var shell: ArrayMesh
 var detail: ArrayMesh
+var lamps: ArrayMesh
+var _glazing: SurfaceTool
+var _lights: SurfaceTool
 var solid: ConcavePolygonShape3D
 var _main := SurfaceTool.new()
 var _trim := SurfaceTool.new()
@@ -50,7 +53,13 @@ func _build(kind: StringName) -> void:
 	_main.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_trim.begin(Mesh.PRIMITIVE_TRIANGLES)
 	match kind:
-		&"glass", &"polar": _growing_bays(kind == &"polar")
+		&"glass", &"polar":
+			_lights = SurfaceTool.new()
+			_lights.begin(Mesh.PRIMITIVE_TRIANGLES)
+			if kind == &"glass":
+				_glasshouse()
+			else:
+				_polar_hall()
 		&"array": _array_rows()
 		&"gantry": _lifting_yard()
 		&"process": _tank_battery()
@@ -70,6 +79,18 @@ func _build(kind: StringName) -> void:
 	_main.set_material(_paint)
 	_trim.set_material(_paint)
 	shell = _main.commit()
+	if _glazing:
+		var glass := StandardMaterial3D.new()
+		glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		glass.albedo_color = Color(0.43, 0.79, 0.82, 0.29)
+		glass.roughness = 0.19
+		glass.metallic_specular = 0.62
+		_glazing.set_material(glass)
+		_glazing.commit(shell)
+		_glazing = null
+	if _lights:
+		lamps = _lights.commit()
+		_lights = null
 	detail = _trim.commit()
 	solid = ConcavePolygonShape3D.new()
 	solid.set_faces(shell.get_faces())
@@ -224,25 +245,157 @@ func _hall(kind: StringName) -> void:
 		_pipe(half + 1.4, -10, 4, 4.2)
 
 
-func _growing_bays(polar: bool) -> void:
-	var hue := Color("72b2b3") if not polar else LIGHT
-	var h := 5.6 if polar else 4.4
-	for lane in [-8, 0, 8]:
-		_part(&"bay", Vector3(lane, 0, 11))
-		_block(lane, 0, 8, 22, h, WALL if polar else Color("579497"))
+# The cultivation platform is common to both climates. Use full-height
+# transparent planes only on the outside, never between adjacent bays.
+const LANES := [-8.0, 0.0, 8.0]
+const EAVES := 4.4
+const RIDGE := 6.6
+const END := 11.0
+const HALF_BAY := 4.0
+const HALF_HOUSE := 12.0
+const CROPS := [Color("579234"), Color("80ae37"), Color("407a42"), Color("789630")]
+
+
+func _pane(a: Vector3, b: Vector3, c: Vector3, normal: Vector3) -> void:
+	# Clockwise when looking in from outside. Glass belongs to the solid
+	# envelope too; a ray cannot pass through a pane to the crops.
+	var vertices := [a, b, c] if (b - a).cross(c - a).dot(normal) < 0 else [a, c, b]
+	for p: Vector3 in vertices:
+		_glazing.set_normal(normal)
+		_glazing.add_vertex(p)
+
+
+func _panel(a: Vector3, b: Vector3, c: Vector3, d: Vector3, normal: Vector3) -> void:
+	_pane(a, b, c, normal)
+	_pane(a, c, d, normal)
+
+
+func _fixture(at: Vector3, size: Vector3) -> void:
+	# One light mesh per assembly, instanced across a district. No per-bay
+	# shadow lights or new physics objects for the glowing diffuser strips.
+	var saved := _trim
+	_trim = _lights
+	_line(at, size, Color.WHITE)
+	_trim = saved
+
+
+func _planting(lane: float) -> void:
+	for row in 4:
+		var x := lane + (row - 1.5) * 1.84
+		var index := (row + int(lane / 8) + 4) % CROPS.size()
+		var foliage: Color = CROPS[index]
+		var top := 0.92 + index * 0.13
+		# Two benches, with a cross aisle and a clear entrance at the front.
+		for side: int in [-1, 1]:
+			var z := side * 4.95 - 0.45
+			_line(Vector3(x, 0.39, z), Vector3(1.43, 0.62, 8.6), STEEL)
+			_line(Vector3(x, 0.70, z), Vector3(1.48, 0.13, 8.64), SILVER)
+			_line(Vector3(x, (top + 0.76) / 2, z), Vector3(1.29, top - 0.76, 8.5), foliage.darkened(0.21))
+			for plant in 10:
+				var stem := z + (plant - 4.5) * 0.84
+				var tilt := 0.17 if (plant + row) % 2 else -0.17
+				_line(Vector3(x, top, stem), Vector3(1.22, 0.47, 0.74), foliage, Basis(Vector3.BACK, tilt))
+				_line(Vector3(x, top + 0.23, stem), Vector3(0.85, 0.27, 0.65), foliage.lightened(0.09), Basis(Vector3.RIGHT, tilt))
+
+
+func _glasshouse() -> void:
+	_glazing = SurfaceTool.new()
+	_glazing.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pitch := atan2(RIDGE - EAVES, HALF_BAY)
+	var rafter := Vector2(HALF_BAY, RIDGE - EAVES).length()
+	for lane: float in LANES:
+		_part(&"bay", Vector3(lane, 0, END))
+		_block(lane, 0, 8, 22, 0.12, STONE)
+		_planting(lane)
+		for s: int in [-1, 1]:
+			var z := s * END
+			var a := Vector3(lane - HALF_BAY, EAVES, z)
+			var b := Vector3(lane + HALF_BAY, EAVES, z)
+			_panel(Vector3(a.x, 0.12, z), Vector3(b.x, 0.12, z), b, a, Vector3.BACK * s)
+			_pane(a, b, Vector3(lane, RIDGE, z), Vector3.BACK * s)
+			_piece(Vector3(lane, 0.29, z), Vector3(8, 0.39, 0.16), STEEL)
+			_piece(Vector3(lane, EAVES, z), Vector3(8, 0.15, 0.2), LIGHT)
+			for k in range(-1, 2):
+				var height := RIDGE - absf(k) * (RIDGE - EAVES) / 2
+				_line(Vector3(lane + 2 * k, height / 2, z), Vector3(0.09, height, 0.13), LIGHT)
+			_line(Vector3(lane, 2.85, z), Vector3(8, 0.085, 0.13), LIGHT)
+		_part(&"roof", Vector3(lane, EAVES, 0))
+		_piece(Vector3(lane, RIDGE, 0), Vector3(0.20, 0.17, 22.3), LIGHT)
+		for s: int in [-1, 1]:
+			var x := lane + s * HALF_BAY
+			var slope := Basis(Vector3.BACK, -s * pitch)
+			_panel(Vector3(lane, RIDGE, -END), Vector3(x, EAVES, -END),
+				Vector3(x, EAVES, END), Vector3(lane, RIDGE, END), slope.y)
+			for k in 11:
+				_line(Vector3(lane + s * 2, (RIDGE + EAVES) / 2, k * 2.2 - END),
+					Vector3(rafter, 0.115, 0.11), LIGHT, slope)
+			_line(Vector3(lane + s * 2, (RIDGE + EAVES) / 2, 0), Vector3(0.085, 0.1, 22), LIGHT, slope)
+			_fixture(Vector3(lane + s * 1.95, 3.5, 0), Vector3(0.12, 0.085, 19.8))
+	for x: float in [-12.0, -4.0, 4.0, 12.0]:
+		_piece(Vector3(x, EAVES, 0), Vector3(0.24, 0.22, 22.35), TEAL)
+		for k in 6:
+			_piece(Vector3(x, EAVES / 2, k * 4.4 - END), Vector3(0.14, EAVES, 0.14), LIGHT)
+		if absf(x) == HALF_HOUSE:
+			_panel(Vector3(x, 0.12, -END), Vector3(x, 0.12, END), Vector3(x, EAVES, END),
+				Vector3(x, EAVES, -END), Vector3.RIGHT * signf(x))
+			_piece(Vector3(x, 0.29, 0), Vector3(0.16, 0.39, 22), STEEL)
+			_line(Vector3(x, 2.85, 0), Vector3(0.12, 0.085, 22), LIGHT)
+			for k in 5:
+				_line(Vector3(x, EAVES / 2, k * 4.4 - 8.8), Vector3(0.095, EAVES, 0.095), LIGHT)
+	_door(0, END, false, TEAL)
+	_piece(Vector3(0, 2.91, 11.62), Vector3(3.3, 0.16, 1.5), TEAL)
+
+
+func _polar_hall() -> void:
+	# One weather envelope: no ice-catching valleys between adjacent bays.
+	var eave := 6.4
+	var rise := 4.8
+	var roof_angle := atan2(rise, HALF_HOUSE)
+	var run := Vector2(HALF_HOUSE, rise).length()
+	_part(&"bay", Vector3(0, 0, END))
+	_block(0, 0, HALF_HOUSE * 2, END * 2, eave, Color("a4b5ba"))
+	_piece(Vector3(0, 0.58, 0), Vector3(24.18, 1.3, 22.18), STEEL)
+	_piece(Vector3(0, 5.9, 0), Vector3(24.16, 0.55, 22.16), TEAL)
+	for side: int in [-1, 1]:
+		var x := side * HALF_HOUSE
+		var z := side * END
+		for k in 11:
+			_line(Vector3(x, 3.4, -10 + k * 2), Vector3(0.15, 5.8, 0.08), STEEL)
+		for k in 9:
+			_line(Vector3(-12 + k * 3, 3.4, z), Vector3(0.13, 5.8, 0.18), STEEL)
+		# Insulated strips of grow-room light, not a transparent roof.
 		for k in 5:
-			_line(Vector3(lane - 4 + k * 2, h / 2, 11.06), Vector3(0.14, h, 0.16), LIGHT)
-		_roof(lane, 0, 7.98, 22.2, h, 0.42 if polar else 2.2, hue)
-		if polar:
-			_vent(lane, h + 0.42, -5)
-			_vent(lane, h + 0.42, 5)
-		else:
-			for side: int in [-1, 1]:
-				for j in 10:
-					_line(Vector3(lane + side * 2, h + 1.12, -10.8 + j * 2.4), Vector3(4.6, 0.10, 0.12), LIGHT, Basis(Vector3.BACK, -side * 0.503))
-	_door(0, 11, polar, TEAL)
-	if polar:
-		_pipe(13, -10, 9, 2.8)
+			var at := Vector3(x, 4.64, k * 4.0 - 8)
+			_line(at, Vector3(0.21, 1.29, 3.58), SEAM)
+			_fixture(at + Vector3.RIGHT * side * 0.12, Vector3(0.06, 0.9, 3.12))
+			_line(at + Vector3.RIGHT * side * 0.16, Vector3(0.07, 1.03, 0.09), STEEL)
+		for k in [-1, 1]:
+			var at := Vector3(k * 8, 4.6, z)
+			_line(at, Vector3(5.55, 1.3, 0.22), SEAM)
+			_fixture(at + Vector3.BACK * side * 0.13, Vector3(5.1, 0.87, 0.06))
+			for bar in [-1, 1]:
+				_line(at + Vector3(bar * 0.85, 0, side * 0.18), Vector3(0.08, 1.0, 0.09), STEEL)
+	_roof(0, 0, 24, 22.2, eave, rise, BLUE)
+	for side: int in [-1, 1]:
+		var slope := Basis(Vector3.BACK, -side * roof_angle)
+		var mid := Vector3(side * 6, eave + rise / 2 + 0.06, 0)
+		_piece(mid, Vector3(run + 0.78, 0.24, 22.86), Color("e2edf1"), &"box", slope)
+		for k in 12:
+			_line(mid + Vector3(0, 0.14, k * 2 - 11), Vector3(run + 0.72, 0.11, 0.095), SILVER, slope)
+		_piece(Vector3(side * 12.36, eave - 0.13, 0), Vector3(0.24, 0.46, 22.92), TEAL)
+	# Raised ridge plinth and louvred extraction fans stand clear of snow.
+	_piece(Vector3(0, 11.1, 0), Vector3(3.2, 1.3, 18), STEEL)
+	for z in [-6.0, 0.0, 6.0]:
+		_vent(0, 11.75, z)
+	_pipe(13, -10, 9, 2.8)
+	_door(0, END, true, GOLD)
+	_door(-5.4, END, false, TEAL)
+	_piece(Vector3(0, 4.73, 11.8), Vector3(6.3, 0.31, 1.88), STEEL)
+	_fixture(Vector3(0, 4.52, 12.32), Vector3(4.2, 0.12, 0.17))
+	for side: int in [-1, 1]:
+		_piece(Vector3(side * 2.61, 2.3, 11.28), Vector3(0.39, 4.6, 0.6), GOLD)
+		for k in 3:
+			_line(Vector3(side * 2.61, 0.4 + k * 0.55, 11.59), Vector3(0.4, 0.21, 0.05), SEAM)
 
 
 func _pipe(x: float, start: float, stop: float, y: float) -> void:

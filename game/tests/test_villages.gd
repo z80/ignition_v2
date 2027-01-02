@@ -1300,6 +1300,120 @@ func test_outdoor_parcels() -> void:
 	check_equal(sheet.save_jpg(ProjectSettings.globalize_path(path), 0.97), OK, "save field review")
 
 
+## Same agricultural brief and fitted count; use the real comparison world.
+func test_greenhouse_climates() -> void:
+	if _start_clustered(true) < 0:
+		return
+	var totals := {&"glass": 0, &"polar": 0}
+	var fixtures := [4061729609, 1576312142]
+	for town: Dictionary in villages.entries:
+		if not town.has("platforms"):
+			continue
+		for pad: Dictionary in town.platforms:
+			if not totals.has(pad.kind):
+				continue
+			var polar: bool = pad.kind == &"polar"
+			check_equal(town.demand.cultivation, "insulated" if polar else "glasshouse", "climate selects covered type")
+			check(town.demand.lighting_required, "covered growing has a lighting demand")
+			if town.demand.parcel_climate == "snowy":
+				check(polar and town.demand.nuclear_required, "snowy briefs need insulation and nuclear heat")
+			totals[pad.kind] += 1
+	print("S8b.6c/d covered modules ", totals)
+	var capture := DisplayServer.get_name() != "headless" and OS.has_environment("IGN_CAPTURE_GREENHOUSES")
+	var sheet: Image
+	for column in fixtures.size():
+		var kind := &"glass" if column == 0 else &"polar"
+		var kit: Village.Kit = Village.Kit.prototype(kind)
+		var number := villages.entries.find_custom(func(e: Dictionary) -> bool: return e.seed == fixtures[column])
+		if number < 0:
+			check(false, "comparison site present")
+			return
+		var entry: Dictionary = villages.entries[number]
+		check_equal(entry.demand.productive_m2, 15000, "matched growing demand")
+		check_equal(entry.demand.parcel_climate, "warm" if column == 0 else "snowy", "climate fixture")
+		check_equal(kit.shell.get_surface_count(), 2 if column == 0 else 1, "glass only on commercial exterior")
+		check(kit.lamps != null and not kit.lamps.get_faces().is_empty(), "light fixtures")
+		if column == 0:
+			var glass: StandardMaterial3D = kit.shell.surface_get_material(1)
+			check(glass.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA and glass.albedo_color.a < 0.5, "transparent panels")
+		else:
+			check(kit.bounds.end.y > 12, "extraction fans above snow roof")
+		player.leave()
+		scene._walk_at({"body": "home", "latitude": entry.latitude, "longitude": entry.longitude, "heading": 0.0})
+		scene._wait_for_sun(Vector2(16, 43))
+		await _wait(func() -> bool: return villages.near.has(number), 1800)
+		if not villages.near.has(number):
+			check(false, "covered farm streamed")
+			return
+		var site: Village = villages.near[number]
+		var farms: Array[Transform3D] = []
+		var middle := Vector3.ZERO
+		for asset: Dictionary in site.district_modules:
+			if asset.kind == kind:
+				farms.append(asset.place)
+				middle += asset.place.origin
+		check_equal(farms.size(), 9, "equal fitted greenhouse count")
+		if farms.is_empty() or site._grow_lights.is_empty():
+			check(false, "lit greenhouse district")
+			return
+		middle /= farms.size()
+		var focus := farms.front() as Transform3D
+		for place in farms:
+			if place.origin.distance_to(middle) < focus.origin.distance_to(middle):
+				focus = place
+		site.shine(0, 1)
+		var day := site._grow_lights[0].emission_energy_multiplier
+		site.shine(1, 0.16)
+		check(site._grow_lights[0].emission_energy_multiplier > day, "stronger lighting after sunset")
+		await tree.physics_frame
+		var space := site.get_world_3d().direct_space_state
+		for place in farms:
+			var frame := site.global_transform * place
+			var landing := place * kit.datum
+			check(absf(landing.y - site.get_ground(landing.x, landing.z) - 0.06) < 0.01, "entry at grade")
+			for ray in [[Vector3(5, 2, 14), Vector3(5, 2, 8)], [Vector3(6, 16, 1), Vector3(6, 2, 1)]]:
+				var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(frame * ray[0], frame * ray[1]))
+				check(hit.get("collider") == site._body, "wall and roof collision " + kind)
+		print("Greenhouse ", kind, " seed ", entry.seed, " sun ", world.get_sun_elevation(), " centre ", middle, " focus ", focus)
+		if not capture:
+			continue
+		player.leave()
+		people.count = 0
+		scene._screen.hide()
+		var camera := Camera3D.new()
+		camera.far = 100000.0
+		scene.add_child(camera)
+		camera.make_current()
+		var views := [
+			[middle + Vector3(69, 104, 79), middle],
+			[focus * Vector3(12, 2, 25), focus * Vector3(0, 3.5, 8)],
+			[focus * Vector3(-16, 10, 25), focus * Vector3(0, 3, 2)]]
+		for row in views.size():
+			if row == 2:
+				scene._wait_for_sun(Vector2(-6, -2))
+			var eye: Vector3 = views[row][0]
+			if row == 1:
+				eye.y = site.get_ground(eye.x, eye.z) + 1.8
+			camera.global_position = site.to_global(eye)
+			camera.look_at(site.to_global(views[row][1]), site.global_basis.y)
+			world.keep_solid_near(camera, 12.0 if row == 1 else 0.0)
+			for frame in 12:
+				await tree.process_frame
+			await _wait(func() -> bool: return world.is_terrain_ready(), 5200)
+			check(world.is_terrain_ready(), "greenhouse terrain streamed")
+			print(kind, " view ", row, " sun ", world.get_sun_elevation(), " illumination ", site._grow_lights[0].emission_energy_multiplier)
+			await RenderingServer.frame_post_draw
+			var shot := tree.root.get_texture().get_image()
+			var size := shot.get_size()
+			if not sheet:
+				sheet = Image.create(size.x * 2, size.y * 3, false, shot.get_format())
+			sheet.blit_rect(shot, Rect2i(Vector2i.ZERO, size), Vector2i(column, row) * size)
+		camera.free()
+	if capture:
+		var path := "res://../docs/images/settlement_s8b6cd.jpg"
+		check_equal(sheet.save_jpg(ProjectSettings.globalize_path(path), 0.97), OK, "save greenhouse review")
+
+
 func test_district_kit() -> void:
 	var lot := Rect2(-16, -16, 32, 32)
 	var kinds := Village.Kit.TYPES
