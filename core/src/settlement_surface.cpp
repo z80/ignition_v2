@@ -854,7 +854,12 @@ bool Terrain::prepare_terraces(ResidentialCluster &c) const {
 	return true;
 }
 
-bool Terrain::check_surface(const SettlementLayout &layout, const SettlementSearch &settings) const {
+bool Terrain::check_surface(const SettlementLayout &layout, const SettlementSearch &settings, const char **failure) const {
+	const auto checking = [&](const char *part) {
+		if (failure) {
+			*failure = part;
+		}
+	};
 	if (!settlements || layout.clusters.empty()) {
 		return false;
 	}
@@ -882,10 +887,12 @@ bool Terrain::check_surface(const SettlementLayout &layout, const SettlementSear
 		return road.samples.size() >= 2;
 	};
 	for (const auto &c : layout.clusters) {
+		checking("residential street");
 		if (c.plots.size() != c.plan.houses.size() || !std::all_of(c.streets.begin(), c.streets.end(), valid_road)) {
 			return false;
 		}
 		const auto height = [&](Point p) { return ground(c.direction(p, radius)); };
+		checking("retaining wall");
 		// Recheck the final edit, including road shoulders. The high and low
 		// toes must remain in the intended order along the exposed face.
 		for (const auto &wall : c.walls) {
@@ -903,6 +910,7 @@ bool Terrain::check_surface(const SettlementLayout &layout, const SettlementSear
 			}
 		}
 		if (c.central) {
+			checking("plaza drainage");
 			const double well = height({});
 			for (int i = 0; i < 12; ++i) {
 				const double angle = tau * i / 12;
@@ -917,6 +925,7 @@ bool Terrain::check_surface(const SettlementLayout &layout, const SettlementSear
 			const auto &plot = c.plots[i];
 			const auto &path = c.plan.ways[c.plan.ways.size() - c.plots.size() + i].points;
 			const auto a = path.front(), b = path.back();
+			checking("doorstep");
 			for (double forward : { 0.0, 0.95, 1.37, Village::House::landing_depth }) {
 				for (int k = -2; k <= 2; ++k) {
 					const double side = h.landing_half_width() * k / 2;
@@ -929,6 +938,7 @@ bool Terrain::check_surface(const SettlementLayout &layout, const SettlementSear
 			}
 			const double run = std::hypot(a.x - b.x, a.y - b.y);
 			const int steps = static_cast<int>(std::ceil(run / 0.2));
+			checking("door approach");
 			double last = plot.base;
 			for (int j = 0; j <= steps; ++j) {
 				const double t = double(j) / steps;
@@ -939,6 +949,7 @@ bool Terrain::check_surface(const SettlementLayout &layout, const SettlementSear
 				}
 				last = level;
 			}
+			checking("foundation");
 			const auto supported = [&](double x, double z, double w, double d) {
 				for (int ix = -2; ix <= 2; ++ix) {
 					for (int iz = -2; iz <= 2; ++iz) {
@@ -960,11 +971,115 @@ bool Terrain::check_surface(const SettlementLayout &layout, const SettlementSear
 		}
 	}
 	for (const auto &facility : layout.facilities) {
+		checking("facility access");
 		if (!valid_road(facility.access)) {
 			return false;
 		}
 	}
+	checking("connecting road");
 	return std::all_of(layout.links.begin(), layout.links.end(), valid_road);
+}
+
+Terrain::Audit Terrain::audit_layout(const Terrain &installed, const TerrainStamp &site, const SettlementLayout &layout) const {
+	using Plan = SettlementAllocation;
+	using Landmark = SettlementLayout::Landmark;
+	Audit audit;
+	audit.approaches = installed.check_surface(layout, {}, &audit.failure);
+	if (!audit.approaches) {
+		audit.isolated_ok = with_settlements({layout})->check_surface(layout, {});
+	}
+	audit.area = std::abs(cultivated_area(layout) - layout.planted_m2) < 0.001;
+	const bool fixed = site.settlement && site.settlement->fixed;
+	const auto protected_overlap = [&](Vec3 up, double extent) {
+		if (near_path(up * radius, extent)) {
+			return true;
+		}
+		for (const auto &p : prepared) {
+			const auto &s = p.stamp;
+			if (s.kind == TerrainStamp::Kind::Village && s.seed == site.seed) {
+				continue;
+			}
+			if (s.keeps_free || s.protected_site || s.kind == TerrainStamp::Kind::Works) {
+				const double gap = extent + p.reach + (s.keeps_free && !fixed ? 2500.0 : 0.0);
+				if ((s.direction - up).length() * radius < gap) {
+					return true;
+				}
+			}
+		}
+		for (const auto &r : rock_reserves) {
+			if ((r.direction - up).length() * radius < extent + r.radius) {
+				return true;
+			}
+		}
+		return false;
+	};
+	if (!layout.width) {
+		for (const auto &c : layout.clusters) {
+			audit.protected_hits += protected_overlap(c.centre, c.plan.built + c.blend_width);
+			for (const auto &field : c.plan.fields) {
+				const auto up = c.direction(field.at, radius);
+				audit.climate += parcel_climate(up, c.turn + field.turn, 2*field.half_x, 2*field.half_y) >= FarmClimate::Cold;
+			}
+		}
+		for (const auto &f : layout.facilities) {
+			audit.protected_hits += protected_overlap(f.site.direction, f.site.size);
+			audit.factory += f.site.variant == Works::Factory;
+			audit.power += f.site.variant != Works::Factory;
+		}
+		return audit;
+	}
+	ResidentialCluster frame;
+	frame.centre = layout.origin;
+	const int w = layout.width;
+	const auto at = [&](int k) {
+		return frame.direction({32.0*(k%w-w/2), 32.0*(k/w-w/2)},radius);
+	};
+	SettlementAllocation grid;
+	grid.cells.resize(w*w);
+	std::vector<Vec3> homes;
+	for (const auto &cell : layout.cells) {
+		const auto up = at(cell.index);
+		grid.cells[cell.index].use = Plan::Use(cell.use);
+		audit.protected_hits += protected_overlap(up, std::sqrt(512.0));
+		if (cell.use == Plan::Housing) {
+			homes.push_back(up);
+		} else if (cell.use == Plan::Farm && layout.demand.cultivation == SettlementDemand::Outdoor) {
+			audit.climate += parcel_climate(up,0,32,32) >= FarmClimate::Cold;
+		}
+	}
+	for (const auto &pad : layout.pads) {
+		const int use = grid.cells[pad.cell].use;
+		audit.factory += use == Plan::Factory;
+		audit.power += use == Plan::Power;
+		audit.buffers += !layout.clear_site(pad.cell, use, grid);
+		if (pad.kind == SettlementLayout::Pad::Glass) {
+			audit.climate += parcel_climate(at(pad.cell),0,32,32) == FarmClimate::Snowy;
+		}
+	}
+	for (const auto &p : layout.landmarks) {
+		const double r = p.kind == Landmark::Original ? p.half_x : std::hypot(p.half_x,p.half_y) + p.blend;
+		audit.protected_hits += protected_overlap(p.centre,r);
+		audit.factory += p.kind == Landmark::Hall || (p.kind == Landmark::Original && p.variant == Works::Factory);
+		audit.power += p.kind == Landmark::Original && p.variant != Works::Factory;
+		if (p.kind == Landmark::Glasshouse) {
+			audit.climate += parcel_climate(p.centre,p.turn,2*p.half_x,2*p.half_y) == FarmClimate::Snowy;
+		}
+		if (p.kind != Landmark::Mill) {
+			const double strip = p.units ? 16 : 32;
+			for (auto home : homes) {
+				audit.buffers += (p.centre-home).length()*radius < r + std::sqrt(512.0) + strip;
+			}
+		}
+	}
+	for (const auto &road : layout.service) {
+		if (road.peak_grade > 0.150001 || std::any_of(road.samples.begin(), road.samples.end(), [&](const auto &p) {
+			const double level = installed.ground(p.direction);
+			return !std::isfinite(level) || level < 0.25 || std::abs(level-p.elevation) > 0.002;
+		})) {
+			++audit.service;
+		}
+	}
+	return audit;
 }
 
 } // namespace ign

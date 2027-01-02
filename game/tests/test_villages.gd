@@ -1451,6 +1451,89 @@ func test_larger_towns() -> void:
 		check_equal(sheet.save_jpg(ProjectSettings.globalize_path(path), 0.97), OK, "save comparison")
 
 
+# S8b.12. Sample the installed seed-21 candidate, without forcing any
+# settlement's roster or climate. The three-seed geometry audit runs offline.
+func test_acceptance_hemispheres() -> void:
+	if _start_clustered(true) < 0:
+		return
+	people._choose_fox_villages()
+	var capture := DisplayServer.get_name() != "headless" and OS.has_environment("IGN_CAPTURE_ACCEPTANCE")
+	var sheet: Image
+	for row in 4:
+		var north := row < 2
+		var fox := row % 2 == 1
+		var chosen := -1
+		var best := -INF
+		for i in villages.entries.size():
+			var e: Dictionary = villages.entries[i]
+			if not e.has("footprint") or (e.latitude > 0) != north or people._fox_villages.has(i) != fox:
+				continue
+			var score := minf(70, e.homes) - absf(absf(e.latitude) - (51 if north else 24))
+			if score > best:
+				chosen = i
+				best = score
+		if chosen < 0:
+			check(false, "missing hemisphere and roster combination")
+			return
+		var entry: Dictionary = villages.entries[chosen]
+		if player.is_active():
+			player.leave()
+		scene._walk_at({"body": "home", "latitude": entry.latitude, "longitude": entry.longitude, "heading": 0.0})
+		scene._wait_for_sun(Vector2(16, 52))
+		await _wait(func() -> bool: return villages.near.has(chosen) and people._village_number == chosen and people.population_ready() and world.is_solid_near(player), 4000)
+		if not villages.near.has(chosen) or people._village_number != chosen or not people.population_ready():
+			check(false, "population failed to stream at %d" % entry.seed)
+			return
+		var town: Village = villages.near[chosen]
+		check(people._wearing_foxes == fox and people.people.size() > 0, "natural roster in hemisphere")
+		check(world.is_solid_near(player), "walkable ground")
+		check_equal(villages.below(town.to_global(Vector3(0, 450, 0)), 20).count(chosen), 1, "one aerial identity")
+		var ids := {}
+		for person in people.people:
+			ids[person.resident_id] = true
+			check(String(person.resident_id).begins_with("fox/") == fox, "regional character model")
+			check(person._wears_winter == town.is_cold, "seasonal outfit")
+		check_equal(ids.size(), people.people.size(), "unique residents")
+		print("HEMISPHERE ", entry.seed, " latitude ", entry.latitude, " fox ", fox, " residents ", ids.size())
+		if not capture:
+			continue
+		player.leave()
+		scene._screen.hide()
+		var camera := Camera3D.new()
+		camera.far = 100000.0
+		scene.add_child(camera)
+		camera.make_current()
+		var closest := Transform3D.IDENTITY
+		var distance := INF
+		for house: Dictionary in town.plan.houses:
+			var place: Transform3D = house.place
+			if place.origin.length() < distance:
+				distance = place.origin.length()
+				closest = place
+		for col in 2:
+			var eye := closest * Vector3(6, 0, 15) if col == 0 else Vector3(60, 215, 218)
+			var target := closest * Vector3(0, 1.6, 2) if col == 0 else Vector3.ZERO
+			if col == 0:
+				eye.y = town.get_ground(eye.x, eye.z) + 1.75
+			camera.global_position = town.to_global(eye)
+			camera.look_at(town.to_global(target), town.global_basis.y)
+			world.keep_solid_near(camera, 12.0 if col == 0 else 0.0)
+			for frame in 10:
+				await tree.process_frame
+			await _wait(func() -> bool: return world.is_terrain_ready(), 6500)
+			check(world.is_terrain_ready() and town.visible, "terrain and settlement visible")
+			await RenderingServer.frame_post_draw
+			var shot := tree.root.get_texture().get_image()
+			var size := shot.get_size()
+			if not sheet:
+				sheet = Image.create(size.x * 2, size.y * 4, false, shot.get_format())
+			sheet.blit_rect(shot, Rect2i(Vector2i.ZERO, size), Vector2i(col, row) * size)
+		camera.free()
+	if capture:
+		var path := "res://../docs/images/settlement_s8b12.jpg"
+		check_equal(sheet.save_jpg(ProjectSettings.globalize_path(path), 0.96), OK, "acceptance views")
+
+
 func test_terrain_first_routes() -> void:
 	if _start_clustered(true) < 0:
 		return

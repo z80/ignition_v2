@@ -4,6 +4,8 @@
 #include <godot_cpp/classes/time.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <thread>
 
 using namespace godot;
 
@@ -1132,8 +1134,16 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 	if (comparison && (!caching || (!bake && mode != "require"))) {
 		return out;
 	}
-	const String bundle = comparison ? settlement_cache::comparison : settlement_cache::bundled;
+	// Acceptance runs never write to a shipping path or use a fallback cache.
+	const bool acceptance = options.get("acceptance", false);
+	if (acceptance && (!editor || !caching || trial_mode || (!bake && mode != "require"))) {
+		return out;
+	}
 	const auto key = caching ? settlement_cache::key(terrain, settings, sites, comparison) : PackedByteArray();
+	const auto isolated = [](const PackedByteArray &id) {
+		return String("res://.godot/settlement_acceptance/") + id.hex_encode() + ".ignsettlements";
+	};
+	const String bundle = acceptance ? isolated(key) : String(comparison ? settlement_cache::comparison : settlement_cache::bundled);
 	const String folder = editor ? "res://.godot/settlements/" : "user://settlements/";
 	const String path = bake ? bundle : folder + key.hex_encode() + String(".ignsettlements");
 	cache_info["status"] = "bypass";
@@ -1145,7 +1155,7 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 			if (settlement_cache::read(bundle, key, sites.size(), reserved)) {
 				cache_info["status"] = "bundled";
 				cache_info["path"] = bundle;
-			} else if (settlement_cache::read(path, key, sites.size(), reserved)) {
+			} else if (!acceptance && settlement_cache::read(path, key, sites.size(), reserved)) {
 				cache_info["status"] = "local";
 			}
 			cache_info["read_decode_us"] = Time::get_singleton()->get_ticks_usec() - read_start;
@@ -1156,7 +1166,8 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 		}
 	}
 	if (reserved.empty() && comparison) {
-		if (!settlement_cache::build_comparison(terrain, settings, sites, reserved, cache_info)) {
+		const String control = acceptance ? isolated(settlement_cache::key(terrain, settings, sites)) : String(settlement_cache::bundled);
+		if (!settlement_cache::build_comparison(terrain, settings, sites, reserved, cache_info, control)) {
 			cache_info["status"] = "comparison_failed";
 			return out;
 		}
@@ -1189,6 +1200,32 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 		cache_info["status"] = "trial_unavailable";
 		return out;
 	}
+	// Check the final combined surface, not an isolated proposal. Keep Godot
+	// resources and dictionaries on the main thread throughout the audit.
+	std::vector<ign::Terrain::Audit> audits;
+	std::shared_ptr<const ign::Terrain> assembled;
+	if (acceptance && mode == "require" && bool(options.get("audit", false))) {
+		assembled = terrain.with_settlements(reserved);
+		audits.resize(sites.size());
+		std::atomic<size_t> next{0};
+		std::vector<std::thread> workers;
+		for (unsigned k = 0; k < std::clamp(std::thread::hardware_concurrency()/2, 1u, 6u); ++k) {
+			workers.emplace_back([&]() {
+				for (;;) {
+					const auto i = next++;
+					if (i >= sites.size()) {
+						break;
+					}
+					if (!reserved[i].clusters.empty()) {
+						audits[i] = terrain.audit_layout(*assembled, sites[i], reserved[i]);
+					}
+				}
+			});
+		}
+		for (auto &worker : workers) {
+			worker.join();
+		}
+	}
 	// A read-only survey of one requested anchor, never part of normal startup.
 	const int64_t survey_seed = options.get("capacity_seed", int64_t(-1));
 	Array catalogue;
@@ -1209,6 +1246,23 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 		entry["requested_latitude"] = std::asin(site.direction.y) / degree;
 		entry["requested_longitude"] = std::atan2(-site.direction.z, site.direction.x) / degree;
 		entry["industry_selected"] = request.industry_selected;
+		if (!audits.empty()) {
+			const auto &a = audits[i];
+			Dictionary report;
+			report["protected"] = a.protected_hits;
+			report["climate"] = a.climate;
+			report["buffers"] = a.buffers;
+			report["service"] = a.service;
+			report["approach"] = int(!a.approaches);
+			if (!a.approaches) {
+				report["failed_check"] = a.failure;
+				report["isolated_ok"] = a.isolated_ok;
+			}
+			report["crop_area"] = int(!a.area);
+			report["factories"] = a.factory;
+			report["power"] = a.power;
+			entry["audit"] = report;
+		}
 		entry["demand"] = demand_dictionary(layout.demand);
 		if (survey_seed == static_cast<int64_t>(site.seed)) {
 			Dictionary report;
@@ -1415,7 +1469,7 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 		out.push_back(entry);
 	}
 	if (preview) {
-		inspection = terrain.with_settlements(reserved);
+		inspection = assembled ? assembled : terrain.with_settlements(reserved);
 		inspection_sites = catalogue;
 	}
 	return out;

@@ -14,7 +14,7 @@ godot::PackedByteArray key(const ign::Terrain &terrain, const ign::SettlementSea
 		const std::vector<ign::TerrainStamp> &sites, bool terrain_first = false);
 godot::PackedByteArray trial_key(const godot::PackedByteArray &base, uint32_t seed, int homes, int span);
 bool build_comparison(const ign::Terrain &terrain, const ign::SettlementSearch &settings,
-		const std::vector<ign::TerrainStamp> &sites, Plans &plans, godot::Dictionary &info);
+		const std::vector<ign::TerrainStamp> &sites, Plans &plans, godot::Dictionary &info, const godot::String &control_path);
 bool read(const godot::String &path, const godot::PackedByteArray &key, size_t count, Plans &plans);
 bool write(const godot::String &path, const godot::PackedByteArray &key, Plans &plans);
 } // namespace settlement_cache

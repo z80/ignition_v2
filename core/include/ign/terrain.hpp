@@ -424,7 +424,15 @@ public:
 	FarmClimate parcel_climate(Vec3 centre, double turn, double width, double length) const;
 	std::vector<SettlementDemand> plan_demands(const std::vector<TerrainStamp> &sites) const;
 	bool prepare_terraces(ResidentialCluster &cluster) const;
-	bool check_surface(const SettlementLayout &layout, const SettlementSearch &settings) const;
+	bool check_surface(const SettlementLayout &layout, const SettlementSearch &settings, const char **failure = nullptr) const;
+	// S8b.12: run only on complete, reloaded catalogues. Check against the
+	// natural exclusions and the installed surface, not the proposal alone.
+	struct Audit {
+		int protected_hits = 0, climate = 0, buffers = 0, service = 0, factory = 0, power = 0;
+		bool approaches = false, area = false, isolated_ok = false;
+		const char *failure = "";
+	};
+	Audit audit_layout(const Terrain &installed, const TerrainStamp &site, const SettlementLayout &layout) const;
 	// How black the ground is here, 0 to 1.
 	struct Region;
 	double soot(const Region &region, const Vec3 &direction) const;

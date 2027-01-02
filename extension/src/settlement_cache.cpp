@@ -415,7 +415,7 @@ PackedByteArray trial_key(const PackedByteArray &base, uint32_t seed, int homes,
 // Proposal work reads only the baseline. Commit in catalogue order so the
 // worker count cannot change which proposal wins a shared strip of land.
 bool build_comparison(const Terrain &terrain, const SettlementSearch &settings,
-		const std::vector<TerrainStamp> &sites, Plans &plans, Dictionary &info) {
+		const std::vector<TerrainStamp> &sites, Plans &plans, Dictionary &info, const String &control_path) {
 	using namespace std::chrono;
 	auto milestone = steady_clock::now();
 	const auto stage = [&](const char *name) {
@@ -425,7 +425,7 @@ bool build_comparison(const Terrain &terrain, const SettlementSearch &settings,
 	};
 	std::vector<SettlementProfile> profiles(sites.size());
 	Plans control;
-	if (!read(bundled, key(terrain, settings, sites), sites.size(), control)) {
+	if (!read(control_path, key(terrain, settings, sites), sites.size(), control)) {
 		return false;
 	}
 	stage("control_us");

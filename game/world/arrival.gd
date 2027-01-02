@@ -70,7 +70,7 @@ func begin(reason: String, world: IgnWorldView, villages: Villages, residents: V
 	_placed = false
 	_camera = null
 	timings = {"reason": reason, "frames": 0, "terrain_work_ms": 0.0, "resident_work_ms": 0.0}
-	_label.text = "Preparing local terrain"
+	_label.text = "Liquifying rocket fuel"
 	get_tree().paused = true
 	show()
 	set_process(true)
