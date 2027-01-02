@@ -96,6 +96,7 @@ var _original_save_folder := ""
 const Arrival := preload("res://world/arrival.gd")
 var _arrival: Arrival
 var _startup_us := 0
+var _startup_failed := false
 
 
 ## Prepare a private resource before World enters the tree. Never rebuild
@@ -112,6 +113,8 @@ func prepare_clustered_world(terrain_first := false, trial_homes := 0) -> bool:
 	var terrain := home.terrain.duplicate() as IgnTerrainDef
 	var start := Time.get_ticks_usec()
 	var options := {"cache": "require", "inspection": true, "summary": true, "terrain_first": terrain_first}
+	# A local cache must not mask an incomplete standalone installation.
+	options["bundle_only"] = OS.has_feature("template")
 	if trial_homes != 0:
 		if not terrain_first or trial_homes not in [150, 220, 350]:
 			return false
@@ -140,13 +143,15 @@ func _enter_tree() -> void:
 				var size := arg.trim_prefix("--town-trial=")
 				trial = size.to_int() if size in ["150", "220", "350"] else -1
 		if not prepare_clustered_world("--terrain-first" in args, trial):
-			push_error("Clustered world unavailable: verify the baked settlement catalogue.")
+			_startup_failed = true
+			push_error("Clustered world unavailable: missing, stale or damaged settlement catalogue. Restore the matching game package; saves are unchanged.")
 			get_tree().quit(1)
 			return
 	if not _saves.settlement_key.is_empty():
 		_original_save_folder = Saves.folder
 		Saves.folder = Saves.folder.path_join("clustered").path_join(_saves.settlement_key)
 		if DirAccess.make_dir_recursive_absolute(Saves.folder) != OK:
+			_startup_failed = true
 			push_error("Cannot prepare the separate clustered-world save folder.")
 			get_tree().quit(1)
 			return
@@ -154,6 +159,9 @@ func _enter_tree() -> void:
 
 
 func _ready() -> void:
+	if _startup_failed:
+		process_mode = Node.PROCESS_MODE_DISABLED
+		return
 	# The vessel moves first, then the world, then everything that stands in it.
 	world.process_priority = 40
 	world.time_warp = 1.0

@@ -1155,7 +1155,7 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 			if (settlement_cache::read(bundle, key, sites.size(), reserved)) {
 				cache_info["status"] = "bundled";
 				cache_info["path"] = bundle;
-			} else if (!acceptance && settlement_cache::read(path, key, sites.size(), reserved)) {
+			} else if (!acceptance && !bool(options.get("bundle_only", false)) && settlement_cache::read(path, key, sites.size(), reserved)) {
 				cache_info["status"] = "local";
 			}
 			cache_info["read_decode_us"] = Time::get_singleton()->get_ticks_usec() - read_start;

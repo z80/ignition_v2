@@ -1287,7 +1287,7 @@ Each cold village has a Christmas tree beside the well, with ornaments, twinklin
 
 #### Village development roadmap — V and S1–S8 complete, S8b active
 
-**Next: S9.1 — standalone Windows build verification.** Clustered settlements remain the playtest default. S8b replaces the retired S8a optimization plan. Prioritize safe loading, visible terrain fixes, landscape-adapted settlements and regional production. Keep startup and generation speed work in S8b; proceed directly to S9 release checks after planet-wide validation.
+**S9 rollout: keep clustered settlements as the default.** Preserve the S8 layout and existing saves. The terrain-first layout is a separate new-world candidate, not a silent replacement. See the S9 findings and open issues below.
 
 ##### Phase V — Village population
 
@@ -1808,9 +1808,24 @@ The checked I1–I10 entries record earlier builds and tests. The following stag
 
 ##### S9 — Release verification and rollout decision
 
-- [ ] **S9.1 — Standalone Windows build.** After S8b.12, run the release export without the editor or a development cache. Verify the bundled catalogue against the approved bake's counts and fingerprint. Test missing, stale and damaged catalogues: require-mode must fail clearly and recovery tools must leave saves untouched.
-- [ ] **S9.2 — Gameplay regression.** Check first arrival and restore across restarts, ordinary and fox populations in both climates, day/night and winter weather, approaches on foot and by air, resident gatherings, navigation, discoveries and landed craft. Verify that buildings, factories, farms, satellite landmarks, moving sails and blades, and pedestrian routes match the approved world.
-- [ ] **S9.3 — Release decision.** Review S8b.12 and the standalone checks, record unresolved defects and decide whether to retain clustered settlements as the release default. Preserve save isolation.
+- [x] **S9.1 — Standalone Windows build.** Windows x86-64 release 0.3.3, Godot 4.8, seed 21. All five exported catalogue files matched the source bakes byte for byte. The two full catalogues loaded from the package without an editor or development cache. Both contained 924 candidates.
+
+| Layout | Placed | Homes | Metrics fingerprint | Save key |
+|---|---:|---:|---:|---|
+| S8 default | 851 | 32,068 | 3205717785 | `cd71c9dccc53603bd41bb6b1c1438da9a26d88a6e860d2ddaa119ad33d3d3db2` |
+| Terrain-first | 857 | 32,573 | 742164172 | `ed4faad1f41cbb156a29a601d6e02334e167b82be098c08b84db15942689ac54` |
+
+**Recovery.** In a disposable installation, separately remove each full catalogue from the package index, change its key, and damage its payload. All six launches exited 1 with the catalogue error before flight setup. Both missing-file checks also failed safely with valid local caches present. Standalone startup requires the bundle; a local cache cannot hide a broken installation. Restore the matching package, not the save folder. The restored package matched the original, and normal `-- --check-startup` launches of S8, terrain-first and the 350-home trial exited 0. All isolated save JSON files remained byte-identical after each failure and recovery launch.
+
+- [x] **S9.2 — Gameplay regression.** The standalone game passed 33 tests (310,303 checks): 26 headless and seven graphical at 960 × 540, Forward+ on RTX 4070. The release runner resolves remapped scripts and rejects an empty run. [Standalone ground, flight and landmark views](docs/images/settlement_s9.jpg).
+
+**Coverage.** Checked the first visible frame, base and satellite arrival and restore, on-foot and low-flight discovery, navigation, crowd gatherings and landed-craft restoration. The S8 discovery sweep covered 1,761 district approaches. All 396,557 pedestrian paths in the 835 adaptive towns connected. Checked ordinary and fox residents in each hemisphere, seasonal clothing, day/night, winter and precipitation, industrial setbacks, farms, greenhouse climates and all eight landmark types, including moving mill sails and turbine collision bodies. The 150-, 220- and 350-home trials stayed separate. In this run the 350-home site took 5.38 s to enter and 1.56 s to restore with 94 residents. These are individual observations, not performance guarantees. The high-altitude nuclear approach was cloud-obscured; the closer view showed the plant.
+
+**Separate-process saves.** In addition to the 33 tests, four headless launches wrote and restored isolated saves. S8 site 416514628 retained 85 residents (cast hash 1900582144); terrain-first site 3090523990 retained 93 (2970399418). Both restored the player position, town, resident IDs and selected destination. The mismatched-key test rejected the wrong layout. To repeat, use a disposable export copy with an isolated app-data directory and set `application/run/main_scene` to `res://tests/run_tests.tscn` in the copy's override only. Run `-- test_arrival_new_game_and_town_restore` twice per `IGN_S9_WORLD` (`s8`, `terrain-first`), setting `IGN_S9_RESTART` first to `write`, then `read`. Compare the two cast hashes for each world. Remove the override before testing normal startup.
+
+- [x] **S9.3 — Release decision.** Retain clustered settlements as the release default, with **S8 unchanged for save continuity**. Keep `-- --terrain-first` opt-in as the preferred candidate for a future new-world rollout, and `-- --legacy-settlements` for original saves. Do not silently change layout keys, migrate saves or promote the town trials. Terrain-first retained every previously placed site in the three-seed audit and passed the support check at the problematic S8 site.
+
+**Open issues, not waived.** Resolve or explicitly accept the S8 foundation failure at site 3381006907 before unconditional release sign-off. Track the 29 terrain-first crop-area shortfalls out of 969 measured requests and the 68 retained S8 layouts across the three seeds. The packaged checks cover seed 21 and selected playable locations, not every terrain contact or a new frame-time benchmark. Recheck affected bakes, save access and gameplay before changing the default.
 
 #### Terrain cost per chunk
 

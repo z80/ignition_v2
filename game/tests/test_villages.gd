@@ -461,6 +461,7 @@ func test_settlement_cache() -> void:
 	check(not works.is_empty(), "industrial data included")
 	check(terrain.plan_settlements(200.0, 100, require) == plans, "exact road, plot and facility round trip")
 	check_equal(terrain.settlement_cache_info().status, "local", "native cache hit")
+	check(terrain.plan_settlements(200.0, 100, {"cache": "require", "bundle_only": true}).is_empty(), "local cache cannot replace the release bundle")
 	check(terrain.plan_settlements(200.0, 2, require).is_empty(), "partial batch cannot reuse whole-world reservations")
 	check(terrain.plan_settlements(200.0, 100, {"cache": "require", "linear": true}).is_empty(), "layout settings affect key")
 	check(terrain.plan_settlements(199.0, 100, require).is_empty(), "planet size affects key")
@@ -1347,8 +1348,9 @@ func test_landmark_rollout() -> void:
 				approach_sheet = Image.create(size.x * 2, size.y * 2, false, shot.get_format())
 			approach_sheet.blit_rect(view, Rect2i(Vector2i.ZERO, size), Vector2i(panel % 2, panel >> 1)*size)
 		camera.free()
-	check_equal(approach_sheet.save_jpg(ProjectSettings.globalize_path("res://../docs/images/settlement_s8b_approaches.jpg"), 0.96), OK, "approaches")
-	check_equal(sheet.save_jpg(ProjectSettings.globalize_path("res://../docs/images/settlement_s8b_i18.jpg"), 0.96), OK, "flight inspection")
+	var output := "user://test/" if OS.has_feature("template") else "res://../docs/images/"
+	check_equal(approach_sheet.save_jpg(ProjectSettings.globalize_path(output + "settlement_s8b_approaches.jpg"), 0.96), OK, "approaches")
+	check_equal(sheet.save_jpg(ProjectSettings.globalize_path(output + "settlement_s8b_i18.jpg"), 0.96), OK, "flight inspection")
 
 
 ## S8b.11: only this site's housing changes. The four worlds have distinct
@@ -1530,8 +1532,73 @@ func test_acceptance_hemispheres() -> void:
 			sheet.blit_rect(shot, Rect2i(Vector2i.ZERO, size), Vector2i(col, row) * size)
 		camera.free()
 	if capture:
-		var path := "res://../docs/images/settlement_s8b12.jpg"
+		var path := "user://test/settlement_s8b12.jpg" if OS.has_feature("template") else "res://../docs/images/settlement_s8b12.jpg"
 		check_equal(sheet.save_jpg(ProjectSettings.globalize_path(path), 0.96), OK, "acceptance views")
+
+
+## S9: verify the real packaged world, not a development or regenerated cache.
+func test_release_catalogues() -> void:
+	var home: IgnBodyDef = world.system.bodies.filter(func(x: IgnBodyDef) -> bool: return x.id == &"home")[0]
+	for adaptive in [false, true]:
+		var terrain := home.terrain.duplicate() as IgnTerrainDef
+		var opts := {"cache": "require", "terrain_first": adaptive, "summary": true, "metrics": true}
+		var plans := terrain.plan_settlements(home.radius_km, 100000, opts)
+		var info := terrain.settlement_cache_info()
+		check_equal(info.status, "bundled", "no local cache fallback")
+		var placed := 0
+		var homes := 0
+		for p: Dictionary in plans:
+			if p.placed:
+				placed += 1
+				homes += p.homes
+		check_equal(plans.size(), 924, "seed 21 candidates")
+		check_equal(placed, 857 if adaptive else 851, "placed towns")
+		check_equal(homes, 32573 if adaptive else 32068, "placed homes")
+		check_equal(hash(plans), 742164172 if adaptive else 3205717785, "approved metrics fingerprint")
+		print("S9 catalogue ", info.status, " ", placed, " towns, ", homes, " houses, fingerprint ", hash(plans))
+
+
+## Launch twice with IGN_S9_RESTART=write then read. Only test-profile saves.
+func _release_restart() -> void:
+	var mode := OS.get_environment("IGN_S9_RESTART")
+	if mode not in ["write", "read"]:
+		check(false, "unknown restart phase")
+		return
+	var adaptive := OS.get_environment("IGN_S9_WORLD") == "terrain-first"
+	var number := _start_clustered(adaptive)
+	if number < 0:
+		return
+	var entry: Dictionary = villages.entries[number]
+	var outer: Dictionary = entry.clusters.back()
+	var slot := "s9_restart"
+	var key := StringName("village_home_%d" % entry.seed)
+	scene._enable_arrivals()
+	if mode == "write":
+		player.leave()
+		scene._walk_at({"body": "home", "latitude": outer.latitude, "longitude": outer.longitude, "heading": 0.0})
+		scene._wait_for_sun(Vector2(30, 65))
+		await _check_arrival("relocate")
+		scene._discover_village(number)
+		scene._select_destination(scene._navigation.places[key])
+	else:
+		if Saves.read_file(slot).is_empty():
+			check(false, "missing prior process save")
+			return
+		scene.load_game(slot)
+		await _check_arrival("restore")
+	await _wait(func() -> bool: return people._village_number == number and people.population_ready(), 3000)
+	check(people._village_number == number and people.population_ready(), "loaded residents")
+	check(scene._navigation.places.has(key) and scene._foot_destination == scene._navigation.places[key], "persisted navigation")
+	check(world.get_place(player.global_position).distance_to(Vector2(outer.latitude, outer.longitude)) < 0.001, "persisted position")
+	if mode == "write":
+		check_equal(scene._saves.save(slot, null), OK, "save for next process")
+	var stored: Dictionary = Saves.read_file(slot).sections.flight.data
+	check_equal(stored.settlement_key, scene._saves.settlement_key, "save belongs to this world")
+	check_equal(stored.residents.seed, entry.seed, "resident town seed")
+	check_equal(people.people.size(), stored.residents.positions.size(), "same population")
+	for person in people.people:
+		check(stored.residents.positions.has(person.resident_id), "persistent identity")
+	print("S9 restart ", mode, " ", entry.seed, " residents ", people.people.size(), " cast ", hash(_local_cast()))
 
 
 func test_terrain_first_routes() -> void:
@@ -2292,6 +2359,9 @@ func _check_arrival(reason: String) -> void:
 
 
 func test_arrival_new_game_and_town_restore() -> void:
+	if OS.has_environment("IGN_S9_RESTART"):
+		await _release_restart()
+		return
 	await _arrival_cycle(false)
 
 
@@ -2733,7 +2803,15 @@ func test_rollout_discovery_and_restore() -> void:
 
 
 func test_rollout_air_and_landing() -> void:
-	var number := _start_clustered()
+	await _rollout_air_and_landing(false)
+
+
+func test_terrain_first_air_and_landing() -> void:
+	await _rollout_air_and_landing(true)
+
+
+func _rollout_air_and_landing(terrain_first: bool) -> void:
+	var number := _start_clustered(terrain_first)
 	if number < 0:
 		return
 	var entry: Dictionary = villages.entries[number]

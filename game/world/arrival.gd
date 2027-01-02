@@ -125,7 +125,7 @@ func _process(_delta: float) -> void:
 		timings.resident_work_ms += (Time.get_ticks_usec() - residents_start) * 0.001
 	if flags != (GROUND | CONTACT):
 		_ready_frame = false
-		_label.text = "Preparing local terrain" if (flags & GROUND) == 0 else "Checking ground contact"
+		_label.text = "Liquifying rocket fuel" if (flags & GROUND) == 0 else "Checking ground contact"
 		return
 	# Leave a complete render frame under the opaque cover before exposing actors.
 	if not _ready_frame:

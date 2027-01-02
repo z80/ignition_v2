@@ -9,13 +9,14 @@ func _ready() -> void:
 	# Nothing here may touch the files of the player.
 	Saves.folder = "user://test/saves"
 	Settings.path = "user://test/settings.cfg"
-	DirAccess.make_dir_recursive_absolute("user://test")
+	DirAccess.make_dir_recursive_absolute(Saves.folder)
 	Settings.load_file()
 	Graphics.apply()
 	var failed := 0
 	var passed := 0
 	var checks := 0
-	for file in DirAccess.get_files_at("res://tests"):
+	# ResourceLoader resolves .remap records in the standalone release.
+	for file in ResourceLoader.list_directory("res://tests"):
 		if not (file.begins_with("test_") and file.ends_with(".gd")) or file == "test_case.gd":
 			continue
 		var script: GDScript = load("res://tests/" + file)
