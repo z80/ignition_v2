@@ -1502,6 +1502,74 @@ TEST_CASE("settlement allocation respects category bounds and unavailable land")
 	CHECK(blocked.cells.empty());
 }
 
+TEST_CASE("farm supply requires a reachable climate-compatible heat and power source") {
+	using Pad = SettlementLayout::Pad;
+	using Plan = SettlementAllocation;
+	SettlementLayout site;
+	site.width = 33;
+	site.demand.cultivation = SettlementDemand::Insulated;
+	site.demand.productive_m2 = 15000;
+	site.demand.parcel_climate = FarmClimate::Snowy;
+	site.cells = { { 0, Plan::Power, -1 }, { 1, Plan::Farm, -1 }, { 2, Plan::Farm, -1 } };
+	site.pads = { { 0, 1, 1, Pad::Nuclear, 80, 12, 12 }, { 2, 1, 1, Pad::Polar, 80, 14, 13 } };
+	for (int id : { 0, 2 }) {
+		SettlementRoad r;
+		r.from = 1;
+		r.to = id;
+		r.length = 18.2;
+		r.samples = { { { 1, 0, 0 }, 80 }, { Vec3(1, 0.0001 * (id-1), 0).normalized(), 80 } };
+		site.service.push_back(r);
+	}
+	REQUIRE(site.verify_supply());
+	CHECK(site.supply.routes.size() == 2);
+	CHECK(site.supply.halls == 1);
+	CHECK(site.supply.longest == doctest::Approx(36.4));
+	CHECK(site.supply.heat_kw == 48);
+	CHECK(site.supply.power_kw == 27);
+	auto broken = site;
+	broken.service.pop_back();
+	CHECK_FALSE(broken.verify_supply());
+	CHECK(broken.supply.source == -1);
+	broken = site;
+	broken.service[1].samples[0].elevation += 1;
+	CHECK_FALSE(broken.verify_supply());
+	broken = site;
+	broken.service[1].length = 4001;
+	CHECK_FALSE(broken.verify_supply());
+	broken = site;
+	broken.cells.push_back({ 33, Plan::Housing, -1 });
+	CHECK_FALSE(broken.verify_supply());
+	broken = site;
+	broken.pads[0].kind = Pad::WindHeat;
+	CHECK_FALSE(broken.verify_supply());
+	broken.demand.parcel_climate = FarmClimate::Cold;
+	CHECK(broken.verify_supply());
+	CHECK(broken.supply.power_kw > site.supply.power_kw);
+	broken.pads[0].kind = Pad::SolarHeat;
+	CHECK_FALSE(broken.verify_supply());
+	broken.demand.parcel_climate = FarmClimate::Warm;
+	CHECK(broken.verify_supply());
+	broken = site;
+	for (int i = 3; i < 270; ++i) {
+		broken.pads.push_back({ i, 1, 1, Pad::Polar, 80, 14, 13 });
+		broken.cells.push_back({ i, Plan::Farm, -1 });
+		auto spur = site.service.back();
+		spur.to = i;
+		broken.service.push_back(spur);
+	}
+	CHECK_FALSE(broken.verify_supply());
+	Terrain t;
+	SettlementCapacity map;
+	map.patches.resize(33 * 33);
+	site.pads.erase(site.pads.begin());
+	site.planted_m2 = SettlementLayout::bed_area;
+	t.supply_farms(site, map);
+	CHECK(site.planted_m2 == 0);
+	CHECK(site.pads.empty());
+	CHECK(site.supply.source < 0);
+	CHECK(site.demand.cultivation == SettlementDemand::Insulated);
+}
+
 TEST_CASE("farm balances count only occupied growing beds and never service or support land") {
 	using Pad = SettlementLayout::Pad;
 	using Plan = SettlementAllocation;

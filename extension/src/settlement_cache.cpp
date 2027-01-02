@@ -223,7 +223,11 @@ struct Archive {
 			// If a gate extension fails, another lane may still reach its cell.
 			const bool gate = use[a] < SettlementAllocation::Farm;
 			const auto *start = gate ? ends[b] : ends[a];
-			if (!start || (!gate && (root[a] < 0 || use[a] != use[b])) ||
+			const bool farm_hub = use[a] == SettlementAllocation::Farm && use[b] == SettlementAllocation::Power &&
+					std::any_of(v.pads.begin(), v.pads.end(), [&](const auto &p) {
+						return p.cell == b && p.kind >= SettlementLayout::Pad::Nuclear;
+					});
+			if (!start || (!gate && (root[a] < 0 || (use[a] != use[b] && !farm_hub))) ||
 					(start->direction - r.samples.front().direction).length() > 1e-10 ||
 					std::abs(start->elevation - r.samples.front().elevation) > 1e-6) {
 				std::fprintf(stderr, "Unmatched service junction %d to %d (gate %d)\n", a, b, int(gate));
@@ -256,7 +260,7 @@ struct Archive {
 			list(v.pads, 1681);
 			service_profiles(v.service);
 			fields(v.unused_pads, v.planted_m2, v.initial_m2, v.farm_passes);
-			valid = valid && v.initial_m2 >= 0 && v.planted_m2 >= v.initial_m2 && v.farm_passes >= 0 &&
+			valid = valid && v.initial_m2 >= 0 && v.planted_m2 >= 0 && v.farm_passes >= 0 &&
 					v.farm_passes <= SettlementLayout::farm_trials && v.planted_m2 <= v.demand.productive_m2 * 1.2;
 			valid = valid && (v.width == 33 || v.width == 41) && !v.centres.empty() && !v.cells.empty() &&
 					std::abs(v.origin.length_squared() - 1) < 1e-8;
@@ -294,7 +298,8 @@ struct Archive {
 				valid = valid && r.from >= 0 && r.to >= 0 && r.from < v.width * v.width && r.to < v.width * v.width;
 			}
 			valid = valid && !v.links.empty() && rows == int(v.clusters.size()) && homes == v.homes && homes > 0 &&
-					category < SettlementWeights::Count && v.facilities.empty() && compound_valid(v);
+					category < SettlementWeights::Count && v.facilities.empty() && compound_valid(v) && v.verify_supply() &&
+					(!v.demand.lighting_required() || std::abs(v.planted_m2 - v.supply.halls * SettlementLayout::bed_area) < 0.001);
 			return;
 		}
 		const int count = static_cast<int>(v.clusters.size());
@@ -344,7 +349,7 @@ PackedByteArray key(const Terrain &terrain, const SettlementSearch &options, con
 	const auto &o = options;
 	const auto &p = o.plots;
 	if (terrain_first) {
-		put(uint32_t(0x53364502)); // S8b.6e: measured agricultural area and connected extensions.
+		put(uint32_t(0x53493801)); // S8b.I8: local supplier pads and verified connections.
 	}
 	put(revision, terrain.radius, terrain.snow_height, o.linear, o.industry_attempts, o.centre_retries, o.satellite_attempts, o.orientations,
 			o.allow_downgrade, o.gap, o.max_rms, o.route_attempts, o.mountain_roads, o.road_earthwork,
@@ -500,6 +505,7 @@ bool build_comparison(const Terrain &terrain, const SettlementSearch &settings,
 			}
 		}
 		terrain.balance_farm(layout, map, std::move(plan), sites[i].seed, settings);
+		terrain.supply_farms(layout, map, settings);
 		occupied[i].clear();
 		for (const auto &cell : layout.cells) {
 			occupied[i].push_back(position(cell.index));

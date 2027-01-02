@@ -1319,6 +1319,31 @@ func test_greenhouse_climates() -> void:
 	for town: Dictionary in villages.entries:
 		if not town.has("platforms"):
 			continue
+		var booking: Dictionary = town.supply
+		if booking.halls > 0:
+			var feeds := []
+			var ends := {}
+			for index in town.utility_routes:
+				var path: PackedVector2Array = town.walking[index]
+				feeds.append(path)
+				ends[Vector2i((path[-1] * 100).round())] = true
+			check(not feeds.is_empty() and _connected_routes(feeds), "one continuous utility tree")
+			check(booking.power_kw <= booking.capacity_kw and booking.heat_kw <= booking.thermal_kw, "dedicated peak supply")
+			check(booking.longest_m > 0 and booking.longest_m <= 4000, "bounded road route")
+			if town.demand.nuclear_required:
+				check_equal(booking.kind, "nuclear", "snowy farm has nuclear supply")
+			var served := 0
+			var found := false
+			for pad: Dictionary in town.platforms:
+				if pad.cell == booking.source:
+					found = String(pad.kind) == booking.kind
+				elif totals.has(pad.kind):
+					served += 1
+				else:
+					continue
+				var end: Vector2 = pad.at + Vector2.DOWN.rotated(-pad.turn) * 13.8
+				check(ends.has(Vector2i((end * 100).round())), "utility reaches physical terminal")
+			check(found and served == booking.halls, "fitted supplier and all hall terminals")
 		for pad: Dictionary in town.platforms:
 			if not totals.has(pad.kind):
 				continue
@@ -1356,9 +1381,13 @@ func test_greenhouse_climates() -> void:
 			check(false, "covered farm streamed")
 			return
 		var site: Village = villages.near[number]
+		var station := Transform3D.IDENTITY
+		check_equal(site.connected_terminals, entry.supply.halls + 1, "visible branches reach all endpoints")
 		var farms: Array[Transform3D] = []
 		var middle := Vector3.ZERO
 		for asset: Dictionary in site.district_modules:
+			if asset.cell == entry.supply.source:
+				station = asset.place
 			if asset.kind == kind:
 				farms.append(asset.place)
 				middle += asset.place.origin
@@ -1372,6 +1401,10 @@ func test_greenhouse_climates() -> void:
 		for place in farms:
 			if place.origin.distance_to(middle) < focus.origin.distance_to(middle):
 				focus = place
+		site.connected_terminals -= 1
+		site.shine(1, 0.16)
+		check_equal(site._grow_lights[0].emission_energy_multiplier, 0.0, "broken feed turns lamps off")
+		site.connected_terminals += 1
 		site.shine(0, 1)
 		var day := site._grow_lights[0].emission_energy_multiplier
 		site.shine(1, 0.16)
@@ -1396,7 +1429,7 @@ func test_greenhouse_climates() -> void:
 		scene.add_child(camera)
 		camera.make_current()
 		var views := [
-			[middle + Vector3(70, 318, 148), middle],
+			[station * Vector3(19, 21, 30), station * Vector3(0, 5, 0)],
 			[focus * Vector3(12, 2, 25), focus * Vector3(0, 3.5, 8)],
 			[focus * Vector3(-16, 10, 25), focus * Vector3(0, 3, 2)]]
 		for row in views.size():
@@ -1421,14 +1454,14 @@ func test_greenhouse_climates() -> void:
 			sheet.blit_rect(shot, Rect2i(Vector2i.ZERO, size), Vector2i(column, row) * size)
 		camera.free()
 	if capture:
-		var path := "res://../docs/images/settlement_s8b6e.jpg"
+		var path := "res://../docs/images/settlement_s8bi8.jpg"
 		check_equal(sheet.save_jpg(ProjectSettings.globalize_path(path), 0.97), OK, "save greenhouse review")
 
 
 func test_district_kit() -> void:
 	var lot := Rect2(-16, -16, 32, 32)
 	var kinds := Village.Kit.TYPES
-	check_equal(kinds.size(), 9, "distinct assemblies")
+	check_equal(kinds.size(), 12, "distinct assemblies")
 	var parts := {}
 	for kind: StringName in kinds:
 		var kit: Village.Kit = Village.Kit.prototype(kind)

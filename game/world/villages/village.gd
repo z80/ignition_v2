@@ -29,6 +29,9 @@ static var _stone: StandardMaterial3D
 
 const Kit := preload("res://world/villages/district_kit.gd")
 var platforms: Array = []
+var supply := {}
+var connected_terminals := 0
+var _feed: Array[PackedVector2Array] = []
 var district_modules: Array[Dictionary] = []
 var footprint := PackedVector2Array()
 var district_obstacles: Array[Dictionary] = []
@@ -52,6 +55,9 @@ func setup(new_world: IgnWorldView, new_body: StringName, entry: Dictionary, new
 	if entry.has("footprint"):
 		footprint = entry.footprint
 		platforms = entry.platforms
+		supply = entry.supply
+		for index in entry.utility_routes:
+			_feed.append(entry.walking[index])
 	if entry.has("clusters"):
 		plan = entry.clusters[0].duplicate(true)
 		for i in range(1, entry.clusters.size()):
@@ -96,6 +102,8 @@ func _ready() -> void:
 	_build_retaining_walls()
 	if not footprint.is_empty():
 		_build_districts()
+		if not _feed.is_empty():
+			_build_feed()
 	_steps = [_build_things, _build_lights]
 	if is_cold and plan.square > 0.0:
 		_steps.append(_build_winter)
@@ -110,7 +118,8 @@ func _process(delta: float) -> void:
 ## `dark`: 0 by day, 1 at night.
 func shine(dark: float, light: float) -> void:
 	for diffuser in _grow_lights:
-		diffuser.emission_energy_multiplier = lerpf(0.16, 5.0, smoothstep(0.05, 0.8, dark)) * light
+		var powered: bool = supply.source >= 0 and connected_terminals == int(supply.halls) + 1
+		diffuser.emission_energy_multiplier = lerpf(0.16, 5.0, smoothstep(0.05, 0.8, dark)) * light if powered else 0.0
 	for lamp in _lamps:
 		lamp.visible = dark > 0.12
 		lamp.light_energy = 2.2 * smoothstep(0.1, 0.5, dark) * light
@@ -152,7 +161,107 @@ func _build_districts() -> void:
 			lamps.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-func _batch(mesh: ArrayMesh, places: Array, distance: float) -> MultiMeshInstance3D:
+## Use the shared road samples from the verified tree, including the two
+## halves of each gate. Separate the pipes vertically so elbows meet exactly.
+const PIPE_HEIGHT := 6.3
+const HOT := Color("c8602a")
+const RETURN := Color("40889a")
+const TRAY := Color("293b49")
+const SUPPORT := Color("879296")
+
+
+func _run(groups: Dictionary, a: Vector3, b: Vector3, width: float, color: Color) -> void:
+	var axis := b - a
+	if axis.length_squared() < 0.00001:
+		return
+	var up := Vector3.RIGHT if absf(axis.normalized().y) > 0.99 else Vector3.UP
+	var basis_ := Basis.looking_at(axis, up) * Basis.from_scale(Vector3(width, width, axis.length() + 0.06))
+	groups.get_or_add(color, []).append(Transform3D(basis_, (a + b) * 0.5))
+
+
+func _bundle(groups: Dictionary, a: Vector3, b: Vector3) -> void:
+	_run(groups, a, b, 0.28, HOT)
+	_run(groups, a + Vector3.UP * 0.39, b + Vector3.UP * 0.39, 0.25, RETURN)
+	_run(groups, a + Vector3.UP * 0.87, b + Vector3.UP * 0.87, 0.14, TRAY)
+
+
+func _build_feed() -> void:
+	var groups := {}
+	var joints := {}
+	var endpoints := {}
+	for route: PackedVector2Array in _feed:
+		var prior := Vector3.ZERO
+		for j in route.size():
+			var p := route[j]
+			if not joints.has(p):
+				joints[p] = Vector3(p.x, get_ground(p.x, p.y) + PIPE_HEIGHT, p.y)
+			var here: Vector3 = joints[p]
+			if j == route.size() - 1:
+				endpoints[Vector2i((p * 100).round())] = here
+			if j > 0:
+				_bundle(groups, prior, here)
+			prior = here
+		# Keep junctions free. Support the middle of the span from the verge.
+		var p := route[0].lerp(route[-1], 0.5)
+		if route.size() > 2:
+			p = route[route.size() / 2]
+		var side := (route[-1] - route[0]).normalized().orthogonal()
+		var foot := p + side * 3.45
+		var top: Vector3 = joints.get(p, (joints[route[0]] + joints[route[-1]]) * 0.5)
+		var seat := top - Vector3.UP * 0.23
+		var arm := Vector3(foot.x, seat.y, foot.y)
+		var base := Vector3(foot.x, get_ground(foot.x, foot.y) - 0.45, foot.y)
+		_run(groups, base, arm, 0.27, SUPPORT)
+		_run(groups, arm, seat, 0.26, SUPPORT)
+		_run(groups, arm - Vector3.UP * 1.4, arm.lerp(seat, 0.46), 0.13, SUPPORT)
+		_run(groups, seat, top + Vector3.UP * 0.94, 0.13, SUPPORT)
+		var height := arm.y - base.y
+		if height > 0:
+			_add_box(Vector3(0.27, height, 0.27), Transform3D(Basis.IDENTITY, (base + arm) / 2))
+			district_obstacles.append({"at": foot, "turn": 0.0, "half": Vector2(0.52, 0.52), "reach": 0.75})
+	for module: Dictionary in district_modules:
+		if module.kind not in [&"glass", &"polar"] and module.cell != supply.source:
+			continue
+		var access: Vector3 = module.access
+		var key := Vector2i((Vector2(access.x, access.z) * 100).round())
+		if not endpoints.has(key):
+			continue
+		var port: Vector3 = endpoints[key]
+		var facade := 10.96 if module.kind in [&"glass", &"polar"] else 8.76
+		var socket: Vector3 = module.place * Vector3(3.5, 3.15, facade)
+		var elbow: Vector3 = Vector3(socket.x, port.y, socket.z) + module.place.basis.z * 1.05
+		_bundle(groups, port, elbow)
+		for offset in [0.0, 0.39, 0.87]:
+			var color := HOT if offset == 0.0 else (RETURN if offset < 0.5 else TRAY)
+			var width := 0.14 if color == TRAY else 0.26
+			var upper: Vector3 = elbow + Vector3.UP * offset
+			var lower: Vector3 = socket + module.place.basis.z * (1.05 + offset)
+			var corner: Vector3 = Vector3(lower.x, upper.y, lower.z)
+			_run(groups, upper, corner, width, color)
+			_run(groups, corner, lower, width, color)
+			_run(groups, lower, socket + Vector3.UP * offset, width, color)
+		connected_terminals += 1
+	for color: Color in groups:
+		var shape: PrimitiveMesh
+		if color == HOT or color == RETURN:
+			var drum := CylinderMesh.new()
+			drum.radial_segments = 8
+			drum.rings = 0
+			drum.height = 1.0
+			shape = drum
+			for i in groups[color].size():
+				var transform_: Transform3D = groups[color][i]
+				transform_.basis = transform_.basis * Basis(Vector3.RIGHT, PI / 2)
+				groups[color][i] = transform_
+		else:
+			shape = BoxMesh.new()
+		var paint := StandardMaterial3D.new()
+		paint.albedo_color = color
+		shape.material = paint
+		_batch(shape, groups[color], 2100.0)
+
+
+func _batch(mesh: Mesh, places: Array, distance: float) -> MultiMeshInstance3D:
 	var batch := MultiMesh.new()
 	batch.transform_format = MultiMesh.TRANSFORM_3D
 	batch.mesh = mesh

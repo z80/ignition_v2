@@ -296,13 +296,22 @@ struct SettlementLayout {
 	// Terrain-first compounds: one road tree per gate. IDs refer to survey
 	// cells, not array positions. Support is in local right/front metres.
 	struct Pad {
-		enum Kind { Workshop, HighBay, Dispatch, Tanks, Gantry, Utility, Array, Glass, Polar, Count };
+		enum Kind { Workshop, HighBay, Dispatch, Tanks, Gantry, Utility, Array, Glass, Polar, Nuclear, WindHeat, SolarHeat, Count };
 		int cell, lane, gate, kind;
 		double height, half_width, half_depth;
 	};
 	std::vector<Pad> pads;
 	std::vector<SettlementRoad> service;
 	int unused_pads = 0;
+	// One dedicated agricultural supplier. Routes index links, then service.
+	struct Supply {
+		int source = -1, kind = -1, halls = 0;
+		int power_kw = 0, heat_kw = 0, available_kw = 0, thermal_kw = 0;
+		double longest = 0;
+		std::vector<int> routes;
+	};
+	Supply supply;
+	bool verify_supply();
 	// One level of 3 bays, 4 rows and 2 benches per row, in both kits.
 	static constexpr double bed_area = 3 * 4 * 2 * 1.29 * 8.5;
 	static constexpr int farm_trials = 16;
@@ -497,6 +506,7 @@ public:
 	SettlementResolution resolve_settlement(const TerrainStamp &site, const SettlementDemand &demand,
 			const SettlementSearch &settings = {}, const std::vector<SettlementLayout> &reserved = {},
 			const SettlementLayout *exclude = nullptr) const;
+	void supply_farms(SettlementLayout &layout, const SettlementCapacity &map, const SettlementSearch &settings = {}) const;
 	double cultivated_area(const SettlementLayout &layout) const;
 	bool add_farm_roads(SettlementLayout &layout, const SettlementCapacity &map, const SettlementAllocation &before,
 			const SettlementAllocation &after, const SettlementSearch &settings, int &failed) const;

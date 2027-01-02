@@ -6,7 +6,8 @@ const HALF_LOT := 16.0
 const CLEARANCE := 1.5
 const DETAIL_RANGE := 520.0
 # Selection belongs to the baked compound planner. These are asset keys only.
-const TYPES := [&"workshop", &"high_bay", &"dispatch", &"process", &"gantry", &"exchange", &"array", &"glass", &"polar"]
+const TYPES := [&"workshop", &"high_bay", &"dispatch", &"process", &"gantry", &"exchange", &"array", &"glass", &"polar",
+	&"nuclear", &"wind_heat", &"solar_heat"]
 const STEEL := Color("465967")
 const SEAM := Color("273742")
 const LIGHT := Color("c0c8c5")
@@ -60,6 +61,7 @@ func _build(kind: StringName) -> void:
 				_glasshouse()
 			else:
 				_polar_hall()
+		&"nuclear", &"wind_heat", &"solar_heat": _station(kind)
 		&"array": _array_rows()
 		&"gantry": _lifting_yard()
 		&"process": _tank_battery()
@@ -458,6 +460,56 @@ func _lifting_yard() -> void:
 				_piece(Vector3(x, y, z), Vector3(7.2, 2.64, 2.8), [BLUE, TILE, TEAL][(row + col + layer) % 3])
 				for rib in 10:
 					_line(Vector3(x - 3.25 + rib * 0.72, y, z + 1.42), Vector3(0.1, 2.54, 0.09), STEEL)
+
+
+## Compact utility stations, front towards the booked access lane. All fit
+## the smallest existing power bench, including the agricultural fallback.
+func _station(kind: StringName) -> void:
+	var nuclear := kind == &"nuclear"
+	var accent := GOLD if nuclear else TEAL
+	_part(&"exchange", Vector3(0, 0, 9))
+	_block(0, 4.8, 18, 8, 6.4, LIGHT)
+	_roof(0, 4.8, 18.2, 8.3, 6.4, 0.38, STEEL)
+	_piece(Vector3(0, 5.6, 8.91), Vector3(18, 0.48, 0.3), accent)
+	for k in 4:
+		_line(Vector3(3.4 + k * 1.42, 3.35, 8.87), Vector3(1.28, 1.82, 0.18), GLASS)
+	for x in [-6.0, 6.0]:
+		_vent(x, 6.78, 4.8)
+	_door(-4, 8.8, true, accent)
+	_door(0, 8.8, false, TEAL)
+	_pipe(10.1, -6, 8, 3.9)
+	_part(&"accumulator", Vector3(-9, 0, -1))
+	for x in [-8.0, -4.0]:
+		_piece(Vector3(x, 3.5, -5), Vector3(3.6, 11, 3.6), SILVER, &"drum")
+		_piece(Vector3(x, 8.1, -5), Vector3(3.72, 0.68, 3.72), accent, &"drum")
+		_piece(Vector3(x, 9.15, -5), Vector3(3.74, 0.28, 3.74), STEEL, &"drum")
+		obstacles.append(Rect2(x - 1.8, -6.8, 3.6, 3.6))
+	_part(kind, Vector3(4, 0, 0))
+	if nuclear:
+		# Game landmark: cylindrical powerhouse with a white segmented crown.
+		_piece(Vector3(4, 5, -5), Vector3(10, 14, 10), LIGHT, &"drum")
+		obstacles.append(Rect2(-1, -10, 10, 10))
+		for k in 5:
+			var width := 10.0 - 0.31 * k * k
+			_piece(Vector3(4, 12.3 + 0.62 * k, -5), Vector3(width, 0.65, width), SILVER, &"drum")
+		for y in [2.7, 10.9]:
+			_piece(Vector3(4, y, -5), Vector3(10.18, 0.8, 10.18), GOLD, &"drum")
+		_piece(Vector3(4, 11.65, -5), Vector3(10.22, 0.32, 10.22), STEEL, &"drum")
+	elif kind == &"wind_heat":
+		_piece(Vector3(1, 12, -6), Vector3(1.35, 27, 1.35), LIGHT, &"drum")
+		obstacles.append(Rect2(0.25, -6.75, 1.5, 1.5))
+		_piece(Vector3(1, 25, -5.3), Vector3(2, 2, 4), STEEL)
+		for k in 3:
+			var turn := Basis(Vector3.BACK, TAU * k / 3)
+			var hub := Vector3(1, 25, -3.1)
+			_piece(hub + turn.y * 5.2, Vector3(0.76, 10.4, 0.36), LIGHT, &"box", turn)
+			_piece(hub + turn.y * 9.6, Vector3(0.8, 0.82, 0.4), TILE, &"box", turn)
+	else:
+		for z in [-8.0, -4.0]:
+			_block(4, z, 8.8, 2, 1.4, STEEL)
+			_piece(Vector3(4, 2, z), Vector3(10, 0.24, 3.8), Color("213d64"), &"box", Basis(Vector3.RIGHT, 0.32))
+			for j in 5:
+				_line(Vector3(j * 2, 2.14, z), Vector3(0.06, 0.06, 3.8), SILVER, Basis(Vector3.RIGHT, 0.32))
 
 
 func _array_rows() -> void:
