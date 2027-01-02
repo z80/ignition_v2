@@ -12,7 +12,7 @@ using namespace godot;
 using namespace ign;
 namespace {
 // Bump for changes to layout algorithms, terrain evaluation, asset footprints or format.
-constexpr uint32_t revision = 4;
+constexpr uint32_t revision = 5;
 constexpr uint32_t magic = 0x534e4749; // IGNS
 constexpr uint32_t max_bytes = 256u << 20;
 constexpr uint32_t header = 4 + 4 + 32 + 4 + 32;
@@ -135,7 +135,28 @@ struct Archive {
 		fields(s.direction, s.size, s.height, s.raise, s.turn, s.roughness, s.seed, s.variant, s.protected_site, f.elevation, f.access);
 		valid = valid && s.variant >= 0 && s.variant <= Works::Wind && s.size == Works::size_of(s.variant);
 	}
+	template<class T> void choice(T &value, T last) {
+		int id = static_cast<int>(value);
+		field(id);
+		if (id < 0 || id > static_cast<int>(last)) {
+			valid = false;
+			return;
+		}
+		value = static_cast<T>(id);
+	}
+	void field(SettlementDemand &d) {
+		choice(d.primary, SettlementDemand::Mixed);
+		choice(d.cultivation, SettlementDemand::Insulated);
+		choice(d.production, SettlementDemand::Robotics);
+		choice(d.climate, FarmClimate::Snowy);
+		choice(d.parcel_climate, FarmClimate::Snowy);
+		fields(d.solar, d.wind, d.nuclear, d.parcel_centre, d.parcel_width, d.parcel_length,
+				d.productive_m2, d.factory_m2, d.energy_m2, d.electricity_kw, d.heat_kw);
+		valid = valid && d.productive_m2 >= 0 && d.factory_m2 >= 0 && d.energy_m2 >= 0 && d.electricity_kw >= 0 && d.heat_kw >= 0 &&
+				(d.productive_m2 == 0 || (std::abs(d.parcel_centre.length_squared() - 1.0) < 1e-8 && d.parcel_width > 0 && d.parcel_length > 0));
+	}
 	void field(SettlementLayout &v) {
+		field(v.demand);
 		int category = v.category;
 		fields(category, v.homes, v.moved_satellites, v.centre_shift, v.span);
 		if (!valid || category < 0 || category > SettlementWeights::Count) {
@@ -195,7 +216,7 @@ PackedByteArray key(const Terrain &terrain, const SettlementSearch &options, con
 	};
 	const auto &o = options;
 	const auto &p = o.plots;
-	put(revision, terrain.radius, o.linear, o.industry_attempts, o.centre_retries, o.satellite_attempts, o.orientations,
+	put(revision, terrain.radius, terrain.snow_height, o.linear, o.industry_attempts, o.centre_retries, o.satellite_attempts, o.orientations,
 			o.allow_downgrade, o.gap, o.max_rms, o.route_attempts, o.mountain_roads, o.road_earthwork,
 			p.support_margin, p.max_burial, p.max_cut, p.max_fill, p.max_path_grade, p.water_level, p.dry_margin);
 	put(uint32_t(terrain.layers.size()));

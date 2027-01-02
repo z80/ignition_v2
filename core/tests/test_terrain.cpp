@@ -1191,6 +1191,117 @@ TEST_CASE("settlement roads reroute around protected land and never commit a dis
 	CHECK_FALSE(t.connect_cluster(empty, broken, site, settings));
 }
 
+TEST_CASE("settlement climate uses both hemispheres, altitude and the coldest part of a parcel") {
+	for (double sign : { -1.0, 1.0 }) {
+		CHECK(farm_climate(sign * 0.41999, 0, 1000) == FarmClimate::Warm);
+		CHECK(farm_climate(sign * 0.42, 0, 1000) == FarmClimate::Temperate);
+		CHECK(farm_climate(sign * 0.70, 0, 1000) == FarmClimate::Cold);
+		CHECK(farm_climate(sign * 0.80, 0, 1000) == FarmClimate::Snowy);
+	}
+	CHECK(farm_climate(0, 420, 1000) == FarmClimate::Temperate);
+	CHECK(farm_climate(0, 700, 1000) == FarmClimate::Cold);
+	CHECK(farm_climate(0, 899.9, 1000) == FarmClimate::Cold);
+	CHECK(farm_climate(0, 900, 1000) == FarmClimate::Snowy);
+	Terrain t;
+	t.snow_height = 1000;
+	TerrainLayer hill;
+	hill.shape = TerrainLayer::Shape::Level;
+	hill.height = 1200;
+	hill.mask.axis = { 0, 1, 0 };
+	hill.mask.outside = 0;
+	hill.mask.inner_cos = 0.0005;
+	hill.mask.outer_cos = 0.0001;
+	t.layers.push_back(hill);
+	t.finish();
+	CHECK(t.parcel_climate({ 1, 0, 0 }, 0, 150, 10) == FarmClimate::Warm);
+	CHECK(t.parcel_climate({ 1, 0, 0 }, 0, 150, 300) == FarmClimate::Snowy);
+	CHECK(t.parcel_climate({ 1, 0, 0 }, pi / 2, 300, 10) == FarmClimate::Snowy);
+}
+
+TEST_CASE("settlement demand is independent of housing size and preserves the agricultural budget") {
+	using D = SettlementDemand;
+	Terrain low, high;
+	TerrainLayer plateau;
+	plateau.shape = TerrainLayer::Shape::Level;
+	plateau.height = 2200.0;
+	high.layers.push_back(plateau);
+	high.snow_height = 2300.0;
+	low.finish();
+	high.finish();
+	TerrainStamp site;
+	site.kind = TerrainStamp::Kind::Village;
+	site.direction = { 1, 0, 0 };
+	site.settlement = SettlementRequest{ SettlementWeights::Hamlet, 6, 1, 90, false, true };
+	int farms = 0, combined = 0, heavy = 0;
+	for (site.seed = 1; site.seed <= 128; ++site.seed) {
+		auto large = site;
+		large.settlement = SettlementRequest{ SettlementWeights::SmallTown, 120, 5, 800, false, true };
+		const auto a = low.plan_demands({ site }).front();
+		const auto b = high.plan_demands({ large }).front();
+		CHECK(a.primary == b.primary);
+		CHECK(a.production == b.production);
+		CHECK(a.productive_m2 == b.productive_m2);
+		CHECK_FALSE(b.solar);
+		if (a.production == D::Heavy) {
+			CHECK(a.factory_m2 >= 175000);
+			++heavy;
+		}
+		if (a.productive_m2) {
+			++farms;
+			combined += a.production != D::NoFactory;
+			CHECK(a.productive_m2 >= 15000);
+			CHECK(b.parcel_climate == FarmClimate::Snowy);
+			CHECK(b.cultivation == D::Insulated);
+			CHECK(b.nuclear_required());
+			CHECK(b.heat_kw > 0);
+			CHECK(b.lighting_required());
+			large.settlement->industry_selected = false;
+			const auto farm = low.plan_demands({ large }).front();
+			CHECK(farm.primary == D::Agricultural);
+			CHECK(farm.productive_m2 == a.productive_m2);
+		}
+	}
+	CHECK(farms > 0);
+	CHECK(combined > 0);
+	CHECK(heavy > 0);
+}
+
+TEST_CASE("settlement demand weights downstream manufacturing without depending on site order") {
+	using D = SettlementDemand;
+	Terrain t;
+	t.finish();
+	TerrainStamp site;
+	site.kind = TerrainStamp::Kind::Village;
+	site.direction = { 1, 0, 0 };
+	site.settlement = SettlementRequest{ SettlementWeights::Hamlet, 6, 1, 90, false, true };
+	std::vector<TerrainStamp> suppliers;
+	for (auto kind : { D::NoFactory, D::Metallurgy, D::Electronics }) {
+		for (site.seed = 1; site.seed < 500; ++site.seed) {
+			const auto d = t.plan_demands({ site }).front();
+			if (d.production == kind && (kind == D::NoFactory) == (d.productive_m2 > 0)) {
+				suppliers.push_back(site);
+				break;
+			}
+		}
+	}
+	REQUIRE(suppliers.size() == 3);
+	int index = 0;
+	for (auto product : { D::Food, D::Machinery, D::Robotics }) {
+		auto near_site = suppliers[index++];
+		auto far_site = near_site;
+		far_site.direction = { 0, 0, 1 };
+		int near_count = 0, far_count = 0;
+		for (site.seed = 500; site.seed < 700; ++site.seed) {
+			const auto local = t.plan_demands({ site, near_site });
+			const auto reversed = t.plan_demands({ near_site, site });
+			CHECK(local.front().production == reversed.back().production);
+			near_count += local.front().production == product;
+			far_count += t.plan_demands({ site, far_site }).front().production == product;
+		}
+		CHECK(near_count > far_count);
+	}
+}
+
 TEST_CASE("settlement retaining banks use both yards or request a different layout") {
 	Terrain t;
 	ResidentialCluster c;

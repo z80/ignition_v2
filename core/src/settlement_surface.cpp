@@ -306,7 +306,8 @@ bool Terrain::prepare_terraces(ResidentialCluster &c) const {
 					std::abs(field.at.y - wall.a.y) < field.half_y + wall.half_width + 1.0;
 		});
 		if (!retained && std::hypot(field.at.x, field.at.y) + r < c.plan.built && c.plan.distance_to_way(field.at) > r + 1 &&
-				c.plan.distance_to_house(field.at) > r + 1 && c.plan.inside_field(field.at, tone) < -r - 1) {
+				c.plan.distance_to_house(field.at) > r + 1 && c.plan.inside_field(field.at, tone) < -r - 1 &&
+				parcel_climate(c.direction(field.at, radius), c.turn + field.turn, 2 * field.half_x, 2 * field.half_y) < FarmClimate::Cold) {
 			c.plan.fields.push_back(field);
 		}
 	}

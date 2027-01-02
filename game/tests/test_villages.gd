@@ -268,6 +268,54 @@ func test_settlement_cluster_placement() -> void:
 		check(not site.placed and site.clusters.is_empty(), "infeasible fixed sites fail without moving")
 
 
+func test_settlement_economic_briefs() -> void:
+	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
+	var briefs := home.terrain.plan_settlements(home.radius_km, 100000, {"cache": "require", "summary": true})
+	check(not briefs.is_empty(), "bundled economic briefs")
+	var roles := {}
+	var products := {}
+	var crops := {}
+	var climates := {}
+	var small_heavy := 0
+	var homes := 0
+	var overlap := 0
+	var farms := 0
+	for site: Dictionary in briefs:
+		var d: Dictionary = site.demand
+		check(d.primary in ["residential", "agricultural", "mixed", "energy", "industrial"], "recognized role")
+		check((d.secondary.size() > 1) == (d.primary == "mixed"), "compatible subroles")
+		check(d.production in ["none", "food_processing", "general", "machinery", "heavy_machinery",
+			"metallurgy", "electronics", "robotics"], "civilian industry only")
+		check((d.factory_m2 > 0) == (d.production != "none"), "factory area")
+		check(site.industry_selected or (d.factory_m2 == 0 and d.energy_m2 == 0), "industrial selection preserved")
+		if d.climate in ["cold", "snowy"]:
+			check(not d.solar, "no cold solar request")
+		if not site.placed:
+			continue
+		homes += site.homes
+		roles[d.primary] = roles.get(d.primary, 0) + 1
+		if d.factory_m2:
+			products[d.production] = products.get(d.production, 0) + 1
+			small_heavy += int(site.homes <= 24 and d.factory_m2 >= 175000)
+		if d.productive_m2:
+			farms += 1
+			overlap += int(d.factory_m2 > 0)
+			crops[d.cultivation] = crops.get(d.cultivation, 0) + 1
+			climates[d.parcel_climate] = climates.get(d.parcel_climate, 0) + 1
+			check(d.productive_m2 == d.parcel_length_m * d.parcel_width_m, "productive area excludes services")
+			check(d.productive_m2 in [15000, 30000, 45000], "same demand tiers in all climates")
+			if d.parcel_climate in ["cold", "snowy"]:
+				check(d.cultivation in ["glasshouse", "insulated"] and d.lighting_required, "protected agriculture")
+				check(d.electricity_kw > 0 and d.heat_kw > 0, "record both service loads")
+			if d.parcel_climate == "snowy":
+				check(d.cultivation == "insulated" and d.nuclear_required, "polar heat and electricity")
+	check_equal(roles.size(), 5, "all economic roles represented")
+	check_equal(products.size(), 7, "all civilian production types represented")
+	check(farms > overlap and overlap > 0 and small_heavy > 0, "independent agriculture, housing and industry")
+	print("S8b demand: homes ", homes, " roles ", roles, " products ", products, " small heavy ", small_heavy,
+		" farms ", farms, " with factories ", overlap, " cultivation ", crops, " climate ", climates)
+
+
 func test_settlement_cache() -> void:
 	# Use a tiny isolated world and never modify a cache belonging to another run.
 	var terrain := IgnTerrainDef.new()

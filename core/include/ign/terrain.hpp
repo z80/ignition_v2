@@ -197,7 +197,30 @@ struct SettlementSearch {
 	PlotLimits plots;
 };
 
+// Persistent planning bands, independent of weather, dress and resident roster.
+enum class FarmClimate { Warm, Temperate, Cold, Snowy };
+FarmClimate farm_climate(double axis_y, double elevation, double snow_height);
+
+// Requested productive capacity, not evidence that land or grid supply was secured.
+struct SettlementDemand {
+	enum Role { Residential, Agricultural, Industrial, Energy, Mixed };
+	enum Crop { None, Outdoor, Glasshouse, Insulated };
+	enum Product { NoFactory, Food, General, Machinery, Heavy, Metallurgy, Electronics, Robotics };
+	Role primary = Residential;
+	Crop cultivation = None;
+	Product production = NoFactory;
+	FarmClimate climate = FarmClimate::Warm, parcel_climate = FarmClimate::Warm;
+	bool solar = false, wind = false, nuclear = false;
+	Vec3 parcel_centre; // Provisional agricultural footprint, not a land reservation.
+	double parcel_width = 0, parcel_length = 0;
+	int productive_m2 = 0, factory_m2 = 0, energy_m2 = 0;
+	int electricity_kw = 0, heat_kw = 0; // Trial peak planning loads, not an economy simulation.
+	bool nuclear_required() const { return productive_m2 > 0 && parcel_climate == FarmClimate::Snowy; }
+	bool lighting_required() const { return cultivation == Glasshouse || cultivation == Insulated; }
+};
+
 struct SettlementLayout {
+	SettlementDemand demand;
 	struct Facility {
 		TerrainStamp site;
 		SettlementRoad access;
@@ -236,6 +259,7 @@ class Terrain {
 public:
 	struct SettlementSurface;
 	double radius = 200000.0;
+	double snow_height = 100000.0;
 	BodyShape shape;
 	std::vector<TerrainLayer> layers;
 	std::vector<TerrainScatter> scatters;
@@ -265,6 +289,8 @@ public:
 	std::shared_ptr<const Terrain> with_dug(std::vector<TerrainStamp> craters) const;
 	// A separate immutable terrain for a batch of connected, fitted proposals.
 	std::shared_ptr<const Terrain> with_settlements(const std::vector<SettlementLayout> &layouts) const;
+	FarmClimate parcel_climate(Vec3 centre, double turn, double width, double length) const;
+	std::vector<SettlementDemand> plan_demands(const std::vector<TerrainStamp> &sites) const;
 	bool prepare_terraces(ResidentialCluster &cluster) const;
 	bool check_surface(const SettlementLayout &layout, const SettlementSearch &settings) const;
 	// How black the ground is here, 0 to 1.
@@ -354,7 +380,7 @@ public:
 			const SettlementSearch &settings, const std::vector<SettlementLayout> &reserved = {}) const;
 	// Plan against this finished terrain and all earlier reservations in the batch.
 	SettlementLayout plan_settlement(const TerrainStamp &site, const SettlementSearch &settings = {},
-			const std::vector<SettlementLayout> &reserved = {}) const;
+			const std::vector<SettlementLayout> &reserved = {}, const SettlementDemand *demand = nullptr) const;
 	void plan_industry(const TerrainStamp &site, SettlementLayout &layout, const SettlementSearch &settings,
 			const std::vector<SettlementLayout> &reserved) const;
 

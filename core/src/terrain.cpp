@@ -725,7 +725,7 @@ bool Terrain::fit_plots(ResidentialCluster &cluster, const PlotLimits &limits) c
 }
 
 SettlementLayout Terrain::plan_settlement(const TerrainStamp &site, const SettlementSearch &settings,
-		const std::vector<SettlementLayout> &reserved) const {
+		const std::vector<SettlementLayout> &reserved, const SettlementDemand *demand) const {
 	using Weights = SettlementWeights;
 	SettlementLayout result;
 	if (site.kind != Kind::Village || !site.settlement || site.settlement->category >= Weights::Count ||
@@ -738,6 +738,7 @@ SettlementLayout Terrain::plan_settlement(const TerrainStamp &site, const Settle
 			request.homes < bounds.min_homes || request.homes > bounds.max_homes) {
 		return result;
 	}
+	result.demand = demand ? *demand : plan_demands({ site }).front();
 	const TerrainScatter *rule = site.settlement_rule >= 0 && size_t(site.settlement_rule) < scatters.size() ? &scatters[site.settlement_rule] : nullptr;
 	const int centres = request.fixed ? 1 : 1 + std::clamp(settings.centre_retries, 0, 16);
 	const int satellites = std::clamp(settings.satellite_attempts, 1, 48);

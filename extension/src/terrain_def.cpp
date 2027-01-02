@@ -304,6 +304,7 @@ void IgnTerrainDef::set_list(Array &list, const Array &value) {
 ign::Terrain IgnTerrainDef::natural_layers(double radius) const {
 	ign::Terrain out;
 	out.radius = radius;
+	out.snow_height = snow_height;
 	if (shape_axes_m.is_finite() && shape_axes_m.x > 0 && shape_axes_m.y > 0 && shape_axes_m.z > 0) {
 		const double shortest = std::min({ shape_axes_m.x, shape_axes_m.y, shape_axes_m.z });
 		out.shape.axes = { shape_axes_m.x, shape_axes_m.y, shape_axes_m.z };
@@ -687,6 +688,51 @@ Dictionary IgnTerrainDef::plan_cluster(double radius_km, double latitude, double
 	return out;
 }
 
+static Dictionary demand_dictionary(const ign::SettlementDemand &d) {
+	using Demand = ign::SettlementDemand;
+	static constexpr const char *roles[] = { "residential", "agricultural", "industrial", "energy", "mixed" };
+	static constexpr const char *climates[] = { "warm", "temperate", "cold", "snowy" };
+	static constexpr const char *crops[] = { "none", "outdoor", "glasshouse", "insulated" };
+	static constexpr const char *products[] = { "none", "food_processing", "general", "machinery", "heavy_machinery",
+			"metallurgy", "electronics", "robotics" };
+	Dictionary out;
+	out["primary"] = roles[d.primary];
+	Array secondary;
+	if (d.primary == Demand::Mixed) {
+		if (d.productive_m2) {
+			secondary.push_back("agricultural");
+		}
+		if (d.factory_m2) {
+			secondary.push_back("industrial");
+		}
+		if (d.energy_m2) {
+			secondary.push_back("energy");
+		}
+	}
+	out["secondary"] = secondary;
+	out["climate"] = climates[int(d.climate)];
+	out["cultivation"] = crops[d.cultivation];
+	out["production"] = products[d.production];
+	out["productive_m2"] = d.productive_m2;
+	if (d.productive_m2) {
+		out["parcel_climate"] = climates[int(d.parcel_climate)];
+		out["parcel_latitude"] = std::asin(std::clamp(d.parcel_centre.y, -1.0, 1.0)) / degree;
+		out["parcel_longitude"] = std::atan2(-d.parcel_centre.z, d.parcel_centre.x) / degree;
+		out["parcel_width_m"] = d.parcel_width;
+		out["parcel_length_m"] = d.parcel_length;
+	}
+	out["factory_m2"] = d.factory_m2;
+	out["energy_m2"] = d.energy_m2;
+	out["electricity_kw"] = d.electricity_kw;
+	out["heat_kw"] = d.heat_kw;
+	out["lighting_required"] = d.lighting_required();
+	out["nuclear_required"] = d.nuclear_required();
+	out["solar"] = d.solar;
+	out["wind"] = d.wind;
+	out["nuclear"] = d.nuclear;
+	return out;
+}
+
 Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dictionary &options) {
 	Array out;
 	cache_info = Dictionary();
@@ -753,8 +799,9 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 		}
 	}
 	if (reserved.empty()) {
-		for (const auto &site : sites) {
-			reserved.push_back(terrain.plan_settlement(site, settings, reserved));
+		const auto demands = terrain.plan_demands(sites);
+		for (size_t i = 0; i < sites.size(); ++i) {
+			reserved.push_back(terrain.plan_settlement(sites[i], settings, reserved, &demands[i]));
 		}
 		for (size_t i = 0; i < sites.size(); ++i) {
 			terrain.plan_industry(sites[i], reserved[i], settings, reserved);
@@ -786,6 +833,7 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 		entry["requested_latitude"] = std::asin(site.direction.y) / degree;
 		entry["requested_longitude"] = std::atan2(-site.direction.z, site.direction.x) / degree;
 		entry["industry_selected"] = request.industry_selected;
+		entry["demand"] = demand_dictionary(layout.demand);
 		entry["placed"] = !layout.clusters.empty();
 		entry["category"] = layout.clusters.empty() ? "" : ign::SettlementWeights::names[layout.category];
 		entry["homes"] = layout.homes;

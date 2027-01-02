@@ -316,17 +316,19 @@ void Terrain::plan_industry(const TerrainStamp &site, SettlementLayout &layout, 
 		return;
 	}
 	Random random(hash3(5, 91, 17, site.seed));
+	// Keep the existing placement stream after the three demand draws.
+	for (int i = 0; i < 3; ++i) {
+		random.next();
+	}
+	const auto &d = layout.demand;
 	std::vector<int> wanted;
-	if (random.next() < 0.75) {
+	if (d.production != SettlementDemand::NoFactory) {
 		wanted.push_back(Works::Factory);
 	}
-	const double power = random.next();
-	if (power < 0.42 && std::abs(layout.clusters[0].centre.y) < 0.70) {
-		wanted.push_back(Works::Solar);
-	} else if (power < 0.70) {
-		wanted.push_back(Works::Nuclear);
+	if (d.solar || d.nuclear) {
+		wanted.push_back(d.solar ? Works::Solar : Works::Nuclear);
 	}
-	if (random.next() < 0.75) {
+	if (d.wind) {
 		wanted.push_back(Works::Wind);
 	}
 	auto &stats = layout.attempts;
@@ -399,7 +401,8 @@ void Terrain::plan_industry(const TerrainStamp &site, SettlementLayout &layout, 
 				continue;
 			}
 			const double base = layers_height(plant.direction, 0.0);
-			if (base < dry || !is_level(plant.direction, plant.size, kind == Works::Wind ? 0.35 : 0.085, dry)) {
+			if (base < dry || (kind == Works::Solar && parcel_climate(plant.direction, 0, 2 * plant.size, 2 * plant.size) >= FarmClimate::Cold) ||
+					!is_level(plant.direction, plant.size, kind == Works::Wind ? 0.35 : 0.085, dry)) {
 				++stats.industry_ground;
 				continue;
 			}
