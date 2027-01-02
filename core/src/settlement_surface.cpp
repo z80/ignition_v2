@@ -300,6 +300,38 @@ double Terrain::cultivated_area(const SettlementLayout &layout) const {
 	return std::round(area);
 }
 
+// A point or small tile only needs objects whose bounds meet its bucket.
+// Pad every insertion by the maximum query radius, so lookup needs one
+// bucket, no merging, and preserves the original evaluation order.
+struct Terrain::LocalIndex {
+	static constexpr double query_limit = 256.0;
+	static constexpr double pitch = 1024.0;
+	struct Bucket {
+		std::vector<size_t> stamps, terraces, zones;
+	};
+	std::unordered_map<uint64_t, Bucket> bins;
+	static int cell(double v) { return int(std::floor(v / pitch)); }
+	static uint64_t key(int x, int y, int z) {
+		constexpr uint64_t mask = (1u << 21) - 1;
+		return ((x & mask) << 42) | ((y & mask) << 21) | (z & mask);
+	}
+	void insert(Vec3 point, double extent, size_t index, std::vector<size_t> Bucket::*list) {
+		const double r = extent + query_limit + 0.01;
+		for (int x = cell(point.x-r); x <= cell(point.x+r); ++x) {
+			for (int y = cell(point.y-r); y <= cell(point.y+r); ++y) {
+				for (int z = cell(point.z-r); z <= cell(point.z+r); ++z) {
+					(bins[key(x,y,z)].*list).push_back(index);
+				}
+			}
+		}
+	}
+	const Bucket &at(Vec3 point) const {
+		static const Bucket empty;
+		const auto found = bins.find(key(cell(point.x), cell(point.y), cell(point.z)));
+		return found == bins.end() ? empty : found->second;
+	}
+};
+
 struct Terrain::SettlementSurface {
 	struct Terrace {
 		ResidentialCluster frame;
@@ -505,6 +537,41 @@ std::shared_ptr<const Terrain> Terrain::with_settlements(const std::vector<Settl
 		}
 	}
 	terrain->settlements = surface;
+	terrain->local_index.reset();
+	// Do not build a planet index for every single-site proposal. Keep the
+	// linear path for exceptional extents rather than expanding giant bins.
+	if (layouts.size() > 8) {
+		auto index = std::make_shared<LocalIndex>();
+		using Bin = LocalIndex::Bucket;
+		bool bounded = true;
+		for (size_t i = 0; i < terrain->prepared.size(); ++i) {
+			const auto &p = terrain->prepared[i];
+			if (p.village) {
+				continue;
+			}
+			const double extent = std::max(p.reach, 1.2 * p.stamp.size);
+			if (extent > 8192) {
+				bounded = false;
+				break;
+			}
+			index->insert(p.stamp.direction * radius, extent, i, &Bin::stamps);
+		}
+		for (size_t i = 0; bounded && i < surface->terraces.size(); ++i) {
+			const auto &p = surface->terraces[i];
+			index->insert(p.frame.centre * radius, p.reach, i, &Bin::terraces);
+		}
+		for (size_t i = 0; bounded && i < surface->zones.size(); ++i) {
+			const auto &zone = surface->zones[i];
+			if (zone.reach > 8192) {
+				bounded = false;
+				break;
+			}
+			index->insert(zone.centre * radius, zone.reach, i, &Bin::zones);
+		}
+		if (bounded) {
+			terrain->local_index = std::move(index);
+		}
+	}
 	for (const auto &c : surface->clusters) {
 		const double rise = c.plane.grade() * (c.plan.built + c.blend_width);
 		terrain->high_before = std::max(terrain->high_before, c.plane.elevation + rise);
@@ -524,14 +591,23 @@ std::shared_ptr<const Terrain> Terrain::with_settlements(const std::vector<Settl
 	return terrain;
 }
 
+const std::vector<size_t> *Terrain::local_stamps(Vec3 position, double reach) const {
+	return local_index && reach <= LocalIndex::query_limit ? &local_index->at(position).stamps : nullptr;
+}
+
 void Terrain::collect_settlements(Region &region, Vec3 position, double reach) const {
-	for (size_t i = 0; i < settlements->terraces.size(); ++i) {
+	const auto *local = local_index && reach <= LocalIndex::query_limit ? &local_index->at(position) : nullptr;
+	const size_t terraces = local ? local->terraces.size() : settlements->terraces.size();
+	for (size_t k = 0; k < terraces; ++k) {
+		const size_t i = local ? local->terraces[k] : k;
 		const auto &p = settlements->terraces[i];
 		if ((p.frame.centre * radius - position).length_squared() <= (reach + p.reach) * (reach + p.reach)) {
 			region.landmarks.push_back(i);
 		}
 	}
-	for (const auto &zone : settlements->zones) {
+	const size_t zones = local ? local->zones.size() : settlements->zones.size();
+	for (size_t k = 0; k < zones; ++k) {
+		const auto &zone = settlements->zones[local ? local->zones[k] : k];
 		if ((zone.centre * radius - position).length_squared() > (zone.reach + reach) * (zone.reach + reach)) {
 			continue;
 		}

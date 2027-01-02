@@ -1074,10 +1074,16 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 		}
 	}
 	if (reserved.empty() && comparison) {
-		if (!settlement_cache::build_comparison(terrain, settings, sites, reserved) || !settlement_cache::write(path, key, reserved)) {
+		if (!settlement_cache::build_comparison(terrain, settings, sites, reserved, cache_info)) {
 			cache_info["status"] = "comparison_failed";
 			return out;
 		}
+		const auto writing = Time::get_singleton()->get_ticks_usec();
+		if (!settlement_cache::write(path, key, reserved)) {
+			cache_info["status"] = "comparison_failed";
+			return out;
+		}
+		cache_info["write_verify_us"] = Time::get_singleton()->get_ticks_usec() - writing;
 		cache_info["status"] = "baked";
 	}
 	if (reserved.empty()) {

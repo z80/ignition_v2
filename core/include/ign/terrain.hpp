@@ -188,7 +188,16 @@ struct ResidentialCluster {
 	Village::Point local(Vec3 up, double radius) const;
 };
 
+// Offline instrumentation only. One accumulator per proposal, never shared
+// between workers, serialized or included in the generation key.
+struct SettlementProfile {
+	int64_t survey_us = 0, roads_us = 0, surface_us = 0, retry_us = 0;
+	int surveys = 0, trials = 0, checks = 0, reused_samples = 0;
+};
+
 struct SettlementSearch {
+	SettlementProfile *profile = nullptr;
+	bool skip_rejected_checks = false; // Offline bake only; no change to accepted layouts.
 	bool linear = false;
 	int industry_attempts = 14;
 	int centre_retries = 4, satellite_attempts = 12, orientations = 3;
@@ -529,8 +538,22 @@ public:
 			const std::vector<SettlementLayout> &reserved) const;
 
 private:
+	struct SurveySample {
+		Vec3 up;
+		double height = 0;
+		bool ready = false;
+	};
+	struct SurveyScratch {
+		Vec3 origin;
+		std::vector<SurveySample> samples;
+	};
+	SettlementCapacity survey_at(const TerrainStamp &site, const SettlementSearch &settings,
+			const std::vector<SettlementLayout> &reserved, const SettlementLayout *exclude, bool expand, SurveyScratch &scratch) const;
 	double trace_ray(const Vec3 &from, const Vec3 &direction, double longest, const Region *column) const;
 	std::shared_ptr<const SettlementSurface> settlements;
+	struct LocalIndex;
+	std::shared_ptr<const LocalIndex> local_index;
+	const std::vector<size_t> *local_stamps(Vec3 position, double reach) const;
 	void collect_settlements(Region &region, Vec3 position, double reach) const;
 	double settlement_height(const Region &region, Vec3 direction, double ground) const;
 	void settlement_use(const Region &region, Vec3 direction, Used &use) const;

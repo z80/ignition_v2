@@ -1525,6 +1525,70 @@ TEST_CASE("residential buffers exclude corners and keep stricter heavy-industry 
 	CHECK(town.clear_site(centre+4, Plan::Factory, plan));
 }
 
+TEST_CASE("local settlement index agrees with ordered linear queries across buckets and new impacts") {
+	Terrain t;
+	TerrainLayer land;
+	land.shape = TerrainLayer::Shape::Level;
+	land.height = 80;
+	t.layers.push_back(land);
+	ResidentialCluster frame;
+	frame.centre = {1,0,0};
+	const auto at = [&](double x, double y) { return frame.direction({x,y},t.radius); };
+	for (int i = -14; i <= 14; ++i) {
+		TerrainStamp hill;
+		hill.kind = TerrainStamp::Kind::Hill;
+		hill.size = 95;
+		hill.height = 12;
+		hill.direction = at(i * 127.0, 0);
+		hill.keeps_free = true;
+		t.stamps.push_back(hill);
+	}
+	t.finish();
+	SettlementLayout layout;
+	layout.origin = frame.centre;
+	layout.width = 33;
+	layout.cells.push_back({544, SettlementAllocation::Plaza, 0});
+	SettlementRoad road;
+	road.samples = {{at(0,0), 80}, {at(24,0), 80}};
+	layout.links.push_back(road);
+	SettlementLayout::Landmark terrace;
+	terrace.centre = at(1024, 12);
+	terrace.level = 84;
+	terrace.half_x = 48;
+	terrace.half_y = 80;
+	terrace.blend = 55;
+	layout.landmarks.push_back(terrace);
+	std::vector<SettlementLayout> many(9);
+	many.front() = layout;
+	TerrainStamp impact;
+	impact.kind = TerrainStamp::Kind::Crater;
+	impact.direction = at(-1024, 95);
+	impact.size = 34;
+	impact.height = 9;
+	impact.keeps_free = true;
+	const auto linear = t.with_settlements({layout})->with_dug({impact});
+	const auto indexed = t.with_settlements(many)->with_dug({impact});
+	for (double x : {-1100., -1025., -1023., -1., 0., 1., 26., 1023., 1025., 1100., 4000.}) {
+		for (double y : {-25., 0., 95.}) {
+			const auto up = at(x,y);
+			const auto pos = up * t.radius;
+			CHECK(indexed->ground(up) == linear->ground(up));
+			CHECK(indexed->is_kept_free(up) == linear->is_kept_free(up));
+			CHECK(indexed->is_kept_free(up,true) == linear->is_kept_free(up,true));
+			for (double reach : {0., 32., 255., 257., 5000.}) {
+				const auto a = linear->collect(pos, reach, 0);
+				const auto b = indexed->collect(pos, reach, 0);
+				CHECK(a.placed.size() == b.placed.size());
+				CHECK(a.landmarks == b.landmarks);
+				CHECK(a.districts == b.districts);
+				CHECK(a.corridors == b.corridors);
+				CHECK(linear->value(a, pos) == indexed->value(b, pos));
+				CHECK(linear->used(a, up).path == indexed->used(b, up).path);
+			}
+		}
+	}
+}
+
 TEST_CASE("wide rectangular shelves retain the original ground beyond their shoulder") {
 	Terrain t;
 	TerrainLayer land;

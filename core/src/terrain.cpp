@@ -1287,6 +1287,7 @@ double Terrain::path_cut(const Region &region, const Vec3 &surface) const {
 
 void Terrain::finish(std::vector<SettlementAttempt> *trace, std::vector<TerrainStamp> *cluster_candidates) {
 	settlements.reset();
+	local_index.reset();
 	if (cluster_candidates) {
 		cluster_candidates->clear();
 		for (const auto &s : stamps) {
@@ -1600,7 +1601,13 @@ Terrain::Region Terrain::collect(const Vec3 &center, double reach, double detail
 			}
 		}
 	}
-	for (const Region::Placed &p : prepared) {
+	// Fixed stamps are indexed. The trailing mutable crater list is always
+	// visited, including after with_dug() replaces the original list.
+	const auto *local = reach < radius ? local_stamps(on_ground, wide) : nullptr;
+	const size_t count = local ? local->size() + prepared.size() - fixed_count() : prepared.size();
+	for (size_t k = 0; k < count; ++k) {
+		const size_t i = !local ? k : k < local->size() ? (*local)[k] : fixed_count() + (k - local->size());
+		const auto &p = prepared[i];
 		if (settlements && p.village) {
 			continue; // The new plans replace the old circular village stamps.
 		}
@@ -1849,7 +1856,11 @@ bool Terrain::is_kept_free(const Vec3 &direction, bool is_small) const {
 	if (settlements && settlement_overlap(direction, 0.0, is_small)) {
 		return true;
 	}
-	for (const Region::Placed &p : prepared) {
+	const auto *local = local_stamps(direction * radius, 0);
+	const size_t count = local ? local->size() + prepared.size() - fixed_count() : prepared.size();
+	for (size_t k = 0; k < count; ++k) {
+		const size_t i = !local ? k : k < local->size() ? (*local)[k] : fixed_count() + (k - local->size());
+		const auto &p = prepared[i];
 		if (settlements && p.village) {
 			continue;
 		}

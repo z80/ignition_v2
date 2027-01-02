@@ -1287,7 +1287,7 @@ Each cold village has a Christmas tree beside the well, with ornaments, twinklin
 
 #### Village development roadmap — V and S1–S8 complete, S8b active
 
-**Next: S8b.10 — measure and improve generation speed.** Clustered settlements remain the playtest default. S8b replaces the retired S8a optimization plan. Prioritize safe loading, visible terrain fixes, landscape-adapted settlements and regional production. Keep startup and generation speed work in S8b; proceed directly to S9 release checks after planet-wide validation.
+**Next: S8b.11 — larger settlements experiment.** Clustered settlements remain the playtest default. S8b replaces the retired S8a optimization plan. Prioritize safe loading, visible terrain fixes, landscape-adapted settlements and regional production. Keep startup and generation speed work in S8b; proceed directly to S9 release checks after planet-wide validation.
 
 ##### Phase V — Village population
 
@@ -1755,7 +1755,24 @@ The checked I1–I10 entries record earlier builds and tests. The following stag
 
 ###### Generation cost, larger settlements and acceptance
 
-- [ ] **S8b.10 — Measure and improve generation speed.** Compare offline survey, retries, road fitting, surface checks and bake size separately from catalogue loading and time to playable ground. Reuse survey samples, index overlapping reservations and limit fine checks to promising sites where measurements justify it. Repeat identical seeds before and after; do not assume terrain-first is faster. Address a demonstrated spawn bottleneck earlier in S8b.2 if needed.
+- [x] **S8b.10 — Measure and improve generation speed.** Offline only: reuse the 8 m survey lattice on same-anchor expansion, prune road bends only when their score cannot win, and skip expensive surface validation on already failed proposals. Keep full validation on every viable layout. Group potentially overlapping farm searches by their existing 2 km dependency radius, preserving catalogue order within each group. At runtime, index nearby fixed stamps, terraces and settlement zones; retain ordered linear lookup for broad queries and always include subsequent impacts.
+  - Seed 21, terrain-first, six workers. Run the bake tool with `-- terrain-first` for timings or `-- terrain-first verify` to read the bundled world. One instrumented baseline and two optimized runs, in seconds. Worker times sum elapsed time across concurrent workers; retries are a subset of fitting and validation. Do not add the worker rows to wall time. Timings vary with machine load.
+
+| Offline stage | Baseline | Optimized 1 | Optimized 2 |
+|---|---:|---:|---:|
+| Total catalogue build, wall time | 93.74 | 55.82 | 44.53 |
+| Placement proposals, wall time | 48.38 | 39.91 | 34.46 |
+| Farm balancing, wall time | 38.97 | 9.57 | 5.93 |
+| Landmark placement, wall time | 3.29 | 3.28 | 2.01 |
+| Write and verify, wall time | 2.63 | 2.59 | 1.71 |
+| Survey, summed worker time | 48.09 | 42.15 | 37.10 |
+| Road fitting, summed worker time | 111.85 | 85.11 | 74.46 |
+| Surface checks, summed worker time | 115.91 | 97.76 | 83.68 |
+| Retry subset, summed worker time | 133.96 | 102.24 | 87.62 |
+
+**Output equivalence.** Same 1,705 surveys and 2,319 trials. Reused 4,608,050 terrain samples, ran 1,696 candidate surface checks instead of 2,319, and scheduled 283 independent farm groups. The baseline and both optimized bakes matched the pre-change catalogue byte for byte (95,797,765 bytes; summary fingerprint 742164172). No new save key or layout change.
+
+**Arrival checks.** Two fresh graphical runs per build, Godot 4.8 Forward+, RTX 4070, 960 × 540, 30 pixels per cell. Run `test_terrain_first_arrival_cycle` for the base and town 3090523990 in daylight. Catalogue preparation was 1.29–1.30 s before and 1.31–1.42 s after (read/decode about 0.49–0.54 s). Separately, the first base arrival took 4.00–5.04 s before and 3.93–5.06 s after; relocation 1.35–1.87 s before and 1.27–1.79 s after. No clear startup speedup. Visible terrain, not local collision, still determines first arrival. Preserve the opaque cover, pause and readiness checks. All 181 native tests and 14 selected Godot tests passed, including the indexed/linear comparison, save restoration and catalogue checks.
 - [ ] **S8b.11 — Larger settlements experiment.** First compare physical span at unchanged home count. Then optionally trial 150–220 and 220–350 homes on high-capacity sites. Check cluster, building, cache and roster limits first. Report occupied area, residents, routes, terrain edits and arrival cost; do not change the default category mix or crowd limits without review.
 - [ ] **S8b.12 — Planet-wide acceptance.** Compare seeds 21, 42 and 83 at 3× with the S8 control. Report category and cluster distributions, homes, farm coverage by climate, industrial selection versus placement, unmet area, residential buffers, shared-grid lighting, landmark counts, trail coverage, rejected sites and timings. Require deterministic repeat bakes, no aerospace outside the base, no cold outdoor crops, no unheated or unlit polar farms, no industrial grading inside residential buffers, no broken approaches or overlap with protected areas. Check ordinary and fox villages, both hemispheres, ground and flight views, save/restore and large-town arrival. Investigate any material loss of housing or industry before promoting the bake.
 

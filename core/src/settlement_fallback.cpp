@@ -2,6 +2,7 @@
 #include "ign/terrain.hpp"
 
 #include <algorithm>
+#include <chrono>
 
 namespace ign {
 namespace {
@@ -62,9 +63,17 @@ SettlementResolution Terrain::resolve_settlement(const TerrainStamp &site, const
 	const auto origin = site.direction.normalized();
 	const int moves = original.fixed ? 0 : std::clamp(settings.centre_retries, 0, 4);
 	const auto budget = [&]() { return result.decisions.size() < Result::max_trials; };
+	SurveyScratch scratch;
 	const auto survey = [&](const TerrainStamp &at, bool expanded) {
 		++result.surveys;
-		return survey_capacity(at, settings, reserved, exclude, expanded);
+		using namespace std::chrono;
+		const auto start = steady_clock::now();
+		auto m = survey_at(at, settings, reserved, exclude, expanded, scratch);
+		if (settings.profile) {
+			++settings.profile->surveys;
+			settings.profile->survey_us += duration_cast<microseconds>(steady_clock::now() - start).count();
+		}
+		return m;
 	};
 	// Improve only service land after accepting the homes. Compare complete
 	// proposals by unmet area; a failed new gate cannot invalidate the old plan.

@@ -3,6 +3,7 @@
 #include "ign/terrain.hpp"
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/string.hpp>
+#include <godot_cpp/variant/dictionary.hpp>
 
 // Read/write the native plans, not Godot scene nodes, player data or preview dictionaries.
 namespace settlement_cache {
@@ -12,7 +13,7 @@ constexpr const char *bundled = "res://bodies/home_settlements.ignsettlements";
 godot::PackedByteArray key(const ign::Terrain &terrain, const ign::SettlementSearch &options,
 		const std::vector<ign::TerrainStamp> &sites, bool terrain_first = false);
 bool build_comparison(const ign::Terrain &terrain, const ign::SettlementSearch &settings,
-		const std::vector<ign::TerrainStamp> &sites, Plans &plans);
+		const std::vector<ign::TerrainStamp> &sites, Plans &plans, godot::Dictionary &info);
 bool read(const godot::String &path, const godot::PackedByteArray &key, size_t count, Plans &plans);
 bool write(const godot::String &path, const godot::PackedByteArray &key, Plans &plans);
 } // namespace settlement_cache

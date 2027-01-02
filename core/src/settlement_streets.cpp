@@ -4,6 +4,7 @@
 #include "ign/noise.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <set>
 
 namespace ign {
@@ -137,7 +138,20 @@ SettlementRoad segment(const Terrain &t, Vec3 a, Vec3 b, double start, double en
 		if (!reroute && std::abs(bend) > 7.5) {
 			break;
 		}
+		// The path must pass through the middle sample. Its two chords
+		// lower-bound length, and rise / length lower-bounds peak grade.
+		// Length + 10*rise/length increases on the feasible length range.
+		if (!best.samples.empty()) {
+			const double f = double(steps / 2) / steps;
+			const Vec3 mid = (a * (1 - f) + b * f + side_axis * (4 * bend * f * (1 - f) / t.radius)).normalized();
+			const double lower = ((a - mid).length() + (b - mid).length()) * t.radius;
+			const double rise = std::abs(end - start);
+			if (lower > 0 && lower * lower >= 10 * rise && lower + 10 * rise / lower > least + 1e-7) {
+				continue;
+			}
+		}
 		SettlementRoad road;
+		road.samples.reserve(steps + 1);
 		road.half_width = width;
 		road.bends = bend != 0.0;
 		double error = 0;
@@ -209,6 +223,8 @@ bool Terrain::add_farm_roads(SettlementLayout &layout, const Map &map, const Pla
 
 StreetPlan Terrain::grow_streets(const SettlementCapacity &map, const SettlementAllocation &plan,
 		uint32_t seed, const SettlementSearch &settings, const std::vector<int> &repairs) const {
+	using namespace std::chrono;
+	const auto start = steady_clock::now();
 	StreetPlan out;
 	const int side = map.width, count = side * side;
 	if (map.anchor < 0 || map.anchor >= count || map.patches.size() != count || plan.cells.size() != count ||
@@ -329,7 +345,21 @@ StreetPlan Terrain::grow_streets(const SettlementCapacity &map, const Settlement
 			out.peak_grade = std::max(out.peak_grade, road.peak_grade);
 		}
 	}
-	out.surface_valid = with_settlements({ layout })->check_surface(layout, settings);
+	const auto fitted = steady_clock::now();
+	// Preserve full diagnostics for direct inspection. In the bake a known
+	// failure cannot win, but its failed cells still drive the repair order.
+	const bool check = !settings.skip_rejected_checks ||
+			(plan.fits && out.connected && out.failed.empty() && layout.homes == plan.homes);
+	out.surface_valid = check && with_settlements({ layout })->check_surface(layout, settings);
+	if (auto *p = settings.profile) {
+		const auto done = steady_clock::now();
+		p->roads_us += duration_cast<microseconds>(fitted - start).count();
+		p->surface_us += duration_cast<microseconds>(done - fitted).count();
+		p->checks += int(check);
+		if (p->trials++ > 0) {
+			p->retry_us += duration_cast<microseconds>(done - start).count();
+		}
+	}
 	out.complete = plan.fits && out.connected && out.surface_valid && out.failed.empty() && layout.homes == plan.homes;
 	return out;
 }

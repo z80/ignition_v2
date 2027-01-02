@@ -2109,7 +2109,15 @@ func _check_arrival(reason: String) -> void:
 
 
 func test_arrival_new_game_and_town_restore() -> void:
-	var number := _start_clustered()
+	await _arrival_cycle(false)
+
+
+func test_terrain_first_arrival_cycle() -> void:
+	await _arrival_cycle(true)
+
+
+func _arrival_cycle(terrain_first: bool) -> void:
+	var number := _start_clustered(terrain_first)
 	if number < 0:
 		return
 	scene._enable_arrivals()
@@ -2118,6 +2126,9 @@ func test_arrival_new_game_and_town_restore() -> void:
 	var town: Dictionary = villages.entries[number].clusters.back()
 	player.leave()
 	scene._walk_at({"body": "home", "latitude": town.latitude, "longitude": town.longitude, "heading": 0.0})
+	if terrain_first:
+		# This longitude is on the night side at the base's start time.
+		scene._wait_for_sun(Vector2(30, 65))
 	await _check_arrival("relocate")
 	check(villages.near.has(number), "local buildings ready on arrival")
 	var slot := "s8b_arrival_test"

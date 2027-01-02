@@ -8,6 +8,7 @@
 #include <cstring>
 #include <cstdio>
 #include <atomic>
+#include <chrono>
 #include <thread>
 
 namespace settlement_cache {
@@ -407,11 +408,20 @@ PackedByteArray key(const Terrain &terrain, const SettlementSearch &options, con
 // Proposal work reads only the baseline. Commit in catalogue order so the
 // worker count cannot change which proposal wins a shared strip of land.
 bool build_comparison(const Terrain &terrain, const SettlementSearch &settings,
-		const std::vector<TerrainStamp> &sites, Plans &plans) {
+		const std::vector<TerrainStamp> &sites, Plans &plans, Dictionary &info) {
+	using namespace std::chrono;
+	auto milestone = steady_clock::now();
+	const auto stage = [&](const char *name) {
+		const auto now = steady_clock::now();
+		info[name] = duration_cast<microseconds>(now - milestone).count();
+		milestone = now;
+	};
+	std::vector<SettlementProfile> profiles(sites.size());
 	Plans control;
 	if (!read(bundled, key(terrain, settings, sites), sites.size(), control)) {
 		return false;
 	}
+	stage("control_us");
 	plans.resize(sites.size());
 	std::vector<SettlementCapacity> surveys(sites.size());
 	std::vector<SettlementAllocation> allocations(sites.size());
@@ -423,7 +433,10 @@ bool build_comparison(const Terrain &terrain, const SettlementSearch &settings,
 				break;
 			}
 			const auto &site = sites[i];
-			auto r = terrain.resolve_settlement(site, control[i].demand, settings, control, &control[i]);
+			auto measured = settings;
+			measured.profile = &profiles[i];
+			measured.skip_rejected_checks = true;
+			auto r = terrain.resolve_settlement(site, control[i].demand, measured, control, &control[i]);
 			if (!r.accepted) {
 				continue;
 			}
@@ -459,6 +472,27 @@ bool build_comparison(const Terrain &terrain, const SettlementSearch &settings,
 	for (auto &worker : workers) {
 		worker.join();
 	}
+	stage("proposals_us");
+	SettlementProfile total;
+	for (const auto &p : profiles) {
+		total.survey_us += p.survey_us;
+		total.roads_us += p.roads_us;
+		total.surface_us += p.surface_us;
+		total.retry_us += p.retry_us;
+		total.surveys += p.surveys;
+		total.reused_samples += p.reused_samples;
+		total.trials += p.trials;
+		total.checks += p.checks;
+	}
+	info["workers"] = int(workers.size());
+	info["surveys"] = total.surveys;
+	info["reused_samples"] = total.reused_samples;
+	info["trials"] = total.trials;
+	info["checks"] = total.checks;
+	info["worker_survey_us"] = total.survey_us;
+	info["worker_roads_us"] = total.roads_us;
+	info["worker_surface_us"] = total.surface_us;
+	info["worker_retry_subset_us"] = total.retry_us;
 	std::vector<std::vector<Vec3>> occupied(plans.size());
 	for (size_t i = 0; i < sites.size(); ++i) {
 		auto &layout = plans[i];
@@ -488,13 +522,41 @@ bool build_comparison(const Terrain &terrain, const SettlementSearch &settings,
 			occupied[i].clear();
 		}
 	}
-	// Every original footprint wins over farm growth. Reserve additions in
-	// catalogue order; a new field cannot evict an already accepted town.
-	for (size_t i = 0; i < sites.size(); ++i) {
-		auto &layout = plans[i];
-		if (!layout.width || !layout.demand.productive_m2) {
+	stage("conflicts_us");
+	// A farm can read land from every settlement within 2 km. Build the
+	// dependency graph before starting workers: overlapping farms run in
+	// catalogue order, other components share only immutable neighbours.
+	std::vector<std::vector<size_t>> neighbours(plans.size()), groups;
+	std::vector<bool> farm(plans.size()), seen(plans.size());
+	for (size_t i = 0; i < plans.size(); ++i) {
+		farm[i] = plans[i].width && plans[i].demand.productive_m2;
+		if (farm[i]) {
+			for (size_t j = 0; j < plans.size(); ++j) {
+				if (i != j && !occupied[j].empty() && (plans[i].origin - plans[j].origin).length() * terrain.radius <= 2000) {
+					neighbours[i].push_back(j);
+				}
+			}
+		}
+	}
+	for (size_t i = 0; i < plans.size(); ++i) {
+		if (!farm[i] || seen[i]) {
 			continue;
 		}
+		auto &group = groups.emplace_back();
+		group.push_back(i);
+		seen[i] = true;
+		for (size_t k = 0; k < group.size(); ++k) {
+			for (size_t j : neighbours[group[k]]) {
+				if (farm[j] && !seen[j]) {
+					seen[j] = true;
+					group.push_back(j);
+				}
+			}
+		}
+		std::sort(group.begin(), group.end());
+	}
+	const auto balance = [&](size_t i) {
+		auto &layout = plans[i];
 		auto &map = surveys[i];
 		auto &plan = allocations[i];
 		ResidentialCluster frame;
@@ -503,10 +565,7 @@ bool build_comparison(const Terrain &terrain, const SettlementSearch &settings,
 		const auto position = [&](int k) {
 			return frame.direction({ 32.0 * (k % w - w/2), 32.0 * (k / w - w/2) }, terrain.radius);
 		};
-		for (size_t j = 0; j < sites.size(); ++j) {
-			if (i == j || occupied[j].empty() || (layout.origin - plans[j].origin).length() * terrain.radius > 2000) {
-				continue;
-			}
+		for (size_t j : neighbours[i]) {
 			for (int k = 0; k < w*w; ++k) {
 				if (plan.cells[k].use != SettlementAllocation::Vacant) {
 					continue;
@@ -527,8 +586,29 @@ bool build_comparison(const Terrain &terrain, const SettlementSearch &settings,
 		for (const auto &cell : layout.cells) {
 			occupied[i].push_back(position(cell.index));
 		}
+	};
+	next = 0;
+	const auto grow = [&]() {
+		while (true) {
+			const size_t k = next++;
+			if (k >= groups.size()) {
+				return;
+			}
+			for (size_t i : groups[k]) {
+				balance(i);
+			}
+		}
+	};
+	info["farm_groups"] = int(groups.size());
+	for (auto &worker : workers) {
+		worker = std::thread(grow);
 	}
+	for (auto &worker : workers) {
+		worker.join();
+	}
+	stage("agriculture_us");
 	terrain.plan_landmarks(plans, sites, settings);
+	stage("landmarks_us");
 	return true;
 }
 

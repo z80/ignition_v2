@@ -12,11 +12,6 @@ constexpr int pitch = Map::pitch;
 constexpr int subdivisions = 4;
 constexpr int spacing = pitch / subdivisions;
 constexpr double half_diagonal = 0.707107 * pitch;
-struct Sample {
-	Vec3 up;
-	double height = 0;
-	bool ready = false;
-};
 
 // Classify the same sampled ground independently for each alternative use.
 void classify(Map::Patch &p, const PlotLimits &limits) {
@@ -49,6 +44,12 @@ void classify(Map::Patch &p, const PlotLimits &limits) {
 
 SettlementCapacity Terrain::survey_capacity(const TerrainStamp &site, const SettlementSearch &settings,
 		const std::vector<SettlementLayout> &reserved, const SettlementLayout *exclude, bool expand) const {
+	SurveyScratch scratch;
+	return survey_at(site, settings, reserved, exclude, expand, scratch);
+}
+
+SettlementCapacity Terrain::survey_at(const TerrainStamp &site, const SettlementSearch &settings,
+		const std::vector<SettlementLayout> &reserved, const SettlementLayout *exclude, bool expand, SurveyScratch &scratch) const {
 	Map out;
 	out.width = Map::side + (expand ? 8 : 0);
 	const int side = out.width, stride = side * subdivisions + 1;
@@ -63,9 +64,24 @@ SettlementCapacity Terrain::survey_capacity(const TerrainStamp &site, const Sett
 	out.patches.resize(side * side);
 	ResidentialCluster frame;
 	frame.centre = out.origin;
-	std::vector<Sample> samples(stride * stride);
-	const auto sample = [&](int x, int y) -> const Sample & {
+	// Both widths are centred on exactly the same 8 m lattice. Keep only
+	// the preceding narrow survey and invalidate on any change of anchor.
+	const int inner = Map::side * subdivisions + 1;
+	const int ring = (stride - inner) / 2;
+	const bool reuse = expand && int(scratch.samples.size()) == inner * inner &&
+			(scratch.origin - out.origin).length_squared() == 0;
+	std::vector<SurveySample> samples(stride * stride);
+	const auto sample = [&](int x, int y) -> const SurveySample & {
 		auto &s = samples[y * stride + x];
+		if (!s.ready && reuse && x >= ring && x < ring + inner && y >= ring && y < ring + inner) {
+			s = scratch.samples[(y-ring)*inner + x-ring];
+			if (s.ready) {
+				++out.samples;
+				if (settings.profile) {
+					++settings.profile->reused_samples;
+				}
+			}
+		}
 		if (!s.ready) {
 			s.up = frame.direction({ double((x - stride / 2) * spacing), double((y - stride / 2) * spacing) }, radius);
 			s.height = layers_height(s.up, 0.0);
@@ -126,7 +142,7 @@ SettlementCapacity Terrain::survey_capacity(const TerrainStamp &site, const Sett
 			corridor(f.access);
 		}
 	}
-	const auto inspect = [&](Map::Patch &p, const Sample &s) {
+	const auto inspect = [&](Map::Patch &p, const SurveySample &s) {
 		if (!std::isfinite(s.height) || s.height < dry) {
 			p.mask |= Map::Water;
 		}
@@ -281,6 +297,10 @@ SettlementCapacity Terrain::survey_capacity(const TerrainStamp &site, const Sett
 			}
 		}
 		++out.components;
+	}
+	if (!expand) {
+		scratch.origin = out.origin;
+		scratch.samples = std::move(samples);
 	}
 	return out;
 }
