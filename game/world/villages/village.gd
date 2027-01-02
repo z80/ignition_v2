@@ -27,10 +27,9 @@ const NAMES: Array[String] = [
 
 static var _stone: StandardMaterial3D
 
-# SettlementAllocation uses. Open fields are painted by the terrain itself.
-const FARM := 4
-const FACTORY := 5
-const POWER := 6
+const Kit := preload("res://world/villages/district_kit.gd")
+var district_seed := 0
+var district_modules: Array[Dictionary] = []
 var footprint := PackedVector2Array()
 var district_uses := PackedInt32Array()
 var district_demand := {}
@@ -55,6 +54,7 @@ func setup(new_world: IgnWorldView, new_body: StringName, entry: Dictionary, new
 		footprint = entry.footprint
 		district_uses = entry.uses
 		district_demand = entry.demand
+		district_seed = entry.seed
 	if entry.has("clusters"):
 		plan = entry.clusters[0].duplicate(true)
 		for i in range(1, entry.clusters.size()):
@@ -117,46 +117,58 @@ func shine(dark: float, light: float) -> void:
 		lamp.light_energy = 2.2 * smoothstep(0.1, 0.5, dark) * light
 
 
-## Comparison massing only. Batch by material, keep collision and avoidance on
-## exactly the same lots. Appearance does not consume a housing RNG stream.
+## Only comparison lots use the kit. Gates end at the boundary between a
+## street and a productive cell; face that lane when one is present.
 func _build_districts() -> void:
 	var groups := {}
+	var lanes := {}
 	for i in footprint.size():
-		var kind := district_uses[i]
-		if kind < FARM or (kind == FARM and district_demand.cultivation == "outdoor"):
-			continue
+		if district_uses[i] in [1, 2]:
+			lanes[footprint[i]] = true
+	for i in footprint.size():
 		var at := footprint[i]
-		var roof := Color("447289")
-		var height := 6.0
-		if kind == FACTORY:
-			roof = Color("945445")
-			height = 9.0
-		elif kind == FARM:
-			roof = Color("dae6e7") if district_demand.cultivation == "insulated" else Color("85c9c2")
-		elif kind == POWER and district_demand.solar:
-			roof = Color("273d64")
-			height = 3.5
-		var top := get_ground(at.x, at.y) + height
-		var size := Vector3(24, height + 4.0, 22)
-		var centre := Vector3(at.x, top - size.y * 0.5, at.y)
-		groups.get_or_add(Color("bdbbb4"), []).append(Transform3D(Basis.from_scale(size), centre))
-		groups.get_or_add(roof, []).append(Transform3D(Basis.from_scale(Vector3(24, 0.6, 22)), Vector3(at.x, top + 0.3, at.y)))
-		_add_box(size + Vector3.UP * 0.6, Transform3D(Basis.IDENTITY, centre + Vector3.UP * 0.3))
-		var half := Vector2(size.x, size.z) * 0.5 + Vector2(0.4, 0.4)
-		district_obstacles.append({"at": at, "turn": 0.0, "half": half, "reach": half.length()})
-	for color: Color in groups:
-		var batch := MultiMesh.new()
-		batch.transform_format = MultiMesh.TRANSFORM_3D
-		batch.mesh = BoxMesh.new()
-		batch.instance_count = groups[color].size()
-		for i in batch.instance_count:
-			batch.set_instance_transform(i, groups[color][i])
-		var material := StandardMaterial3D.new()
-		material.albedo_color = color
-		var blocks := MultiMeshInstance3D.new()
-		blocks.multimesh = batch
-		blocks.material_override = material
-		add_child(blocks)
+		var kind := Kit.recipe(district_seed, at, district_uses[i], district_demand)
+		if kind == &"":
+			continue
+		var module: Kit = Kit.prototype(kind)
+		var turn := (hash([district_seed, Vector2i(at), 807]) % 4) * PI / 2
+		for side: Vector2 in [Vector2.DOWN, Vector2.RIGHT, Vector2.UP, Vector2.LEFT]:
+			if lanes.has(at + side * Kit.HALF_LOT * 2):
+				turn = atan2(side.x, side.y)
+				break
+		if kind == &"array":
+			turn = PI if latitude > 0.0 else 0.0
+		var orientation := Basis(Vector3.UP, turn)
+		var centre := Vector3(at.x, 0, at.y)
+		var threshold := centre + orientation * module.datum
+		centre.y = get_ground(threshold.x, threshold.z) + 0.06
+		var place := Transform3D(orientation, centre)
+		groups.get_or_add(kind, []).append(place)
+		_add_shape(module.solid, place)
+		district_modules.append({"kind": kind, "place": place, "access": place * module.access, "cell": i})
+		for rect in module.obstacles:
+			var half := rect.size * 0.5 + Vector2(0.4, 0.4)
+			var offset := at + rect.get_center().rotated(-turn)
+			district_obstacles.append({"at": offset, "turn": turn, "half": half, "reach": half.length()})
+	for kind: StringName in groups:
+		var module: Kit = Kit.prototype(kind)
+		_batch(module.shell, groups[kind], 0.0)
+		_batch(module.detail, groups[kind], Kit.DETAIL_RANGE + built + 550.0)
+
+
+func _batch(mesh: ArrayMesh, places: Array, distance: float) -> void:
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.mesh = mesh
+	batch.instance_count = places.size()
+	for i in places.size():
+		batch.set_instance_transform(i, places[i])
+	var assembly := MultiMeshInstance3D.new()
+	assembly.multimesh = batch
+	assembly.visibility_range_end = distance
+	if distance > 0:
+		assembly.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(assembly)
 
 
 func _build_houses() -> void:

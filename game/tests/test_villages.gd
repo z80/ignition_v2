@@ -1189,6 +1189,38 @@ func test_terrain_first_routes() -> void:
 	check(adapted > 0 and broken.is_empty(), "each adaptive town has a single walking network")
 
 
+func test_district_kit() -> void:
+	var kinds := {}
+	var lot := Rect2(-16, -16, 32, 32)
+	var offer := {"solar": true, "cultivation": "outdoor"}
+	for use in [Village.Kit.FACTORY, Village.Kit.POWER]:
+		for index in 128:
+			var at := Vector2(index * 32, 0)
+			var kind := Village.Kit.recipe(3090523990, at, use, offer)
+			check_equal(kind, Village.Kit.recipe(3090523990, at, use, offer), "repeatable lot recipe")
+			kinds[kind] = true
+	check_equal(Village.Kit.recipe(42, Vector2.ZERO, Village.Kit.FARM, offer), &"", "no buildings in open crops")
+	for climate in ["glasshouse", "insulated"]:
+		offer.cultivation = climate
+		kinds[Village.Kit.recipe(42, Vector2.ZERO, Village.Kit.FARM, offer)] = true
+	check_equal(kinds.size(), 9, "distinct assemblies")
+	var parts := {}
+	for kind: StringName in kinds:
+		var kit: Village.Kit = Village.Kit.prototype(kind)
+		check(lot.encloses(kit.clearance), "%s fits including setback" % kind)
+		check(kit.shell.get_faces() == kit.solid.get_faces(), "%s collision matches structural silhouette" % kind)
+		check(kit.detail.get_faces().size() > 0, "%s near detail" % kind)
+		for rect in kit.obstacles:
+			check(not rect.grow(0.45).has_point(Vector2(kit.access.x, kit.access.z)), "%s clear service point" % kind)
+		for part in kit.parts:
+			parts[part.kind] = true
+			check(part.triangles > 0 and part.footprint.has_area(), "solid %s" % part.kind)
+			check(lot.encloses(part.clearance) and lot.has_point(Vector2(part.socket.x, part.socket.z)), "in-lot %s" % part.kind)
+	print("S8b.I2 recipes ", kinds.keys(), " parts ", parts.keys())
+	for expected in [&"hall", &"bay", &"roof", &"door", &"dock", &"tank", &"crane", &"vent", &"pipe", &"storage"]:
+		check(parts.has(expected), "shared part " + expected)
+
+
 func test_terrain_first_playable() -> void:
 	var number := _start_clustered(true)
 	if number < 0:
@@ -1215,7 +1247,7 @@ func test_terrain_first_playable() -> void:
 	check_equal(villages.below(edge, 1.0).count(number), 1, "outer parcel discovers one town")
 	check(villages.get_free_radius(&"home", world.get_place(edge)) <= 0.0, "outer parcel protected")
 	check(centre.district_obstacles.size() > 0, "productive land has obstacles")
-	check_equal(centre._body.get_shape_owners().size(), centre.plan.houses.size() + centre.district_obstacles.size(), "solid buildings and placeholders")
+	check_equal(centre._body.get_shape_owners().size(), centre.plan.houses.size() + centre.district_modules.size(), "one solid per kit assembly and house")
 	var homes := 0
 	var peak := 0.0
 	for node: Village in [centre] + centre.satellites:
@@ -1243,10 +1275,33 @@ func test_terrain_first_playable() -> void:
 		reached[id] = true
 		for neighbour in graph.get_point_connections(id):
 			queue.append(neighbour)
-	print("S8b.9d: ", homes, " homes, tread error m ", peak, ", ", centre.district_obstacles.size(),
-		" solid placeholders, connected nodes ", reached.size(), "/", graph.get_point_count(), ", outer lot m ", outer.length())
+	print("S8b.9d: ", homes, " homes, tread error m ", peak, ", ", centre.district_modules.size(),
+		" solid assemblies, connected nodes ", reached.size(), "/", graph.get_point_count(), ", outer lot m ", outer.length())
 	check_equal(reached.size(), graph.get_point_count(), "all roads, approaches and gates connected")
 	check_equal(people._local_nodes.size(), 5, "resident districts")
+	var equipment := {}
+	for asset: Dictionary in centre.district_modules:
+		var at: Vector3 = asset.place.origin
+		var assembly: Village.Kit = Village.Kit.prototype(asset.kind)
+		if assembly.datum != Vector3.ZERO:
+			var landing: Vector3 = asset.place * assembly.datum
+			var error := landing.y - centre.get_ground(landing.x, landing.z) - 0.06
+			check(absf(error) < 0.01, "grounded entrance " + asset.kind)
+		if not equipment.has(asset.kind) or at.length() < equipment[asset.kind].origin.length():
+			equipment[asset.kind] = asset.place
+	check(equipment.has(&"high_bay") and equipment.has(&"gantry") and equipment.has(&"process"), "varied production equipment")
+	await tree.physics_frame
+	var space := centre.get_world_3d().direct_space_state
+	for kind in equipment:
+		var offset := Vector3.ZERO
+		if kind == &"gantry":
+			offset.z = -2.9
+		elif kind in [&"process", &"array"]:
+			offset.z = -3.0
+		var place: Transform3D = centre.global_transform * equipment[kind]
+		var ray := PhysicsRayQueryParameters3D.create(place * (offset + Vector3.UP * 25), place * offset)
+		var hit := space.intersect_ray(ray)
+		check(hit.get("collider") == centre._body, "physical hit on " + kind)
 	if DisplayServer.get_name() == "headless" or not OS.has_environment("IGN_CAPTURE_ADAPTIVE"):
 		return
 	player.leave()
@@ -1257,24 +1312,37 @@ func test_terrain_first_playable() -> void:
 	camera.make_current()
 	var sheet: Image
 	people.count = 0
-	var views := [Vector3(0, 455, 195), Vector3(80, 90, 125)]
+	var views := [
+		[Transform3D.IDENTITY, Vector3(0, 455, 195), Vector3.ZERO],
+		[equipment[&"process"], Vector3(37, 32, 42), Vector3(0, 4, 0)],
+		[equipment[&"gantry"], Vector3(-15, 11, 19), Vector3(0, 7, -2)],
+		[equipment[&"dispatch"], Vector3(11, 1.8, 18), Vector3(0, 4, 7)]]
 	for i in views.size():
 		var start := Time.get_ticks_msec()
-		camera.global_position = centre.to_global(views[i])
-		world.keep_solid_near(camera, 0.0)
-		camera.look_at(centre.global_position, centre.global_basis.y)
+		var view: Array = views[i]
+		var eye: Vector3 = view[0] * view[1]
+		if i == 3:
+			world.pixels_per_cell = 6.0
+			eye.y = centre.get_ground(eye.x, eye.z) + 1.8
+			var threshold: Vector3 = view[0] * Vector3(10.2, 0.015, 8.06)
+			var rise := threshold.y - centre.get_ground(threshold.x, threshold.z)
+			print("S8b.I2 dispatch step at front edge, m: ", rise)
+			check(rise >= -0.05 and rise < 0.28, "dispatch threshold at grade")
+		camera.global_position = centre.to_global(eye)
+		world.keep_solid_near(camera, 18.0 if i == 3 else 0.0)
+		camera.look_at(centre.to_global(view[0] * view[2]), centre.global_basis.y)
 		for frame in 8:
 			await tree.process_frame
 		await _wait(func() -> bool: return world.is_terrain_ready(), 4200)
-		print("S8b.9d flight ", i, " ready ", world.is_terrain_ready(), " ms ", Time.get_ticks_msec() - start)
+		print("S8b.I2 flight ", i, " ready ", world.is_terrain_ready(), " ms ", Time.get_ticks_msec() - start)
 		check(world.is_terrain_ready(), "terrain for capture %d" % i)
 		await RenderingServer.frame_post_draw
 		var shot := tree.root.get_texture().get_image()
 		var size := shot.get_size()
 		if i == 0:
-			sheet = Image.create(size.x, size.y * 2, false, shot.get_format())
-		sheet.blit_rect(shot, Rect2i(Vector2i.ZERO, size), Vector2i(0, i * size.y))
-	var path := "res://../docs/images/settlement_s8b9d.jpg"
+			sheet = Image.create(size.x * 2, size.y * 2, false, shot.get_format())
+		sheet.blit_rect(shot, Rect2i(Vector2i.ZERO, size), Vector2i(i % 2, i >> 1) * size)
+	var path := "res://../docs/images/settlement_s8b_i2.jpg"
 	check_equal(sheet.save_jpg(ProjectSettings.globalize_path(path), 0.96), OK, "save town comparison")
 
 
