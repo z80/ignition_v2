@@ -1144,7 +1144,7 @@ func _check_cast(fox: bool, winter: bool) -> void:
 	check_equal(names.size(), expected.size(), "no duplicate names")
 
 
-func _start_clustered(terrain_first := false) -> int:
+func _start_clustered(terrain_first := false, trial_homes := 0) -> int:
 	scene.free()
 	scene = preload("res://world/first_flight.tscn").instantiate()
 	world = scene.get_node("World")
@@ -1153,7 +1153,7 @@ func _start_clustered(terrain_first := false) -> int:
 	villages = scene.villages
 	people = scene.villagers
 	var original_folder := Saves.folder
-	var loaded: bool = scene.prepare_clustered_world(terrain_first)
+	var loaded: bool = scene.prepare_clustered_world(terrain_first, trial_homes)
 	tree.root.add_child(scene)
 	check(loaded and Saves.folder.begins_with(original_folder + "/clustered/"), "isolated clustered save folder")
 	check(DirAccess.dir_exists_absolute(Saves.folder), "folder available before first autosave")
@@ -1349,6 +1349,106 @@ func test_landmark_rollout() -> void:
 		camera.free()
 	check_equal(approach_sheet.save_jpg(ProjectSettings.globalize_path("res://../docs/images/settlement_s8b_approaches.jpg"), 0.96), OK, "approaches")
 	check_equal(sheet.save_jpg(ProjectSettings.globalize_path("res://../docs/images/settlement_s8b_i18.jpg"), 0.96), OK, "flight inspection")
+
+
+## S8b.11: only this site's housing changes. The four worlds have distinct
+## save roots and share the exact same point of view, clock and crowd rules.
+func test_larger_towns() -> void:
+	var capture := DisplayServer.get_name() != "headless" and OS.has_environment("IGN_CAPTURE_LARGE_TOWNS")
+	var sheet: Image
+	var folders := {}
+	var control_span := 0.0
+	var sizes := [0, 150, 220, 350]
+	for index in sizes.size():
+		var requested: int = sizes[index]
+		if _start_clustered(true, requested) < 0:
+			return
+		check(not folders.has(Saves.folder), "trial saves isolated")
+		folders[Saves.folder] = true
+		var number := villages.entries.find_custom(func(e: Dictionary) -> bool: return e.seed == 2493519492)
+		if number < 0:
+			check(false, "town fixture present")
+			return
+		var entry: Dictionary = villages.entries[number]
+		check_equal(entry.homes, maxi(150, requested), "no count downgrade")
+		check_equal(entry.clusters.size(), 7, "same neighbourhood count")
+		check(_connected_routes(entry.walking), "every approach connected")
+		if index == 0:
+			control_span = entry.span_m
+		else:
+			check(entry.span_m > control_span, "larger span")
+		scene._enable_arrivals()
+		player.leave()
+		scene._walk_at({"body": "home", "latitude": entry.latitude, "longitude": entry.longitude, "heading": 0.0})
+		scene._wait_for_sun(Vector2(25, 55))
+		await _check_arrival("relocate")
+		await _wait(func() -> bool: return people._village_number == number and people.population_ready(), 2400)
+		if not villages.near.has(number) or people._village_number != number:
+			check(false, "town was not populated")
+			return
+		var centre: Village = villages.near[number]
+		var identities := {}
+		var districts := {}
+		for person in people.people:
+			identities[person.resident_id] = true
+			districts[person.home_cluster] = true
+		var demand := people.population_request(entry)
+		var expected := VillageRoster.build(entry.seed, centre.is_cold, people._wearing_foxes, demand)
+		check_equal(identities.size(), expected.size(), "distinct roster cap unchanged")
+		check_equal(people.people.size(), identities.size(), "no duplicate residents")
+		check_equal(districts.size(), 7, "residents in each neighbourhood")
+		var homes := 0
+		var worst := 0.0
+		for part: Village in [centre] + centre.satellites:
+			homes += part.plan.houses.size()
+			check(part._body.get_shape_owners().size() >= part.plan.houses.size(), "physical houses present")
+			for i in part.plan.houses.size():
+				var house: Dictionary = part.plan.houses[i]
+				var door: Vector2 = part.plan.ways[part.plan.street_count + i][0]
+				var p: Vector3 = Vector3(door.x, house.place.origin.y, door.y) + house.place.basis.z * 1.37
+				worst = maxf(worst, absf(part.get_ground(p.x, p.z) - p.y))
+		check_equal(homes, entry.homes, "all residences streamed")
+		check(worst < 0.01, "grounded doorways")
+		print("S8b.11 trial ", requested, " span ", entry.span_m, " cells ", entry.footprint.size(), " paths ", entry.walking.size(),
+			" residents ", identities.size(), "/", demand, " tread error ", worst, " nodes ", people._streets.get_point_count())
+		if requested == 350:
+			var slot := "s8b11_town_restore"
+			check_equal(scene._saves.save(slot, null), OK, "save at trial town")
+			scene.new_game()
+			await _check_arrival("base")
+			scene.load_game(slot)
+			Saves.delete(slot)
+			await _check_arrival("restore")
+			check(villages.near.has(number), "restored trial town streamed")
+			check_equal(villages.entries[number].homes, 350, "restore keeps overlay")
+			check(world.get_place(player.global_position).distance_to(Vector2(entry.latitude, entry.longitude)) < 0.001, "restored at town centre")
+			centre = villages.near[number]
+		if capture:
+			player.leave()
+			scene._screen.hide()
+			var camera := Camera3D.new()
+			camera.far = 100000.0
+			scene.add_child(camera)
+			camera.make_current()
+			camera.global_position = centre.to_global(Vector3(0, 835, 290))
+			camera.look_at(centre.global_position, centre.global_basis.y)
+			world.keep_solid_near(camera, 0.0)
+			for frame in 12:
+				await tree.process_frame
+			await _wait(func() -> bool: return world.is_terrain_ready(), 6000)
+			check(world.is_terrain_ready(), "flight terrain loaded")
+			await RenderingServer.frame_post_draw
+			var shot := tree.root.get_texture().get_image()
+			var size := shot.get_size()
+			if not sheet:
+				sheet = Image.create(size.x * 2, size.y * 2, false, shot.get_format())
+			sheet.blit_rect(shot, Rect2i(Vector2i.ZERO, size), Vector2i(index % 2, index >> 1) * size)
+			camera.free()
+		elif player.is_active():
+			player.leave()
+	if capture:
+		var path := "res://../docs/images/settlement_s8b11.jpg"
+		check_equal(sheet.save_jpg(ProjectSettings.globalize_path(path), 0.97), OK, "save comparison")
 
 
 func test_terrain_first_routes() -> void:

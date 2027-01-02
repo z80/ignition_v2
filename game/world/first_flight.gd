@@ -100,7 +100,7 @@ var _startup_us := 0
 
 ## Prepare a private resource before World enters the tree. Never rebuild
 ## a missing catalogue synchronously, or change the shared home-system resource.
-func prepare_clustered_world(terrain_first := false) -> bool:
+func prepare_clustered_world(terrain_first := false, trial_homes := 0) -> bool:
 	if world.is_inside_tree():
 		return false
 	var system := world.system.duplicate() as IgnSystemDef
@@ -111,7 +111,12 @@ func prepare_clustered_world(terrain_first := false) -> bool:
 	var home := bodies[index].duplicate() as IgnBodyDef
 	var terrain := home.terrain.duplicate() as IgnTerrainDef
 	var start := Time.get_ticks_usec()
-	var plans := terrain.plan_settlements(home.radius_km, 100000, {"cache": "require", "inspection": true, "summary": true, "terrain_first": terrain_first})
+	var options := {"cache": "require", "inspection": true, "summary": true, "terrain_first": terrain_first}
+	if trial_homes != 0:
+		if not terrain_first or trial_homes not in [150, 220, 350]:
+			return false
+		options.merge({"trial_seed": 2493519492, "trial_homes": trial_homes, "trial_span": 1100})
+	var plans := terrain.plan_settlements(home.radius_km, 100000, options)
 	if plans.is_empty():
 		return false
 	home.terrain = terrain
@@ -128,7 +133,13 @@ func prepare_clustered_world(terrain_first := false) -> bool:
 func _enter_tree() -> void:
 	_startup_us = Time.get_ticks_usec()
 	if get_tree().current_scene == self and "--legacy-settlements" not in OS.get_cmdline_user_args():
-		if not prepare_clustered_world("--terrain-first" in OS.get_cmdline_user_args()):
+		var args := OS.get_cmdline_user_args()
+		var trial := 0
+		for arg in args:
+			if arg.begins_with("--town-trial="):
+				var size := arg.trim_prefix("--town-trial=")
+				trial = size.to_int() if size in ["150", "220", "350"] else -1
+		if not prepare_clustered_world("--terrain-first" in args, trial):
 			push_error("Clustered world unavailable: verify the baked settlement catalogue.")
 			get_tree().quit(1)
 			return

@@ -1003,6 +1003,84 @@ static void adaptive_catalogue(Dictionary &entry, const ign::SettlementLayout &l
 	entry["houses"] = layout.homes;
 }
 
+// A trial overlays one isolated residential control on the shipped comparison
+// world. No scatter, default catalogue, industry, or resident setting changes.
+static bool town_trial(const ign::Terrain &terrain, const std::vector<ign::TerrainStamp> &sites,
+		settlement_cache::Plans &plans, const PackedByteArray &base, const Dictionary &options, Dictionary &info) {
+	using namespace ign;
+	const int64_t seed = options.get("trial_seed", int64_t(-1));
+	const int homes = options.get("trial_homes", 0);
+	const int span = options.get("trial_span", 0);
+	const bool generate = options.get("trial_build", false);
+	if (seed < 0 || homes < 75 || homes > 350 || span < 600 || span > 1450 ||
+			(generate && !OS::get_singleton()->has_feature("editor"))) {
+		return false;
+	}
+	size_t i = 0;
+	while (i < sites.size() && sites[i].seed != seed) {
+		++i;
+	}
+	if (i == sites.size() || sites[i].settlement->fixed || !plans[i].width ||
+			plans[i].demand.primary != SettlementDemand::Residential || !plans[i].landmarks.empty() ||
+			!plans[i].pads.empty() || plans[i].category != SettlementWeights::SmallTown) {
+		return false;
+	}
+	const auto key = settlement_cache::trial_key(base, uint32_t(seed), homes, span);
+	const String path = String("res://bodies/town_") + String::num_int64(seed) + "_" + String::num_int64(homes) + "_" +
+			String::num_int64(span) + ".ignsettlements";
+	info["key"] = key.hex_encode();
+	info["path"] = path;
+	settlement_cache::Plans overlay;
+	if (generate) {
+		auto site = sites[i];
+		site.direction = plans[i].origin;
+		// The full expanded survey fits within 930 m. Decline crowded sites,
+		// including detached landmarks not represented by old cluster bounds.
+		for (size_t j = 0; j < plans.size(); ++j) {
+			if (i == j || plans[j].clusters.empty()) {
+				continue;
+			}
+			const auto &other = plans[j];
+			const auto centre = other.width ? other.origin : other.clusters.front().centre;
+			if ((centre - site.direction).length() * terrain.radius < 3000) {
+				return false;
+			}
+			for (const auto &p : other.landmarks) {
+				if ((p.centre - site.direction).length() * terrain.radius < 1000 + std::hypot(p.half_x, p.half_y) + p.blend) {
+					return false;
+				}
+				for (const auto &at : p.trail) {
+					if ((at - site.direction).length() * terrain.radius < 1000) {
+						return false;
+					}
+				}
+			}
+		}
+		const auto map = terrain.survey_capacity(site, {}, plans, &plans[i], true);
+		info["survey_plots"] = map.plots;
+		auto trial = terrain.trial_town(map, site.seed, homes, int(plans[i].centres.size()), span);
+		info["fitted"] = trial.layout.homes;
+		info["failed_cells"] = int(trial.failed.size());
+		info["surface_valid"] = trial.surface_valid;
+		if (!trial.complete) {
+			return false;
+		}
+		trial.layout.demand = plans[i].demand;
+		trial.layout.centre_shift = plans[i].centre_shift;
+		overlay.push_back(std::move(trial.layout));
+		if (!settlement_cache::write(path, key, overlay)) {
+			return false;
+		}
+	}
+	if (!settlement_cache::read(path, key, 1, overlay) || overlay.front().homes != homes ||
+			(overlay.front().origin - plans[i].origin).length() > 1e-10 || overlay.front().centres.size() != plans[i].centres.size()) {
+		return false;
+	}
+	plans[i] = std::move(overlay.front());
+	info["status"] = generate ? "trial_baked" : "trial_loaded";
+	return true;
+}
+
 Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dictionary &options) {
 	Array out;
 	cache_info = Dictionary();
@@ -1047,6 +1125,10 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 		return out;
 	}
 	const bool comparison = options.get("terrain_first", false);
+	const bool trial_mode = options.has("trial_seed");
+	if (trial_mode && (!comparison || mode != "require")) {
+		return out;
+	}
 	if (comparison && (!caching || (!bake && mode != "require"))) {
 		return out;
 	}
@@ -1102,6 +1184,10 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 			const bool saved = settlement_cache::write(path, key, reserved);
 			cache_info["status"] = saved ? (bake ? "baked" : "generated") : "write_failed";
 		}
+	}
+	if (trial_mode && !town_trial(terrain, sites, reserved, key, options, cache_info)) {
+		cache_info["status"] = "trial_unavailable";
+		return out;
 	}
 	// A read-only survey of one requested anchor, never part of normal startup.
 	const int64_t survey_seed = options.get("capacity_seed", int64_t(-1));
@@ -1165,6 +1251,31 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 				}
 			}
 			entry["capacity"] = report;
+		}
+		if (int64_t(options.get("town_metrics", int64_t(-1))) == int64_t(site.seed)) {
+			double length = 0, grade = 0, cut = 0, fill = 0;
+			int sections = 0;
+			const auto roads = [&](const auto &list) {
+				for (const auto &r : list) {
+					length += r.length;
+					grade = std::max(grade, r.peak_grade);
+					++sections;
+				}
+			};
+			roads(layout.links);
+			for (const auto &row : layout.clusters) {
+				roads(row.streets);
+				for (const auto &plot : row.plots) {
+					cut = std::max(cut, plot.cut);
+					fill = std::max(fill, plot.fill);
+				}
+			}
+			entry["road_m"] = length;
+			entry["road_sections"] = sections;
+			entry["road_grade"] = grade;
+			entry["cut_m"] = cut;
+			entry["fill_m"] = fill;
+			entry["frontages"] = int(layout.clusters.size());
 		}
 		entry["placed"] = !layout.clusters.empty();
 		entry["category"] = layout.clusters.empty() ? "" : ign::SettlementWeights::names[layout.category];

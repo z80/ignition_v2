@@ -282,7 +282,8 @@ struct Archive {
 		auto &d = v.attempts;
 		fields(d.patches, d.clearance, d.wet, d.slope, d.rough, d.footprint, d.foundation, d.street_failures,
 				d.link_failures, d.route_trials, d.surface_failures, d.industry_requested, d.industry_space, d.industry_ground, d.industry_route);
-		list(v.clusters, adaptive ? 150 : 7);
+		// Each adaptive record is a frontage (1–2 homes), not a neighbourhood.
+		list(v.clusters, adaptive ? 350 : 7);
 		list(v.links, adaptive ? 2500 : 6);
 		list(v.facilities, 3);
 		if (adaptive) {
@@ -306,7 +307,7 @@ struct Archive {
 			for (const auto &r : v.links) {
 				valid = valid && r.from >= 0 && r.to >= 0 && r.from < v.width * v.width && r.to < v.width * v.width;
 			}
-			valid = valid && !v.links.empty() && rows == int(v.clusters.size()) && homes == v.homes && homes > 0 &&
+			valid = valid && !v.links.empty() && rows == int(v.clusters.size()) && homes == v.homes && homes > 0 && homes <= 350 &&
 					category < SettlementWeights::Count && v.facilities.empty() && compound_valid(v);
 			if (v.demand.lighting_required()) {
 				int units = 0;
@@ -403,6 +404,12 @@ PackedByteArray key(const Terrain &terrain, const SettlementSearch &options, con
 		stamp(s);
 	}
 	return a.valid ? digest(a.packed()) : PackedByteArray();
+}
+
+PackedByteArray trial_key(const PackedByteArray &base, uint32_t seed, int homes, int span) {
+	auto input = base.duplicate();
+	input.append_array((String(":S8b11v1:") + String::num_int64(seed) + ":" + String::num_int64(homes) + ":" + String::num_int64(span)).to_utf8_buffer());
+	return digest(input);
 }
 
 // Proposal work reads only the baseline. Commit in catalogue order so the

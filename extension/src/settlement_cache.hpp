@@ -12,6 +12,7 @@ constexpr const char *comparison = "res://bodies/home_terrain_first.ignsettlemen
 constexpr const char *bundled = "res://bodies/home_settlements.ignsettlements";
 godot::PackedByteArray key(const ign::Terrain &terrain, const ign::SettlementSearch &options,
 		const std::vector<ign::TerrainStamp> &sites, bool terrain_first = false);
+godot::PackedByteArray trial_key(const godot::PackedByteArray &base, uint32_t seed, int homes, int span);
 bool build_comparison(const ign::Terrain &terrain, const ign::SettlementSearch &settings,
 		const std::vector<ign::TerrainStamp> &sites, Plans &plans, godot::Dictionary &info);
 bool read(const godot::String &path, const godot::PackedByteArray &key, size_t count, Plans &plans);

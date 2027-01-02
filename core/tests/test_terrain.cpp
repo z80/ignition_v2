@@ -1341,6 +1341,34 @@ TEST_CASE("settlement fallback expands service land without consuming homes or c
 	CHECK(shortage.decisions.size() <= SettlementResolution::max_trials);
 }
 
+TEST_CASE("town trials keep the production category limits and reject insufficient capacity") {
+	Terrain t;
+	TerrainLayer base;
+	base.shape = TerrainLayer::Shape::Level;
+	base.height = 60;
+	t.layers.push_back(base);
+	t.finish();
+	TerrainStamp site;
+	site.kind = TerrainStamp::Kind::Village;
+	site.direction = { 1, 0, 0 };
+	site.settlement = SettlementRequest{ SettlementWeights::SmallTown, 150, 7, 768 };
+	auto map = t.survey_capacity(site, {}, {}, nullptr, true);
+	REQUIRE(map.plots >= 350);
+	const auto trial = t.trial_town(map, 2493519492u, 350, 7, 1100);
+	REQUIRE(trial.complete);
+	CHECK(trial.layout.homes == 350);
+	CHECK(trial.layout.centres.size() == 7);
+	CHECK(trial.layout.clusters.size() > 150);
+	CHECK(trial.connected);
+	CHECK(trial.surface_valid);
+	CHECK(trial.peak_grade <= 0.150001);
+	CHECK(SettlementWeights::ranges[SettlementWeights::SmallTown].max_homes == 150);
+	CHECK_FALSE(t.trial_town(map, 1, 351, 7, 1100).complete);
+	CHECK_FALSE(t.trial_town(map, 1, 350, 8, 1100).complete);
+	map.plots = 349;
+	CHECK_FALSE(t.trial_town(map, 1, 350, 7, 1100).complete);
+}
+
 TEST_CASE("settlement allocation adapts the same brief to plain, valley, ridge and coast") {
 	using Plan = SettlementAllocation;
 	using Map = SettlementCapacity;

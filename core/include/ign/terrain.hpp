@@ -528,6 +528,9 @@ public:
 			uint32_t seed, const SettlementSearch &settings = {}) const;
 	void fit_compounds(SettlementLayout &layout, const SettlementCapacity &map,
 			const SettlementAllocation &plan, uint32_t seed, const SettlementSearch &settings = {}) const;
+	// S8b.11 experiment only: no category fallback, anchor move or count trim.
+	StreetPlan trial_town(const SettlementCapacity &map, uint32_t seed, int homes, int districts,
+			int span, const SettlementSearch &settings = {}) const;
 	StreetPlan grow_streets(const SettlementCapacity &map, const SettlementAllocation &plan,
 			uint32_t seed, const SettlementSearch &settings = {}, const std::vector<int> &repairs = {}) const;
 	bool fit_streets(ResidentialCluster &cluster, const SettlementSearch &settings, SettlementLayout::Diagnostics &stats) const;

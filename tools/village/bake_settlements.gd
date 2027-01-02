@@ -6,6 +6,26 @@ func _initialize() -> void:
 	var system: IgnSystemDef = load("res://bodies/home_system.tres")
 	var home: IgnBodyDef = system.bodies.filter(func(b: IgnBodyDef) -> bool: return b.id == &"home")[0]
 	var verify := "verify" in OS.get_cmdline_user_args()
+	var args := OS.get_cmdline_user_args()
+	if args.size() >= 4 and args[0] == "town":
+		var town_seed := args[1].to_int()
+		var homes := args[2].to_int()
+		var span := args[3].to_int()
+		var opts := {"cache": "require", "summary": true, "terrain_first": true, "metrics": true, "town_metrics": town_seed}
+		if homes > 0:
+			opts.merge({"trial_seed": town_seed, "trial_homes": homes, "trial_span": span, "trial_build": not verify})
+		var towns := home.terrain.plan_settlements(home.radius_km, 100000, opts)
+		var id := towns.find_custom(func(town: Dictionary) -> bool: return town.seed == town_seed)
+		print("Town experiment ", home.terrain.settlement_cache_info())
+		if id < 0:
+			quit(1)
+			return
+		var record := {}
+		for field in ["seed", "latitude", "longitude", "homes", "span_m", "occupied_m2", "cluster_count", "frontages", "road_m", "road_sections", "road_grade", "cut_m", "fill_m"]:
+			record[field] = towns[id][field]
+		print("Town metrics ", JSON.stringify(record))
+		quit(0)
+		return
 	var comparison := "terrain-first" in OS.get_cmdline_user_args()
 	var options := {"cache": "require" if verify else "bake", "inspection": not comparison, "summary": true, "terrain_first": comparison, "metrics": comparison}
 	var start := Time.get_ticks_usec()

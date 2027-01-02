@@ -425,6 +425,59 @@ SettlementAllocation allocate_neighbourhoods(const SettlementCapacity &map,
 	}
 	return result;
 }
+// Exercise the normal frontage and street builders on a fixed residential
+// survey. The default category table and its sampling weights never change.
+StreetPlan Terrain::trial_town(const Map &map, uint32_t seed, int homes, int districts,
+		int span, const SettlementSearch &settings) const {
+	if (homes < 75 || homes > 350 || districts < 4 || districts > 7 || span < 600 || span > 1450 ||
+			map.width != 41 || map.anchor < 0 || map.anchor >= int(map.patches.size()) ||
+			int(map.patches.size()) != map.width * map.width || map.plots < homes || !map.patches[map.anchor].plots) {
+		return {};
+	}
+	SettlementRequest request{SettlementWeights::SmallTown, homes, districts, span};
+	const SettlementDemand demand;
+	Planner planner(map, request, demand);
+	planner.bounds = {homes, homes, districts, districts, 600, std::min(1550, span + 130)};
+	Plan plan;
+	plan.cells.resize(map.patches.size());
+	planner.centres(plan, districts, span);
+	planner.branches(plan, span);
+	planner.housing(plan);
+	if (!plan.fits || int(plan.districts.size()) != districts) {
+		return {};
+	}
+	std::vector<int> repairs(map.patches.size());
+	StreetPlan trial;
+	for (int pass = 0; pass <= 3; ++pass) {
+		trial = grow_streets(map, plan, seed, settings, repairs);
+		if (trial.complete || trial.failed.empty()) {
+			break;
+		}
+		for (int id : trial.failed) {
+			repairs[id] = pass + 1;
+		}
+	}
+	if (!trial.complete) {
+		return trial;
+	}
+	auto &layout = trial.layout;
+	layout.category = request.category;
+	layout.origin = map.origin;
+	layout.width = map.width;
+	layout.span = plan.span;
+	layout.plaza_height = map.patches[map.anchor].height;
+	for (const auto &district : plan.districts) {
+		layout.centres.push_back(district.centre);
+	}
+	for (int i = 0; i < int(plan.cells.size()); ++i) {
+		const auto &cell = plan.cells[i];
+		if (cell.use != Plan::Vacant) {
+			layout.cells.push_back({i, int(cell.use), cell.district});
+		}
+	}
+	return trial;
+}
+
 void retry_services(const SettlementCapacity &map, const SettlementRequest &request,
 		const SettlementDemand &demand, SettlementAllocation &plan, bool relocate) {
 	if (plan.cells.empty() || plan.cells.size() != map.patches.size()) {
