@@ -41,12 +41,18 @@ Contact nearest(const Corridor &road, Vec3 up, double radius) {
 
 double door_distance(const ResidentialCluster &cluster, Point p) {
 	double nearest_door = 1e30;
-	for (size_t i = cluster.plan.ways.size() - cluster.plan.houses.size(); i < cluster.plan.ways.size(); ++i) {
+	const size_t first = cluster.plan.ways.size() - cluster.plan.houses.size();
+	for (size_t i = first; i < cluster.plan.ways.size(); ++i) {
 		const auto &path = cluster.plan.ways[i].points;
 		const Point a = path.front(), b = path.back();
 		const double x = b.x - a.x, y = b.y - a.y;
 		const double t = std::clamp(((p.x - a.x) * x + (p.y - a.y) * y) / std::max(1e-12, x*x + y*y), 0.0, 1.0);
-		nearest_door = std::min(nearest_door, std::hypot(p.x - a.x - t*x, p.y - a.y - t*y));
+		const double distance = std::hypot(p.x - a.x - t*x, p.y - a.y - t*y);
+		// Hold the landing across its full width, taper back to the path axis
+		// before the street junction. Keep the road centreline authoritative.
+		const double shield = cluster.plan.houses[i - first].landing_half_width() *
+				fade(t * std::hypot(x, y), Village::House::landing_depth, Village::House::landing_depth + 1.0);
+		nearest_door = std::min(nearest_door, std::max(0.0, distance - shield));
 	}
 	return nearest_door;
 }
@@ -334,6 +340,16 @@ bool Terrain::check_surface(const SettlementLayout &layout, const SettlementSear
 			const auto &plot = c.plots[i];
 			const auto &path = c.plan.ways[c.plan.ways.size() - c.plots.size() + i].points;
 			const auto a = path.front(), b = path.back();
+			for (double forward : { 0.0, 0.95, 1.37, Village::House::landing_depth }) {
+				for (int k = -2; k <= 2; ++k) {
+					const double side = h.landing_half_width() * k / 2;
+					const double level = height({ a.x + side * std::cos(h.turn) + forward * std::sin(h.turn),
+							a.y + side * std::sin(h.turn) - forward * std::cos(h.turn) });
+					if (!std::isfinite(level) || level < dry || std::abs(level - plot.base) > 0.002) {
+						return false;
+					}
+				}
+			}
 			const double run = std::hypot(a.x - b.x, a.y - b.y);
 			const int steps = static_cast<int>(std::ceil(run / 0.2));
 			double last = plot.base;

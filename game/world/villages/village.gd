@@ -91,11 +91,19 @@ func shine(dark: float, light: float) -> void:
 
 func _build_houses() -> void:
 	var by_kind: Dictionary[int, Array] = {}
-	for house: Dictionary in plan["houses"]:
+	for i in plan.houses.size():
+		var house: Dictionary = plan.houses[i]
 		var at: Vector2 = house["at"]
 		var turn := Basis(Vector3.UP, house["turn"])
-		var door := turn * Vector3(0.0, 0.0, house["half"].y)
-		var level: float = house.base_m - plan.elevation_m if house.has("base_m") else get_ground(at.x + door.x, at.y + door.z)
+		# Placed follows actual ground, not the fitted reference plane. Sample the
+		# baked path origin in that same frame, including the planet's curvature.
+		var door: Vector2
+		if house.has("base_m"):
+			door = plan.ways[plan.street_count + i][0]
+		else:
+			var front := turn * Vector3(0.0, 0.0, house["half"].y)
+			door = at + Vector2(front.x, front.z)
+		var level := get_ground(door.x, door.y)
 		var place := Transform3D(turn, Vector3(at.x, level, at.y))
 		house["place"] = place
 		var chance := RandomNumberGenerator.new()

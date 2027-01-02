@@ -1214,6 +1214,48 @@ TEST_CASE("settlement surface shares terraced ground, paths, planting and impact
 	REQUIRE_FALSE(c.plan.fields.empty());
 	const auto blended = t.with_settlements({ layout });
 	REQUIRE(blended->check_surface(layout, settings));
+	// S8b.3: intersect the actual triangles, not just the analytic height field.
+	// The steep test hill faces both rows of doors. Offset the sampling grid so
+	// neither the edges of the treads nor the doorway lie on mesh vertices.
+	for (size_t i = 0; i < c.plan.houses.size(); ++i) {
+		const auto &house = c.plan.houses[i];
+		const auto door = house.entrance();
+		const double base = c.plots[i].base;
+		const Vec3 up = c.direction(door, t.radius);
+		const Vec3 middle = up * (t.radius + base) + Vec3(0.17, -0.23, 0.31);
+		for (double size : { 16.0, 32.0 }) {
+			const auto surface = build_terrain_mesh(*blended, middle, size);
+			const auto vertex = [&](size_t j) {
+				const size_t k = 3 * surface.indices[j];
+				return Vec3(surface.positions[k], surface.positions[k + 1], surface.positions[k + 2]);
+			};
+			for (double side : { -1.0, 0.0, 1.0 }) {
+				for (double forward : { 0.1, 0.95, 1.37 }) {
+					const Village::Point p{ door.x + side * std::cos(house.turn) + forward * std::sin(house.turn),
+							door.y + side * std::sin(house.turn) - forward * std::cos(house.turn) };
+					const auto ray = c.direction(p, t.radius);
+					const Vec3 target = ray * (t.radius + base) - middle;
+					double error = 1e9;
+					for (size_t j = 0; j < surface.surface_indices; j += 3) {
+						const Vec3 a = vertex(j), ab = vertex(j + 1) - a, ac = vertex(j + 2) - a;
+						const Vec3 normal = ab.cross(ac);
+						const double det = normal.dot(ray);
+						if (std::abs(det) < 1e-12) {
+							continue;
+						}
+						const double u = (target - a).cross(ac).dot(ray) / det;
+						const double v = ab.cross(target - a).dot(ray) / det;
+						if (u >= 0 && v >= 0 && u + v <= 1) {
+							error = (a - target).dot(normal) / det;
+							break;
+						}
+					}
+					INFO("house " << i << ", cube " << size << ", side " << side << ", forward " << forward << ", error " << error);
+					CHECK(std::abs(error) < 0.02);
+				}
+			}
+		}
+	}
 	const auto well = c.centre;
 	const auto rim = c.direction({ 0, 3 }, t.radius);
 	CHECK(t.ground(rim) - t.ground(well) > 0.5);

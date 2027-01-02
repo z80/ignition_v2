@@ -395,7 +395,7 @@ namespace {
 
 using PlotPoint = Village::Point;
 using PlotHouse = Village::House;
-constexpr double landing = 1.4; // The outer stone step ends 1.37 m beyond the wall.
+constexpr double landing = PlotHouse::landing_depth;
 constexpr double apron = 2.8; // Leave a shoulder on gentle fills; steep cuts use a retained edge.
 
 PlotPoint plot_offset(const PlotHouse &house, double across, double forward) {
@@ -433,14 +433,14 @@ double apply_plot(const PlotHouse &h, const ResidentialPlot &plot, const PlotPoi
 		const double length = std::hypot(dx, dy);
 		const double along = ((point.x - door.x) * dx + (point.y - door.y) * dy) / length;
 		const double across = std::abs((point.x - door.x) * dy - (point.y - door.y) * dx) / length;
-		const double width = mix(1.12, 0.60, smooth(landing, landing + 1.0, along));
+		const double width = mix(h.landing_half_width(), 0.60, smooth(landing, landing + 1.0, along));
 		// Taper the sides at the junction, but carry the centre grade all the way
 		// to the street. Opposing paths must never edit one another's endpoints.
 		if (along >= length) {
 			return ground;
 		}
 		const double end_weight = across > 1e-9 ? smooth(length, length - across, along) : 1.0;
-		const double weight = smooth(-0.35, 0.0, along) * end_weight * smooth(width + 0.65, width, across);
+		const double weight = smooth(-1.2, -0.55, along) * end_weight * smooth(width + 0.9, width, across);
 		const double t = std::clamp((along - landing) / (length - landing), 0.0, 1.0);
 		ground = mix(ground, mix(plot.base, plot.street, t), weight);
 	}
@@ -569,16 +569,18 @@ bool Terrain::fit_plots(ResidentialCluster &cluster, const PlotLimits &limits) c
 			if (k > 0) {
 				plot.peak_grade = std::max(plot.peak_grade, std::abs(level - previous) * steps / length);
 			}
-			if (t * length <= landing) {
-				for (double side : { -1.0, 0.0, 1.0 }) {
-					double step;
-					if (!sample({ p.x + side * std::cos(h.turn), p.y + side * std::sin(h.turn) }, step) ||
-							step < plot.base - 0.4 || step > plot.base + 0.08) {
-						return false;
-					}
+			previous = level;
+		}
+		// Check the whole landing in the facade frame, even for an ungraded lot.
+		for (double forward : { 0.0, 0.95, 1.37, landing }) {
+			for (int k = -2; k <= 2; ++k) {
+				const double side = h.landing_half_width() * k / 2;
+				const auto p = plot_offset(h, side, forward);
+				double step;
+				if (!sample({ door.x + p.x - h.at.x, door.y + p.y - h.at.y }, step) || std::abs(step - plot.base) > 0.002) {
+					return false;
 				}
 			}
-			previous = level;
 		}
 		return plot.peak_grade <= limits.max_path_grade + 1e-9 && std::abs(previous - plot.street) < 1e-6;
 	};

@@ -1055,6 +1055,74 @@ func test_arrival_new_game_and_town_restore() -> void:
 	check(scene._is_at_home_base(), "warm base restore")
 
 
+func test_streamed_entrances() -> void:
+	if _start_clustered() < 0:
+		return
+	var location := Vector2(9.847364, 97.086285)
+	player.leave()
+	scene._walk_at({"body": "home", "latitude": location.x, "longitude": location.y, "heading": 0.0})
+	scene._wait_for_sun(Vector2(30, 65))
+	await _wait(func() -> bool: return villages.find_near(Vector3.ZERO, 30) != null, 500)
+	var village := villages.find_near(Vector3.ZERO, 30)
+	if not village:
+		check(false, "five-cluster hillside fixture")
+		return
+	for satellite in village.satellites:
+		if satellite.global_position.length() < 30:
+			village = satellite
+	var camera := Camera3D.new()
+	camera.far = 100000.0
+	scene.add_child(camera)
+	camera.make_current()
+	people.count = 0
+	scene._screen.hide()
+	player.leave()
+	world.keep_solid_near(camera, 14.0)
+	var checked := 0
+	for i in village.plan.houses.size():
+		var house: Dictionary = village.plan.houses[i]
+		var entrance: Vector2 = village.plan.ways[village.plan.street_count + i][0]
+		var door := Transform3D(house.place.basis, Vector3(entrance.x, house.place.origin.y, entrance.y))
+		var local := village.global_transform * door
+		for x in [-1.5, 0.0, 1.5]:
+			for z in [0.0, 0.95, 1.37, 2.0]:
+				var point := local * Vector3(x, 0, z)
+				check(absf((world.get_ground(point) - point).dot(local.basis.y)) < 0.005, "level landing %d" % house.seed)
+		var height_error := (world.get_ground(local.origin) - local.origin).dot(local.basis.y)
+		check(absf(height_error) < 0.01, "threshold %d error %.3f m" % [house.seed, height_error])
+		if house.seed not in [3064905196, 4033002108]:
+			continue
+		checked += 1
+		camera.global_position = local * Vector3(1.5, 1.6, 6.0)
+		camera.look_at(local * Vector3(0, 0.7, 0), local.basis.y)
+		for detail in [30.0, 6.0]:
+			world.pixels_per_cell = detail
+			await tree.process_frame
+			await tree.process_frame
+			await _wait(func() -> bool: return world.is_solid_near(camera) and world.is_terrain_ready(), 3600)
+			check(world.is_terrain_ready(), "terrain loaded at %s pixels per cell" % detail)
+			await tree.physics_frame
+			var space := world.get_world_3d().direct_space_state
+			var peak := 0.0
+			for x in [-1.0, 0.0, 1.0]:
+				for z in [0.2, 0.95, 1.37, 1.6]:
+					var point := local * Vector3(x, 0, z)
+					var ray := PhysicsRayQueryParameters3D.create(point + local.basis.y, point - local.basis.y)
+					ray.exclude = [village._body.get_rid()]
+					var hit := space.intersect_ray(ray)
+					check(not hit.is_empty(), "terrain contact under tread")
+					if not hit.is_empty():
+						peak = maxf(peak, absf((hit.position - point).dot(local.basis.y)))
+			print("Door ", house.seed, " threshold error m: ", height_error, " contact error m: ", peak, " detail: ", detail)
+			check(peak < 0.02, "ground stays under stone steps")
+		if DisplayServer.get_name() != "headless":
+			await RenderingServer.frame_post_draw
+			var picture := tree.root.get_texture().get_image()
+			picture.save_jpg(ProjectSettings.globalize_path("res://../build/entrance_%d.jpg" % house.seed), 0.96)
+	world.keep_solid_near(camera, 0.0)
+	check_equal(checked, 2, "cut and fill fixtures")
+
+
 func test_rollout_discovery_and_restore() -> void:
 	var number := _start_clustered()
 	if number < 0:

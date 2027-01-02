@@ -55,6 +55,9 @@ struct Village {
 		double half_x = 4.0, half_y = 3.0; // Footprint.
 		uint32_t seed = 0;
 		Point entrance() const; // In plan coordinates, including offset and recessed doors.
+		// The outer stone tread projects 1.37 m; leave room for mesh interpolation.
+		static constexpr double landing_depth = 2.0;
+		double landing_half_width() const { return kind == Barn ? 2.3 : 1.5; }
 		double foundation_depth() const { return kind == Mill ? 1.2 : 1.3; }
 	};
 	struct Thing {
