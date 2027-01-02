@@ -1502,6 +1502,29 @@ TEST_CASE("settlement allocation respects category bounds and unavailable land")
 	CHECK(blocked.cells.empty());
 }
 
+TEST_CASE("farm balances count only occupied growing beds and never service or support land") {
+	using Pad = SettlementLayout::Pad;
+	using Plan = SettlementAllocation;
+	Terrain t;
+	SettlementLayout layout;
+	layout.width = 33;
+	layout.demand.cultivation = SettlementDemand::Glasshouse;
+	layout.demand.productive_m2 = 15000;
+	layout.cells = { { 1, Plan::Farm, -1 }, { 2, Plan::Farm, -1 }, { 3, Plan::Factory, -1 },
+		{ 4, Plan::Power, -1 }, { 5, Plan::Corridor, -1 }, { 6, Plan::Farm, -1 } };
+	layout.pads = { { 2, 5, 5, Pad::Utility, 80, 12, 13 }, { 3, 5, 5, Pad::Dispatch, 80, 13, 13 },
+		{ 4, 5, 5, Pad::Array, 80, 12, 12 }, { 5, 5, 5, Pad::Glass, 80, 13, 13 } };
+	CHECK(t.cultivated_area(layout) == 0);
+	layout.pads.push_back({ 1, 5, 5, Pad::Glass, 80, 13, 13 });
+	layout.pads.push_back(layout.pads.back());
+	layout.service.resize(12);
+	CHECK(t.cultivated_area(layout) == doctest::Approx(263.16));
+	layout.demand.cultivation = SettlementDemand::Insulated;
+	CHECK(t.cultivated_area(layout) == 0);
+	layout.pads.push_back({ 6, 5, 5, Pad::Polar, 80, 14, 13 });
+	CHECK(t.cultivated_area(layout) == doctest::Approx(263.16));
+}
+
 TEST_CASE("outdoor parcels paint connected crop blocks without editing the terrain") {
 	Terrain t;
 	TerrainLayer land;
@@ -1527,6 +1550,10 @@ TEST_CASE("outdoor parcels paint connected crop blocks without editing the terra
 	entry.to = mid;
 	entry.samples = { { at(-32, 0), 80 }, { at(-16, 0), 80 } };
 	layout.links.push_back(entry);
+	layout.demand.productive_m2 = 45000;
+	const double net = t.cultivated_area(layout);
+	CHECK(net > 30000);
+	CHECK(net < 45 * 1024);
 	const auto fields = t.with_settlements({layout});
 	const auto sample = [&](double x, double y) {
 		const auto up = at(x, y);
@@ -1557,6 +1584,7 @@ TEST_CASE("outdoor parcels paint connected crop blocks without editing the terra
 	CHECK(mesh.field.front() > 0.99);
 	layout.cells.resize(4);
 	layout.links[0].to = layout.cells.front().index;
+	CHECK(t.cultivated_area(layout) == 0);
 	const auto scrap = t.with_settlements({layout});
 	const auto up = at(32,-64);
 	CHECK_FALSE(scrap->used(scrap->collect(up * t.radius, 0, 0), up).outdoor);

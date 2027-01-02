@@ -457,4 +457,175 @@ void retry_services(const SettlementCapacity &map, const SettlementRequest &requ
 	plan.missing_power_m2 = std::max(0, demand.energy_m2 - plan.power_m2);
 }
 
+// The survey is already centred on the accepted housing. Add only vacant
+// cells; the proposal is discarded if the final access or footprint fails.
+void Terrain::balance_farm(SettlementLayout &layout, const Map &map, Plan plan,
+		uint32_t seed, const SettlementSearch &settings) const {
+	const auto &d = layout.demand;
+	if (!d.productive_m2 || !layout.width || layout.width != map.width || plan.cells.size() != map.patches.size()) {
+		return;
+	}
+	layout.initial_m2 = layout.planted_m2 = cultivated_area(layout);
+	const bool covered = d.lighting_required();
+	const int n = int(plan.cells.size());
+	const auto target = double(d.productive_m2);
+	Graph graph(n);
+	for (const auto &e : map.links) {
+		if (!map.patches[e.a].mask && !map.patches[e.b].mask &&
+				std::abs(e.a % map.width - e.b % map.width) + std::abs(e.a / map.width - e.b / map.width) == 1) {
+			graph[e.a].push_back({ e.b, e.cost });
+			graph[e.b].push_back({ e.a, e.cost });
+		}
+	}
+	std::vector<bool> blocked(n);
+	bool secondary = false;
+	for (int pass = 0; pass < SettlementLayout::farm_trials && layout.planted_m2 < target; ++pass) {
+		++layout.farm_passes;
+		const double gap = target - layout.planted_m2;
+		// A prediction only. Refit the lane tree and measure after each pass.
+		int remaining = std::max(1, int(std::ceil(gap / (covered ? 146.0 : 755.0))));
+		Plan trial = plan;
+		const auto open = [&](int i) {
+			const auto &p = map.patches[i];
+			return !blocked[i] && !p.mask && p.route_cost >= 0 && p.farm_m2 > 0 && trial.cells[i].use == Plan::Vacant &&
+					(covered ? p.pad_m2 > 0 && (p.climate != FarmClimate::Snowy || d.nuclear_required()) : p.climate < FarmClimate::Cold);
+		};
+		const auto grow = [&](const std::vector<int> &roots) {
+			std::priority_queue<Visit, std::vector<Visit>, std::greater<Visit>> frontier;
+			std::vector<int> parent(n, -1);
+			const auto visit = [&](int i, double distance) {
+				for (auto e : graph[i]) {
+					if (parent[e.to] < 0 && open(e.to)) {
+						parent[e.to] = i;
+						frontier.push({ distance + e.cost, e.to });
+					}
+				}
+			};
+			for (int i : roots) {
+				visit(i, 0);
+			}
+			while (remaining > 0 && !frontier.empty()) {
+				const auto [distance, i] = frontier.top();
+				frontier.pop();
+				trial.cells[i] = { Plan::Farm, -1, 0, parent[i] };
+				--remaining;
+				visit(i, distance);
+			}
+		};
+		std::vector<int> existing;
+		for (int i = 0; i < n; ++i) {
+			if (plan.cells[i].use == Plan::Farm) {
+				existing.push_back(i);
+			}
+		}
+		const int wanted = remaining;
+		if (!secondary) {
+			grow(existing);
+		}
+		int gate = -1;
+		if (remaining == wanted) {
+			// A blocked gate must not become a through road on the next pass.
+			auto allowed = graph;
+			for (int i = 0; i < n; ++i) {
+				if (blocked[i]) {
+					allowed[i].clear();
+				}
+			}
+			// Existing non-farm service junctions are reachable by construction.
+			// Only the search sees these as street sources; do not rezone them.
+			Plan sources = trial;
+			std::vector<bool> building(n);
+			for (const auto &pad : layout.pads) {
+				building[pad.cell] = true;
+			}
+			for (const auto &r : layout.service) {
+				if (!building[r.to] && trial.cells[r.to].use != Plan::Farm) {
+					sources.cells[r.to].use = Plan::Corridor;
+				}
+			}
+			// A four-house hamlet has no cardinal exit. An approved diagonal
+			// passes 22.6 m from each neighbouring frontage centre (radius 16).
+			// Use it only for the first straight road, never across a pad.
+			const int w = map.width;
+			for (const auto &e : map.links) {
+				const int a = e.a == map.anchor ? e.a : e.b;
+				const int b = e.a == map.anchor ? e.b : e.a;
+				if (a == map.anchor && !blocked[b] && !map.patches[b].mask &&
+						std::abs(a % w - b % w) == 1 && std::abs(a / w - b / w) == 1 &&
+						trial.cells[a / w * w + b % w].use == Plan::Housing &&
+						trial.cells[b / w * w + a % w].use == Plan::Housing) {
+					allowed[a].push_back({ b, e.cost });
+				}
+			}
+			const Paths paths(allowed, sources);
+			double best = unreachable;
+			for (int i = 0; i < n; ++i) {
+				const int parent = paths.next[i];
+				if (!open(i) || parent < 0 || trial.cells[parent].use >= Plan::Farm ||
+						std::abs(i % w - parent % w) + std::abs(i / w - parent / w) != 1) {
+					continue;
+				}
+				int room = 0;
+				for (auto e : graph[i]) {
+					room += open(e.to) && e.to != paths.next[i];
+				}
+				const double cost = paths.cost[i] - room * 32;
+				if (room && cost < best) {
+					best = cost;
+					gate = i;
+				}
+			}
+			if (gate < 0) {
+				break;
+			}
+			paths.connect(trial, paths.next[gate]);
+			trial.cells[gate] = { Plan::Farm, -1, 0, paths.next[gate] };
+			remaining = std::max(covered ? 2 : 12, remaining) - 1;
+			grow({ gate });
+		}
+		auto proposal = layout;
+		int failed = -1;
+		if (!add_farm_roads(proposal, map, plan, trial, settings, failed)) {
+			blocked[failed] = true;
+			continue;
+		}
+		proposal.cells.clear();
+		for (int i = 0; i < n; ++i) {
+			const auto &c = trial.cells[i];
+			if (c.use != Plan::Vacant) {
+				proposal.cells.push_back({ i, int(c.use), c.district });
+			}
+		}
+		if (covered) {
+			fit_compounds(proposal, map, trial, seed, settings);
+			// A last whole module can exceed demand by less than one bench set.
+			const int maximum = int(std::ceil(target / SettlementLayout::bed_area));
+			int fitted = 0;
+			std::vector<bool> excess(n);
+			for (const auto &pad : proposal.pads) {
+				if (trial.cells[pad.cell].use == Plan::Farm && ++fitted > maximum) {
+					excess[pad.cell] = true;
+					++proposal.unused_pads;
+				}
+			}
+			auto &pads = proposal.pads;
+			pads.erase(std::remove_if(pads.begin(), pads.end(), [&](const auto &p) { return excess[p.cell]; }), pads.end());
+			auto &roads = proposal.service;
+			roads.erase(std::remove_if(roads.begin(), roads.end(), [&](const auto &r) { return excess[r.to]; }), roads.end());
+		}
+		proposal.planted_m2 = cultivated_area(proposal);
+		if (proposal.planted_m2 > layout.planted_m2 && proposal.planted_m2 <= target * 1.2 &&
+				(gate < 0 || with_settlements({ proposal })->check_surface(proposal, settings))) {
+			plan = std::move(trial);
+			layout = std::move(proposal);
+			secondary = false;
+		} else {
+			secondary = true;
+			if (gate >= 0) {
+				blocked[gate] = true;
+			}
+		}
+	}
+}
+
 } // namespace ign

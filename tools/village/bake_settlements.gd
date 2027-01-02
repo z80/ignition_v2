@@ -58,6 +58,7 @@ func _initialize() -> void:
 func _report(label: String, plans: Array) -> void:
 	var total := {"requests": 0, "homes": 0, "placed": 0, "adaptive": 0, "rejected": 0, "moved": 0, "routes": 0, "ha": 0.0}
 	var mix := {}
+	var crops := {}
 	var compounds := {"platforms": 0, "lanes": 0, "unfitted": 0, "peak_grade": 0.0}
 	for site: Dictionary in plans:
 		total.requests += site.requested_homes
@@ -69,6 +70,24 @@ func _report(label: String, plans: Array) -> void:
 		total.adaptive += int(site.get("terrain_first", false))
 		total.moved += int(site.centre_shift_m > 0.01)
 		if site.get("terrain_first", false):
+			if site.demand.productive_m2 > 0:
+				var row: Dictionary = crops.get_or_add(site.demand.cultivation, {
+					"sites": 0, "within": 0, "empty": 0, "stopped": {}, "before": 0.0, "after": 0.0,
+					"requested": 0, "missing": 0.0, "improved": 0, "prior_within": 0})
+				var wanted: int = site.demand.productive_m2
+				row.sites += 1
+				row.within += int(absf(site.planted_m2 - wanted) <= wanted * 0.2)
+				row.prior_within += int(absf(site.initial_crop_m2 - wanted) <= wanted * 0.2)
+				row.improved += int(site.planted_m2 > site.initial_crop_m2)
+				row.empty += int(site.planted_m2 == 0)
+				if site.planted_m2 < wanted * 0.8:
+					row.stopped[site.farm_passes] = row.stopped.get(site.farm_passes, 0) + 1
+				row.requested += wanted
+				row.before += site.initial_crop_m2
+				row.after += site.planted_m2
+				row.missing += site.crop_shortfall_m2
+				if site.seed in [4067578864, 4061729609, 1576312142]:
+					print("Farm ", site.seed, ": ", site.initial_crop_m2, " -> ", site.planted_m2, " / ", wanted, " m2 in ", site.farm_passes, " passes")
 			compounds.platforms += site.pad_count
 			compounds.lanes += site.service_count - site.pad_count
 			compounds.unfitted += site.unused_pads
@@ -78,4 +97,6 @@ func _report(label: String, plans: Array) -> void:
 		mix[site.category] = mix.get(site.category, 0) + 1
 	if total.adaptive:
 		print("Compounds: ", compounds)
+		for type in crops:
+			print(type, " m2 ", crops[type])
 	print(label, " ", total, " mix ", mix, " fingerprint ", hash(plans))

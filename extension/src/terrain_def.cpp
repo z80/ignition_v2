@@ -1189,6 +1189,10 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 			entry["pad_count"] = int(layout.pads.size());
 			entry["service_count"] = int(layout.service.size());
 			entry["unused_pads"] = layout.unused_pads;
+			entry["initial_crop_m2"] = layout.initial_m2;
+			entry["planted_m2"] = layout.planted_m2;
+			entry["crop_shortfall_m2"] = std::max(0.0, layout.demand.productive_m2 - layout.planted_m2);
+			entry["farm_passes"] = layout.farm_passes;
 			double grade = 0;
 			for (const auto &road : layout.service) {
 				grade = std::max(grade, road.peak_grade);

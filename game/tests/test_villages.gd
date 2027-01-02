@@ -1182,9 +1182,16 @@ func test_terrain_first_routes() -> void:
 		if not town.has("walking"):
 			continue
 		adapted += 1
+		var wanted: int = town.demand.productive_m2
+		check(town.farm_passes <= 16 and town.initial_crop_m2 <= town.planted_m2, "bounded farm improvement")
+		check(town.planted_m2 <= 1.2 * wanted, "no surplus beyond tolerance")
+		check(is_equal_approx(town.crop_shortfall_m2, maxf(0, wanted - town.planted_m2)), "net farm shortfall")
+		var beds := 0
 		var occupied := {}
 		var fits := true
 		for pad: Dictionary in town.platforms:
+			if pad.kind in [&"glass", &"polar"]:
+				beds += 24
 			var module: Village.Kit = Village.Kit.prototype(pad.kind)
 			var half: Vector2 = pad.half
 			var bench := Rect2(-half, half * 2)
@@ -1195,6 +1202,8 @@ func test_terrain_first_routes() -> void:
 		for pad: Dictionary in town.platforms:
 			if occupied.has(pad.lane) or occupied.has(pad.gate):
 				fits = false
+		if town.demand.cultivation != "outdoor":
+			check(is_equal_approx(town.planted_m2, beds * 1.29 * 8.5), "only fitted crop beds credited")
 		check(fits, "separate lanes and supported kit for %d" % town.seed)
 		routes += town.walking.size()
 		if not _connected_routes(town.walking):
@@ -1224,7 +1233,8 @@ func test_outdoor_parcels() -> void:
 				cells[town.footprint[i]] = true
 		if town.seed == 4067578864:
 			fixture = index
-			check_equal(cells.size(), 44, "unchanged hillside reservation")
+			check(cells.size() > 44, "extends the hillside reservation")
+			check(absf(town.planted_m2 - 45000) <= 9000, "net outdoor target")
 		while not cells.is_empty():
 			var stack := [cells.keys()[0]]
 			var size := 0
@@ -1296,7 +1306,7 @@ func test_outdoor_parcels() -> void:
 		if i == 0:
 			sheet = Image.create(size.x * 2, size.y * 2, false, shot.get_format())
 		sheet.blit_rect(shot, Rect2i(Vector2i.ZERO, size), Vector2i(i % 2, i >> 1) * size)
-	var path := "res://../docs/images/settlement_s8b6b.jpg"
+	var path := "res://../docs/images/settlement_s8b6e_fields.jpg"
 	check_equal(sheet.save_jpg(ProjectSettings.globalize_path(path), 0.97), OK, "save field review")
 
 
@@ -1352,7 +1362,8 @@ func test_greenhouse_climates() -> void:
 			if asset.kind == kind:
 				farms.append(asset.place)
 				middle += asset.place.origin
-		check_equal(farms.size(), 9, "equal fitted greenhouse count")
+		check_equal(farms.size(), 57, "equal fitted greenhouse count")
+		check(absf(entry.planted_m2 - 15000) < 1.0, "matched productive bed area")
 		if farms.is_empty() or site._grow_lights.is_empty():
 			check(false, "lit greenhouse district")
 			return
@@ -1385,7 +1396,7 @@ func test_greenhouse_climates() -> void:
 		scene.add_child(camera)
 		camera.make_current()
 		var views := [
-			[middle + Vector3(69, 104, 79), middle],
+			[middle + Vector3(70, 318, 148), middle],
 			[focus * Vector3(12, 2, 25), focus * Vector3(0, 3.5, 8)],
 			[focus * Vector3(-16, 10, 25), focus * Vector3(0, 3, 2)]]
 		for row in views.size():
@@ -1410,7 +1421,7 @@ func test_greenhouse_climates() -> void:
 			sheet.blit_rect(shot, Rect2i(Vector2i.ZERO, size), Vector2i(column, row) * size)
 		camera.free()
 	if capture:
-		var path := "res://../docs/images/settlement_s8b6cd.jpg"
+		var path := "res://../docs/images/settlement_s8b6e.jpg"
 		check_equal(sheet.save_jpg(ProjectSettings.globalize_path(path), 0.97), OK, "save greenhouse review")
 
 

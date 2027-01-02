@@ -245,6 +245,55 @@ double door_distance(const ResidentialCluster &cluster, Point p) {
 
 } // namespace
 
+// Measure horizontal productive footprint, not yield, lane cells or total
+// reserved area. Outdoor boundaries use the same coverage as ground cover.
+double Terrain::cultivated_area(const SettlementLayout &layout) const {
+	using Pad = SettlementLayout::Pad;
+	using Plan = SettlementAllocation;
+	if (!layout.width || !layout.demand.productive_m2) {
+		return 0;
+	}
+	std::vector<int> uses(layout.width * layout.width);
+	for (const auto &cell : layout.cells) {
+		uses[cell.index] = cell.use;
+	}
+	if (layout.demand.lighting_required()) {
+		const auto kind = layout.demand.cultivation == SettlementDemand::Insulated ? Pad::Polar : Pad::Glass;
+		int fitted = 0;
+		for (const auto &p : layout.pads) {
+			if (p.kind == kind && uses[p.cell] == Plan::Farm) {
+				++fitted;
+				uses[p.cell] = Plan::Vacant; // Never credit the same ground twice.
+			}
+		}
+		return fitted * SettlementLayout::bed_area;
+	}
+	if (layout.demand.cultivation != SettlementDemand::Outdoor) {
+		return 0;
+	}
+	ResidentialCluster frame;
+	frame.centre = layout.origin;
+	Farmland farm;
+	farm.plan(*this, frame, layout, uses);
+	double area = 0;
+	// Midpoint quadrature on a one-metre grid. Tracks and grass headlands
+	// are absent from the mask. Street and service cells are not farm cells.
+	for (const auto &cell : layout.cells) {
+		if (cell.use != Plan::Farm || farm.owner[cell.index] < 0) {
+			continue;
+		}
+		const auto c = farm.centre(cell.index);
+		for (int x = -16; x < 16; ++x) {
+			for (int y = -16; y < 16; ++y) {
+				Used sample;
+				farm.paint({ c.x + x + 0.5, c.y + y + 0.5 }, sample);
+				area += sample.field;
+			}
+		}
+	}
+	return std::round(area);
+}
+
 struct Terrain::SettlementSurface {
 	struct District {
 		ResidentialCluster frame;

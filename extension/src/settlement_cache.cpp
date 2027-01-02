@@ -255,7 +255,9 @@ struct Archive {
 			list(v.cells, 1681);
 			list(v.pads, 1681);
 			service_profiles(v.service);
-			field(v.unused_pads);
+			fields(v.unused_pads, v.planted_m2, v.initial_m2, v.farm_passes);
+			valid = valid && v.initial_m2 >= 0 && v.planted_m2 >= v.initial_m2 && v.farm_passes >= 0 &&
+					v.farm_passes <= SettlementLayout::farm_trials && v.planted_m2 <= v.demand.productive_m2 * 1.2;
 			valid = valid && (v.width == 33 || v.width == 41) && !v.centres.empty() && !v.cells.empty() &&
 					std::abs(v.origin.length_squared() - 1) < 1e-8;
 		}
@@ -342,7 +344,7 @@ PackedByteArray key(const Terrain &terrain, const SettlementSearch &options, con
 	const auto &o = options;
 	const auto &p = o.plots;
 	if (terrain_first) {
-		put(uint32_t(0x53493702)); // S8b.I7: compound platforms and service profiles.
+		put(uint32_t(0x53364502)); // S8b.6e: measured agricultural area and connected extensions.
 	}
 	put(revision, terrain.radius, terrain.snow_height, o.linear, o.industry_attempts, o.centre_retries, o.satellite_attempts, o.orientations,
 			o.allow_downgrade, o.gap, o.max_rms, o.route_attempts, o.mountain_roads, o.road_earthwork,
@@ -389,6 +391,8 @@ bool build_comparison(const Terrain &terrain, const SettlementSearch &settings,
 		return false;
 	}
 	plans.resize(sites.size());
+	std::vector<SettlementCapacity> surveys(sites.size());
+	std::vector<SettlementAllocation> allocations(sites.size());
 	std::atomic<size_t> next{ 0 };
 	auto propose = [&]() {
 		while (true) {
@@ -419,6 +423,10 @@ bool build_comparison(const Terrain &terrain, const SettlementSearch &settings,
 				if (cell.use != SettlementAllocation::Vacant) {
 					layout.cells.push_back({ k, int(cell.use), cell.district });
 				}
+			}
+			if (layout.demand.productive_m2) {
+				surveys[i] = std::move(r.map);
+				allocations[i] = std::move(r.plan);
 			}
 		}
 	};
@@ -455,6 +463,46 @@ bool build_comparison(const Terrain &terrain, const SettlementSearch &settings,
 		}
 		if (!layout.width || conflict) {
 			layout = std::move(control[i]);
+			occupied[i].clear();
+		}
+	}
+	// Every original footprint wins over farm growth. Reserve additions in
+	// catalogue order; a new field cannot evict an already accepted town.
+	for (size_t i = 0; i < sites.size(); ++i) {
+		auto &layout = plans[i];
+		if (!layout.width || !layout.demand.productive_m2) {
+			continue;
+		}
+		auto &map = surveys[i];
+		auto &plan = allocations[i];
+		ResidentialCluster frame;
+		frame.centre = layout.origin;
+		const int w = layout.width;
+		const auto position = [&](int k) {
+			return frame.direction({ 32.0 * (k % w - w/2), 32.0 * (k / w - w/2) }, terrain.radius);
+		};
+		for (size_t j = 0; j < sites.size(); ++j) {
+			if (i == j || occupied[j].empty() || (layout.origin - plans[j].origin).length() * terrain.radius > 2000) {
+				continue;
+			}
+			for (int k = 0; k < w*w; ++k) {
+				if (plan.cells[k].use != SettlementAllocation::Vacant) {
+					continue;
+				}
+				const auto a = position(k);
+				for (auto b : occupied[j]) {
+					if ((a - b).length() * terrain.radius < 46.0 + settings.gap) {
+						map.patches[k].mask |= SettlementCapacity::Reserved;
+						map.patches[k].route_cost = -1;
+						break;
+					}
+				}
+			}
+		}
+		terrain.balance_farm(layout, map, std::move(plan), sites[i].seed, settings);
+		occupied[i].clear();
+		for (const auto &cell : layout.cells) {
+			occupied[i].push_back(position(cell.index));
 		}
 	}
 	return true;

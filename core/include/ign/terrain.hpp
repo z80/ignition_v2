@@ -303,6 +303,11 @@ struct SettlementLayout {
 	std::vector<Pad> pads;
 	std::vector<SettlementRoad> service;
 	int unused_pads = 0;
+	// One level of 3 bays, 4 rows and 2 benches per row, in both kits.
+	static constexpr double bed_area = 3 * 4 * 2 * 1.29 * 8.5;
+	static constexpr int farm_trials = 16;
+	double planted_m2 = 0, initial_m2 = 0;
+	int farm_passes = 0;
 	SettlementWeights::Category category = SettlementWeights::Count; // Count means no complete fit.
 	int homes = 0, moved_satellites = 0;
 	double centre_shift = 0.0, span = 0.0;
@@ -492,6 +497,11 @@ public:
 	SettlementResolution resolve_settlement(const TerrainStamp &site, const SettlementDemand &demand,
 			const SettlementSearch &settings = {}, const std::vector<SettlementLayout> &reserved = {},
 			const SettlementLayout *exclude = nullptr) const;
+	double cultivated_area(const SettlementLayout &layout) const;
+	bool add_farm_roads(SettlementLayout &layout, const SettlementCapacity &map, const SettlementAllocation &before,
+			const SettlementAllocation &after, const SettlementSearch &settings, int &failed) const;
+	void balance_farm(SettlementLayout &layout, const SettlementCapacity &map, SettlementAllocation plan,
+			uint32_t seed, const SettlementSearch &settings = {}) const;
 	void fit_compounds(SettlementLayout &layout, const SettlementCapacity &map,
 			const SettlementAllocation &plan, uint32_t seed, const SettlementSearch &settings = {}) const;
 	StreetPlan grow_streets(const SettlementCapacity &map, const SettlementAllocation &plan,

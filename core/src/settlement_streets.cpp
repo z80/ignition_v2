@@ -172,6 +172,41 @@ SettlementRoad segment(const Terrain &t, Vec3 a, Vec3 b, double start, double en
 }
 } // namespace
 
+// Keep every accepted road and doorstep. Only new access spurs and gates
+// need fitting; edges internal to a farm are handled by its own lane tree.
+bool Terrain::add_farm_roads(SettlementLayout &layout, const Map &map, const Plan &before,
+		const Plan &after, const SettlementSearch &settings, int &failed) const {
+	ResidentialCluster frame;
+	frame.centre = map.origin;
+	for (int i = 0; i < int(after.cells.size()); ++i) {
+		const auto &cell = after.cells[i];
+		if (before.cells[i].use != Plan::Vacant || cell.use == Plan::Vacant) {
+			continue;
+		}
+		const int j = cell.access;
+		if (j < 0 || (!street(after.cells[j].use) && cell.use != Plan::Corridor)) {
+			continue;
+		}
+		const bool gate = cell.use == Plan::Farm;
+		const auto start = frame.direction(centre(j, map.width), radius);
+		auto end = frame.direction(centre(i, map.width), radius);
+		if (gate) {
+			end = (start + end).normalized();
+		}
+		auto road = segment(*this, start, end, map.patches[j].height,
+				gate ? layers_height(end, 0) : map.patches[i].height, gate ? 2.4 : 1.9, settings, nullptr, true);
+		const bool diagonal = i % map.width != j % map.width && i / map.width != j / map.width;
+		if (road.samples.empty() || (diagonal && road.bends)) {
+			failed = i;
+			return false;
+		}
+		road.from = j;
+		road.to = i;
+		layout.links.push_back(std::move(road));
+	}
+	return true;
+}
+
 StreetPlan Terrain::grow_streets(const SettlementCapacity &map, const SettlementAllocation &plan,
 		uint32_t seed, const SettlementSearch &settings, const std::vector<int> &repairs) const {
 	StreetPlan out;
