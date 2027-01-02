@@ -1191,6 +1191,107 @@ TEST_CASE("settlement roads reroute around protected land and never commit a dis
 	CHECK_FALSE(t.connect_cluster(empty, broken, site, settings));
 }
 
+TEST_CASE("settlement capacity surveys a plain once and detours around neighbours") {
+	using Map = SettlementCapacity;
+	Terrain t;
+	TerrainLayer plain;
+	plain.shape = TerrainLayer::Shape::Level;
+	plain.height = 80;
+	t.layers.push_back(plain);
+	t.finish();
+	TerrainStamp site;
+	site.kind = TerrainStamp::Kind::Village;
+	site.direction = { 1, 0, 0 };
+	site.settlement = fixed_settlement(16, SettlementWeights::LargeVillage);
+	const auto flat = t.survey_capacity(site);
+	constexpr int count = Map::side * Map::side, mid = count / 2;
+	REQUIRE(flat.patches.size() == count);
+	CHECK(flat.samples == 133 * 133);
+	CHECK(flat.anchor == mid);
+	CHECK(flat.components == 1);
+	CHECK(flat.plots == count * 2);
+	CHECK(flat.frontage == count * Map::pitch);
+	CHECK(flat.pad_m2 == count * Map::pitch * Map::pitch);
+	CHECK(flat.farm_m2 == flat.pad_m2);
+	CHECK(flat.patches[mid].pad_level == doctest::Approx(80.0));
+	CHECK(flat.patches[mid + 4].route_cost == doctest::Approx(128.0));
+	ResidentialCluster frame;
+	frame.centre = site.direction;
+	ResidentialCluster neighbour;
+	neighbour.centre = frame.direction({ 64, 0 }, t.radius);
+	neighbour.plan.built = 18;
+	neighbour.blend_width = 6;
+	std::vector<SettlementLayout> occupied(1);
+	occupied[0].clusters.push_back(neighbour);
+	const auto around = t.survey_capacity(site, {}, occupied);
+	CHECK((around.patches[mid + 2].mask & Map::Reserved) != 0);
+	CHECK(around.patches[mid + 2].plots == 0);
+	CHECK(around.patches[mid + 4].route_cost > 128.0);
+	CHECK(around.plots < flat.plots);
+	CHECK(around.samples < flat.samples);
+	CHECK(t.survey_capacity(site, {}, occupied, &occupied[0]).plots == flat.plots);
+	t.rock_reserves.push_back({ site.direction, 10 });
+	const auto blocked = t.survey_capacity(site);
+	CHECK(blocked.anchor == -1);
+	CHECK((blocked.patches[mid].mask & Map::Protected) != 0);
+	CHECK(blocked.components > 0);
+	CHECK(blocked.plots == 0);
+	CHECK(blocked.pad_m2 == 0);
+	CHECK(t.ground(site.direction) == 80);
+}
+
+TEST_CASE("settlement capacity keeps a valley usable across a ridge and rejects flooded ground") {
+	using Map = SettlementCapacity;
+	Terrain t;
+	TerrainLayer plain;
+	plain.shape = TerrainLayer::Shape::Level;
+	plain.height = 50;
+	t.layers.push_back(plain);
+	TerrainLayer ridge = plain;
+	ridge.height = 110;
+	ridge.mask.axis = { 0, 1, 0 };
+	ridge.mask.inner_cos = 0.001;
+	ridge.mask.outer_cos = 0.0005;
+	ridge.mask.outside = 0;
+	t.layers.push_back(ridge);
+	t.snow_height = 150;
+	t.finish();
+	TerrainStamp site;
+	site.kind = TerrainStamp::Kind::Village;
+	site.direction = { 1, 0, 0 };
+	const auto valley = t.survey_capacity(site);
+	CHECK(valley.components >= 2);
+	CHECK(valley.plots > 0);
+	CHECK(valley.refined < Map::side * Map::side);
+	const auto &shelf = valley.patches.back();
+	CHECK(shelf.climate == FarmClimate::Snowy);
+	CHECK(shelf.route_cost < 0);
+	CHECK(shelf.pad_level == doctest::Approx(160.0));
+	CHECK(shelf.farm_m2 > 0);
+	int plots = 0;
+	for (const auto &p : valley.patches) {
+		if (p.route_cost >= 0) {
+			plots += p.plots;
+		}
+		if (p.parent >= 0) {
+			CHECK(valley.patches[p.parent].route_cost < p.route_cost);
+		}
+	}
+	CHECK(plots == valley.plots);
+	for (const auto &link : valley.links) {
+		CHECK(link.grade <= 0.150001);
+		CHECK(link.cost >= link.length);
+	}
+	SettlementSearch settings;
+	settings.plots.water_level = 60;
+	const auto coast = t.survey_capacity(site, settings);
+	CHECK((coast.patches.front().mask & Map::Water) != 0);
+	CHECK(coast.patches.front().farm_m2 == 0);
+	CHECK(coast.refined < valley.refined);
+	CHECK(coast.patches.back().plots == 2);
+	CHECK(coast.anchor == -1);
+}
+
 TEST_CASE("settlement climate uses both hemispheres, altitude and the coldest part of a parcel") {
 	for (double sign : { -1.0, 1.0 }) {
 		CHECK(farm_climate(sign * 0.41999, 0, 1000) == FarmClimate::Warm);

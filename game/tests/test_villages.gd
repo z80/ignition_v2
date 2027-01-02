@@ -268,6 +268,29 @@ func test_settlement_cluster_placement() -> void:
 		check(not site.placed and site.clusters.is_empty(), "infeasible fixed sites fail without moving")
 
 
+func test_settlement_capacity() -> void:
+	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
+	var options := {"cache": "require", "summary": true}
+	var baseline := home.terrain.plan_settlements(home.radius_km, 100000, options)
+	options.capacity_seed = 3090523990
+	var reports := home.terrain.plan_settlements(home.radius_km, 100000, options)
+	var count := 0
+	for record: Dictionary in reports:
+		if not record.has("capacity"):
+			continue
+		count += 1
+		var survey: Dictionary = record.capacity
+		check_equal(record.seed, options.capacity_seed, "only the requested site")
+		check_equal(survey.patches.size(), survey.side * survey.side, "bounded capacity grid")
+		check(survey.anchor >= 0 and survey.plots >= record.requested_homes, "reachable hillside frontage")
+		check(survey.pad_m2 > 0 and survey.farm_m2 > 0, "alternative district uses")
+		for route: Dictionary in survey.links:
+			check(route.grade <= 0.150001 and route.cost >= route.length_m, "graded survey link")
+		record.erase("capacity")
+	check_equal(count, 1, "one capacity survey")
+	check(baseline == reports, "survey leaves catalogue and demand unchanged")
+
+
 func test_settlement_economic_briefs() -> void:
 	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
 	var briefs := home.terrain.plan_settlements(home.radius_km, 100000, {"cache": "require", "summary": true})

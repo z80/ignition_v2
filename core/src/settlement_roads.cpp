@@ -30,7 +30,13 @@ struct Frame {
 
 // Propagate reachable height intervals, then pick the least change to the sampled
 // surface working backwards. Endpoints are pinned, including all street junctions.
-bool profile(Road &road, double radius, double limit, double earthwork, double dry) {
+} // namespace
+bool SettlementRoad::fit_profile(double radius, double limit, double earthwork, double dry) {
+	auto &road = *this;
+	if (road.samples.size() < 2) {
+		return false;
+	}
+	road.length = road.peak_grade = 0.0;
 	auto &p = road.samples;
 	struct Interval { double low, high, run; };
 	std::vector<Interval> allowed{ { p.front().elevation, p.front().elevation, 0.0 } };
@@ -58,6 +64,7 @@ bool profile(Road &road, double radius, double limit, double earthwork, double d
 	return road.peak_grade <= limit + 1e-9;
 }
 
+namespace {
 // Trial 0 is direct. Alternate sides of the contour with successively wider
 // bends and two-turn switchbacks. Re-sample every leg, including its corners.
 template <class Surface>
@@ -110,7 +117,7 @@ Road route(Vec3 a, Vec3 b, double radius, double width, const SettlementSearch &
 			// Prefer the lowest feasible grade band on this alignment.
 			for (double band : { 0.05, 0.10, limit }) {
 				Road graded = road;
-				if (profile(graded, radius, band, settings.road_earthwork, dry)) {
+				if (graded.fit_profile(radius, band, settings.road_earthwork, dry)) {
 					return graded;
 				}
 			}

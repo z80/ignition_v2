@@ -151,6 +151,8 @@ struct ResidentialPlot {
 // Road centreline in planet-fixed unit directions and radial elevations (metres).
 // Local profiles correspond to the street ways in order, excluding S2c door paths.
 struct SettlementRoad {
+	// Fit a freshly sampled centreline, pinning its two junctions.
+	bool fit_profile(double radius, double limit, double earthwork, double dry);
 	struct Sample {
 		Vec3 direction;
 		double elevation;
@@ -217,6 +219,30 @@ struct SettlementDemand {
 	int electricity_kw = 0, heat_kw = 0; // Trial peak planning loads, not an economy simulation.
 	bool nuclear_required() const { return productive_m2 > 0 && parcel_climate == FarmClimate::Snowy; }
 	bool lighting_required() const { return cultivation == Glasshouse || cultivation == Insulated; }
+};
+
+// S8b.8: a read-only, north-up survey on the natural planet. Row zero is south.
+// Land uses are alternatives, not allocations. Costs are weighted metres.
+struct SettlementCapacity {
+	static constexpr int side = 33, pitch = 32; // 1,056 m square, centred on a sample.
+	enum Mask { Water = 1, Protected = 2, Reserved = 4, Road = 8, Rough = 16, Steep = 32 };
+	struct Patch {
+		double height = 0, east_grade = 0, north_grade = 0, roughness = 0;
+		double pad_level = 0, route_cost = -1;
+		int mask = 0, plots = 0, frontage = 0, farm_m2 = 0, pad_m2 = 0;
+		int component = -1, parent = -1;
+		FarmClimate climate = FarmClimate::Warm;
+		bool refined = false;
+	};
+	struct Link {
+		int a, b;
+		double length, grade, cost;
+	};
+	Vec3 origin;
+	std::vector<Patch> patches;
+	std::vector<Link> links;
+	int samples = 0, refined = 0, components = 0, anchor = -1;
+	int plots = 0, frontage = 0, farm_m2 = 0, pad_m2 = 0; // Reachable only.
 };
 
 struct SettlementLayout {
@@ -378,6 +404,10 @@ public:
 	// On failure only the diagnostic counters change.
 	bool connect_cluster(SettlementLayout &layout, ResidentialCluster candidate, const TerrainStamp &site,
 			const SettlementSearch &settings, const std::vector<SettlementLayout> &reserved = {}) const;
+	// Optional inspection or future planner input. Exclude the inspected layout
+	// when replaying neighbours from the bundled catalogue.
+	SettlementCapacity survey_capacity(const TerrainStamp &site, const SettlementSearch &settings = {},
+			const std::vector<SettlementLayout> &reserved = {}, const SettlementLayout *exclude = nullptr) const;
 	// Plan against this finished terrain and all earlier reservations in the batch.
 	SettlementLayout plan_settlement(const TerrainStamp &site, const SettlementSearch &settings = {},
 			const std::vector<SettlementLayout> &reserved = {}, const SettlementDemand *demand = nullptr) const;

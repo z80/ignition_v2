@@ -688,6 +688,51 @@ Dictionary IgnTerrainDef::plan_cluster(double radius_km, double latitude, double
 	return out;
 }
 
+static Dictionary capacity_dictionary(const ign::SettlementCapacity &map) {
+	Dictionary out;
+	out["side"] = map.side;
+	out["pitch_m"] = map.pitch;
+	out["anchor"] = map.anchor;
+	out["samples"] = map.samples;
+	out["refined"] = map.refined;
+	out["components"] = map.components;
+	out["frontage_m"] = map.frontage;
+	out["plots"] = map.plots;
+	out["farm_m2"] = map.farm_m2;
+	out["pad_m2"] = map.pad_m2;
+	Array patches, links;
+	for (const auto &p : map.patches) {
+		Dictionary row;
+		row["height_m"] = p.height;
+		row["gradient"] = Vector2(p.east_grade, p.north_grade);
+		row["roughness_m"] = p.roughness;
+		row["climate"] = int(p.climate);
+		row["refined"] = p.refined;
+		row["mask"] = p.mask;
+		row["component"] = p.component;
+		row["plots"] = p.plots;
+		row["frontage_m"] = p.frontage;
+		row["farm_m2"] = p.farm_m2;
+		row["pad_m2"] = p.pad_m2;
+		row["pad_level_m"] = p.pad_level;
+		row["cost"] = p.route_cost;
+		row["parent"] = p.parent;
+		patches.push_back(row);
+	}
+	for (const auto &edge : map.links) {
+		Dictionary link;
+		link["from"] = edge.a;
+		link["to"] = edge.b;
+		link["length_m"] = edge.length;
+		link["grade"] = edge.grade;
+		link["cost"] = edge.cost;
+		links.push_back(link);
+	}
+	out["patches"] = patches;
+	out["links"] = links;
+	return out;
+}
+
 static Dictionary demand_dictionary(const ign::SettlementDemand &d) {
 	using Demand = ign::SettlementDemand;
 	static constexpr const char *roles[] = { "residential", "agricultural", "industrial", "energy", "mixed" };
@@ -815,6 +860,8 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 			cache_info["status"] = saved ? (bake ? "baked" : "generated") : "write_failed";
 		}
 	}
+	// A read-only survey of one requested anchor, never part of normal startup.
+	const int64_t survey_seed = options.get("capacity_seed", int64_t(-1));
 	Array catalogue;
 	for (size_t i = 0; i < sites.size(); ++i) {
 		const auto &site = sites[i];
@@ -834,6 +881,9 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 		entry["requested_longitude"] = std::atan2(-site.direction.z, site.direction.x) / degree;
 		entry["industry_selected"] = request.industry_selected;
 		entry["demand"] = demand_dictionary(layout.demand);
+		if (survey_seed == static_cast<int64_t>(site.seed)) {
+			entry["capacity"] = capacity_dictionary(terrain.survey_capacity(site, settings, reserved, &layout));
+		}
 		entry["placed"] = !layout.clusters.empty();
 		entry["category"] = layout.clusters.empty() ? "" : ign::SettlementWeights::names[layout.category];
 		entry["homes"] = layout.homes;

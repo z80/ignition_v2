@@ -1,0 +1,160 @@
+extends SceneTree
+## Read-only S8b.8 inspection. Pass an optional catalogue seed after --.
+## The world is not installed, regenerated or written. Only the PNG is saved.
+
+const CONTROL := 3090523990
+const SIZE := Vector2i(1680, 824)
+const CELL := 15
+const INK := Color("ecf4f3")
+const MUTED := Color("aec2cb")
+const DARK := Color("102332")
+const ISOLATED := Color("394857")
+const WATER := Color("2776aa")
+const BLOCK := Color("b45a50")
+const LIMIT := Color("926f59")
+const ROAD := Color("e8dcaa")
+const FARM := Color("dfb65a")
+const PAD := Color("a9d8f3")
+const PLOT := Color("58b299")
+const CHEAP := Color("157f85")
+const COSTLY := Color("f2bd60")
+var canvas := Node2D.new()
+var font := ThemeDB.fallback_font
+var report: Dictionary
+var data: Dictionary
+var side: int
+var lowest := INF
+var highest := -INF
+var peak := 0.0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	var key := CONTROL if args.is_empty() else int(args[0])
+	var system: IgnSystemDef = load("res://bodies/home_system.tres")
+	var home: IgnBodyDef = system.bodies.filter(func(b: IgnBodyDef) -> bool: return b.id == &"home")[0]
+	var options := {"cache": "require", "summary": true, "capacity_seed": key}
+	var sites := home.terrain.plan_settlements(home.radius_km, 100000, options)
+	for site: Dictionary in sites:
+		if site.has("capacity"):
+			report = site
+			data = report.capacity
+			break
+	if data.is_empty():
+		push_error("No matching bundled survey site: %d" % key)
+		quit(1)
+		return
+	side = data.side
+	var reached := 0
+	for p: Dictionary in data.patches:
+		lowest = minf(lowest, p.height_m)
+		highest = maxf(highest, p.height_m)
+		peak = maxf(peak, p.cost)
+		reached += int(p.cost >= 0)
+	print("S8b.8 ", key, " samples ", data.samples, " refined ", data.refined, " reached ", reached,
+		" links ", data.links.size(), " components ", data.components, " frontage ", data.frontage_m,
+		" plots ", data.plots, " farm ", data.farm_m2, " pads ", data.pad_m2, " anchor ", data.anchor)
+	var view := SubViewport.new()
+	view.size = SIZE
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(view)
+	view.add_child(canvas)
+	canvas.draw.connect(_draw)
+	canvas.queue_redraw()
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var output := "res://../docs/images/settlement_capacity_%d.png" % key
+	var result := view.get_texture().get_image().save_png(ProjectSettings.globalize_path(output))
+	quit(0 if result == OK else 1)
+
+
+func label(x: float, y: float, words: String, size := 18, color := INK) -> void:
+	canvas.draw_string(font, Vector2(x, y), words, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+
+
+func pos(i: int, panel: int) -> Vector2:
+	return Vector2(44 + panel * 548, 150) + Vector2(i % side, side - 1 - floori(float(i) / side)) * CELL
+
+
+func _draw() -> void:
+	canvas.draw_rect(Rect2(Vector2.ZERO, SIZE), DARK)
+	label(44, 49, "Settlement capacity   /   %d" % report.seed, 32)
+	label(44, 83, "Requested anchor   %.5f°, %.5f°      •      North up      •      %d m cells      •      %d m across" % [
+		report.requested_latitude, report.requested_longitude, data.pitch_m, side * data.pitch_m], 19, MUTED)
+	label(44, 130, "01    Natural terrain", 23)
+	label(592, 130, "02    Alternative land uses", 23)
+	label(1140, 130, "03    Access cost", 23)
+	for i in data.patches.size():
+		var p: Dictionary = data.patches[i]
+		var altitude := (float(p.height_m) - lowest) / maxf(1, highest - lowest)
+		var ground := Color("276758").lerp(Color("dfd3a3"), altitude)
+		if p.climate == 3:
+			ground = ground.lerp(Color.WHITE, 0.65)
+		var use := PLOT if p.plots == 2 else Color("357064") if p.plots else ISOLATED
+		var travel := CHEAP.lerp(COSTLY, p.cost / maxf(peak, 1)) if p.cost >= 0 else ISOLATED
+		var obstacle := Color.TRANSPARENT
+		if p.mask & 1:
+			obstacle = WATER
+		elif p.mask & 6:
+			obstacle = BLOCK
+		elif p.mask & 8:
+			obstacle = ROAD
+		elif p.mask & 48:
+			obstacle = LIMIT
+		for panel in 3:
+			var color: Color = [ground, use, travel][panel]
+			if obstacle.a and (panel != 0 or p.mask & 15):
+				color = obstacle
+			canvas.draw_rect(Rect2(pos(i, panel), Vector2.ONE * CELL), color)
+		var at := pos(i, 1)
+		if p.farm_m2:
+			canvas.draw_circle(at + Vector2(4, 7), 2, FARM)
+		if p.pad_m2:
+			canvas.draw_rect(Rect2(at + Vector2(8, 5), Vector2(4, 4)), PAD)
+	# Draw after all fills so neighbouring cells cannot obscure the contours.
+	for i in data.patches.size():
+		# Contours at ten-metre intervals, interpolated on two triangles per cell.
+		if i % side < side - 1 and i + side + 1 < data.patches.size():
+			_contour([i, i + 1, i + side])
+			_contour([i + 1, i + side + 1, i + side])
+	var half := Vector2.ONE * (CELL * 0.5)
+	for i in data.patches.size():
+		var parent: int = data.patches[i].parent
+		if parent >= 0:
+			canvas.draw_line(pos(i, 2) + half, pos(parent, 2) + half, Color(0.03, 0.13, 0.2, 0.55), 1.2, true)
+	for panel in 3:
+		var centre := pos(data.patches.size() >> 1, panel) + half
+		canvas.draw_circle(centre, 9, DARK)
+		canvas.draw_circle(centre, 6, INK)
+		canvas.draw_circle(centre, 3, DARK)
+	label(44, 677, "%.0f – %.0f m    /    10 m contours" % [lowest, highest])
+	label(44, 707, "Water", 17, WATER.lightened(0.3))
+	label(116, 707, "Protected / reserved", 17, BLOCK.lightened(0.4))
+	label(314, 707, "Existing road", 17, ROAD)
+	label(592, 677, "Housing: light green 2 lots, dark green 1", 18)
+	label(592, 707, "●  Farm", 17, FARM)
+	label(710, 707, "■  Levelable pad", 17, PAD)
+	label(901, 707, "Steep / rough", 17, LIMIT.lightened(0.5))
+	label(1140, 677, "Lower to higher cost   /   0 – %.0f weighted m" % peak)
+	label(1140, 707, "Teal → gold     •     Grey: disconnected", 17, MUTED)
+	canvas.draw_line(Vector2(44, 731), Vector2(1635, 731), Color("405362"))
+	label(44, 765, "Reachable potential     /     %d m frontage     •     %d plot slots     •     %.1f ha farm     •     %.1f ha pads" % [
+		data.frontage_m, data.plots, data.farm_m2 / 10000.0, data.pad_m2 / 10000.0], 21)
+	label(44, 799, "Uses overlap. These are survey estimates, not simultaneous allocations. Lines show least-cost paths, not built roads.", 17, MUTED)
+
+
+func _contour(ids: Array) -> void:
+	var values := [data.patches[ids[0]].height_m, data.patches[ids[1]].height_m, data.patches[ids[2]].height_m]
+	for level in range(ceili(values.min() / 10.0) * 10, ceili(values.max()), 10):
+		var hits := PackedVector2Array()
+		for k in 3:
+			var j := (k + 1) % 3
+			if (values[k] <= level) != (values[j] <= level):
+				var t := inverse_lerp(values[k], values[j], level)
+				hits.append(pos(ids[k], 0).lerp(pos(ids[j], 0), t) + Vector2.ONE * (CELL * 0.5))
+		if hits.size() == 2:
+			canvas.draw_line(hits[0], hits[1], Color(0.05, 0.12, 0.14, 0.55), 1.1, true)
