@@ -405,6 +405,8 @@ public:
 	// grain, 0.5 for green, 1 for ploughed earth.
 	struct Used {
 		double path = 0.0, field = 0.0, tone = 0.0;
+		double row_phase = 0.0; // Continuous, in cycles across the local field.
+		bool outdoor = false;
 		double garden = 0.0; // Green ground between the houses, also on a beach.
 	};
 	Used used(const Region &region, const Vec3 &direction) const;

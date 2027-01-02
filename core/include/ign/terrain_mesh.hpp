@@ -19,6 +19,7 @@ struct TerrainMesh {
 	std::vector<float> soot; // 0 to 1, one per point; empty where nothing has burnt and no volcano is.
 	std::vector<float> lava; // The same for dark lava.
 	std::vector<float> path, field, tone, garden; // The same for what people have made of the ground, see Terrain::Used.
+	std::vector<float> cultivation; // Outdoor coverage, row phase, crop tone, parcel flag. Only on farm tiles.
 	std::vector<float> underground; // Rock and darkness per vertex, only near caves.
 	std::vector<int32_t> indices; // Counter-clockwise, seen from outside.
 	size_t surface_points = 0; // The points behind these belong to the skirt.

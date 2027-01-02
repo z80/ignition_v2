@@ -1,5 +1,6 @@
 // One immutable set of edits for the terrain mesh, contact queries and ground cover.
 #include "ign/terrain.hpp"
+#include "ign/noise.hpp"
 
 #include <algorithm>
 #include <unordered_map>
@@ -14,6 +15,190 @@ double fade(double d, double inner, double outer) {
 	const double t = std::clamp((outer - d) / (outer - inner), 0.0, 1.0);
 	return t * t * (3.0 - 2.0 * t);
 }
+
+// Outdoor cultivation is a surface treatment only. The bake already excluded
+// cold, wet, protected, occupied and road cells. Never grow beyond that mask.
+struct Farmland {
+	static constexpr int pitch = SettlementCapacity::pitch;
+	static constexpr int minimum = 12; // gross 1.23 ha; smaller scraps stay grass
+	static constexpr int target = 15;
+	struct Parcel {
+		double tone, margin, east, north, phase;
+	};
+	struct Segment { Point a, b; };
+	int width = 0;
+	std::vector<int> owner;
+	std::vector<Parcel> parcels;
+	std::vector<Segment> tracks;
+
+	Point centre(int i) const {
+		return { double((i % width - width/2) * pitch), double((i / width - width/2) * pitch) };
+	}
+	int adjacent(int i, int step) const {
+		const int j = i + step;
+		return j >= 0 && j < width * width && std::abs(j % width - i % width) <= 1 ? j : -1;
+	}
+	// Split only if both halves stay connected, have real depth and enough
+	// area. Prefer a short common edge and avoid isolated one-cell fingers.
+	bool connected(const std::vector<int> &cells) const {
+		std::vector<bool> open(owner.size());
+		for (int i : cells) {
+			open[i] = true;
+		}
+		std::vector<int> queue{ cells.front() };
+		open[queue[0]] = false;
+		for (size_t k = 0; k < queue.size(); ++k) {
+			for (int step : { 1, -1, width, -width }) {
+				const int j = adjacent(queue[k], step);
+				if (j >= 0 && open[j]) {
+					open[j] = false;
+					queue.push_back(j);
+				}
+			}
+		}
+		return queue.size() == cells.size();
+	}
+	void divide(const Terrain &t, const ResidentialCluster &frame, const std::vector<int> &cells, int count, uint32_t seed) {
+		std::vector<int> first, rest;
+		double best = 1e9;
+		if (count > 1) {
+			for (int axis : { 0, 1 }) {
+				for (int cut = 1; cut < width; ++cut) {
+					std::vector<int> a, b;
+					int shared = 0;
+					for (int i : cells) {
+						const int pos = axis ? i / width : i % width;
+						(pos < cut ? a : b).push_back(i);
+						if (pos == cut && std::find(cells.begin(), cells.end(), i - (axis ? width : 1)) != cells.end()) {
+							++shared;
+						}
+					}
+					const double score = std::abs(double(a.size()) - double(cells.size()) / count) + shared * 0.5;
+					if (int(a.size()) >= minimum && int(b.size()) >= minimum * (count - 1) && score < best && connected(a) && connected(b)) {
+						first = std::move(a);
+						rest = std::move(b);
+						best = score;
+					}
+				}
+			}
+		}
+		if (!first.empty()) {
+			divide(t, frame, first, 1, seed);
+			divide(t, frame, rest, count - 1, seed);
+			return;
+		}
+		if (count > 2) {
+			divide(t, frame, cells, count - 1, seed);
+			return;
+		}
+		const int id = int(parcels.size());
+		double gx = 0, gy = 0;
+		for (int i : cells) {
+			owner[i] = id;
+			const auto p = centre(i);
+			const auto height = [&](double x, double y) {
+				return t.layers_height(frame.direction({ p.x + x, p.y + y }, t.radius), 0);
+			};
+			gx += height(12, 0) - height(-12, 0);
+			gy += height(0, 12) - height(0, -12);
+		}
+		const auto h = hash3(cells.front(), id, 62, seed);
+		// Row phase increases across the slope, so furrows follow the contour.
+		const double angle = std::hypot(gx, gy) > 0.24 * cells.size() ? std::atan2(gy, gx) + (int(h % 21) - 10) * 0.01 : (h % 314) * 0.01;
+		const double spacing = 1.55 + 0.13 * ((h >> 8) % 5);
+		parcels.push_back({ 0.5 * ((seed % 3 + id) % 3), 2.4 + 0.35 * ((h >> 12) % 5),
+			std::cos(angle) / spacing, std::sin(angle) / spacing, (h % 628) * 0.01 });
+	}
+
+	void plan(const Terrain &t, const ResidentialCluster &frame, const SettlementLayout &layout, const std::vector<int> &uses) {
+		width = layout.width;
+		owner.assign(uses.size(), -1);
+		const uint32_t seed = hash3(int(frame.centre.x * 1e6), int(frame.centre.y * 1e6), int(frame.centre.z * 1e6), 606);
+		std::vector<int> parent(uses.size(), -1);
+		for (const auto &link : layout.links) {
+			const int gate = link.to;
+			if (gate < 0 || gate >= int(uses.size()) || uses[gate] != SettlementAllocation::Farm || parent[gate] >= 0) {
+				continue;
+			}
+			std::vector<int> block{ gate };
+			parent[gate] = gate;
+			for (size_t k = 0; k < block.size(); ++k) {
+				for (int step : { 1, -1, width, -width }) {
+					const int j = adjacent(block[k], step);
+					if (j >= 0 && uses[j] == SettlementAllocation::Farm && parent[j] < 0) {
+						parent[j] = block[k];
+						block.push_back(j);
+					}
+				}
+			}
+			if (int(block.size()) < minimum) {
+				continue;
+			}
+			divide(t, frame, block, std::max(1, int(block.size() + target/2) / target), seed);
+			// The gate enters the first field. Extend only as far as the first
+			// reachable headland of each additional parcel, sharing the stem.
+			tracks.push_back({ frame.local(link.samples.back().direction, t.radius), centre(gate) });
+			std::vector<bool> reached(parcels.size()), laid(uses.size());
+			laid[gate] = true;
+			for (int i : block) {
+				if (reached[owner[i]]) {
+					continue;
+				}
+				reached[owner[i]] = true;
+				for (int j = i; !laid[j]; j = parent[j]) {
+					laid[j] = true;
+					tracks.push_back({ centre(j), centre(parent[j]) });
+				}
+			}
+		}
+	}
+
+	void paint(Point p, Terrain::Used &use, double detail = 0) const {
+		const int x = int(std::round(p.x / pitch)), y = int(std::round(p.y / pitch));
+		if (std::abs(x) > width/2 || std::abs(y) > width/2) {
+			return;
+		}
+		const int cell = (y + width/2) * width + x + width/2;
+		if (owner[cell] < 0) {
+			return;
+		}
+		const auto &crop = parcels[owner[cell]];
+		const double u = p.x - x * pitch, v = p.y - y * pitch;
+		// Smooth shared-cell coverage rounds the outside corners. The distance
+		// guard also keeps diagonal notches and protected boundaries clear.
+		double coverage = 0, edge = pitch;
+		const auto weight = [](double f, int k) {
+			const double a = 0.5 + k * f;
+			return k == 0 ? 0.75 - f*f : 0.5 * a*a;
+		};
+		for (int j = -1; j <= 1; ++j) {
+			for (int i = -1; i <= 1; ++i) {
+				if (std::abs(x+i) <= width/2 && std::abs(y+j) <= width/2 && owner[cell+i+j*width] == owner[cell]) {
+					coverage += weight(u / pitch, i) * weight(v / pitch, j);
+				} else {
+					edge = std::min(edge, std::hypot(std::max(0.0, std::abs(u-i*pitch) - pitch/2),
+						std::max(0.0, std::abs(v-j*pitch) - pitch/2)));
+				}
+			}
+		}
+		double track = 1e6;
+		for (const auto &s : tracks) {
+			const double dx = s.b.x - s.a.x, dy = s.b.y - s.a.y;
+			const double f = std::clamp(((p.x-s.a.x)*dx + (p.y-s.a.y)*dy) / std::max(1e-9, dx*dx + dy*dy), 0.0, 1.0);
+			track = std::min(track, std::hypot(p.x-s.a.x-f*dx, p.y-s.a.y-f*dy));
+		}
+		const double bend = std::sin(p.x * 0.065 + crop.phase) + 0.7 * std::cos(p.y * 0.08 - crop.phase);
+		const double rim = std::min(edge, (coverage - 0.5) * pitch) - crop.margin + 0.8 * bend;
+		// Cover the coarse sample spacing on approach without changing the
+		// actual track width used by vegetation or the ground-level view.
+		const double shoulder = std::clamp(detail * 1.25 - 0.4, 0.0, 4.5);
+		use.path = std::max(use.path, fade(track, 1.25 + shoulder, 2.15 + shoulder));
+		use.field = (1 - fade(rim, -0.7, 0.7)) * (1 - fade(track, 2.55 + shoulder, 3.65 + shoulder));
+		use.tone = crop.tone;
+		use.row_phase = p.x * crop.east + p.y * crop.north + 0.32 * std::sin((p.y * crop.east - p.x * crop.north) * 0.09 + crop.phase);
+		use.outdoor = true;
+	}
+};
 
 // Short groups let collect() discard distant sections of a winding road.
 struct Corridor {
@@ -65,6 +250,7 @@ struct Terrain::SettlementSurface {
 		ResidentialCluster frame;
 		int width;
 		bool outdoor;
+		Farmland farm;
 		std::vector<int> uses, lookup;
 		std::vector<SettlementLayout::Pad> pads;
 		// Only the occupied cell can edit this sample. The shoulder vanishes
@@ -201,6 +387,9 @@ std::shared_ptr<const Terrain> Terrain::with_settlements(const std::vector<Settl
 				reach = std::max(reach, (centre - up).length() * radius + 24.0);
 				d.uses[cell.index] = cell.use;
 			}
+			if (d.outdoor) {
+				d.farm.plan(*this, d.frame, layout, d.uses);
+			}
 		}
 		surface->zones.push_back({ centre, reach, first_cluster, surface->clusters.size(), first_road, surface->roads.size(), district });
 	}
@@ -319,8 +508,7 @@ void Terrain::settlement_use(const Region &region, Vec3 up, Used &use) const {
 			use.path = std::max(use.path, fade(std::hypot(p.x, p.y), 6, 8));
 		}
 		if (kind == SettlementAllocation::Farm && d.outdoor) {
-			use.field = 1.0;
-			use.tone = 0.5;
+			d.farm.paint(d.frame.local(up, radius), use, region.detail);
 		} else if (kind >= SettlementAllocation::Farm) {
 			double level = 0;
 			use.path = std::max(use.path, 0.78 * d.bench(up, radius, level));
@@ -358,7 +546,13 @@ bool Terrain::settlement_overlap(Vec3 up, double reach, bool small) const {
 	for (size_t i : nearby.districts) {
 		const auto &d = settlements->districts[i];
 		const int kind = d.use(up, radius);
-		if (kind && (!small || kind >= SettlementAllocation::Farm || kind == SettlementAllocation::Plaza)) {
+		if (small && kind == SettlementAllocation::Farm && d.outdoor) {
+			Used cover;
+			d.farm.paint(d.frame.local(up, radius), cover);
+			if (cover.field > 0.01 || cover.path > 0.01) {
+				return true;
+			}
+		} else if (kind && (!small || kind >= SettlementAllocation::Farm || kind == SettlementAllocation::Plaza)) {
 			return true;
 		}
 		if (reach > 0) {

@@ -33,11 +33,13 @@ varying vec2 cave; // Exposed rock, shelter from daylight.
 varying float burnt; // Black from an engine or an explosion, 0 to 1.
 varying float lava; // Dark rock of a volcano, 0 to 1.
 varying float field; // Near a village: a garden up to 0.2, a field above.
+varying vec3 crops; // Coverage, continuous local row phase, coverage-weighted tone.
 varying float path_or_tone; // Trodden earth, 0 to 1. In a field: 0 ripe grain, 0.5 green, 1 ploughed.
 
 void vertex() {
 	ground_height = UV.x;
 	cave = CUSTOM0.xy;
+	crops = CUSTOM1.xyz;
 	burnt = 1.0 - COLOR.r;
 	lava = 1.0 - COLOR.g;
 	path_or_tone = 1.0 - COLOR.b;
@@ -104,8 +106,13 @@ void fragment() {
 	float garden = smoothstep(0.02, 0.17, field + 0.06 * (close - 0.5));
 	path = smoothstep(0.25, 0.75, path + 0.35 * grain + 0.15 * spots);
 	float tilled = smoothstep(0.35, 0.65, field + 0.2 * grain + 0.1 * spots);
-	float earth = tilled * smoothstep(0.7, 0.8, path_or_tone);
-	float grain_field = tilled * smoothstep(0.3, 0.2, path_or_tone);
+	float crop_tone = path_or_tone;
+	if (crops.x > 0.0 && ground_height > 0.25) {
+		crop_tone = crops.z / max(crops.x, 0.001);
+		tilled = smoothstep(0.35, 0.65, crops.x + 0.10 * grain + 0.06 * spots) * (1.0 - path);
+	}
+	float earth = tilled * smoothstep(0.7, 0.8, crop_tone);
+	float grain_field = tilled * smoothstep(0.3, 0.2, crop_tone);
 	float green_field = max(tilled - earth - grain_field, 0.0);
 	rock *= 1.0 - max(path, tilled);
 	scree *= 1.0 - max(path, tilled);
@@ -185,8 +192,13 @@ void fragment() {
 	surface *= (0.85 + 0.3 * close) * (1.0 + 0.4 * grain);
 	surface = dust_surface(surface, p, steep, grain, cave.x);
 	if (tilled > 0.0) {
-		// Furrows and rows. They repeat together with the pattern.
-		float rows = sin(TAU * dot(pattern, vec3(1229.0, 614.0, 1638.0) / 4096.0)) * smoothstep(0.9, 0.2, pixel);
+		// Field-local coordinates keep furrows continuous across mesh tiles.
+		float phase = crops.x > 0.0 ? crops.y : dot(pattern, vec3(1229.0, 614.0, 1638.0) / 4096.0);
+		float rows = sin(TAU * phase) * smoothstep(0.9, 0.2, pixel);
+		if (crops.x > 0.0) {
+			float tramline = smoothstep(0.46, 0.495, abs(fract(phase / 9.0) - 0.5));
+			surface *= 1.0 - 0.17 * tramline * tilled * smoothstep(2.0, 0.4, pixel);
+		}
 		surface *= 1.0 + rows * (0.30 * earth + 0.13 * grain_field + 0.18 * green_field);
 	}
 	// Basalt: nearly black, a little rusty in places.

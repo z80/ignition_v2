@@ -1502,6 +1502,66 @@ TEST_CASE("settlement allocation respects category bounds and unavailable land")
 	CHECK(blocked.cells.empty());
 }
 
+TEST_CASE("outdoor parcels paint connected crop blocks without editing the terrain") {
+	Terrain t;
+	TerrainLayer land;
+	land.shape = TerrainLayer::Shape::Level;
+	land.height = 80;
+	t.layers.push_back(land);
+	t.finish();
+	SettlementLayout layout;
+	layout.origin = { 1, 0, 0 };
+	layout.width = 33;
+	layout.demand.cultivation = SettlementDemand::Outdoor;
+	ResidentialCluster frame;
+	frame.centre = layout.origin;
+	const auto at = [&](double x, double y) { return frame.direction({x, y}, t.radius); };
+	const int mid = 33 * 16 + 16;
+	for (int y = -2; y <= 2; ++y) {
+		for (int x = 0; x < 9; ++x) {
+			layout.cells.push_back({ mid + y * 33 + x, SettlementAllocation::Farm, -1 });
+		}
+	}
+	SettlementRoad entry;
+	entry.from = mid - 1;
+	entry.to = mid;
+	entry.samples = { { at(-32, 0), 80 }, { at(-16, 0), 80 } };
+	layout.links.push_back(entry);
+	const auto fields = t.with_settlements({layout});
+	const auto sample = [&](double x, double y) {
+		const auto up = at(x, y);
+		return fields->used(fields->collect(up * t.radius, 0, 0), up);
+	};
+	std::set<double> tones, headings;
+	for (int x : { 32, 128, 224 }) {
+		const auto crop = sample(x, 32);
+		CHECK(crop.outdoor);
+		CHECK(crop.field > 0.99);
+		CHECK(fields->is_kept_free(at(x, 32), true));
+		CHECK(fields->ground(at(x, 32)) == doctest::Approx(t.ground(at(x, 32))));
+		tones.insert(crop.tone);
+		headings.insert(sample(x+1, 32).row_phase - crop.row_phase);
+	}
+	CHECK(tones.size() == 3);
+	CHECK(headings.size() == 3);
+	CHECK(sample(-8, 0).path > 0.99);
+	CHECK(sample(-8, 0).field == 0);
+	CHECK(fields->is_kept_free(at(-8, 0), true));
+	CHECK(sample(128, 79.9).field == 0);
+	CHECK_FALSE(fields->is_kept_free(at(128, 79.9), true));
+	CHECK(fields->is_kept_free(at(128, 79.9), false));
+	CHECK_FALSE(sample(128, 82).outdoor);
+	const auto mesh = build_terrain_mesh(*fields, at(224,32) * (t.radius + 80), 16);
+	REQUIRE(!mesh.empty());
+	CHECK(mesh.cultivation.size() == mesh.heights.size() * 4);
+	CHECK(mesh.field.front() > 0.99);
+	layout.cells.resize(4);
+	layout.links[0].to = layout.cells.front().index;
+	const auto scrap = t.with_settlements({layout});
+	const auto up = at(32,-64);
+	CHECK_FALSE(scrap->used(scrap->collect(up * t.radius, 0, 0), up).outdoor);
+}
+
 TEST_CASE("compound platforms follow separate shelves and leave the intervening hillside alone") {
 	using Plan = SettlementAllocation;
 	Terrain t;

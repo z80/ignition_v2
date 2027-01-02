@@ -253,7 +253,7 @@ TerrainMesh build_terrain_mesh(const Terrain &terrain, const Vec3 &center, doubl
 	out.positions.reserve(positions.size() * 3);
 	out.normals.reserve(positions.size() * 3);
 	out.heights.reserve(positions.size());
-	const bool burnt = !region.neighbourhoods.empty() || !region.corridors.empty() || std::any_of(region.placed.begin(), region.placed.end(), [](const Terrain::Region::Placed &p) {
+	const bool burnt = !region.districts.empty() || !region.neighbourhoods.empty() || !region.corridors.empty() || std::any_of(region.placed.begin(), region.placed.end(), [](const Terrain::Region::Placed &p) {
 		using Kind = TerrainStamp::Kind;
 		const Kind k = p.stamp.kind;
 		return p.stamp.soot > 0.0 || k == Kind::Volcano || k == Kind::ShieldVolcano || k == Kind::Village || k == Kind::Track || k == Kind::Works;
@@ -277,6 +277,15 @@ TerrainMesh build_terrain_mesh(const Terrain &terrain, const Vec3 &center, doubl
 			out.field.push_back(static_cast<float>(used.field));
 			out.tone.push_back(static_cast<float>(used.tone));
 			out.garden.push_back(static_cast<float>(used.garden));
+			if (used.outdoor) {
+				if (out.cultivation.empty()) {
+					out.cultivation.resize(4 * positions.size());
+				}
+				out.cultivation[4*i] = static_cast<float>(used.field);
+				out.cultivation[4*i+1] = static_cast<float>(used.row_phase);
+				out.cultivation[4*i+2] = static_cast<float>(used.tone * used.field);
+				out.cultivation[4*i+3] = 1;
+			}
 		}
 		if (i < out.surface_points) {
 			out.lowest = i == 0 ? height : std::min(out.lowest, height);

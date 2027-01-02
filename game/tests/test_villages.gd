@@ -1203,6 +1203,103 @@ func test_terrain_first_routes() -> void:
 	check(adapted > 0 and broken.is_empty(), "each adaptive town has a single walking network")
 
 
+func test_outdoor_parcels() -> void:
+	if _start_clustered(true) < 0:
+		return
+	var eligible := 0
+	var remnants := 0
+	var fixture := -1
+	var outdoor := 0
+	var served := 0
+	for index in villages.entries.size():
+		var town: Dictionary = villages.entries[index]
+		if not town.has("footprint") or town.demand.cultivation != "outdoor":
+			continue
+		outdoor += 1
+		var prior := eligible
+		check(not town.demand.parcel_climate in ["cold", "snowy"], "no outdoor cold brief")
+		var cells := {}
+		for i in town.uses.size():
+			if town.uses[i] == 4:
+				cells[town.footprint[i]] = true
+		if town.seed == 4067578864:
+			fixture = index
+			check_equal(cells.size(), 44, "unchanged hillside reservation")
+		while not cells.is_empty():
+			var stack := [cells.keys()[0]]
+			var size := 0
+			while not stack.is_empty():
+				var p: Vector2 = stack.pop_back()
+				if not cells.erase(p):
+					continue
+				size += 1
+				for side: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+					stack.append(p + side * 32)
+			if size >= 12:
+				eligible += 1
+			else:
+				remnants += 1
+		served += int(eligible > prior)
+	print("Outdoor requests ", outdoor, ", sites with eligible land ", served, ", large contiguous blocks ", eligible, ", grass remnants ", remnants)
+	check(fixture >= 0 and eligible > 0, "outdoor control site")
+	if fixture < 0:
+		return
+	var entry: Dictionary = villages.entries[fixture]
+	player.leave()
+	scene._walk_at({"body": "home", "latitude": entry.latitude, "longitude": entry.longitude, "heading": 0.0})
+	scene._wait_for_sun(Vector2(32, 57))
+	await _wait(func() -> bool: return villages.near.has(fixture), 1600)
+	if not villages.near.has(fixture):
+		check(false, "farm streamed")
+		return
+	var site: Village = villages.near[fixture]
+	var low := INF
+	var high := -INF
+	for i in entry.uses.size():
+		if entry.uses[i] == 4:
+			var p: Vector2 = entry.footprint[i]
+			var level := site.get_ground(p.x, p.y)
+			low = minf(low, level)
+			high = maxf(high, level)
+	print("S8b.6b reservation relief m ", high - low)
+	check(high - low > 2.0, "sloping farm")
+	if DisplayServer.get_name() == "headless" or not OS.has_environment("IGN_CAPTURE_FARM"):
+		return
+	player.leave()
+	people.count = 0
+	scene._screen.hide()
+	var camera := Camera3D.new()
+	camera.far = 100000.0
+	scene.add_child(camera)
+	camera.make_current()
+	var sheet: Image
+	var views := [
+		[Vector3(130, 300, 90), Vector3(120, 0, 0)],
+		[Vector3(343, 89, 140), Vector3(155, 0, 0)],
+		[Vector3(134, 8, 5), Vector3(187, 1, 0)],
+		[Vector3(207, 2, 61), Vector3(154, 0, 93)]]
+	for i in views.size():
+		var eye: Vector3 = views[i][0]
+		var target: Vector3 = views[i][1]
+		eye.y += site.get_ground(eye.x, eye.z)
+		target.y += site.get_ground(target.x, target.z)
+		camera.global_position = site.to_global(eye)
+		camera.look_at(site.to_global(target), site.global_basis.y)
+		world.keep_solid_near(camera, 14.0 if i >= 2 else 0.0)
+		for frame in 8:
+			await tree.process_frame
+		await _wait(func() -> bool: return world.is_terrain_ready(), 5000)
+		check(world.is_terrain_ready(), "field view %d" % i)
+		await RenderingServer.frame_post_draw
+		var shot := tree.root.get_texture().get_image()
+		var size := shot.get_size()
+		if i == 0:
+			sheet = Image.create(size.x * 2, size.y * 2, false, shot.get_format())
+		sheet.blit_rect(shot, Rect2i(Vector2i.ZERO, size), Vector2i(i % 2, i >> 1) * size)
+	var path := "res://../docs/images/settlement_s8b6b.jpg"
+	check_equal(sheet.save_jpg(ProjectSettings.globalize_path(path), 0.97), OK, "save field review")
+
+
 func test_district_kit() -> void:
 	var lot := Rect2(-16, -16, 32, 32)
 	var kinds := Village.Kit.TYPES

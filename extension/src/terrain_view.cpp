@@ -243,7 +243,8 @@ void TerrainView::take_over(ign::TerrainNode *node) {
 			Color *c = colors.ptrw();
 			for (int i = 0; i < count; ++i) {
 				// Blue: a path, or in a field its tone. Alpha: a garden up to 0.2, above that a field.
-				const float field = mesh.field[i] * (1.0f - mesh.path[i]);
+				const bool outdoor = !mesh.cultivation.empty() && mesh.cultivation[4*i+3] > 0;
+				const float field = outdoor ? 0.0f : mesh.field[i] * (1.0f - mesh.path[i]);
 				c[i] = Color(1.0f - mesh.soot[i], 1.0f - mesh.lava[i], 1.0f - (field > 0.05f ? mesh.tone[i] : mesh.path[i]), 1.0f - MAX(field, 0.2f * mesh.garden[i]));
 			}
 			arrays[Mesh::ARRAY_COLOR] = colors;
@@ -258,6 +259,13 @@ void TerrainView::take_over(ign::TerrainNode *node) {
 			std::memcpy(cave.ptrw(), mesh.underground.data(), mesh.underground.size() * sizeof(float));
 			arrays[Mesh::ARRAY_CUSTOM0] = cave;
 			format = static_cast<uint64_t>(Mesh::ARRAY_CUSTOM_RG_FLOAT) << Mesh::ARRAY_FORMAT_CUSTOM0_SHIFT;
+		}
+		if (!mesh.cultivation.empty()) {
+			PackedFloat32Array crops;
+			crops.resize(4 * count);
+			std::memcpy(crops.ptrw(), mesh.cultivation.data(), mesh.cultivation.size() * sizeof(float));
+			arrays[Mesh::ARRAY_CUSTOM1] = crops;
+			format |= static_cast<uint64_t>(Mesh::ARRAY_CUSTOM_RGBA_FLOAT) << Mesh::ARRAY_FORMAT_CUSTOM1_SHIFT;
 		}
 		server->mesh_add_surface_from_arrays(cube.mesh, RenderingServer::PRIMITIVE_TRIANGLES, arrays, Array(), Dictionary(), format);
 		server->mesh_surface_set_material(cube.mesh, 0, material);
