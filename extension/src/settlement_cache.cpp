@@ -12,7 +12,7 @@ using namespace godot;
 using namespace ign;
 namespace {
 // Bump for changes to layout algorithms, terrain evaluation, asset footprints or format.
-constexpr uint32_t revision = 2;
+constexpr uint32_t revision = 3;
 constexpr uint32_t magic = 0x534e4749; // IGNS
 constexpr uint32_t max_bytes = 256u << 20;
 constexpr uint32_t header = 4 + 4 + 32 + 4 + 32;

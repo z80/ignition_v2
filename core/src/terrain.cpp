@@ -363,6 +363,17 @@ double ResidentialCluster::smoothing_at(const Village::Point &local) const {
 	return smoothing * smooth(plan.built + blend_width, plan.built, distance);
 }
 
+namespace {
+// Reserve the whole rear yard and its return to natural ground, including
+// for houses at the edge of the residential disk. Distances are in metres.
+constexpr double rear_yard = 5.0, side_yard = 3.0;
+double yard_reach(const SettlementPlane &plane) {
+	const double relief = 10.0 * plane.grade() + 0.5 * plane.rms;
+	// A level plain has no bank to return to. Keep its minimum clearance.
+	return std::clamp(6.0 + 15.0 * relief, 6.0, rear_yard + 35.0);
+}
+} // namespace
+
 std::optional<ResidentialCluster> Terrain::plan_cluster(const Vec3 &direction, double residential_radius, int homes,
 		bool central, uint32_t seed, std::optional<double> turn) const {
 	if (turn && !std::isfinite(*turn)) {
@@ -383,7 +394,7 @@ std::optional<ResidentialCluster> Terrain::plan_cluster(const Vec3 &direction, d
 	// Prefer the contour. On flat terrain there is no preferred direction.
 	const double contour = plane->grade() > 1e-12 ? std::atan2(-plane->east_grade, plane->north_grade) : 0.0;
 	cluster.turn = turn.value_or(contour);
-	cluster.blend_width = std::clamp(0.15 * residential_radius, 6.0, 20.0);
+	cluster.blend_width = yard_reach(*plane);
 	// Provisional patch smoothing only. Keep terraces local on steep ground.
 	static constexpr double strengths[] = { 0.10, 0.35, 0.45, 0.25, 0.15, 0.0 };
 	cluster.smoothing = strengths[plane->treatment()];
@@ -396,7 +407,6 @@ namespace {
 using PlotPoint = Village::Point;
 using PlotHouse = Village::House;
 constexpr double landing = PlotHouse::landing_depth;
-constexpr double apron = 2.8; // Leave a shoulder on gentle fills; steep cuts use a retained edge.
 
 PlotPoint plot_offset(const PlotHouse &house, double across, double forward) {
 	const double c = std::cos(house.turn), s = std::sin(house.turn);
@@ -415,18 +425,7 @@ double pad_distance(const PlotHouse &h, double x, double z) {
 	return std::max(std::abs(x) - h.half_x - 0.08, std::abs(z) - h.half_y - 0.08);
 }
 
-double apply_plot(const PlotHouse &h, const ResidentialPlot &plot, const PlotPoint &street, PlotPoint point, double ground) {
-	if (!plot.pad && !plot.ramp) {
-		return ground;
-	}
-	const double c = std::cos(h.turn), s = std::sin(h.turn);
-	const double x = point.x - h.at.x, y = point.y - h.at.y;
-	if (plot.pad) {
-		const double distance = pad_distance(h, c * x + s * y, s * x - c * y);
-		const double bank = smooth(0.75, 1.35, std::abs(ground - plot.base));
-		const double shoulder = mix(apron, 1.15, bank);
-		ground = mix(ground, plot.base, smooth(shoulder, mix(0.08, 0.72, bank), distance));
-	}
+double approach(const PlotHouse &h, const ResidentialPlot &plot, const PlotPoint &street, PlotPoint point, double ground) {
 	if (plot.ramp) {
 		const auto door = h.entrance();
 		const double dx = street.x - door.x, dy = street.y - door.y;
@@ -450,9 +449,62 @@ double apply_plot(const PlotHouse &h, const ResidentialPlot &plot, const PlotPoi
 } // namespace
 
 double ResidentialCluster::plot_height(const Village::Point &point, double ground) const {
+	if (plots.empty()) {
+		return ground;
+	}
 	const size_t first = plan.ways.size() - plan.houses.size();
+	// The houses on each contour lane share a single surface. Interpolate
+	// elevations, never add cuts/fills: visiting the lots in reverse gives
+	// the same result. Close to a foundation its own level wins exactly.
+	double total = 0.0, weighted = 0.0, coverage = 0.0;
+	double lane_distance = 1e30;
+	const double transition = std::max(1.0, blend_width - rear_yard);
 	for (size_t i = 0; i < plots.size(); ++i) {
-		ground = apply_plot(plan.houses[i], plots[i], plan.ways[first + i].points.back(), point, ground);
+		const auto &h = plan.houses[i];
+		const auto &plot = plots[i];
+		const auto &street = plan.ways[first + i].points.back();
+		lane_distance = std::min(lane_distance, std::abs(point.y - street.y));
+		const double dx = point.x - h.at.x, dy = point.y - h.at.y;
+		if (std::abs(dx) > h.half_x + blend_width || std::abs(dy) > h.half_y + blend_width) {
+			continue;
+		}
+		const double c = std::cos(h.turn), s = std::sin(h.turn);
+		const double x = c * dx + s * dy, z = s * dx - c * dy;
+		const double distance = pad_distance(h, x, z);
+		if (distance <= 0.45) {
+			return plot.base;
+		}
+		// An outer yard has room to run out across the hillside. Between
+		// back-to-back rows the opposing contours instead meet in the gap.
+		const double side = std::max(0.0, std::abs(x) - h.half_x - side_yard);
+		const double rear = std::max(0.0, -z - h.half_y - rear_yard);
+		const double front = std::max(0.0, z - h.half_y);
+		const double setback = std::abs(h.at.y - street.y) - h.half_y;
+		const double mask = smooth(transition, 0.0, std::sqrt(side * side + rear * rear)) *
+				smooth(setback, 0.0, front);
+		if (mask <= 0.0) {
+			continue;
+		}
+		const double run = distance - 0.45;
+		const double weight = mask / (run * run);
+		// Allow a small crossfall instead of making a dead-flat platform.
+		const double level = plot.base + std::clamp(ground - plot.base, -0.045 * run, 0.045 * run);
+		coverage = std::max(coverage, mask);
+		total += weight;
+		weighted += weight * level;
+	}
+	if (total > 0.0) {
+		// Keep the lane axes, cross street and the well's drainage crown intact.
+		const double street = smooth(0.0, 4.0, lane_distance) * smooth(1.0, 8.0, std::abs(point.x));
+		const double plaza = central ? smooth(5.0, 9.0, std::hypot(point.x, point.y)) : 1.0;
+		ground = mix(ground, weighted / total, coverage * street * plaza);
+	}
+	// Pin the walking routes after grading, not once per overlapping yard.
+	for (size_t i = 0; i < plots.size(); ++i) {
+		const auto &h = plan.houses[i];
+		if (std::abs(point.x - h.at.x) < 5.0 && std::abs(point.y - h.at.y) < 15.0) {
+			ground = approach(h, plots[i], plan.ways[first + i].points.back(), point, ground);
+		}
 	}
 	return ground;
 }
@@ -518,14 +570,14 @@ bool Terrain::fit_plots(ResidentialCluster &cluster, const PlotLimits &limits) c
 		plot.cut = plot.fill = plot.peak_grade = 0.0;
 		const auto sample = [&](PlotPoint p, double &height) {
 			const double before = cluster_height(cluster, p);
-			height = final ? cluster_height(candidate, p) : apply_plot(h, plot, street, p, before);
+			height = final ? cluster_height(candidate, p) : approach(h, plot, street, p, before);
 			plot.cut = std::max(plot.cut, before - height);
 			plot.fill = std::max(plot.fill, height - before);
 			return before >= dry && height >= dry && plot.cut <= limits.max_cut && plot.fill <= limits.max_fill;
 		};
 		const auto supported = [&](double x, double z) {
 			double level;
-			return sample(plot_offset(h, x, z), level) && level >= plot.base - depth &&
+			return sample(plot_offset(h, x, z), level) && level >= plot.base - std::min(depth, 0.30) &&
 					level <= plot.base + std::min(0.15, limits.max_burial);
 		};
 		// Test both wings at their true corners as well as the interior and edge midpoints.
@@ -596,7 +648,10 @@ bool Terrain::fit_plots(ResidentialCluster &cluster, const PlotLimits &limits) c
 		candidate.plots.emplace_back();
 		auto &plot = candidate.plots.back();
 		bool fitted = false;
-		// Prefer an unmodified plot, then an approach alone, then a bounded pad.
+		// Try a better setback before accepting a deep cut or fill.
+		double best_cost = 1e30;
+		ResidentialPlot best_plot;
+		PlotHouse best_house;
 		for (int mode = 0; mode < 3 && !fitted; ++mode) {
 			for (double shift : { 0.0, -0.75, 0.75, -1.5, 1.5 }) {
 				h.at = plot_offset(original, 0, -shift);
@@ -624,15 +679,26 @@ bool Terrain::fit_plots(ResidentialCluster &cluster, const PlotLimits &limits) c
 					const double rise = limits.max_path_grade * (length - landing);
 					plot.base = std::clamp(plot.base, street_height - rise, street_height + rise);
 				}
-				if (validate(i, false)) {
-					fitted = true;
-					break;
+				if (validate(i, mode == 2)) {
+					const double cost = std::max(plot.cut, plot.fill) + 0.08 * std::abs(shift);
+					if (cost < best_cost) {
+						best_cost = cost;
+						best_plot = plot;
+						best_house = h;
+						fitted = true;
+					}
+					if (mode != 2 || best_cost < 1.5) {
+						break;
+					}
 				}
 			}
 		}
 		if (!fitted) {
 			return false;
 		}
+		h = best_house;
+		plot = best_plot;
+		path.front() = h.entrance();
 	}
 	for (size_t i = 0; i < plan.houses.size(); ++i) {
 		if (!validate(i, true)) {
@@ -711,11 +777,6 @@ SettlementLayout Terrain::plan_settlement(const TerrainStamp &site, const Settle
 	auto &stats = result.attempts;
 	const auto fit = [&](Vec3 at, double size, int homes, int index) {
 		++stats.patches;
-		const double reach = size + std::clamp(0.15 * size, 6.0, 20.0) + settings.gap;
-		if (!clear(at, reach)) {
-			++stats.clearance;
-			return false;
-		}
 		const auto plane = survey_settlement(at, size, settings.plots.water_level);
 		if (!plane || plane->dry_clearance < settings.plots.dry_margin) {
 			++stats.wet;
@@ -729,12 +790,23 @@ SettlementLayout Terrain::plan_settlement(const TerrainStamp &site, const Settle
 			++stats.rough;
 			return false;
 		}
+		// If a broad shoulder would touch protected land, shorten only the
+		// outer transition. Never consume the yard or the inter-site gap.
+		double width = yard_reach(*plane);
+		while (!clear(at, size + width + settings.gap)) {
+			if (width <= rear_yard + 5.0 || plane->grade() > 0.15) {
+				++stats.clearance;
+				return false;
+			}
+			width = std::max(rear_yard + 5.0, width - 2.0);
+		}
 		const uint32_t seed = index == 0 ? site.seed : hash3(3, index, 11, site.seed);
 		auto candidate = plan_cluster(at, size, homes, index == 0, seed);
 		if (!candidate) {
 			++stats.footprint;
 			return false;
 		}
+		candidate->blend_width = width;
 		const double contour = candidate->turn;
 		bool fitted = false;
 		for (int k = 0; k < orientations; ++k) {
@@ -776,10 +848,12 @@ SettlementLayout Terrain::plan_settlement(const TerrainStamp &site, const Settle
 					const double size = std::max(38.8, nominal * scales[k % 4]);
 					Vec3 at = middle;
 					if (i > 0) {
-						const double ring = std::max(2.4 * nominal + settings.gap, (span - 2.0 * nominal) / (count == 2 ? 1.0 : 2.0));
+						const auto &centre = result.clusters.front();
+						const double spacing = std::max(2.4 * nominal, centre.plan.built + size + 2 * centre.blend_width) + settings.gap;
+						const double ring = std::max(spacing, (span - 2.0 * nominal) / (count == 2 ? 1.0 : 2.0));
 						const double angle = phase + tau * (i - 1) / (count - 1) + k * 2.39996323;
 						if (settings.linear && k < 4) {
-							const double stride = std::max(2.4 * nominal + settings.gap, (span - 2.0 * nominal) / (count - 1));
+							const double stride = std::max(spacing, (span - 2.0 * nominal) / (count - 1));
 							at = offset(middle, phase + (i % 2 ? 0.0 : pi) + 0.12 * k, stride * ((i + 1) / 2));
 						} else {
 							at = offset(middle, angle, ring * (1.0 + 0.08 * (k % 4)));

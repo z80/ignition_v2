@@ -1055,10 +1055,72 @@ func test_arrival_new_game_and_town_restore() -> void:
 	check(scene._is_at_home_base(), "warm base restore")
 
 
+func _district_with_house(house_seed: int) -> Dictionary:
+	for site: Dictionary in villages.entries:
+		for district: Dictionary in site.clusters:
+			for house: Dictionary in district.houses:
+				if house.seed == house_seed:
+					return district
+	return {}
+
+
+func test_streamed_yard() -> void:
+	if _start_clustered() < 0:
+		return
+	var fixture := _district_with_house(2895913701)
+	if fixture.is_empty():
+		check(false, "steep corner house fixture")
+		return
+	player.leave()
+	scene._walk_at({"body": "home", "latitude": fixture.latitude, "longitude": fixture.longitude, "heading": 0.0})
+	scene._wait_for_sun(Vector2(30, 65))
+	await _wait(func() -> bool: return villages.find_near(Vector3.ZERO, 30) != null, 500)
+	var village := villages.find_near(Vector3.ZERO, 30)
+	if not village:
+		check(false, "yard neighbourhood streamed")
+		return
+	for satellite in village.satellites:
+		if satellite.global_position.length() < 30:
+			village = satellite
+	player.leave()
+	people.count = 0
+	scene._screen.hide()
+	var camera := Camera3D.new()
+	camera.far = 100000.0
+	scene.add_child(camera)
+	camera.make_current()
+	var house: Dictionary = village.plan.houses.filter(func(h: Dictionary) -> bool: return h.seed == 2895913701)[0]
+	var rear: Transform3D = village.global_transform * house.place.translated_local(Vector3(0, 0, -house.half.y))
+	camera.global_position = rear * Vector3(10, 8, -8)
+	camera.look_at(rear * Vector3(-3, 1.0, -1.0), rear.basis.y)
+	world.keep_solid_near(camera, 24.0)
+	await tree.process_frame
+	await tree.process_frame
+	await _wait(func() -> bool: return world.is_solid_near(camera) and world.is_terrain_ready(), 4200)
+	check(world.is_terrain_ready(), "streamed yard terrain")
+	var profile := PackedFloat64Array()
+	for i in 41:
+		var point := rear * Vector3(0, 0, -0.25 * i)
+		profile.append(snappedf((world.get_ground(point) - point).dot(rear.basis.y), 0.001))
+	for i in range(1, 21):
+		check(absf(profile[i]) < 0.35 and absf(profile[i] - profile[i - 1]) < 0.05,
+			"gentle rear yard at %.2f m from house" % (i * 0.25))
+	print("Yard ", fixture.latitude, ", ", fixture.longitude, " cut: ", house.cut_m, " fill: ", house.fill_m, " heights: ", profile)
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		var picture := tree.root.get_texture().get_image()
+		picture.save_jpg(ProjectSettings.globalize_path("res://../build/yard_2895913701.jpg"), 0.96)
+	world.keep_solid_near(camera, 0.0)
+
+
 func test_streamed_entrances() -> void:
 	if _start_clustered() < 0:
 		return
-	var location := Vector2(9.847364, 97.086285)
+	var fixture := _district_with_house(3064905196)
+	if fixture.is_empty():
+		check(false, "entrance district fixture")
+		return
+	var location := Vector2(fixture.latitude, fixture.longitude)
 	player.leave()
 	scene._walk_at({"body": "home", "latitude": location.x, "longitude": location.y, "heading": 0.0})
 	scene._wait_for_sun(Vector2(30, 65))

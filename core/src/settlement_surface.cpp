@@ -170,7 +170,7 @@ double Terrain::settlement_height(const Region &region, Vec3 up, double ground) 
 		if (c.central && c.plan.square > 0.0 && !c.plan.houses.empty()) {
 			square = fade(std::hypot(p.x, p.y), 3.0, 3.75);
 		}
-		const double weight = fade(d, c.plan.built + 2.0, c.plan.built + c.blend_width);
+		const double weight = fade(d, c.plan.built + 5.0, c.plan.built + c.blend_width);
 		ground += weight * (cluster_height(c, p) - ground);
 		door = std::min(door, door_distance(c, p));
 	}

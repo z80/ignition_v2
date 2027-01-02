@@ -1210,10 +1210,49 @@ TEST_CASE("settlement surface shares terraced ground, paths, planting and impact
 	REQUIRE(t.connect_cluster(layout, central, {}, settings));
 	auto &c = layout.clusters.front();
 	t.prepare_terraces(c);
-	REQUIRE_FALSE(c.walls.empty());
+	// A gently graded rear yard no longer needs the old wall 0.97 m from a window.
+	CHECK(c.walls.empty());
 	REQUIRE_FALSE(c.plan.fields.empty());
 	const auto blended = t.with_settlements({ layout });
 	REQUIRE(blended->check_surface(layout, settings));
+	// Both rows share a hillside. No narrow pedestal or trench at the back;
+	// the order of otherwise identical homes must not determine the grading.
+	auto reversed = c;
+	std::reverse(reversed.plan.houses.begin(), reversed.plan.houses.end());
+	std::reverse(reversed.plots.begin(), reversed.plots.end());
+	std::reverse(reversed.plan.ways.end() - reversed.plots.size(), reversed.plan.ways.end());
+	CHECK(c.blend_width >= 25.0);
+	for (size_t i = 0; i < c.plan.houses.size(); ++i) {
+		const auto &house = c.plan.houses[i];
+		const double base = c.plots[i].base;
+		const double side = std::cos(house.turn);
+		INFO("lot " << i << " at " << house.at.x << ", " << house.at.y << " toward " << side);
+		// At the outer edge there is room for a full 5 m yard. Across the
+		// narrow interior strip two different floor levels share one bank.
+		const bool outer = std::none_of(c.plan.houses.begin(), c.plan.houses.end(), [&](const auto &other) {
+			return (other.at.y - house.at.y) * side > house.half_y + other.half_y &&
+					std::abs(other.at.x - house.at.x) <= 15.01;
+		});
+		double previous = base;
+		for (int step = 0; step <= 20; ++step) {
+			const Village::Point rear{ house.at.x, house.at.y + side * (house.half_y + 0.25 * step) };
+			const double level = blended->ground(c.direction(rear, t.radius));
+			if (outer || step <= 8) {
+				CHECK(std::abs(level - base) < 0.35);
+			}
+			// Protect the window apron even where the two rows are 5 m apart vertically.
+			const double max_change = outer || step <= 5 ? 0.05 : 0.30;
+			CHECK(std::abs(level - previous) < max_change);
+			CHECK(t.cluster_height(reversed, rear) == doctest::Approx(level));
+			previous = level;
+		}
+	}
+	for (double y : { -10.0, 10.0 }) {
+		for (double x = 14.0; x <= 30.0; x += 0.25) {
+			const Village::Point p{ x, y };
+			CHECK(t.cluster_height(c, p) == doctest::Approx(t.cluster_height(reversed, p)));
+		}
+	}
 	// S8b.3: intersect the actual triangles, not just the analytic height field.
 	// The steep test hill faces both rows of doors. Offset the sampling grid so
 	// neither the edges of the treads nor the doorway lie on mesh vertices.
