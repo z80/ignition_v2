@@ -25,6 +25,7 @@ var data: Dictionary
 var side: int
 var allocation_view := false
 var street_view := false
+var fallback_view := false
 var lowest := INF
 var highest := -INF
 var peak := 0.0
@@ -37,11 +38,12 @@ func _initialize() -> void:
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var key := CONTROL if args.is_empty() else int(args[0])
+	fallback_view = "fallback" in args
 	street_view = "streets" in args
-	allocation_view = "allocation" in args or street_view
+	allocation_view = "allocation" in args or street_view or fallback_view
 	var system: IgnSystemDef = load("res://bodies/home_system.tres")
 	var home: IgnBodyDef = system.bodies.filter(func(b: IgnBodyDef) -> bool: return b.id == &"home")[0]
-	var options := {"cache": "require", "summary": true, "capacity_seed": key, "grow_streets": street_view}
+	var options := {"cache": "require", "summary": true, "capacity_seed": key, "grow_streets": street_view, "fallback": fallback_view}
 	var sites := home.terrain.plan_settlements(home.radius_km, 100000, options)
 	for site: Dictionary in sites:
 		if site.has("capacity"):
@@ -62,7 +64,9 @@ func _run() -> void:
 	print("S8b.8 ", key, " samples ", data.samples, " refined ", data.refined, " reached ", reached,
 		" links ", data.links.size(), " components ", data.components, " frontage ", data.frontage_m,
 		" plots ", data.plots, " farm ", data.farm_m2, " pads ", data.pad_m2, " anchor ", data.anchor)
-	if street_view:
+	if fallback_view:
+		print("Fallback ", data.category, " shift ", data.shift_m, " surveys ", data.surveys, " ", data.decisions)
+	if street_view or fallback_view:
 		var result_plan: Dictionary = data.street_plan
 		print("Street preview: ", result_plan.homes, " homes, ", result_plan.roads.size(), " streets, ", result_plan.gates.size(),
 			" gates; through lanes ", result_plan.through_lanes, "; grade ", result_plan.peak_grade, " connected ", result_plan.connected, " valid ", result_plan.valid_surface,
@@ -89,6 +93,8 @@ func _run() -> void:
 		output = "res://../docs/images/settlement_allocation_%d.png" % key
 	if street_view:
 		output = "res://../docs/images/settlement_streets_%d.png" % key
+	if fallback_view:
+		output = "res://../docs/images/settlement_fallback_%d.png" % key
 	var result := view.get_texture().get_image().save_png(ProjectSettings.globalize_path(output))
 	quit(0 if result == OK else 1)
 
@@ -192,27 +198,27 @@ func _draw_allocation() -> void:
 	var palette := [Color("f1c968"), Color("79c7fa"), Color("70ddbb"), Color("f69885"), Color("cbb1ff"), Color("e598bf"), Color("b6de64")]
 	var uses := {"farm": Color("8eb954"), "factory": Color("cc7756"), "power": Color("5d92c8")}
 	canvas.draw_rect(Rect2(0, 0, 1320, 902), DARK)
-	label(40, 54, "Neighbourhood reservations", 33)
+	label(40, 54, "Local fallback   /   land reservations" if fallback_view else "Neighbourhood reservations", 33)
 	label(40, 91, "Site %d    /    North up    /    %d m grid    /    Planning view only" % [report.seed, data.pitch_m], 19, MUTED)
-	var unit := 22
+	var unit := floori(726.0 / side)
 	var origin := Vector2(42, 126)
 	var points := PackedVector2Array()
 	for i in data.patches.size():
 		var p: Dictionary = data.patches[i]
 		var at := origin + Vector2(i % side, side - 1 - floori(float(i) / side)) * unit
-		points.append(at + Vector2.ONE * 11)
+		points.append(at + Vector2.ONE * (unit * 0.5))
 		var color := Color("244951").lerp(Color("546b64"), (float(p.height_m) - lowest) / maxf(highest - lowest, 1.0))
 		if p.cost < 0:
 			color = WATER if p.mask & 1 else ISOLATED
-		canvas.draw_rect(Rect2(at, Vector2.ONE * 21), color)
+		canvas.draw_rect(Rect2(at, Vector2.ONE * (unit - 1)), color)
 	for i in plan.cells.size():
 		var c: Dictionary = plan.cells[i]
 		var pt := points[i]
 		if c.use == "housing":
-			canvas.draw_rect(Rect2(pt - Vector2.ONE * 9, Vector2.ONE * 18), palette[c.district])
+			canvas.draw_rect(Rect2(pt - Vector2.ONE * (unit * 0.42), Vector2.ONE * (unit * 0.84)), palette[c.district])
 			label(pt.x - 4, pt.y + 5, str(c.homes), 13, DARK)
 		elif uses.has(c.use):
-			canvas.draw_rect(Rect2(pt - Vector2.ONE * 10, Vector2.ONE * 20), uses[c.use])
+			canvas.draw_rect(Rect2(pt - Vector2.ONE * (unit * 0.47), Vector2.ONE * (unit * 0.94)), uses[c.use])
 		elif c.use == "corridor" and c.access >= 0:
 			canvas.draw_line(pt, points[c.access], INK, 6, true)
 			canvas.draw_circle(pt, 3, INK)
@@ -246,6 +252,9 @@ func _draw_allocation() -> void:
 		label(1090, y, "%.2f" % (plan[key] / 10000.0))
 		label(1180, y, "%.2f" % (plan["missing_" + key] / 10000.0))
 		k += 1
+	if fallback_view:
+		var status := "Accepted" if data.accepted else "Rejected"
+		label(818, 760, "%s    /    %.0f m centre shift" % [status, data.shift_m], 18, INK)
 	label(818, 793, "White lines: reserved road corridors", 18)
 	label(818, 826, "Square labels: homes per frontage cell", 18, MUTED)
 	print("Allocation ", plan.fits_housing, " ", plan.districts, " demand ", report.demand)

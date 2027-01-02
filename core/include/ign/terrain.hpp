@@ -226,6 +226,7 @@ struct SettlementDemand {
 // Land uses are alternatives, not allocations. Costs are weighted metres.
 struct SettlementCapacity {
 	static constexpr int side = 33, pitch = 32; // 1,056 m square, centred on a sample.
+	int width = side; // A bounded retry may add four rings at the same pitch.
 	enum Mask { Water = 1, Protected = 2, Reserved = 4, Road = 8, Rough = 16, Steep = 32 };
 	struct Patch {
 		double height = 0, east_grade = 0, north_grade = 0, roughness = 0;
@@ -269,6 +270,9 @@ struct SettlementAllocation {
 
 SettlementAllocation allocate_neighbourhoods(const SettlementCapacity &map,
 		const SettlementRequest &request, const SettlementDemand &demand);
+
+void retry_services(const SettlementCapacity &map, const SettlementRequest &request,
+		const SettlementDemand &demand, SettlementAllocation &plan, bool relocate);
 
 struct SettlementLayout {
 	SettlementDemand demand;
@@ -314,6 +318,25 @@ struct StreetPlan {
 	int through_lanes = 0;
 	double peak_grade = 0.0;
 	bool connected = false, surface_valid = false, complete = false;
+};
+
+// S8b.9c inspection result. Only an accepted result can be handed to integration.
+struct SettlementResolution {
+	struct Decision {
+		const char *stage;
+		int requested, fitted, districts, width, unmet_m2;
+		bool valid;
+		std::vector<int> affected;
+	};
+	static constexpr int max_trials = 40;
+	SettlementCapacity map;
+	SettlementAllocation plan;
+	StreetPlan streets;
+	SettlementRequest request{};
+	std::vector<Decision> decisions;
+	int surveys = 0;
+	double shift = 0;
+	bool accepted = false;
 };
 
 class Terrain {
@@ -442,9 +465,12 @@ public:
 	// Optional inspection or future planner input. Exclude the inspected layout
 	// when replaying neighbours from the bundled catalogue.
 	SettlementCapacity survey_capacity(const TerrainStamp &site, const SettlementSearch &settings = {},
-			const std::vector<SettlementLayout> &reserved = {}, const SettlementLayout *exclude = nullptr) const;
+			const std::vector<SettlementLayout> &reserved = {}, const SettlementLayout *exclude = nullptr, bool expand = false) const;
+	SettlementResolution resolve_settlement(const TerrainStamp &site, const SettlementDemand &demand,
+			const SettlementSearch &settings = {}, const std::vector<SettlementLayout> &reserved = {},
+			const SettlementLayout *exclude = nullptr) const;
 	StreetPlan grow_streets(const SettlementCapacity &map, const SettlementAllocation &plan,
-			uint32_t seed, const SettlementSearch &settings = {}) const;
+			uint32_t seed, const SettlementSearch &settings = {}, const std::vector<int> &repairs = {}) const;
 	bool fit_streets(ResidentialCluster &cluster, const SettlementSearch &settings, SettlementLayout::Diagnostics &stats) const;
 	// Plan against this finished terrain and all earlier reservations in the batch.
 	SettlementLayout plan_settlement(const TerrainStamp &site, const SettlementSearch &settings = {},

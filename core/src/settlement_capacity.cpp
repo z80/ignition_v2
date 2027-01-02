@@ -8,11 +8,10 @@
 namespace ign {
 namespace {
 using Map = SettlementCapacity;
-constexpr int side = Map::side, pitch = Map::pitch;
-constexpr int subdivisions = 4, stride = side * subdivisions + 1;
+constexpr int pitch = Map::pitch;
+constexpr int subdivisions = 4;
 constexpr int spacing = pitch / subdivisions;
 constexpr double half_diagonal = 0.707107 * pitch;
-constexpr double reach = half_diagonal * side;
 struct Sample {
 	Vec3 up;
 	double height = 0;
@@ -49,8 +48,11 @@ void classify(Map::Patch &p, const PlotLimits &limits) {
 } // namespace
 
 SettlementCapacity Terrain::survey_capacity(const TerrainStamp &site, const SettlementSearch &settings,
-		const std::vector<SettlementLayout> &reserved, const SettlementLayout *exclude) const {
+		const std::vector<SettlementLayout> &reserved, const SettlementLayout *exclude, bool expand) const {
 	Map out;
+	out.width = Map::side + (expand ? 8 : 0);
+	const int side = out.width, stride = side * subdivisions + 1;
+	const double reach = half_diagonal * side;
 	out.origin = site.direction.normalized();
 	if (site.kind != TerrainStamp::Kind::Village || !(out.origin.length_squared() > 0) || !(radius > 0)) {
 		return out;

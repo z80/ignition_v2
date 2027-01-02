@@ -795,7 +795,7 @@ static Dictionary allocation_dictionary(const ign::SettlementAllocation &plan) {
 
 static Dictionary capacity_dictionary(const ign::SettlementCapacity &map) {
 	Dictionary out;
-	out["side"] = map.side;
+	out["side"] = map.width;
 	out["pitch_m"] = map.pitch;
 	out["anchor"] = map.anchor;
 	out["samples"] = map.samples;
@@ -987,12 +987,44 @@ Array IgnTerrainDef::plan_settlements(double radius_km, int max_sites, const Dic
 		entry["industry_selected"] = request.industry_selected;
 		entry["demand"] = demand_dictionary(layout.demand);
 		if (survey_seed == static_cast<int64_t>(site.seed)) {
-			const auto map = terrain.survey_capacity(site, settings, reserved, &layout);
-			Dictionary report = capacity_dictionary(map);
-			const auto plan = ign::allocate_neighbourhoods(map, request, layout.demand);
-			report["allocation"] = allocation_dictionary(plan);
-			if (bool(options.get("grow_streets", false))) {
-				report["street_plan"] = street_dictionary(terrain.grow_streets(map, plan, site.seed, settings), map.origin, terrain.radius);
+			Dictionary report;
+			if (bool(options.get("fallback", false))) {
+				const auto resolved = terrain.resolve_settlement(site, layout.demand, settings, reserved, &layout);
+				report = capacity_dictionary(resolved.map);
+				report["allocation"] = allocation_dictionary(resolved.plan);
+				report["street_plan"] = street_dictionary(resolved.streets, resolved.map.origin, terrain.radius);
+				report["accepted"] = resolved.accepted;
+				report["category"] = resolved.accepted ? ign::SettlementWeights::names[resolved.request.category] : "rejected";
+				report["shift_m"] = resolved.shift;
+				report["surveys"] = resolved.surveys;
+				report["latitude"] = std::asin(std::clamp(resolved.map.origin.y, -1.0, 1.0)) / degree;
+				report["longitude"] = std::atan2(-resolved.map.origin.z, resolved.map.origin.x) / degree;
+				Array log;
+				for (const auto &decision : resolved.decisions) {
+					Dictionary step;
+					step["stage"] = decision.stage;
+					step["requested"] = decision.requested;
+					step["fitted"] = decision.fitted;
+					step["districts"] = decision.districts;
+					step["width"] = decision.width;
+					step["unmet_m2"] = decision.unmet_m2;
+					step["accepted"] = decision.valid;
+					Array cells;
+					for (int index : decision.affected) {
+						cells.push_back(index);
+					}
+					step["cells"] = cells;
+					log.push_back(step);
+				}
+				report["decisions"] = log;
+			} else {
+				const auto map = terrain.survey_capacity(site, settings, reserved, &layout);
+				report = capacity_dictionary(map);
+				const auto plan = ign::allocate_neighbourhoods(map, request, layout.demand);
+				report["allocation"] = allocation_dictionary(plan);
+				if (bool(options.get("grow_streets", false))) {
+					report["street_plan"] = street_dictionary(terrain.grow_streets(map, plan, site.seed, settings), map.origin, terrain.radius);
+				}
 			}
 			entry["capacity"] = report;
 		}

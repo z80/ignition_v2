@@ -268,6 +268,35 @@ func test_settlement_cluster_placement() -> void:
 		check(not site.placed and site.clusters.is_empty(), "infeasible fixed sites fail without moving")
 
 
+func test_settlement_fallback() -> void:
+	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
+	var options := {"cache": "require", "summary": true, "capacity_seed": 3090523990, "grow_streets": true}
+	var reports: Array[Dictionary] = []
+	for retry in [false, true, true]:
+		options.fallback = retry
+		for record: Dictionary in home.terrain.plan_settlements(home.radius_km, 100000, options):
+			if record.has("capacity"):
+				reports.append(record.capacity)
+				break
+	if reports.size() != 3:
+		check(false, "hillside fallback fixture available")
+		return
+	var before := reports[0]
+	var after := reports[1]
+	check(after == reports[2], "repeatable fallback and decision trace")
+	check(after.accepted and after.street_plan.complete, "final combined surface, roads and gates")
+	check_equal(after.shift_m, 0.0, "anchor did not move")
+	check_equal(after.street_plan.houses.size(), 101, "all homes kept")
+	check(before.street_plan.houses == after.street_plan.houses, "same houses, seeds, elevation, paths and entrances")
+	check(before.allocation.districts == after.allocation.districts, "same neighbourhoods")
+	check_equal(before.allocation.missing_power_m2, 33540, "original solar shortfall")
+	check_equal(after.allocation.missing_power_m2, 0, "solar land recovered")
+	check_equal(after.allocation.missing_factory_m2, 0, "preserve factory land")
+	check_equal(after.decisions.back().stage, "split_pads", "use local land before expanding")
+	check_equal(after.surveys, 1, "no second survey")
+	check(after.street_plan.gates.size() > before.street_plan.gates.size(), "extra service connections")
+
+
 func test_settlement_street_geometry() -> void:
 	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
 	var options := {"cache": "require", "summary": true, "capacity_seed": 3090523990, "grow_streets": true}

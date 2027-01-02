@@ -9,12 +9,8 @@ namespace ign {
 namespace {
 using Plan = SettlementAllocation;
 using Map = SettlementCapacity;
-constexpr int side = Map::side, count = side * side, pitch = Map::pitch;
+constexpr int pitch = Map::pitch;
 constexpr double unreachable = 1e30;
-
-double distance(int a, int b) {
-	return pitch * std::hypot(a % side - b % side, a / side - b / side);
-}
 
 struct Edge { int to; double cost; };
 using Graph = std::vector<std::vector<Edge>>;
@@ -25,7 +21,8 @@ bool road(Plan::Use u) { return u == Plan::Plaza || u == Plan::Corridor; }
 struct Paths {
 	std::vector<double> cost;
 	std::vector<int> next;
-	Paths(const Graph &graph, const Plan &plan) : cost(count, unreachable), next(count, -1) {
+	Paths(const Graph &graph, const Plan &plan) : cost(graph.size(), unreachable), next(graph.size(), -1) {
+		const int count = int(graph.size());
 		std::priority_queue<Visit, std::vector<Visit>, std::greater<Visit>> queue;
 		for (int i = 0; i < count; ++i) {
 			if (road(plan.cells[i].use)) {
@@ -57,6 +54,10 @@ struct Paths {
 };
 
 struct Planner {
+	const int side, count;
+	double distance(int a, int b) const {
+		return pitch * std::hypot(a % side - b % side, a / side - b / side);
+	}
 	const Map &map;
 	const SettlementRequest &request;
 	const SettlementDemand &demand;
@@ -65,7 +66,7 @@ struct Planner {
 	std::vector<double> support;
 
 	Planner(const Map &m, const SettlementRequest &r, const SettlementDemand &d) :
-			map(m), request(r), demand(d), bounds(SettlementWeights::ranges[r.category]), graph(count), support(count) {
+			side(m.width), count(side * side), map(m), request(r), demand(d), bounds(SettlementWeights::ranges[r.category]), graph(count), support(count) {
 		// Full-edge frontage only. A diagonal corner is not a usable street
 		// connection or an entrance to a neighbouring industrial parcel.
 		for (const auto &link : map.links) {
@@ -302,7 +303,7 @@ struct Planner {
 	// Reserve contiguous shelves from an accessible gate. A service lane is
 	// never counted as productive area. Permit bounded splits, not scattered
 	// single cells accumulated from across the survey.
-	int reserve(Plan &plan, Plan::Use use, int wanted) const {
+	int reserve(Plan &plan, Plan::Use use, int wanted, int blocks = 5) const {
 		if (wanted <= 0) {
 			return 0;
 		}
@@ -335,7 +336,7 @@ struct Planner {
 			}
 		}
 		int reserved = 0;
-		for (int block = 0; block < 5 && reserved < wanted; ++block) {
+		for (int block = 0; block < blocks && reserved < wanted; ++block) {
 			const Paths paths(graph, plan);
 			int gate = -1;
 			double best = unreachable;
@@ -348,7 +349,7 @@ struct Planner {
 					room += capacity[e.to] && plan.cells[e.to].use == Plan::Vacant;
 				}
 				const double score = paths.cost[i] - 18 * room + 0.1 * map.patches[i].route_cost;
-				if (room && score < best) {
+				if ((room || (blocks > 5 && wanted - reserved <= capacity[i])) && score < best) {
 					gate = i;
 					best = score;
 				}
@@ -384,6 +385,7 @@ struct Planner {
 
 SettlementAllocation allocate_neighbourhoods(const SettlementCapacity &map,
 		const SettlementRequest &request, const SettlementDemand &demand) {
+	const int count = map.width * map.width;
 	Plan result;
 	result.missing_homes = request.homes;
 	result.missing_farm_m2 = demand.productive_m2;
@@ -423,4 +425,36 @@ SettlementAllocation allocate_neighbourhoods(const SettlementCapacity &map,
 	}
 	return result;
 }
+void retry_services(const SettlementCapacity &map, const SettlementRequest &request,
+		const SettlementDemand &demand, SettlementAllocation &plan, bool relocate) {
+	if (plan.cells.empty() || plan.cells.size() != map.patches.size()) {
+		return;
+	}
+	if (relocate) {
+		// Housing corridors have a district owner; service spurs never do.
+		for (auto &c : plan.cells) {
+			if (c.district < 0) {
+				c = {};
+			}
+		}
+		plan.farm_m2 = plan.factory_m2 = plan.power_m2 = 0;
+		plan.coldest_farm = FarmClimate::Warm;
+	}
+	const Planner planner(map, request, demand);
+	const auto factory = [&]() {
+		plan.factory_m2 += planner.reserve(plan, Plan::Factory, demand.factory_m2 - plan.factory_m2, 12);
+	};
+	if (!relocate) {
+		factory();
+	}
+	plan.power_m2 += planner.reserve(plan, Plan::Power, demand.energy_m2 - plan.power_m2, 12);
+	if (relocate) {
+		factory();
+	}
+	plan.farm_m2 += planner.reserve(plan, Plan::Farm, demand.productive_m2 - plan.farm_m2, 12);
+	plan.missing_farm_m2 = std::max(0, demand.productive_m2 - plan.farm_m2);
+	plan.missing_factory_m2 = std::max(0, demand.factory_m2 - plan.factory_m2);
+	plan.missing_power_m2 = std::max(0, demand.energy_m2 - plan.power_m2);
+}
+
 } // namespace ign

@@ -1191,6 +1191,156 @@ TEST_CASE("settlement roads reroute around protected land and never commit a dis
 	CHECK_FALSE(t.connect_cluster(empty, broken, site, settings));
 }
 
+TEST_CASE("settlement fallback protects authored centres and limits procedural relocation") {
+	Terrain t;
+	TerrainLayer base;
+	base.shape = TerrainLayer::Shape::Level;
+	base.height = 60;
+	t.layers.push_back(base);
+	TerrainStamp site;
+	site.kind = TerrainStamp::Kind::Village;
+	site.direction = { 1, 0, 0 };
+	site.settlement = SettlementRequest{ SettlementWeights::Hamlet, 6, 1, 120, true, false };
+	t.rock_reserves.push_back({ site.direction, 8 });
+	t.finish();
+	const auto fixed = t.resolve_settlement(site, {});
+	CHECK_FALSE(fixed.accepted);
+	CHECK(fixed.shift == 0);
+	CHECK(fixed.surveys == 1);
+	CHECK(fixed.plan.missing_homes == 6);
+	site.settlement->fixed = false;
+	const auto moved = t.resolve_settlement(site, {});
+	REQUIRE(moved.accepted);
+	CHECK(moved.shift > 0);
+	CHECK(moved.shift <= 160);
+	CHECK(moved.request.category == site.settlement->category);
+	CHECK(moved.plan.homes == site.settlement->homes);
+	CHECK(moved.streets.surface_valid);
+	CHECK(moved.surveys <= 5);
+	SettlementSearch settings;
+	settings.centre_retries = 0;
+	settings.allow_downgrade = false;
+	CHECK_FALSE(t.resolve_settlement(site, {}, settings).accepted);
+	settings.plots.water_level = 120;
+	settings.centre_retries = 10000;
+	const auto drowned = t.resolve_settlement(site, {}, settings);
+	CHECK_FALSE(drowned.accepted);
+	CHECK(drowned.surveys <= 5);
+	CHECK(drowned.decisions.size() <= SettlementResolution::max_trials);
+}
+
+TEST_CASE("settlement fallback tries the original category before any downgrade") {
+	Terrain t;
+	TerrainLayer base;
+	base.shape = TerrainLayer::Shape::Level;
+	base.height = 120;
+	t.layers.push_back(base);
+	TerrainStamp site;
+	site.kind = TerrainStamp::Kind::Village;
+	site.direction = { 1, 0, 0 };
+	ResidentialCluster frame;
+	frame.centre = site.direction;
+	for (double edge : { -96.0, 96.0 }) {
+		for (int i = -3; i <= 3; ++i) {
+			t.rock_reserves.push_back({ frame.direction({ edge, i * 32.0 }, t.radius), 1 });
+			t.rock_reserves.push_back({ frame.direction({ i * 32.0, edge }, t.radius), 1 });
+		}
+	}
+	t.finish();
+	SettlementSearch settings;
+	settings.centre_retries = 0;
+	for (bool authored : { true, false }) {
+		site.settlement = SettlementRequest{ SettlementWeights::StandardVillage, 44, 2, 330, authored, false };
+		const auto r = t.resolve_settlement(site, {}, settings);
+		REQUIRE(r.decisions.size() >= 6);
+		CHECK(std::string(r.decisions[3].stage) == "expand");
+		CHECK(std::string(r.decisions[4].stage) == "trim");
+		CHECK(r.decisions[5].requested == 25);
+		if (!authored) {
+			CHECK(std::string(r.decisions.back().stage) == "downgrade");
+			CHECK(r.request.category == SettlementWeights::SmallVillage);
+		}
+		CHECK(r.shift == 0);
+		CHECK(r.surveys == 2);
+		CHECK(r.accepted != authored);
+	}
+}
+
+TEST_CASE("settlement fallback attempts local repairs in order on a steep shelf") {
+	Terrain t;
+	TerrainLayer hill;
+	hill.shape = TerrainLayer::Shape::Level;
+	hill.height = 187;
+	hill.mask.axis = { 0, 1, 0 };
+	hill.mask.outside = 0;
+	hill.mask.inner_cos = 0.004;
+	hill.mask.outer_cos = -0.004;
+	t.layers.push_back(hill);
+	t.finish();
+	TerrainStamp site;
+	site.kind = TerrainStamp::Kind::Village;
+	site.direction = { 1, 0, 0 };
+	site.settlement = SettlementRequest{ SettlementWeights::SmallVillage, 16, 1, 180, true, false };
+	SettlementSearch settings;
+	settings.mountain_roads = true;
+	const auto result = t.resolve_settlement(site, {}, settings);
+	REQUIRE(result.decisions.size() >= 4);
+	CHECK(std::string(result.decisions[0].stage) == "initial");
+	CHECK(std::string(result.decisions[1].stage) == "shift_lot");
+	CHECK(std::string(result.decisions[2].stage) == "reshape_terrace");
+	CHECK(std::string(result.decisions[3].stage) == "reroute");
+	CHECK(result.decisions[1].affected == result.decisions[0].affected);
+	CHECK(result.shift == 0);
+	CHECK(result.decisions.size() <= SettlementResolution::max_trials);
+	CHECK(result.request.category == site.settlement->category);
+}
+
+TEST_CASE("settlement fallback expands service land without consuming homes or changing seeds") {
+	Terrain t;
+	TerrainLayer base;
+	base.shape = TerrainLayer::Shape::Level;
+	base.height = 60;
+	t.layers.push_back(base);
+	t.finish();
+	TerrainStamp site;
+	site.kind = TerrainStamp::Kind::Village;
+	site.direction = { 1, 0, 0 };
+	site.settlement = SettlementRequest{ SettlementWeights::SmallVillage, 16, 1, 180, false, true };
+	SettlementDemand demand;
+	demand.energy_m2 = 1200000;
+	demand.wind = true;
+	const auto original = t.survey_capacity(site);
+	const auto plan = allocate_neighbourhoods(original, *site.settlement, demand);
+	const auto before = t.grow_streets(original, plan, site.seed);
+	CHECK(plan.missing_power_m2 > 0);
+	const auto r = t.resolve_settlement(site, demand);
+	REQUIRE(r.accepted);
+	CHECK(r.plan.missing_power_m2 == 0);
+	CHECK(r.map.width == 41);
+	CHECK(r.surveys == 2);
+	CHECK(r.streets.complete);
+	CHECK(r.shift == 0);
+	REQUIRE(r.streets.layout.clusters.size() == before.layout.clusters.size());
+	for (size_t i = 0; i < before.layout.clusters.size(); ++i) {
+		const auto &a = before.layout.clusters[i];
+		const auto &b = r.streets.layout.clusters[i];
+		CHECK((a.centre - b.centre).length() < 1e-12);
+		REQUIRE(a.plan.houses.size() == b.plan.houses.size());
+		for (size_t j = 0; j < a.plan.houses.size(); ++j) {
+			CHECK(a.plan.houses[j].seed == b.plan.houses[j].seed);
+			CHECK(a.plots[j].base == b.plots[j].base);
+		}
+	}
+	demand.energy_m2 = 2200000;
+	const auto shortage = t.resolve_settlement(site, demand);
+	CHECK(shortage.accepted);
+	CHECK(shortage.plan.homes == 16);
+	CHECK(shortage.plan.missing_power_m2 == demand.energy_m2 - shortage.plan.power_m2);
+	CHECK(shortage.plan.missing_power_m2 > 0);
+	CHECK(shortage.shift == 0);
+	CHECK(shortage.decisions.size() <= SettlementResolution::max_trials);
+}
+
 TEST_CASE("settlement allocation adapts the same brief to plain, valley, ridge and coast") {
 	using Plan = SettlementAllocation;
 	using Map = SettlementCapacity;

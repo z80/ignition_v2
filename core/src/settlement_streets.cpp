@@ -11,11 +11,12 @@ namespace {
 using Map = SettlementCapacity;
 using Plan = SettlementAllocation;
 using Point = Village::Point;
-constexpr int side = Map::side, count = side * side;
 constexpr double pitch = Map::pitch;
-constexpr double lane = -10.0;
+double lane_position(int repair) {
+	return repair == 2 ? -9.0 : repair >= 3 ? -10.6 : -10.0;
+}
 
-Point centre(int i) {
+Point centre(int i, int side) {
 	return { (i % side - side / 2) * pitch, (i / side - side / 2) * pitch };
 }
 
@@ -23,24 +24,30 @@ bool street(Plan::Use u) { return u == Plan::Plaza || u == Plan::Corridor; }
 
 // Local X follows the frontage. Turn it towards the contour within the
 // reserved width; short single-house branches have more freedom to rotate.
-bool make_row(const Terrain &t, ResidentialCluster &row, int cell, const Plan::Cell &lot,
+bool make_row(const Terrain &t, ResidentialCluster &row, int cell, int side, int repair, const Plan::Cell &lot,
 		uint32_t seed, double source_height, const SettlementSearch &settings, SettlementLayout::Diagnostics &stats) {
 	const auto survey = t.survey_settlement(row.centre, 14, settings.plots.water_level);
 	if (!survey || lot.homes < 1 || lot.homes > 2) {
 		return false;
 	}
 	row.plane = *survey;
+	const double lane = lane_position(repair);
 	row.frontage = true;
 	row.plan.size = row.plan.built = 16;
 	row.blend_width = 8;
 	row.smoothing = 1;
-	const auto a = centre(lot.access), b = centre(cell);
+	const auto a = centre(lot.access, side), b = centre(cell, side);
 	const double facing = std::atan2(a.x - b.x, b.y - a.y);
 	const double along = survey->east_grade * std::cos(facing) + survey->north_grade * std::sin(facing);
 	const double across = survey->north_grade * std::cos(facing) - survey->east_grade * std::sin(facing);
 	const double swing = lot.homes == 1 ? 0.36 : 0.12;
 	const double angle = survey->grade() < 0.01 ? 0.0 : std::remainder(std::atan2(-along, across), pi);
 	row.turn = facing + std::clamp(angle, -swing, swing);
+	if (repair == 1) {
+		row.turn = facing + (angle > 0 ? -0.08 : 0.08);
+	} else if (repair == 2) {
+		row.turn = facing;
+	}
 	const double cs = std::cos(row.turn), sn = std::sin(row.turn);
 	const double grade = std::clamp(survey->east_grade * cs + survey->north_grade * sn, -0.14, 0.14);
 	const double fall = std::clamp(survey->north_grade * cs - survey->east_grade * sn, -0.115, 0.115);
@@ -49,6 +56,9 @@ bool make_row(const Terrain &t, ResidentialCluster &row, int cell, const Plan::C
 	// The connection ends at the frontage, not at the centre of the cell.
 	// Reserve the grade budget for this shorter run before pinning doors.
 	const double rise = (pitch + lane) * 0.14;
+	if (repair >= 2) {
+		row.plane.elevation = 0.5 * (survey->centre + survey->elevation);
+	}
 	const double entry = row.reference_height({ 0, lane });
 	row.plane.elevation += std::clamp(entry, source_height - rise, source_height + rise) - entry;
 	// The shared T is a real vertex. Terminate at the last driveway rather
@@ -58,11 +68,17 @@ bool make_row(const Terrain &t, ResidentialCluster &row, int cell, const Plan::C
 	way.points.push_back({ 0, lane });
 	for (int slot = 0; slot < lot.homes; ++slot) {
 		Village::House h;
-		h.seed = hash3(cell, slot, 91, seed);
+		const int stable = Map::side * (cell / side - side / 2 + Map::side / 2) + cell % side - side / 2 + Map::side / 2;
+		h.seed = hash3(stable, slot, side == Map::side || (std::abs(b.x) <= 512 && std::abs(b.y) <= 512) ? 91 : cell + 1000, seed);
 		Random rng(h.seed);
 		const int kinds[] = { Village::House::Cottage, Village::House::Tall, Village::House::Corner, Village::House::Long };
 		h.set_kind(kinds[int(rng.next() * (lot.homes == 1 ? 4 : 3))]);
 		h.at = { lot.homes == 1 ? 0.0 : (slot ? 7.35 : -7.35), -0.75 + rng.next() };
+		if (repair == 1) {
+			h.at.y += 0.9;
+		} else if (repair >= 2) {
+			h.at.y = 0.5;
+		}
 		const auto door = h.entrance();
 		const Point foot{ door.x, lane };
 		row.plan.houses.push_back(h);
@@ -110,14 +126,17 @@ bool make_row(const Terrain &t, ResidentialCluster &row, int cell, const Plan::C
 // A bounded curve inside the two adjacent cells. Prefer a contour bend
 // only when it costs less cut/fill or grade than the direct alignment.
 SettlementRoad segment(const Terrain &t, Vec3 a, Vec3 b, double start, double end,
-		double width, const SettlementSearch &settings, const ResidentialCluster *row) {
+		double width, const SettlementSearch &settings, const ResidentialCluster *row, bool reroute = false) {
 	const double dry = settings.plots.water_level + settings.plots.dry_margin;
 	const Vec3 side_axis = a.cross(b).normalized();
 	const double length = (b - a).length() * t.radius;
-	const int steps = int(std::ceil(std::hypot(length, 30.0)));
+	const int steps = int(std::ceil(std::hypot(length, reroute ? 42.0 : 30.0)));
 	SettlementRoad best;
 	double least = 1e30;
-	for (double bend : { 0.0, 2.5, -2.5, 5.0, -5.0, 7.5, -7.5 }) {
+	for (double bend : { 0.0, 2.5, -2.5, 5.0, -5.0, 7.5, -7.5, 9.0, -9.0, 10.5, -10.5 }) {
+		if (!reroute && std::abs(bend) > 7.5) {
+			break;
+		}
 		SettlementRoad road;
 		road.half_width = width;
 		road.bends = bend != 0.0;
@@ -154,8 +173,9 @@ SettlementRoad segment(const Terrain &t, Vec3 a, Vec3 b, double start, double en
 } // namespace
 
 StreetPlan Terrain::grow_streets(const SettlementCapacity &map, const SettlementAllocation &plan,
-		uint32_t seed, const SettlementSearch &settings) const {
+		uint32_t seed, const SettlementSearch &settings, const std::vector<int> &repairs) const {
 	StreetPlan out;
+	const int side = map.width, count = side * side;
 	if (map.anchor < 0 || map.anchor >= count || map.patches.size() != count || plan.cells.size() != count ||
 			plan.cells[map.anchor].use != Plan::Plaza) {
 		return out;
@@ -173,6 +193,7 @@ StreetPlan Terrain::grow_streets(const SettlementCapacity &map, const Settlement
 		if (i == map.anchor || cell.use == Plan::Vacant) {
 			continue;
 		}
+		const int repair = i < int(repairs.size()) ? repairs[i] : 0;
 		const int j = cell.access;
 		if (j < 0 || j >= count || !edges.count(std::minmax(i, j)) || map.patches[i].route_cost < 0 ||
 				std::abs(i % side - j % side) + std::abs(i / side - j / side) != 1) {
@@ -190,16 +211,17 @@ StreetPlan Terrain::grow_streets(const SettlementCapacity &map, const Settlement
 			}
 			continue;
 		}
-		const auto from = frame.direction(centre(j), radius);
-		Vec3 to = frame.direction(centre(i), radius);
+		const auto from = frame.direction(centre(j, side), radius);
+		Vec3 to = frame.direction(centre(i, side), radius);
 		double level = map.patches[i].height;
 		ResidentialCluster row;
 		if (cell.use == Plan::Housing) {
 			row.centre = to;
-			if (!make_row(*this, row, i, cell, seed, map.patches[j].height, settings, layout.attempts)) {
+			if (!make_row(*this, row, i, side, repair, cell, seed, map.patches[j].height, settings, layout.attempts)) {
 				out.failed.push_back(i);
 				continue;
 			}
+			const double lane = lane_position(repair);
 			to = row.direction({ 0, lane }, radius);
 			level = cluster_height(row, { 0, lane });
 		} else if (gate) {
@@ -207,7 +229,7 @@ StreetPlan Terrain::grow_streets(const SettlementCapacity &map, const Settlement
 			level = layers_height(to, 0);
 		}
 		auto link = segment(*this, from, to, map.patches[j].height, level,
-				gate ? 2.4 : cell.use == Plan::Housing ? 1.35 : 1.9, settings, cell.use == Plan::Housing ? &row : nullptr);
+				gate ? 2.4 : cell.use == Plan::Housing ? 1.35 : 1.9, settings, cell.use == Plan::Housing ? &row : nullptr, repair >= 3);
 		if (link.samples.empty()) {
 			++layout.attempts.link_failures;
 			out.failed.push_back(i);
