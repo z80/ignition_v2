@@ -1082,6 +1082,147 @@ func _visit_district(fixture: Dictionary) -> Village:
 	return village
 
 
+## S8b.7: use the same streamed neighbourhoods after each terrain revision.
+## Set IGN_CAPTURE_TOWN for a graphical review. Headless runs still check access.
+func test_streamed_hillside_review() -> void:
+	if _start_clustered() < 0:
+		return
+	var anchor := _district_with_house(1663016605)
+	var town: Dictionary = {}
+	for entry: Dictionary in villages.entries:
+		if entry.clusters.has(anchor):
+			town = entry
+			break
+	if town.is_empty() or town.clusters.size() != 5:
+		check(false, "five-district review town")
+		return
+	var home: IgnBodyDef = world.system.bodies.filter(func(body: IgnBodyDef) -> bool: return body.id == &"home")[0]
+	# The compact gameplay entries omit street samples. Consult the same
+	# bundled plans without installing a second terrain or generating layouts.
+	var full := home.terrain.plan_settlements(home.radius_km, 100000, {"cache": "require"})
+	var index_in_report := full.find_custom(func(item: Dictionary) -> bool: return item.seed == town.seed)
+	if index_in_report < 0:
+		check(false, "matching street profiles in bundled world")
+		return
+	var profiles: Array = full[index_in_report].clusters
+	full.clear()
+	var streets := 0
+	var houses := 0
+	var street_peak := 0.0
+	var link_peak := 0.0
+	var approach_peak := 0.0
+	check_equal(town.links.size(), 4, "five connected neighbourhoods")
+	for link: Dictionary in town.links:
+		_check_road_profile(link, home.radius_km * 1000.0)
+		link_peak = maxf(link_peak, link.peak_grade)
+	for part: Dictionary in profiles:
+		for street: Dictionary in part.street_profiles:
+			_check_road_profile(street, home.radius_km * 1000.0)
+			streets += 1
+			street_peak = maxf(street_peak, street.peak_grade)
+		for house: Dictionary in part.houses:
+			houses += 1
+			approach_peak = maxf(approach_peak, house.peak_path_grade)
+			check(house.peak_path_grade <= 0.150001, "house approach %d" % house.seed)
+	print("S8b.7 town ", town.seed, ": ", houses, " approaches peak ", approach_peak,
+		", ", streets, " streets peak ", street_peak, ", links peak ", link_peak)
+	var district := await _visit_district(anchor)
+	if not district:
+		return
+	var centre := villages.find_near(Vector3.ZERO, 30)
+	if not centre or centre.satellites.size() != 4:
+		check(false, "five neighbourhoods streamed together")
+		return
+	var door_district: Village
+	var peak := 0.0
+	var tread_peak := 0.0
+	var plan_peak := 0.0
+	var edge_outliers := 0
+	var checked := 0
+	var radius := home.radius_km * 1000.0
+	for node: Village in [centre] + centre.satellites:
+		# Cluster plan coordinates lie on a tangent plane at planet radius.
+		# The house mesh instead uses distances at the elevated village origin.
+		var origin_height := world.get_height_of(node.global_position)
+		for i in node.plan.houses.size():
+			var h: Dictionary = node.plan.houses[i]
+			if h.seed == 3064905196:
+				door_district = node
+			var door: Vector2 = node.plan.ways[node.plan.street_count + i][0]
+			var landing := Transform3D(h.place.basis, Vector3(door.x, h.place.origin.y, door.y))
+			for side in [-1.5, 0.0, 1.5]:
+				for depth in [0.0, 0.95, 1.37, 2.0]:
+					var p := landing * Vector3(side, 0.0, depth)
+					var error := absf(node.get_ground(p.x, p.z) - p.y)
+					peak = maxf(peak, error)
+					checked += 1
+					if depth < 2.0:
+						tread_peak = maxf(tread_peak, error)
+						check(error < 0.005, "tread %d at %.2f, %.2f" % [h.seed, side, depth])
+					elif error >= 0.005:
+						edge_outliers += 1
+					# At the driveway transition, distinguish a real grading error
+					# from sampling beyond the plan edge at higher elevation.
+					var offset := Vector2(p.x, p.z)
+					var projected := offset * (1.0 + origin_height / radius)
+					var point := node.to_global(Vector3(projected.x, 0, projected.y))
+					var radial := world.get_height_of(world.get_ground(point))
+					var plan_error := absf(radial - h.base_m)
+					plan_peak = maxf(plan_peak, plan_error)
+					check(plan_error < 0.002, "planned landing %d at %.2f, %.2f" % [h.seed, side, depth])
+	check_equal(checked, houses * 12, "checked each approach")
+	check(peak < 0.01, "including the driveway transition, stay within the 1 cm doorway tolerance")
+	print("S8b.7 landing samples ", checked, ", max error m ", peak, ", tread peak ", tread_peak,
+		", edge samples >= 5 mm ", edge_outliers, ", plan peak ", plan_peak)
+	if DisplayServer.get_name() == "headless" or not OS.has_environment("IGN_CAPTURE_TOWN"):
+		return
+	if not door_district or district.plan.walls.is_empty():
+		check(false, "review fixtures available")
+		return
+	var camera := Camera3D.new()
+	camera.far = 100000.0
+	scene.add_child(camera)
+	camera.make_current()
+	var wall: Dictionary = district.plan.walls[0]
+	var z: float = wall.a.y
+	var shots := [
+		[district, Vector3(-7.5, 1.65, z + 2.0), Vector3(-16, 1.15, z + 1.1)],
+		[district, Vector3(-22, 1.65, z - 2.0), Vector3(-14, 0.65, z - 1.8)],
+		[district, Vector3(23.5, 1.65, -54), Vector3(13, 1.25, -51.5)],
+		[door_district, Vector3(6.0, 1.65, -36), Vector3(19, 1.3, -35)],
+		[door_district, Vector3(39, 23, -62), Vector3(0, 0, -34)],
+		[district, Vector3(-44, 24, -45), Vector3(-7, 0, -17)],
+		[centre, Vector3(80, 90, 125), Vector3(0, 0, 0)],
+		[centre, Vector3(0, 455, 195), Vector3(0, 0, 0)]]
+	var sheet: Image
+	for index in shots.size():
+		var view: Array = shots[index]
+		var neighbourhood: Village = view[0]
+		var eye: Vector3 = view[1]
+		var target: Vector3 = view[2]
+		eye.y += neighbourhood.get_ground(eye.x, eye.z)
+		target.y += neighbourhood.get_ground(target.x, target.z)
+		camera.global_position = neighbourhood.to_global(eye)
+		camera.look_at(neighbourhood.to_global(target), neighbourhood.global_basis.y)
+		world.keep_solid_near(camera, 18.0 if index < 4 else 0.0)
+		for frame in 5:
+			await tree.process_frame
+		await _wait(func() -> bool: return world.is_terrain_ready() and (index >= 4 or world.is_solid_near(camera)), 4200)
+		check(world.is_terrain_ready() and (index >= 4 or world.is_solid_near(camera)), "review terrain %d" % index)
+		await RenderingServer.frame_post_draw
+		var shot := tree.root.get_texture().get_image()
+		var size := shot.get_size()
+		if index % 4 == 0:
+			sheet = Image.create(size.x * 2, size.y * 2, false, shot.get_format())
+		sheet.blit_rect(shot, Rect2i(Vector2i.ZERO, size), Vector2i(index % 2, (index % 4) >> 1) * size)
+		if index % 4 == 3:
+			var pass_name := "foot" if index == 3 else "flight"
+			var path := "res://../docs/images/settlement_s8b7_%s.jpg" % pass_name
+			check_equal(sheet.save_jpg(ProjectSettings.globalize_path(path), 0.97), OK, "save " + pass_name)
+			print("S8b.7 captured ", pass_name)
+	world.keep_solid_near(camera, 0.0)
+
+
 func test_streamed_retaining_wall() -> void:
 	if _start_clustered() < 0:
 		return
